@@ -477,8 +477,11 @@ So `most` keeps Telegram's connection itself:
   every 60 s, well under the 115 s idle timeout. It reaches gotd's client through reflection on the
   connector's unexported `client` field; a test fails if upstream renames it. mautrix-telegram and
   gotd are not changed.
-- If a ping goes unanswered for 8 s, the core restarts that Telegram connection. This replaces
-  gotd's own dead-connection detection, which its ping loop did before.
+- If a ping goes unanswered for 8 s and the connection had been connected for at least 15 s, the
+  core restarts it with a fresh client (a gotd client cannot connect again once disconnected). A
+  connection that is reconnecting, as after a network change, is left to gotd, so the two never
+  race (see [apps.md](apps.md#background-connection-android)). This replaces gotd's own
+  dead-connection detection, which its ping loop did before.
 - While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until

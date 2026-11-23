@@ -46,6 +46,9 @@ type Network struct {
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
+	// Reset reconnects a login whose keepalive went unanswered, in the network's own lightweight
+	// way, or is nil to have the core recreate the login's client.
+	Reset SoftReset
 	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
 	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
