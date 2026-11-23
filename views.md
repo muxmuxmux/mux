@@ -96,8 +96,9 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)), a search action and a "…" overflow menu. Tapping the wordmark or
-  channel name opens or closes the channel rail.
+  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
+  opens or closes the channel rail.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
@@ -112,9 +113,9 @@ The hub list is the first screen.
 
 ### Channel rail
 
-The **channel rail** is a narrow column on the left of the hub with one icon per channel. It is part
-of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and list)
-is narrowed to the space beside it.
+The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
+part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
+list) is narrowed to the space beside it.
 
 - Swiping right anywhere on the hub slides the rail in; swiping left (on the rail or the list) slides
   it out. The rail follows the finger and, on release, snaps fully open or fully closed: past half its
@@ -129,19 +130,25 @@ is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
-  have no entry of their own; they are under Messenger.
+  Messages), and one per Gmail account. A network with several accounts gets one entry per account.
+  Marketplace chats have no entry of their own; they are under Messenger.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
-  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
-  the hub to the threads with that label, and the top bar shows the label's name.
-- Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
-  it, and a badge with the number of unread threads on that channel.
+  dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
+  with that label, and the top bar shows the label's name.
+- The rail is compact: each entry is a small tile with the network's glyph (see
+  [Network branding](#network-branding)) and a badge with the number of unread threads on that
+  channel, packed tightly, with no name under it. The tile's description names it for accessibility.
+- Only where a network has several accounts does a short tag (at most 8 characters) sit under the
+  tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
+  four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
+  label entry has its name's first 8 characters as its tag, since a dot alone does not identify it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen.
+- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen. Above it is room
+  for the profile switcher.
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -162,16 +169,15 @@ scrolling page.
   otherwise it springs back. Pulling down never opens the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
-- The search action in the top bar and **Search** in the overflow menu reveal the area with the
-  field focused.
+- **Search** in the overflow menu reveals the area with the field focused.
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
   by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
   thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
-- Closing search (the close action in the top bar, or Back) clears the query and hides the area
-  unless a filter keeps it shown.
+- While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
+  the query and hides the area unless a filter keeps it shown.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
@@ -377,12 +383,19 @@ the name or picture opens the [contact profile](#contact-profile).
 
 ### Network filter and search
 
-- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
-  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
-  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- A **channel rail** filters by network, in the hub's compact style (see
+  [Channel rail](#channel-rail)): **All**, then one entry per network the person has a 1:1
+  conversation on (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that
+  network's items. The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- The rail is hidden whenever the view opens. Swiping right on the timeline slides it in, with the
+  hub rail's following and snapping; swiping left on it or the timeline, or Back, hides it. Tapping
+  an entry filters and leaves the rail open. Swiping left on the timeline with the rail hidden still
+  reveals message times (see [Message bubbles](#message-bubbles)), and long-press still opens the
+  message menu.
+- While a network is chosen, its glyph shows small next to the name in the header.
 - **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
   [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
-  row, only that network's or account's items show. The chips switch back to All. A merged group
+  row, only that network's or account's items show. The rail's All switches back. A merged group
   opens the same way.
 - **Search within this contact:** a search action in the header opens a field that searches the
   person's items full-text (the FTS index), within the selected network. Results list as snippets;
@@ -390,7 +403,7 @@ the name or picture opens the [contact profile](#contact-profile).
   highlighted.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same network chips and search.
+- All activity and a merged group's view offer the same channel rail and search.
 
 ### Reply channel
 
