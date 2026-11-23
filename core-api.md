@@ -43,6 +43,10 @@ It also offers the actions the hub, person view and merge screens need:
   reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
   an event, so the platform can wake it with an alarm, and pushes each fired reminder that
   notifies, for the platform to show
+- blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
+  and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
+  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's
+  queue itself, throttled, and never creates a blast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
@@ -81,7 +85,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - delete the user's own message for everyone;
 - mark a conversation read (the read receipt goes out unless Incognito is on);
 - typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito)).
+- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- delete one message for me (this device only), and forward one message to another conversation;
+- mute or unmute a conversation, mark it unread, and delete it (see
+  [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
+  the network;
+- send a file the app has written to a temporary path, as a photo, video, GIF, voice note, audio,
+  file or sticker, with an optional caption and reply target; send a location; and list the
+  stickers and GIFs the user has received (see
+  [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
+  takes, with their file types and limits.
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.

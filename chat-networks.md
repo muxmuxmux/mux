@@ -54,6 +54,69 @@ Inbound, `localmx` keeps what the connectors report:
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 
+## Chat actions
+
+Mute, mark unread and delete chat act on one conversation. They reach the network where the
+connector supports them; otherwise they stay on this device, and the UI says so.
+
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn |
+|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network |
+
+- Mute is always applied locally too: a muted conversation never notifies.
+- Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
+- Delete chat deletes the conversation on the network, then removes it and its history from this
+  device. In a group, the network also makes the user leave it (WhatsApp, Messenger, Telegram basic
+  groups); the confirmation says so. If the network rejects it, nothing is removed and the UI shows
+  the error. A new message in a deleted chat starts it again.
+- Where the connector cannot delete a chat (some Telegram topics and channels), Delete chat removes
+  it from this device only, and the confirmation says it stays on the network.
+- Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
+
+Message actions that stay on this device:
+
+- **Delete for me** removes one message and its reactions and edits from this device. Others still
+  see it, and it is not deleted on the network.
+- **Forward** sends a copy of a message's content to another conversation as a new message: text,
+  or the same media file. No network forwards natively through bridgev2, so the copy carries no
+  "Forwarded" label.
+- **Info** shows what the store knows: when it was sent, its status, and the network and account.
+
+## Sending media
+
+The user can send media, a location, a contact card or a calendar event in any chat whose network
+takes it. Each is sent only after the user picks or records it and taps Send.
+
+- The app copies the picked file into the core's blob store, and the core sends a Matrix event whose
+  `url` is that blob (`mxc://most.local/…`). bridgev2 hands the connector the file through
+  `localmx`'s `DownloadMedia`, the same path forwarding uses.
+- The core reads the connector's room features (`RoomFeatures.File` and `LocationMessage`) and offers
+  only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
+  kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
+  fails gets an error and is not sent; it never appears as a failed message.
+
+| Kind | Matrix event | Sent as |
+|---|---|---|
+| Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |
+| Video | `m.video` | the picked file |
+| GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |
+| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
+| Audio file | `m.audio` | the picked file |
+| Document or file | `m.file` | the picked file |
+| Sticker | `m.sticker` | a sticker the user received before, or a picked WebP |
+| Location | `m.location` with `geo:` URI | the current position, or a point the user enters |
+| Contact card | `m.file`, `text/vcard` | a `.vcf` built from one picked phone contact |
+| Calendar event | `m.file`, `text/calendar` | the picked `.ics` file |
+
+- No connector sends a native contact or calendar message from Matrix, so contact cards and
+  calendar events arrive as files.
+- A picked point is entered as coordinates or pasted as a map link; there is no map in the app.
+- Stickers and GIFs the user has received are offered again in the sticker and GIF picker, newest
+  first, so they can be sent without a file. Sending one points at the same stored file.
+- Voice notes stay under the network's maximum duration; recording stops at it.
+
 ## Incognito
 
 Incognito is a global setting, off by default, stored in the core's settings. While it is on:
@@ -208,6 +271,51 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
+
+## Telegram keepalive
+
+Telegram drops a connection in two ways, and both hit `most` while the phone's CPU sleeps with the
+screen off, because Go's timers (and so every library's keepalive) stop during that sleep:
+
+- **`ping_delay_disconnect`.** gotd, the MTProto library in mautrix-telegram, pings with
+  `ping_delay_disconnect` and `disconnect_delay` = ping interval + ping timeout, and Telegram closes
+  the socket that long after the last one. With the connector's 30 s + 10 s, the phone logs showed
+  every drop almost exactly 40 s after the last pong ("read length: EOF" from DC 1).
+- **The idle timeout.** With no ping at all, Telegram closes a socket that has been silent for
+  about 115 s: with a 270 s interval, no pong ever came and every drop was 114–115 s after the last
+  activity.
+
+So `most` keeps Telegram's connection itself:
+
+- gotd's ping interval is set so long (ten years) that gotd never sends `ping_delay_disconnect`,
+  and no disconnect deadline is ever armed.
+- The core sends a plain MTProto ping (`ping`, which arms no deadline but counts as activity) about
+  every 60 s, well under the 115 s idle timeout. It reaches gotd's client through reflection on the
+  connector's unexported `client` field; a test fails if upstream renames it. mautrix-telegram and
+  gotd are not changed.
+- If a ping goes unanswered for 8 s, the core restarts that Telegram connection. This replaces
+  gotd's own dead-connection detection, which its ping loop did before.
+- While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
+  timer, so on Android it is the same exact alarm that serves reminders and send later (see
+  [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
+  the pings are answered.
+- The same keepalive pass also sends WhatsApp's keepalive and the keepalive of Messenger's
+  encrypted-chat (whatsmeow) connection, so they also survive the sleep instead of reconnecting.
+
+### Battery trade-off
+
+Each wake-up costs a CPU wake of well under a second and one small packet per network. A reconnect
+every two minutes cost a TCP connect, the MTProto session setup and a `getDifference` catch-up, which
+is several round trips and kilobytes, plus a burst of database writes. On wifi both keep the radio
+mostly idle; on mobile data each wake-up and each reconnect keeps the radio in its high-power state
+for some seconds, so the per-minute ping costs about as many radio wake-ups as the old reconnects
+did, but each is far smaller. Whether the net effect is a saving is **[unverified]** and is measured
+on the test phone: battery use of `most` per night with the screen off, before and after, from
+Settings → Battery.
+
+Doze limits how often an app may use allow-while-idle alarms. Whether a battery-exempt app's alarm
+still fires every minute in deep Doze is **[unverified]**; if not, connections may again drop in
+Doze and reconnect at its maintenance windows.
 
 ## Incoming calls (P1)
 

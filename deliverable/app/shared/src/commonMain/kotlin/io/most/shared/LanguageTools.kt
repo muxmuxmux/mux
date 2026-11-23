@@ -64,11 +64,52 @@ object NoSpeechEngine : SpeechEngine {
         throw UnsupportedOperationException("Transcription is not available on this device")
 }
 
+/** The approximate size of one ML Kit translation model; ML Kit does not report exact sizes. */
+const val TRANSLATION_MODEL_BYTES = 30_000_000L
+
+/** On-device translation and language identification. */
+interface TranslationEngine {
+    val available: Boolean
+
+    /** The languages it can translate between, as BCP-47 codes ("en", "sk"). */
+    val languages: List<String>
+
+    /** The language of a text, or null when it can't be told. */
+    suspend fun identify(text: String): String?
+
+    /** The languages whose translation models are downloaded. */
+    suspend fun installedModels(): Set<String>
+
+    /** Downloads the models of these languages. Only called after the user's tap. */
+    suspend fun download(langs: List<String>)
+
+    suspend fun delete(lang: String)
+
+    suspend fun translate(text: String, from: String, to: String): String
+}
+
+object NoTranslationEngine : TranslationEngine {
+    override val available = false
+    override val languages = emptyList<String>()
+    override suspend fun identify(text: String): String? = null
+    override suspend fun installedModels() = emptySet<String>()
+    override suspend fun download(langs: List<String>) = throw UnsupportedOperationException("Translation is not available on this device")
+    override suspend fun delete(lang: String) {}
+    override suspend fun translate(text: String, from: String, to: String): String =
+        throw UnsupportedOperationException("Translation is not available on this device")
+}
+
 /** The engines in use. Platform code sets them once at start. */
 object LanguageTools {
     @Volatile
     var speech: SpeechEngine = NoSpeechEngine
+
+    @Volatile
+    var translation: TranslationEngine = NoTranslationEngine
 }
+
+/** The device's language code ("en", "sk"). */
+expect fun deviceLanguage(): String
 
 /** "60 MB", "190 MB". */
 fun formatSize(bytes: Long): String = when {

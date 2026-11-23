@@ -26,6 +26,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources/google"
@@ -99,9 +100,10 @@ type Core struct {
 
 	emit atomic.Pointer[func([]byte)]
 
-	device deviceTracker
-	calls  callTracker
-	sched  scheduler
+	device    deviceTracker
+	keepalive keepaliveState
+	calls     callTracker
+	sched     scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -119,6 +121,10 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+
+	// Blasts (blasts.go): the throttled sender of confirmed blasts.
+	blasts    *outbound.Runner
+	blastWake chan struct{}
 }
 
 // New opens the store and starts every configured network in the background.
@@ -142,7 +148,8 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1)}
+		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1),
+		blastWake: make(chan struct{}, 1)}
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -324,6 +331,9 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
+	c.blasts = outbound.NewRunner(c.Store, (*blastSender)(c))
+	c.peopleWG.Add(1)
+	go c.blastLoop()
 	c.publishNextTimer()
 	go c.startScheduled()
 }

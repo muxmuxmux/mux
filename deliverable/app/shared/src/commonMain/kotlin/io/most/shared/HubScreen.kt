@@ -86,6 +86,7 @@ fun HubScreen(
     onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
+    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
 ) {
@@ -141,6 +142,7 @@ fun HubScreen(
         }
     }
     val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
+    val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
 
     // Search and filters stay hidden until the user pulls the list down or taps search (views.md).
     var searchOpen by remember { mutableStateOf(false) }
@@ -205,6 +207,7 @@ fun HubScreen(
                     )
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
+                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
@@ -239,7 +242,7 @@ fun HubScreen(
                         modifier = Modifier.clickable { filter = HubFilter() }.padding(4.dp))
                 }
             }
-            (error ?: threadActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads
             val pullable = Modifier.fillMaxSize().nestedScroll(pullToSearch)
             when {
@@ -282,7 +285,10 @@ fun HubScreen(
                                 },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
-                                menuExtras = { dismiss -> threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss) },
+                                menuExtras = { dismiss ->
+                                    threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
+                                    chatActions.RowItems(thread, dismiss)
+                                },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
                             HorizontalDivider(thickness = 0.5.dp)
@@ -293,6 +299,7 @@ fun HubScreen(
         }
     }
     threadActions.Dialogs()
+    chatActions.Dialogs()
     if (railOpen) {
         ChannelRail(
             channels = railChannels(accounts),

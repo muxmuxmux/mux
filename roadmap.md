@@ -24,6 +24,8 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Chat reminders ("Remind me") and snooze | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
+| **P1** | Message blasts, throttled, with review and confirm | feature |
+| **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
@@ -31,8 +33,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Signal, Discord, Slack | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
-| P2 | Message blasts, incognito mode, network-native send later | feature |
-| P2 | Message blasts, incognito mode, send later | feature |
+| P2 | Per-conversation Incognito overrides, network-native send later | feature |
 | P2 | On-device voice-note transcription and translation | feature |
 | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |

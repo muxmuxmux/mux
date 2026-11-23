@@ -38,6 +38,8 @@ own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
   conversations by `ts`. Each bubble carries its source badge and its sender's name.
+  Chat messages use the channel view's bubbles, sender names and long-press menu, as in the
+  [person view](#bubbles).
 - Its composer is the same Send button with a channel dropdown as the person view's (see
   [Reply channel](#reply-channel)). It lists the member conversations by network, and defaults to
   the one the user last sent in, otherwise the most recently active one.
@@ -92,9 +94,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts**, **Voice and translation** (see
-  [Voice notes and translation](#voice-notes-and-translation)), **Logs** and **Incognito**. The overflow button shows a small
-  dot while suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.
@@ -159,6 +161,10 @@ Long-pressing a hub row opens its menu:
   reminder** while one is set or has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
+- **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
+  to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
+  conversation, and asks for confirmation first (see
+  [chat-networks.md](chat-networks.md#chat-actions)). Rows of email threads have none of these.
 
 ### New conversation
 
@@ -309,6 +315,11 @@ the name or picture opens the [contact profile](#contact-profile).
 - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
   Tapping it opens that conversation's channel view.
 - Emails render as stripped bubbles that expand to the full HTML.
+- Chat messages use the channel view's bubbles and long-press menu (see
+  [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
+  badge before the time. Each message offers the actions of its own conversation's network. Reply
+  points the composer at that message's conversation; Edit puts the text into the composer. The
+  composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
 ### Network filter and search
 
@@ -469,6 +480,42 @@ user taps an action.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
   then deletes the message on the network.
 - **Copy** copies the message text.
+- **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
+- **Delete for me** asks for confirmation, then removes the message from this device only.
+- **Info** shows the message's sent time, its status, and the network and account it is on.
+
+### Attachments and emoji
+
+The composer has an attachment button and an emoji button, in the channel view and in the person
+view's reply composer.
+
+- The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
+  **Contact**, **Event** and **Sticker or GIF**. An entry appears only when the conversation's
+  network takes that kind (see [chat-networks.md](chat-networks.md#sending-media)).
+- A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
+  captions) and **Send**. Nothing is sent before Send.
+- **Location** offers **Current location** (asking for the location permission the first time) and
+  **Enter a point**, which takes coordinates or a pasted map link. Both show the point before Send.
+- **Contact** picks one phone contact and sends it as a contact card. **Event** picks an `.ics` file.
+- **Sticker or GIF** lists the stickers and GIFs the user has received, newest first; tapping one
+  asks to send it.
+- A microphone button sits next to the attachment button where the network takes voice notes.
+  Tapping it records a voice note (asking for the microphone permission the first time) in a
+  dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
+  network's maximum length.
+- The emoji button opens an emoji picker with categories; tapping an emoji inserts it into the
+  draft. The message menu's reaction row has a **+** that opens the same picker to react with any
+  emoji the network allows.
+- Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
+  video or a file opens it in the system's viewer. A received GIF shows its first frame until
+  tapped.
+
+### Chat menu
+
+A chat conversation's header "…" menu holds **Mute** or **Unmute**, **Mark unread** and **Delete
+chat…**, next to the thread actions. Each says when it stays on this device ("Mute (this device)").
+**Delete chat…** asks for confirmation: "Delete this chat on WhatsApp and on this device?", and in a
+group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 
