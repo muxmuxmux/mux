@@ -22,6 +22,9 @@ type relatesTo struct {
 	InReplyTo *struct {
 		EventID string `json:"event_id"`
 	} `json:"m.in_reply_to"`
+	// IsFallingBack marks a thread message's m.in_reply_to as the fallback to the thread's latest
+	// message rather than a real reply.
+	IsFallingBack bool `json:"is_falling_back"`
 }
 
 type msgContent struct {
@@ -96,6 +99,12 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		}
 		if c.RelatesTo != nil && c.RelatesTo.InReplyTo != nil {
 			m.ReplyTo = c.RelatesTo.InReplyTo.EventID
+		}
+		// A thread message without a real reply quotes the thread's first message, so a Slack
+		// thread reads in its channel's timeline (chat-networks.md "Slack").
+		if c.RelatesTo != nil && c.RelatesTo.RelType == "m.thread" && c.RelatesTo.EventID != "" &&
+			(c.RelatesTo.IsFallingBack || m.ReplyTo == "") {
+			m.ReplyTo = c.RelatesTo.EventID
 		}
 		return m, true
 	case "org.matrix.msc3381.poll.start", "m.poll.start":

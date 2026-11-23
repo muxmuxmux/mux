@@ -408,7 +408,7 @@ func (c *Core) syncAccounts(networkID string, br *bridgev2.Bridge) {
 func (c *Core) upsertLoginAccount(networkID string, loginID networkid.UserLoginID, remoteName string) {
 	acc := &store.Account{
 		ID: localmx.AccountID(networkID, loginID), Kind: "chat", Network: networkID,
-		BridgeID: networkID, LoginID: string(loginID), RemoteName: remoteName,
+		BridgeID: networkID, LoginID: string(loginID), RemoteName: accountName(networkID, remoteName),
 	}
 	if err := c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		c.log.Err(err).Msg("Failed to save account")
@@ -469,4 +469,14 @@ func (c *Core) Shutdown() {
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
+}
+
+// accountName is the name most shows for a login of the network, such as a Slack workspace's name
+// (login-and-health.md "Several accounts per network").
+func accountName(networkID, remoteName string) string {
+	n, err := networks.Get(networkID)
+	if err != nil {
+		return remoteName
+	}
+	return n.AccountNameOf(remoteName)
 }

@@ -47,7 +47,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 | WhatsApp | JID / LID | phone (E.164) when known |
 | Signal / Telegram | UUID / user id | phone if shared |
 | iMessage / SMS / RCS | handle | phone **or** email |
-| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |
+| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: none at the pinned connector, see [people.md](people.md)) |
 | Email | address | email |
 | Google Calendar attendee | email | email |
 | Zoom participant / host | email or Zoom user id | email |
