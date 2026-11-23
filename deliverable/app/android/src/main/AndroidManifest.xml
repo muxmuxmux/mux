@@ -105,5 +105,11 @@
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
             tools:node="remove" />
+        <!-- ONNX Runtime (OPUS-MT) starts an HTTP telemetry client at launch through this provider;
+             most never phones home (safety.md), so it is removed. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 </manifest>

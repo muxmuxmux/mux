@@ -37,3 +37,16 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # by the app (SpeechModels in app/shared):
 #   ggml-base-q5_1.bin   59707625 bytes   sha256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
 #   ggml-small-q5_1.bin  190085487 bytes  sha256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+# OPUS-MT translation models for Mongolian (apps.md "OPUS-MT"), downloaded on the user's tap and
+# checked by the app (OpusModels in app/shared). Apache-2.0, ONNX int8 exports by Xenova:
+#   huggingface.co/Xenova/opus-mt-mul-en @ 72a05e47cee89c718a9db4dc70d02fef3bc39de8  (Mongolian → English)
+#     onnx/encoder_model_quantized.onnx  52475294  5ce609a524375dbdd9c66b62b82b41abc667799022667ce424f20c245bd56925
+#     onnx/decoder_model_quantized.onnx  59414338  8ac053f1ef3db2dd9013fe66bfc9e30c0a762457ec11610f1e6b0a5cab9ac8d7
+#     source.spm                           706917  c4a99ea3602b29fbf901ade8b93a45efa3d7c64eab8fc5fa812383efa327a87d
+#     vocab.json                          1552293  b1a8216e6f605e72eff0ebfbfc4956e3a906f965c18943843650595e7639bafb
+#   huggingface.co/Xenova/opus-mt-en-mul @ e57f9759f8e1e9ed97067bfc11e53e1eab63e57e  (English → Mongolian, >>mon<<)
+#     onnx/encoder_model_quantized.onnx  52443550  f10f49c2691043ba7cfd2a85d86f84dddda428d4209cf9b495f6e114b313737a
+#     onnx/decoder_model_quantized.onnx  59382346  12c04e64038937e2b51483e9b8cb378ee5be5bad0dbf206097ebe01e507ecc34
+#     source.spm                           790473  9129bf81ef9d5fcc1797ea3061e789dc5f9e5602786b0490238d207d4219e0f5
+#     vocab.json                          1548192  6ded021d39a6bd63339a045a0868f69d29aa8f3b6e53f43af2037246a5aeaca0
+# Runtimes (Maven): com.microsoft.onnxruntime:onnxruntime-android 1.32.0, com.google.mlkit:genai-prompt 1.0.0-beta4.

@@ -160,6 +160,79 @@ func TestLoginPasswordAndStepBack(t *testing.T) {
 	}
 }
 
+// fakeCookieLogin completes on its first cookie submit, which blocks until released.
+type fakeCookieLogin struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   int
+}
+
+func (f *fakeCookieLogin) Start(context.Context) (*bridgev2.LoginStep, error) {
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, StepID: "cookies",
+		CookiesParams: &bridgev2.LoginCookiesParams{URL: "https://example.com",
+			Fields: []bridgev2.LoginCookieField{{ID: "c", Required: true}}}}, nil
+}
+
+func (f *fakeCookieLogin) Cancel() {}
+
+func (f *fakeCookieLogin) SubmitCookies(ctx context.Context, _ map[string]string) (*bridgev2.LoginStep, error) {
+	f.calls++
+	if f.calls == 1 {
+		close(f.entered)
+		<-f.release
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // what a second run on the ended login would report
+	}
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeComplete, StepID: "done"}, nil
+}
+
+// TestCookieSubmitTwice is the cookie step's own submit racing a tap on Continue: both get the
+// success and the connector runs once (login-and-health.md).
+func TestCookieSubmitTwice(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"linkedin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	proc := &fakeCookieLogin{entered: make(chan struct{}), release: make(chan struct{})}
+	resp, err := core.startLoginSession("fake", proc, core.ctx, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := resp.LoginID
+	type result struct {
+		resp *LoginStepResponse
+		err  error
+	}
+	first, second := make(chan result, 1), make(chan result, 1)
+	go func() {
+		r, err := core.loginSubmit(id, "cookies", map[string]string{"c": "1"})
+		first <- result{r, err}
+	}()
+	<-proc.entered
+	go func() {
+		r, err := core.loginSubmit(id, "cookies", map[string]string{"c": "1"})
+		second <- result{r, err}
+	}()
+	time.Sleep(50 * time.Millisecond) // let the second submit wait on the session
+	close(proc.release)
+	for name, ch := range map[string]chan result{"first": first, "second": second} {
+		r := <-ch
+		if r.err != nil || r.resp == nil || !r.resp.Done {
+			t.Errorf("%s submit: %+v, %v", name, r.resp, r.err)
+		}
+	}
+	if proc.calls != 1 {
+		t.Errorf("the connector ran %d times", proc.calls)
+	}
+	if _, err := core.loginSubmit(id, "cookies", map[string]string{"c": "1"}); !errors.Is(err, errLoginGone) {
+		t.Errorf("a submit after the login ended: %v", err)
+	}
+}
+
 // sync1 returns f wrapped to run at most once.
 func sync1(f func()) func() {
 	done := false

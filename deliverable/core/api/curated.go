@@ -333,6 +333,8 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			c.fireDueReminders()
 			c.runScheduled("alarm")
 			c.runKeepaliveIfDue("alarm")
+			c.runDirectory("alarm")
+			c.fireProfileSummaries()
 		}
 		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
@@ -363,7 +365,9 @@ func (c *Core) nextTimerDue() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue()} {
+	// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications");
+	// directory steps at their scheduled times (directory.md "Scheduler").
+	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge(), c.nextDirectoryDue()} {
 		if s > 0 && (next == 0 || s < next) {
 			next = s
 		}
@@ -402,6 +406,8 @@ func (c *Core) reminderLoop() {
 			c.fireDueReminders()
 			c.runScheduled("timer")
 			c.runKeepaliveIfDue("timer")
+			c.runDirectory("timer")
+			c.fireProfileSummaries()
 		}
 	}
 }

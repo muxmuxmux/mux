@@ -1,6 +1,9 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,14 +43,27 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** Accounts with their health badges (login-and-health.md), and the networks to add one on. */
+/**
+ * The Accounts page, grouped by network (login-and-health.md "Accounts page"): each network with
+ * accounts is a card listing them with their health, then "Add account"; networks without one are
+ * listed compactly under "Add a network". Sign-in methods open in a sheet, recommended one first.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) -> Unit, onTelegramSetup: () -> Unit, onLogs: () -> Unit = {}, onDoctor: () -> Unit = {}) {
+fun AccountsScreen(
+    api: Api,
+    onBack: () -> Unit,
+    onLogin: (String, LoginFlow) -> Unit,
+    onTelegramSetup: () -> Unit,
+    onLogs: () -> Unit = {},
+    onDoctor: () -> Unit = {},
+    onAccount: (String) -> Unit = {},
+    onNetworkSettings: (String) -> Unit = {},
+) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
-    val addAnother = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    var adding by remember { mutableStateOf<NetworkInfo?>(null) }
 
     LaunchedEffect(api) {
         suspend fun load() {
@@ -59,8 +75,12 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
         }
         load()
         api.client.events.collect { evt ->
-            if (evt.type() in setOf("account.changed", "network.changed", "core.ready")) load()
+            if (evt.type() in setOf("account.changed", "account.removed", "network.changed", "core.ready")) load()
         }
+    }
+
+    fun add(net: NetworkInfo) {
+        if (net.needsConfig == "telegram_api_keys") onTelegramSetup() else adding = net
     }
 
     Scaffold(topBar = {
@@ -69,71 +89,76 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
             BackgroundHealthCard(onOpenDoctor = onDoctor)
-            PhoneContactsCard()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (accounts.isEmpty()) {
-                Text("No accounts yet.", modifier = Modifier.padding(vertical = 8.dp))
-            }
-            for (acc in accounts) {
-                AccountRow(acc)
-                Spacer(Modifier.height(8.dp))
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("Add an account", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Each login is a new linked device of your account. Add Meta accounts (WhatsApp, Messenger) one at a time, days apart.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(8.dp))
-            if (nets.isEmpty()) Text("Starting networks…")
+            if (nets.isEmpty()) Text("Starting networks…", modifier = Modifier.padding(vertical = 8.dp))
+            val known = nets.map { it.id }.toSet()
             for (net in nets) {
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.size(10.dp).clip(CircleShape).background(networkColor(net.id)))
-                            Spacer(Modifier.width(8.dp))
-                            Text(net.displayName, fontWeight = FontWeight.SemiBold)
-                        }
-                        when {
-                            net.needsConfig == "telegram_api_keys" -> {
-                                Text("Telegram needs your own app keys from my.telegram.org.", style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(onClick = onTelegramSetup) { Text("Set up Telegram") }
-                            }
-                            net.startError.isNotBlank() -> Text("Failed to start: ${net.startError}", color = MaterialTheme.colorScheme.error)
-                            !net.running -> Text("Starting…", style = MaterialTheme.typography.bodySmall)
-                            // Telegram's bot-token and manual-session flows are not personal-account logins.
-                            else -> {
-                                // A network that already has an account offers "Add another account"
-                                // (login-and-health.md "Several accounts per network").
-                                val existing = accounts.count { it.network == net.id }
-                                val open = existing == 0 || addAnother[net.id] == true
-                                if (existing > 0) {
-                                    TextButton(onClick = { addAnother[net.id] = !open }) {
-                                        Text(if (open) "Hide" else "Add another account")
-                                    }
-                                    if (open) Text(
-                                        "Use this for a different ${net.displayName} account. Logging in the same account again " +
-                                            "replaces this device's link to it." +
-                                            if (net.id == "whatsapp" || net.id == "messenger") " Add Meta accounts one at a time, days apart." else "",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                                if (open) for (flow in net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }) {
-                                    if (net.id == "gmessages" && flow == net.flows.first()) {
-                                        Text(
-                                            "Pairing Google Messages may end another active web session (for example Beeper's). " +
-                                                "Only pair after you decided where Google Messages should run.",
-                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                    OutlinedButton(onClick = { onLogin(net.id, flow) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                                        Text(flow.name)
-                                    }
-                                    if (flow.description.isNotBlank()) Text(flow.description, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
+                val mine = accounts.filter { it.network == net.id }
+                if (mine.isEmpty()) continue
+                NetworkCard(net, mine, onAccount = onAccount, onSettings = { onNetworkSettings(net.id) }, onAdd = { add(net) })
+            }
+            // Accounts of sources that are not networks one signs in to, such as phone contacts.
+            val others = accounts.filter { it.network !in known }
+            for ((network, list) in others.groupBy { it.network }) {
+                NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
+                    onAccount = onAccount, onSettings = null, onAdd = null)
+            }
+            PhoneContactsCard(showWhenOn = false)
+            // Each chat account's directory and the live-search switch (views.md "Contact settings");
+            // the per-account mode is in the account's settings.
+            ContactDirectoriesCard(api)
+            val unused = nets.filter { n -> accounts.none { it.network == n.id } }
+            if (unused.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("Add a network", style = MaterialTheme.typography.titleMedium)
+                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column {
+                        for (net in unused) AddNetworkRow(net, onClick = { add(net) })
                     }
+                }
+            }
+        }
+    }
+    adding?.let { net ->
+        SignInSheet(net, hasAccount = accounts.any { it.network == net.id }, onDismiss = { adding = null }, onPick = { flow ->
+            adding = null
+            onLogin(net.id, flow)
+        })
+    }
+}
+
+/** One network with its accounts and an "Add account" row. */
+@Composable
+private fun NetworkCard(
+    net: NetworkInfo,
+    accounts: List<Account>,
+    onAccount: (String) -> Unit,
+    onSettings: (() -> Unit)?,
+    onAdd: (() -> Unit)?,
+) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().then(if (onSettings != null) Modifier.clickable(onClick = onSettings) else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NetworkIcon(net.id, 20)
+                Spacer(Modifier.width(10.dp))
+                Text(net.displayName.ifBlank { networkLabel(net.id) }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (onSettings != null) Text("Settings", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            if (net.startError.isNotBlank()) {
+                Text("Failed to start: ${net.startError}", color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+            for (acc in accounts) AccountRow(acc, onClick = { onAccount(acc.id) })
+            if (onAdd != null) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyphs.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Add account", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -141,27 +166,102 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
 }
 
 @Composable
-private fun AccountRow(acc: Account) {
+private fun AddNetworkRow(net: NetworkInfo, onClick: () -> Unit) {
+    val status = when {
+        net.needsConfig == "telegram_api_keys" -> "Needs your app keys first"
+        net.startError.isNotBlank() -> "Failed to start"
+        !net.running -> "Starting…"
+        else -> ""
+    }
+    Row(Modifier.fillMaxWidth().clickable(enabled = net.running || net.needsConfig.isNotBlank(), onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(net.id, 18)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(net.displayName.ifBlank { networkLabel(net.id) })
+            if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Glyphs.Add, contentDescription = "Add", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** The name an account goes by: the user's label, else the network's account name. */
+fun accountDisplayName(acc: Account): String =
+    acc.prefs.label.ifBlank { acc.remoteName.ifBlank { acc.id.substringAfter(':') } }
+
+@Composable
+private fun AccountRow(acc: Account, onClick: () -> Unit) {
     val health = healthOf(acc.state)
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                val (title, subtitle) = accountTitle(acc)
-                Text(title, fontWeight = FontWeight.SemiBold)
-                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-                val since = if (acc.updatedTs > 0) " since " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
-                // An address book shows when it last synced and how much (contacts.md), not "Connected since".
-                val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
-                Text(if (synced) acc.stateMessage + " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else health.label + since,
-                    style = MaterialTheme.typography.bodySmall, color = health.color)
-                if (health.level == HealthLevel.Bad) {
-                    val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    if (health.relogin) Text("Log in again below to reconnect it.", style = MaterialTheme.typography.bodySmall)
-                } else if (acc.stateMessage.isNotBlank() && health.level == HealthLevel.Busy) {
-                    Text(acc.stateMessage, style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(accountDisplayName(acc), fontWeight = FontWeight.Medium)
+            if (acc.network == "gmessages" && acc.prefs.label.isBlank() && acc.remoteName.isNotBlank()) {
+                Text("SMS/RCS, paired via ${acc.remoteName}", style = MaterialTheme.typography.bodySmall)
+            }
+            val since = if (acc.updatedTs > 0) " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
+            // An address book shows when it last synced and how much (contacts.md), not "Connected since".
+            val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
+            Text(if (synced) acc.stateMessage + since else health.label + since,
+                style = MaterialTheme.typography.bodySmall, color = health.color)
+            if (health.level == HealthLevel.Bad) {
+                val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (health.relogin) Text("Open it and choose Log in again.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (acc.prefs.muted) Text("Notifications muted", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * A network's sign-in methods (login-and-health.md "Sign-in methods"): the recommended one first,
+ * marked, with its reason, and the network's warnings.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, onPick: (LoginFlow) -> Unit) {
+    // Telegram's bot-token and manual-session flows are not personal-account logins.
+    val flows = net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }
+        .sortedByDescending { it.recommended }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NetworkIcon(net.id, 20)
+                Spacer(Modifier.width(10.dp))
+                Text("Add ${net.displayName} account", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (hasAccount) Text(
+                "Use this for a different ${net.displayName} account. Logging in the same account again replaces this " +
+                    "device's link to it and keeps its chats.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (net.id == "whatsapp" || net.id == "messenger") Text(
+                "Each login is a new linked session. Add Meta accounts one at a time, days apart.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (net.id == "gmessages") Text(
+                "Pairing Google Messages may end another active web session (for example Beeper's). " +
+                    "Only pair after you decided where Google Messages should run.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
+            if (!net.running) Text("${net.displayName} is still starting.", style = MaterialTheme.typography.bodySmall)
+            for (flow in flows) {
+                Card(Modifier.fillMaxWidth().padding(top = 8.dp).clickable(enabled = net.running) { onPick(flow) }) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(flow.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            if (flow.recommended) Text("Recommended", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (flow.recommended && flow.reason.isNotBlank()) Text(flow.reason, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                        if (flow.description.isNotBlank()) Text(flow.description, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

@@ -39,7 +39,7 @@ import kotlinx.serialization.json.put
  * notifications"). The profile decides the group key, the channel and a header badge. Until then
  * every notification has the default profile, which keeps today's single group and channels.
  */
-data class NotificationProfile(val id: String = "", val label: String = "") {
+data class NotificationProfile(val id: String = "", val label: String = "", val color: String = "") {
     fun groupKey(base: String) = if (id.isEmpty()) base else "$base.$id"
     fun channelId(base: String) = if (id.isEmpty()) base else "${base}__$id"
     fun channelName(base: String) = if (label.isEmpty()) base else "$label: $base"
@@ -65,6 +65,11 @@ object Notifications {
     private const val CHANNEL_GROUP = "messages"
     const val EXTRA_CONVERSATION = "io.most.app.CONVERSATION"
     const val EXTRA_TITLE = "io.most.app.TITLE"
+    const val EXTRA_PROFILE = "io.most.app.PROFILE"
+    /** A unique ID per notification tap, so a restored activity does not route it twice. */
+    const val EXTRA_TAP = "io.most.app.TAP"
+    /** The tap ID of launcher shortcuts, which route every time. */
+    const val TAP_SHORTCUT = "shortcut"
     const val KEY_REPLY = "reply"
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
@@ -102,13 +107,64 @@ object Notifications {
     }
 
     /** One channel per source; sources beyond the chat networks (email) get theirs when first seen. */
-    /** The profile a conversation's notifications belong to; the default until Profiles exist. */
-    private fun profileFor(@Suppress("UNUSED_PARAMETER") conv: Conversation): NotificationProfile = NotificationProfile.Default
+    /**
+     * The profile a conversation's notifications belong to: the one whose level won for its latest
+     * message (chat-networks.md "Profiles and notifications"), or the default for Global.
+     */
+    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) {
+        owners[conv.id] ?: owners.values.firstOrNull { it.id.isEmpty() }
+    } ?: NotificationProfile.Default
+
+    private val owners = HashMap<Long, NotificationProfile>()
+
+    private fun ownerOf(evt: JsonObject): NotificationProfile {
+        fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
+        val id = str("profile_id")
+        // Global (no id) keeps the per-source channels and stack; it lends only its name and colour.
+        return NotificationProfile(id, str("profile_name"), str("profile_color"))
+    }
+
+    /**
+     * A custom profile's one channel, "<Profile> messages", in a channel group of its own, so Android's
+     * settings can silence or re-sound the whole profile (apps.md "Android notifications").
+     */
+    private fun ensureProfileChannel(nm: NotificationManager, profile: NotificationProfile): String {
+        val group = "profile_" + profile.id
+        val id = "messages__" + profile.id
+        // Re-creating a group or channel with the same ID only renames it, so a renamed profile follows.
+        nm.createNotificationChannelGroup(NotificationChannelGroup(group, profile.label))
+        if (nm.getNotificationChannel(id)?.name?.toString() != "${profile.label} messages") {
+            nm.createNotificationChannel(NotificationChannel(id, "${profile.label} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                this.group = group
+            })
+        }
+        return id
+    }
+
+    /** Profiles changed: a deleted profile's channel group goes (apps.md "Android notifications"). */
+    fun onProfilesChanged(context: Context) {
+        val list = runCatching {
+            MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<io.most.shared.ProfileList>(),
+                AndroidCore.callBlocking("profiles.list", JsonObject(emptyMap())))
+        }.getOrNull() ?: return
+        val ids = list.profiles.map { it.id }.toSet()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        for (g in nm.notificationChannelGroups) {
+            if (g.id.startsWith("profile_") && g.id.removePrefix("profile_") !in ids) nm.deleteNotificationChannelGroup(g.id)
+        }
+        // A renamed profile renames its group and channel.
+        for (p in list.profiles) {
+            if (!p.builtin && nm.getNotificationChannelGroup("profile_" + p.id) != null) {
+                ensureProfileChannel(nm, NotificationProfile(p.id, p.name, p.color))
+            }
+        }
+    }
 
     private fun ensureChannel(nm: NotificationManager, network: String, profile: NotificationProfile): String {
-        val id = profile.channelId("messages_" + network.ifBlank { "other" })
+        if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
+        val id = "messages_" + network.ifBlank { "other" }
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -137,12 +193,13 @@ object Notifications {
         return all.firstOrNull { it.id == conv.accountId }
     }
 
-    private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+    private fun accountName(acc: Account) = io.most.shared.accountDisplayName(acc)
 
     private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account, profile: NotificationProfile): String {
-        val id = profile.channelId("messages_" + acc.id)
+        if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
+        val id = "messages_" + acc.id
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} · ${accountName(acc)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -153,7 +210,11 @@ object Notifications {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun onItemAdded(context: Context, evt: JsonObject) {
-        if (evt["notify"] != JsonPrimitive(true)) return
+        // Profiles decide the delivery (chat-networks.md "Profiles and notifications"): a held message
+        // is not posted but kept, so the next notification of the chat shows it too.
+        val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
+        val held = delivery == "held"
+        if (evt["notify"] != JsonPrimitive(true) && !held) return
         val item = decode<Item>(evt["item"]) ?: return
         val conv = decode<Conversation>(evt["conversation"]) ?: return
         if (item.fromMe) return
@@ -163,13 +224,95 @@ object Notifications {
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
         // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
         val picture = NotificationMedia.pictureFor(context, item)
+        val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture)
         synchronized(this) {
+            if (held) {
+                val lines = heldLines.getOrPut(conv.id) { ArrayDeque() }
+                lines.addLast(line)
+                while (lines.size > MAX_LINES) lines.removeFirst()
+                return
+            }
             val lines = history.getOrPut(conv.id) { ArrayDeque() }
-            lines.addLast(Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture))
+            heldLines.remove(conv.id)?.let { lines.addAll(it) }
+            lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
+            val owner = ownerOf(evt)
+            owners[conv.id] = owner
+            // A renamed Global renames every Global notification, so they stay in one stack.
+            if (owner.id.isEmpty()) owners.replaceAll { _, o -> if (o.id.isEmpty()) owner else o }
         }
-        post(context, conv.id, alert = true)
+        post(context, conv.id, alert = true, silent = delivery == "silent")
+    }
+
+    /** Messages held for a profile's summary, per conversation, until the chat next notifies or is read. */
+    private val heldLines = HashMap<Long, ArrayDeque<Line>>()
+
+    /**
+     * A profile's or quiet hours' summary (apps.md "Android notifications"): one notification in the
+     * profile's stack with a line per chat. Tapping it opens the hub with the profile active.
+     */
+    fun onProfileSummary(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        val owner = ownerOf(evt)
+        val total = (evt["total"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return
+        val chats = (evt["conversations"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        if (total <= 0 || chats.isEmpty()) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val channel = if (owner.id.isNotEmpty()) ensureProfileChannel(nm, owner) else ensureSummaryChannel(nm)
+        val inbox = NotificationCompat.InboxStyle()
+        for (c in chats.take(7)) {
+            val title = (c["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Chat" }
+            inbox.addLine("$title: ${(c["count"] as? JsonPrimitive)?.content ?: "1"}")
+        }
+        val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
+        val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
+        val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
+        val open = hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(if (quiet) "While quiet hours were on" else "While you were away")
+            .setStyle(inbox.setSummaryText(if (quiet) "Quiet hours" else owner.label.ifBlank { null }))
+            .setSubText(owner.headerBadge.ifBlank { null })
+            .setGroup(owner.groupKey(GROUP_KEY) + ".summary")
+            .apply { profileColor(owner)?.let { setColor(it) } }
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(PendingIntent.getActivity(context, summaryId(owner) + 7, open,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(summaryId(owner) + 50_000, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    /** Global's and quiet hours' summaries post here. */
+    private fun ensureSummaryChannel(nm: NotificationManager): String {
+        val id = "summaries"
+        if (nm.getNotificationChannel(id) == null) {
+            nm.createNotificationChannel(NotificationChannel(id, "Summaries", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                group = CHANNEL_GROUP
+                description = "What arrived while a profile was outside its schedule or quiet hours were on"
+            })
+        }
+        return id
+    }
+
+    /** The profile's colour as an ARGB int, for the notification's accent; null for Global. */
+    private fun profileColor(p: NotificationProfile): Int? = when (p.color) {
+        "red" -> 0xFFE5484D.toInt()
+        "orange" -> 0xFFF76B15.toInt()
+        "yellow" -> 0xFFE2B714.toInt()
+        "green" -> 0xFF30A46C.toInt()
+        "teal" -> 0xFF12A594.toInt()
+        "blue" -> 0xFF3E63DD.toInt()
+        "purple" -> 0xFF8E4EC6.toInt()
+        "gray" -> 0xFF8B8D98.toInt()
+        else -> null
     }
 
     fun onConversationChanged(context: Context, evt: JsonObject) {
@@ -181,7 +324,7 @@ object Notifications {
 
     /** Read here or on another device: the notification goes away. */
     fun dismiss(context: Context, conversationId: Long) {
-        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); history.remove(conversationId) != null }
+        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); history.remove(conversationId) != null }
         NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
         if (removed) postSummary(context)
     }
@@ -210,11 +353,7 @@ object Notifications {
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
         val conversationId = (evt["conversation_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
         val threadId = (evt["thread_id"] as? JsonPrimitive)?.content.orEmpty()
-        val open = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conversationId)
-            .putExtra(EXTRA_TITLE, title)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = conversationIntent(context, conversationId, title)
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -235,14 +374,40 @@ object Notifications {
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"
 
-    private fun openIntent(context: Context, conv: Conversation) =
+    private fun openIntent(context: Context, conv: Conversation) = conversationIntent(context, conv.id, conv.title)
+
+    /**
+     * Opens a conversation in MainActivity, from a notification, a shortcut or the call screen. Its
+     * data URI makes it a distinct PendingIntent per conversation whatever the request code (Android
+     * matches PendingIntents by action, data and component, not extras), so two notifications never
+     * overwrite each other's target.
+     */
+    fun conversationIntent(context: Context, conversationId: Long, title: String, tap: String = newTap()): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conv.id)
-            .putExtra(EXTRA_TITLE, conv.title)
+            .setData(android.net.Uri.parse("most://conversation/$conversationId"))
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_TAP, tap)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    private fun post(context: Context, conversationId: Long, alert: Boolean) {
+    /** Opens the hub in a profile (a summary's tap). */
+    fun hubIntent(context: Context, profileId: String): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://hub/" + android.net.Uri.encode(profileId)))
+            .putExtra(EXTRA_PROFILE, profileId)
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    private fun newTap() = java.util.UUID.randomUUID().toString()
+
+    /** Where a tapped intent goes, or null when it is not a notification's. */
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = io.most.shared.notificationRequest(
+        intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
+    )
+
+    private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
         if (conv == null || lines.isNullOrEmpty()) return
@@ -274,7 +439,7 @@ object Notifications {
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
             .setShortLabel(conv.title.ifBlank { networkLabel(conv.network) })
             .setLongLived(true)
-            .setIntent(openIntent(context, conv))
+            .setIntent(conversationIntent(context, conv.id, conv.title, tap = TAP_SHORTCUT))
             .setIcon(convIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
             .apply { if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) } }
             .build()
@@ -326,6 +491,9 @@ object Notifications {
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
+            // Delivered silently: listed, but no sound, vibration or heads-up (apps.md).
+            .setSilent(silent)
+            .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setSubText(header)
             .setShortcutId(shortcut.id)
@@ -370,7 +538,9 @@ object Notifications {
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+                // The group summary opens the hub in the group's profile.
+                .setContentIntent(PendingIntent.getActivity(context, summaryId(profile) + 3,
+                    hubIntent(context, profile.id.ifEmpty { io.most.shared.GlobalProfileId }),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .build()
             try {

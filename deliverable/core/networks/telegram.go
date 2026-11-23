@@ -15,7 +15,8 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram})
+	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram,
+		Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
 }
 
 // Telegram keepalive (chat-networks.md, "Telegram keepalive"). gotd's own ping loop sends

@@ -51,6 +51,8 @@ class MostService : Service() {
                         "account.changed" -> Notifications.onAccountsChanged()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
+                        "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
+                        "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                     }
                 }
             }

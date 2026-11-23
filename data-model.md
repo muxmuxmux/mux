@@ -65,6 +65,22 @@ A contact card is an identity on a contacts network: `gcontacts` (P1), `androidc
 - Its display name and avatar are the card's name and photo.
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
+- File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
+  `linkedinexport` and `fbexport`.
+
+### Identity sources
+
+`identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`
+records how each account knows an identity (see [directory.md](directory.md#provenance)):
+
+- `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
+  account and origin.
+- `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
+  `member`, `correspondent`), empty for other origins.
+- `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
+  messages that kept a `search` row alive.
+- An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
+  display and search.
 
 ## Person
 
@@ -77,6 +93,8 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+- Each person stores its `tier` (`engaged`, `card` or `directory`, see
+  [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
 ## Conversation
 
@@ -225,11 +243,44 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
   `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
   channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
-  `acct:<account id>` or `label:<label id>`; absent for Inbox).
+  `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
+  profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
+  [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
   `translate.send` (the target language while Always for this conversation is on) and
-  `translate.send_last` (the last language translate-and-send used there).
+  `translate.send_last` and `translate.send_from` (the target and source language last picked
+  for translate-and-send there).
 - Removing a setting deletes its row.
+
+## Profiles
+
+Profiles (see [views.md](views.md#profiles)) are user-curated state keyed by stable IDs and keys, so
+they can later sync between devices (see [sync.md](sync.md)).
+
+- `profile(id, name, icon, color, position, notify, muted_until, schedule, outside, summary_ts,
+  created_ts, updated_ts)`: one row per profile.
+  - `id` is `global` for Global, which always exists, or a random 16-hex-digit ID.
+  - `notify` is `on`, `silent` or `off`. `muted_until` is a time in ms, `-1` for "until turned back
+    on", or 0.
+  - `schedule` is JSON, a list of weekly windows: `[{"days":[1,2,3,4,5],"start":"09:00",
+    "end":"17:00"}]`, days 1 (Monday) to 7, an `end` at or before `start` crossing midnight. Empty
+    means no schedule. `outside` is `mute`, `silent` or `summary`.
+  - `summary_ts` is the end of the last held period a summary was announced for.
+- `profile_member(profile_id, member_key, mode, added_ts)`, one row per profile, key and mode:
+  - `acct:<account id>` with mode `include`: an account member;
+  - `person:<network>/<native_id>` with mode `include`: a person member, anchored at one of the
+    person's identities like a pin;
+  - a thread key (see [Pins](#pins)) with mode `assign`: the thread is assigned to this profile. A
+    thread key is assigned to at most one profile; Global's assignments use `profile_id = global`;
+  - a thread key with mode `exclude`: the thread is excluded from this profile. Assigning a thread
+    removes its exclusions, and excluding it from its assigned profile removes the assignment.
+- Several keys can name one thread after persons merge; the earliest assignment row wins.
+- When a split moves a person member's or a thread key's anchor identity off the person, the row is
+  re-anchored to an identity that stayed, as pins are.
+- Deleting a profile deletes its member rows. Removing an account keeps its `acct:` rows.
+- Quiet hours are the global preference `notify.quiet`, JSON: `{"windows":[{"days":[1,…,7],
+  "start":"22:00","end":"07:00"}],"mode":"silent","summary_ts":0}` with `mode` `silent`, `summary`
+  or `mute`.
 
 ## Outbound tables (P2)
 
@@ -256,9 +307,12 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
   - the `most_*` tables for the model above
-  - an FTS5 index over item summaries, stripped bodies and person names
+  - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
+    handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
-    account's UIDVALIDITY and last seen UID
+    account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
+    too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
+    backoff, the day's budget use, the last full pass, the count and the last error
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 

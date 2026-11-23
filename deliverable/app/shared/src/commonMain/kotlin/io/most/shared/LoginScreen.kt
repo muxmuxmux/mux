@@ -106,6 +106,25 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         }
     }
 
+    // One submit at a time (login-and-health.md): a tap on Continue while the cookie step submits
+    // itself is ignored, and an attempt that failed after the login moved on or succeeded shows no
+    // error.
+    fun submit(loginId: String, stepId: String, values: Map<String, String>) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val next = api.loginSubmit(loginId, stepId, values)
+                if (current?.done != true) current = next
+                error = null
+            } catch (e: Exception) {
+                val c = current
+                if (c != null && !c.done && c.loginId == loginId && c.step?.stepId == stepId) error = e.message
+            }
+            busy = false
+        }
+    }
+
     fun cancelAndLeave() {
         val id = current?.loginId
         scope.launch {
@@ -146,17 +165,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                         Spacer(Modifier.height(12.dp))
                     }
                     when (step.type) {
-                        "user_input" -> UserInputStep(step, busy) { values ->
-                            busy = true
-                            scope.launch {
-                                try {
-                                    current = api.loginSubmit(resp.loginId, step.stepId, values); error = null
-                                } catch (e: Exception) {
-                                    error = e.message
-                                }
-                                busy = false
-                            }
-                        }
+                        "user_input" -> UserInputStep(step, busy) { values -> submit(resp.loginId, step.stepId, values) }
                         "display_and_wait" -> {
                             val d = step.displayAndWait ?: DisplayAndWait()
                             DisplayStep(d, resp.qrPng)
@@ -164,17 +173,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
                             }
                         }
-                        "cookies" -> CookieLoginView(step.cookies ?: CookiesParams(), onCookies = { cookies ->
-                            busy = true
-                            scope.launch {
-                                try {
-                                    current = api.loginSubmit(resp.loginId, step.stepId, cookies); error = null
-                                } catch (e: Exception) {
-                                    error = e.message
-                                }
-                                busy = false
-                            }
-                        }, onCancel = { cancelAndLeave() })
+                        "cookies" -> CookieLoginView(step.cookies ?: CookiesParams(), submitting = busy,
+                            onCookies = { cookies -> submit(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() })
                         else -> Text("This login step (${step.type}) is not supported in this app yet.")
                     }
                 }
