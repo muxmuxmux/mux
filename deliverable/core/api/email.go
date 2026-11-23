@@ -272,6 +272,44 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		return map[string]any{"rendered": r, "remote_allowed": allow, "always_remote": always != ""}, true, nil
 
+	case "email.view_height":
+		// The app reports a rendered email's settled height (email.md, Rendering).
+		p, err := parse[struct {
+			ItemID int64  `json:"item_id"`
+			Key    string `json:"key"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.Key == "" || len(p.Key) > 32 || p.Height <= 0 || p.Width <= 0 {
+			return nil, true, errors.New("invalid height")
+		}
+		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		if err != nil {
+			return nil, true, err
+		} else if it == nil || it.Kind != "email" {
+			return nil, true, errors.New("no such email")
+		}
+		payload, err := gmail.DecodePayload(it.Payload)
+		if err != nil {
+			return nil, true, err
+		}
+		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height {
+			return nil, true, nil
+		}
+		if payload.ViewHeights == nil {
+			payload.ViewHeights = map[string]gmail.ViewHeight{}
+		}
+		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, true, err
+		}
+		// No change event: the height only matters the next time the thread opens.
+		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
+
 	case "email.remote_images":
 		// "Always for this sender" (email.md, Rendering); sent only on the user's tap.
 		p, err := parse[struct {

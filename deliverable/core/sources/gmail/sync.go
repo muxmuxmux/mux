@@ -46,6 +46,15 @@ type Payload struct {
 	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
+	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
+	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
+}
+
+// ViewHeight is one measured rendering, in dp at a given width.
+type ViewHeight struct {
+	Width  int `json:"w"`
+	Height int `json:"h"`
 }
 
 // DecodePayload reads an email item's payload.

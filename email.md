@@ -117,8 +117,15 @@ with one of two methods. Either way the credential goes to the secret store (see
 - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
   web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
   content, never scrolls inside, and is created only when the bubble comes on screen. Views are
-  reused as the list scrolls and their measured heights are remembered, so a long thread scrolls
-  smoothly.
+  reused as the list scrolls, so a long thread scrolls smoothly.
+- **Stable heights:** a bubble takes its final height before its web view has measured, so the
+  thread does not jump while emails load:
+  - its height is the one measured the last time it was shown at about the same width, which the
+    app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
+  - the page's measurements are coalesced: the bubble changes size once, animated, after the page
+    and its images have settled (about a second), and afterwards it only grows;
+  - an email whose remembered height still fits does not change size at all, so a reopened thread
+    lays out exactly, including where it opens at "New messages".
 - **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
   quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
   Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
