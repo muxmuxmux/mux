@@ -186,7 +186,7 @@ object Notifications {
         return all.firstOrNull { it.id == conv.accountId }
     }
 
-    private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+    private fun accountName(acc: Account) = io.most.shared.accountDisplayName(acc)
 
     private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account, profile: NotificationProfile): String {
         if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)

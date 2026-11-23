@@ -12,7 +12,8 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp})
+	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp,
+		Recommended: "qr", RecommendReason: "Most reliable"})
 }
 
 func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {

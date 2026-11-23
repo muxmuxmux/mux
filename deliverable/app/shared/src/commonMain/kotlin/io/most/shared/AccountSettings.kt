@@ -1,0 +1,347 @@
+package io.most.shared
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+// Account and network settings (login-and-health.md "Account settings", "Network settings").
+
+suspend fun Api.setAccountLabel(accountId: String, label: String) {
+    client.call("account.set_prefs", buildJsonObject { put("account_id", accountId); put("label", label) })
+}
+
+suspend fun Api.setAccountMuted(accountId: String, muted: Boolean) {
+    client.call("account.set_prefs", buildJsonObject { put("account_id", accountId); put("muted", muted) })
+}
+
+suspend fun Api.setContactsSync(accountId: String, mode: String) {
+    client.call("account.set_prefs", buildJsonObject { put("account_id", accountId); put("contacts_sync", mode) })
+}
+
+suspend fun Api.reconnectAccount(accountId: String) {
+    client.call("account.reconnect", buildJsonObject { put("account_id", accountId) })
+}
+
+suspend fun Api.removeAccount(accountId: String) {
+    client.call("account.remove", buildJsonObject { put("account_id", accountId) })
+}
+
+@Serializable
+data class NetworkSettings(val slackUnmuteChannels: Boolean = false, val linkedinSyncConversations: Int = 0)
+
+suspend fun Api.networkSettings(): NetworkSettings = client.request("network.settings")
+
+suspend fun Api.setNetworkSettings(values: JsonObject): NetworkSettings = client.request("network.set_settings", values)
+
+/**
+ * Returns a function that opens Android's settings for a notification channel, or the app's
+ * notification settings when the channel does not exist yet. It does nothing where there are none.
+ */
+@Composable
+expect fun rememberOpenNotificationChannel(): (String) -> Unit
+
+/** The notification channel the app uses for an account (one per account when a network has several). */
+fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
+    if (accountsOnNetwork > 1) "messages_" + acc.id else "messages_" + acc.network
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountSettingsScreen(
+    api: Api,
+    accountId: String,
+    onBack: () -> Unit,
+    onLogin: (String, LoginFlow) -> Unit,
+    onLogs: (String) -> Unit,
+) {
+    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var net by remember { mutableStateOf<NetworkInfo?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var relogin by remember { mutableStateOf(false) }
+    var removeStep by remember { mutableStateOf(0) }
+    var labelDraft by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val openNotificationChannel = rememberOpenNotificationChannel()
+    val acc = accounts.firstOrNull { it.id == accountId }
+
+    LaunchedEffect(api, accountId) {
+        suspend fun load() {
+            try {
+                accounts = api.accounts()
+                val a = accounts.firstOrNull { it.id == accountId }
+                net = api.networks().firstOrNull { it.id == a?.network }
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message
+            }
+        }
+        load()
+        api.client.events.collect { if (it.type() in setOf("account.changed", "account.removed")) load() }
+    }
+    fun act(done: String? = null, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block(); error = null; if (done != null) info = done
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message
+            }
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
+            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (acc == null) {
+                Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
+                return@Column
+            }
+            val health = healthOf(acc.state)
+
+            Section("Label")
+            val label = labelDraft ?: acc.prefs.label
+            OutlinedTextField(label, { labelDraft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(acc.remoteName.ifBlank { acc.id.substringAfter(':') }) },
+                supportingText = { Text("Shown on Accounts and in notifications. Leave empty for the network's name.") })
+            if (labelDraft != null && labelDraft != acc.prefs.label) {
+                Button(onClick = { act("Label saved") { api.setAccountLabel(acc.id, label); labelDraft = null } }) { Text("Save label") }
+            }
+
+            Section("Notifications")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (acc.prefs.muted) "Muted" else "On")
+                    Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
+            }
+            if (acc.kind != "contacts") {
+                TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
+                    Text("Sound and importance…")
+                }
+            }
+
+            if (acc.kind == "contacts") {
+                Section("Contacts sync")
+                Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",
+                    style = MaterialTheme.typography.bodySmall)
+                for ((mode, name) in listOf("off" to "Off", "on_demand" to "On demand", "weekly" to "Weekly")) {
+                    Row(Modifier.fillMaxWidth().selectable(selected = acc.prefs.contactsSync == mode, role = Role.RadioButton,
+                        onClick = { act { api.setContactsSync(acc.id, mode) } }).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = acc.prefs.contactsSync == mode, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(name)
+                    }
+                }
+            }
+
+            Section("Info")
+            InfoLine("Network", if (acc.network == "gmessages") "Google Messages (SMS/RCS)" else networkLabel(acc.network))
+            if (acc.loginId.isNotBlank()) InfoLine("Login ID", acc.loginId)
+            if (acc.remoteName.isNotBlank()) InfoLine("Account name", acc.remoteName)
+            if (acc.createdTs > 0) InfoLine("Added", friendlyTime(acc.createdTs, MinuteClock.now))
+            InfoLine("State", health.label + if (acc.updatedTs > 0) " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else "")
+            val lastError = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            if (health.level == HealthLevel.Bad && lastError.isNotBlank()) InfoLine("Last error", lastError)
+
+            Section("Actions")
+            if (acc.canReconnect) {
+                OutlinedButton(onClick = { act("Reconnecting…") { api.reconnectAccount(acc.id) } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Reconnect")
+                }
+                Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (acc.bridgeId.isNotBlank() || acc.network == "gmail" || acc.network == "gcontacts") {
+                OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("Log in again")
+                }
+                Text("Signing in to the same account keeps its chats and data.", style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = { onLogs(acc.network) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("View logs")
+            }
+            if (acc.canRemove) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider()
+                Button(
+                    onClick = { removeStep = 1 },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) { Text("Remove account from this device") }
+            }
+        }
+    }
+
+    val n = net
+    if (relogin && n != null && acc != null) {
+        SignInSheet(n, hasAccount = true, onDismiss = { relogin = false }, onPick = { flow -> relogin = false; onLogin(n.id, flow) })
+    }
+    if (acc != null && removeStep > 0) {
+        val name = accountDisplayName(acc)
+        val network = networkLabel(acc.network)
+        if (removeStep == 1) {
+            AlertDialog(
+                onDismissRequest = { removeStep = 0 },
+                title = { Text("Remove $name?") },
+                text = { Text("Its chats and messages are deleted from this phone. most does not log out of $network.") },
+                confirmButton = { TextButton(onClick = { removeStep = 2 }) { Text("Continue") } },
+                dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Cancel") } },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { removeStep = 0 },
+                title = { Text("Remove from this device only") },
+                text = {
+                    Text(
+                        "most stops using $name on this phone and deletes its chats here.\n\n" +
+                            "It does NOT log out or unlink: $network keeps this phone in its list of devices or sessions " +
+                            "(for example WhatsApp's Linked devices) until you remove it there yourself. " +
+                            "Your messages stay on $network and your other devices.\n\n" +
+                            "To use it in most again, add the account again.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        removeStep = 0
+                        act { api.removeAccount(acc.id); onBack() }
+                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit, onDoctor: () -> Unit) {
+    var settings by remember { mutableStateOf<NetworkSettings?>(null) }
+    var syncDraft by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val openNotificationChannel = rememberOpenNotificationChannel()
+    LaunchedEffect(api) {
+        try { settings = api.networkSettings() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+    }
+    fun set(values: JsonObject) {
+        scope.launch {
+            try { settings = api.setNetworkSettings(values); saved = true; error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+        }
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
+
+            Section("Notifications")
+            TextButton(onClick = { openNotificationChannel("messages_$networkId") }) { Text("Sound and importance…") }
+            Text("Accounts on a network with several accounts each have their own channel, in the account's settings.",
+                style = MaterialTheme.typography.bodySmall)
+
+            val s = settings
+            when (networkId) {
+                "slack" -> if (s != null) {
+                    Section("Channels")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mute channels by default")
+                            Text("Direct messages and mentions still notify.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = !s.slackUnmuteChannels, onCheckedChange = { on ->
+                            set(buildJsonObject { put("slack_unmute_channels", !on) })
+                        })
+                    }
+                }
+                "linkedin" -> if (s != null) {
+                    Section("Sync")
+                    val text = syncDraft ?: if (s.linkedinSyncConversations > 0) s.linkedinSyncConversations.toString() else ""
+                    OutlinedTextField(text, { syncDraft = it.filter(Char::isDigit).take(4) }, singleLine = true,
+                        label = { Text("Conversations to sync") }, placeholder = { Text("Default") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                        supportingText = { Text("How many recent conversations a sync fetches. Empty keeps the default.") })
+                    if (syncDraft != null) Button(onClick = {
+                        set(buildJsonObject { put("linkedin_sync_conversations", syncDraft?.toIntOrNull() ?: 0) }); syncDraft = null
+                    }) { Text("Save") }
+                }
+                "telegram" -> {
+                    Section("Connection")
+                    Text(
+                        "most keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
+                            "the screen is off, because Telegram closes a connection after about two minutes of silence.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = onTelegramSetup) { Text("Telegram app keys…") }
+                }
+            }
+
+            Section("Background")
+            Text("The connection doctor checks the phone settings every network needs to stay connected.",
+                style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onDoctor) { Text("Open the connection doctor") }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Spacer(Modifier.height(16.dp))
+    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(4.dp))
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(110.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    }
+}

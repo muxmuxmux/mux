@@ -167,7 +167,8 @@ list) is narrowed to the space beside it.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
 - At the bottom of the rail, under a divider, the **profile switcher** shows the active profile (see
-  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen.
+  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen (see
+  [login-and-health.md](login-and-health.md#accounts-page)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -587,6 +588,9 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
+- When emails in the view have blocked remote images, one banner at the top of the timeline offers
+  **Load once** and **Always for this contact** for all of them (see [email.md](email.md#rendering));
+  email bubbles carry no image buttons of their own.
 - An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) put the composer
   in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
   the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar
@@ -596,22 +600,35 @@ The composer sends on one of the person's channels. The **Send** button carries 
 
 The same composer serves the channel view, the person view and the merged group view.
 
-- **Toolbar.** A slim row above the text field holds the extra buttons: attachments (+), emoji, the
-  microphone, Send later, Translate and the other features' entries. The text field gets the full
-  width below it.
-- **Field.** A rounded text field with comfortable padding and the placeholder "Message"; the
-  placeholder never names the channel. It grows smoothly, line by line, up to about six lines, then
-  scrolls.
-- **Send.** The Send button sits to the right of the field and carries the channel dropdown chip
-  (the network glyph, plus the default-channel dot). A single-channel chat has no dropdown.
+- **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
+  icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
+  microphone. Only what the chat's network supports shows; what doesn't fit, and stickers and GIFs,
+  are in the "+" sheet. The text field gets the full width below it.
+- **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
+  channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
+  compact: tight paddings and a small toolbar row.
+- **Send.** The Send button sits to the right of the field and carries the dropdown chip (the
+  network glyph, plus the default-channel dot). The dropdown lists the channels, then **Send
+  later…** and **Translate…** and the other features' entries. A chat with one channel still has the
+  dropdown when it offers those.
+- **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
+  with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
+  While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
+  message instead of sending it.
+- **Translate mode.** Translate… shows a bar above the field with the language pair (the
+  conversation's stored pair by default; tap to pick the source, or detection, and the target; an
+  explicit source is never overridden by detection) and a live preview of the translation as the
+  user types; its × leaves the mode. Send
+  sends the translation, and the original is kept on the sent message (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
+- **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
+  later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
 - The composer sits on a slightly raised surface, separated from the timeline by its elevation,
   not a line.
-- The dropdown also offers **Translate and send…** (see
-  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
@@ -624,6 +641,8 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Remote images.** When the person is approved for remote images in emails (see
+  [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
 - **Identities per network.** Each identity is one row under its network's heading (glyph and
   network name), with its display name and handle: a phone number, an email address, or the
   network's user name or ID.
@@ -752,25 +771,40 @@ The composer has an attachment button and an emoji button, in the channel view a
 view's reply composer.
 
 - The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
-  **Contact**, **Event** and **Sticker or GIF**. An entry appears only when the conversation's
-  network takes that kind (see [chat-networks.md](chat-networks.md#sending-media)).
+  **Contact** and **Event**. An entry appears only when the conversation's network takes that kind
+  (see [chat-networks.md](chat-networks.md#sending-media)).
 - A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
   captions) and **Send**. Nothing is sent before Send.
-- **Location** offers **Current location** (asking for the location permission the first time) and
-  **Enter a point**, which takes coordinates or a pasted map link. Both show the point before Send.
-- **Contact** picks one phone contact and sends it as a contact card. **Event** picks an `.ics` file.
-- **Sticker or GIF** lists the stickers and GIFs the user has received, newest first; tapping one
-  asks to send it.
+- **Location** opens a map (see [chat-networks.md](chat-networks.md#maps)) with a pin fixed in
+  its centre. The user pans and zooms to the place, or searches for an address, and the place's
+  address shows under the map. **Current location** (asking for the location permission the first
+  time) moves the map to where the user is. **Send** sends the point under the pin with its address.
+- **Contact** picks one phone contact and sends it as a contact card.
+- **Event** lists the user's upcoming events from the device calendar (asking for the calendar
+  permission the first time), and offers **New event**: a form with title, start, end and
+  location. Picking an event or saving the form shows the event before Send, which sends it as an
+  `.ics` file.
 - A microphone button sits next to the attachment button where the network takes voice notes.
   Tapping it records a voice note (asking for the microphone permission the first time) in a
   dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
   network's maximum length.
-- The emoji button opens an emoji picker with categories; tapping an emoji inserts it into the
-  draft. The message menu's reaction row has a **+** that opens the same picker to react with any
+- The emoji button opens one picker with three tabs: **Emoji** (by category; tapping one inserts
+  it into the draft), **Stickers** and **GIFs** (tapping one asks to send it). Stickers and GIFs
+  are the ones the user has received, newest first, shown only where the network takes them. An
+  empty tab says how it fills ("Stickers you receive show up here."). The GIFs tab has a search
+  field once a Giphy key is set, and otherwise a short note on how to add one.
+- The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
   emoji the network allows.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
   video or a file opens it in the system's viewer. A received GIF shows its first frame until
   tapped.
+- A location shows a small map with a pin and the place's name or address. Tapping it opens the
+  point in the phone's maps app.
+- A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
+  to calendar**, which opens the phone's calendar with the event filled in.
+- A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
+  menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
+  and with **Copy**.
 
 ### Chat menu
 
@@ -848,11 +882,15 @@ channel view. Email bubbles are not transcribed or translated.
 
 The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
 
-- It opens the translate-and-send sheet: the source language, detected from the draft and otherwise
-  the user's translation language, which the user can change; the target language, which defaults
-  to the language of the conversation's latest incoming message, then the last language used in the
-  conversation; the translated text as a preview, which the user can still edit; and a choice
-  between **Once** and **Always for this conversation**.
+- It opens the translate-and-send sheet: the source and target languages, the translated text as a
+  preview, which the user can still edit, and a choice between **Once** and **Always for this
+  conversation**.
+- A language the user picked is used exactly. The sheet starts with the pair last picked in this
+  conversation, which the Send dropdown also shows ("Translate and send (English → Slovak)…").
+  Only a source the user has not set is detected from the draft, falling back to the user's
+  translation language; only a target not set yet defaults to the language of the conversation's
+  latest incoming message. Detection never replaces a picked source, and the target is never
+  swapped.
 - Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
 - **Send** is enabled only once a translation was made. The draft is never sent untranslated in its
   place: when the source and target are the same language, a language cannot be translated on the

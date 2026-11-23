@@ -182,6 +182,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            val emailImages = rememberRemoteImages("conv:$conversationId")
+            EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
@@ -211,7 +213,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
                         if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
                     }
@@ -222,13 +224,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             IncognitoChatNote(api)
             chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && !IncognitoState.on)
+            // After every send the newest message comes into view, also once it arrives (views.md "Composer").
+            val toNewest = rememberScrollToNewest(listState, items.lastOrNull()?.id)
             // The conversation's "always translate and send" setting applies here too (views.md).
             val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
                 val replyTo = replyingTo
                 api.sendMessage(conversationId, text, replyTo?.nativeId).also {
                     replyingTo = null
                     reloadLatest()
-                    listState.scrollToItem(0)
+                    toNewest()
                 }
             }
             translateSend.Sheet()
@@ -238,6 +242,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
+                // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
+                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread") { text, due -> api.scheduleSend(conversationId, text, due) } else null,
+                translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
+                api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
@@ -246,10 +254,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (editing == null) {
                         ComposerMediaButtons(api, conversationId.takeIf { features.chat }, features,
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
-                            onSent = { replyingTo = null; scope.launch { reloadLatest(); listState.scrollToItem(0) } },
+                            onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
                             onError = { error = it })
                     }
-                    SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
                 },
                 onSend = {
                     if (editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
@@ -270,7 +277,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             }
                             error = null
                             reloadLatest()
-                            listState.scrollToItem(0)
+                            toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text

@@ -230,7 +230,8 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
   `translate.send` (the target language while Always for this conversation is on) and
-  `translate.send_last` (the last language translate-and-send used there).
+  `translate.send_last` and `translate.send_from` (the target and source language last picked
+  for translate-and-send there).
 - Removing a setting deletes its row.
 
 ## Profiles
