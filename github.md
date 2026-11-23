@@ -190,7 +190,11 @@ bursts and content creation. `most` stays far below them:
 
 - A conversation's repository is `owner/name` from its native ID. The API returns it as
   `github_repo` on GitHub conversations and as `github_repos` on hub threads.
-- The repositories seen so far are listed per account, newest activity first, for the profile editor
-  and the channel rail.
-- The hub can be filtered to one repository (`repo:<account id>/<owner>/<name>`) or one owner
-  (`repo:<account id>/<owner>/*`).
+- The **organization** (the repository owner) is the primary unit for grouping: the channel rail
+  lists a GitHub account's organizations, and the profile editor offers "All of <owner>" first,
+  with single repositories as a collapsed second level (see [views.md](views.md#channel-rail) and
+  [views.md](views.md#profile-editor)). Hub rows stay one per thread.
+- The repositories seen so far are listed per account, newest activity first, with their owners,
+  for the profile editor and the channel rail.
+- The hub can be filtered to one organization (`repo:<account id>/<owner>/*`) or one repository
+  (`repo:<account id>/<owner>/<name>`).

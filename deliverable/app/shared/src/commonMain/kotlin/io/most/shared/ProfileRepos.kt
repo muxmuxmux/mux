@@ -23,14 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-// The profile editor's Repositories section (views.md "Profile editor"): repository members, and
-// the repositories seen so far per GitHub account with a search and a switch each.
+// The profile editor's Organizations section (views.md "Profile editor"): organization and repository members, and
+// the organizations seen so far with "All of <owner>" first and their repositories collapsed under them.
 
-/** The Repositories section, shown only when a GitHub account exists. */
+/** The Organizations section, shown only when a GitHub account exists. */
 fun LazyListScope.repoMemberItems(api: Api, p: Profile, accounts: List<Account>, act: (suspend () -> Unit) -> Unit) {
     val github = accounts.filter { it.network == "github" }
     if (github.isEmpty()) return
-    item(key = "repos-label") { SectionLabel("Repositories") }
+    item(key = "repos-label") { SectionLabel("Organizations") }
     item(key = "repos") { RepoMembers(api, p, github, act) }
 }
 
@@ -67,11 +67,19 @@ private fun RepoMembers(api: Api, p: Profile, github: List<Account>, act: (suspe
         for ((accountId, repos) in shown.groupBy { it.accountId }) {
             if (github.size > 1) Text(accountName(accountId), style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(start = 12.dp, top = 8.dp))
+            // Organizations first (github.md "Repositories"); a search that matches a repository
+            // opens its organization.
             for (owner in repos.map { it.owner }.distinct()) {
-                RepoRow("All of $owner", accountId, "$owner/*", isMember(accountId, "$owner/*"), ::set)
-                for (r in repos.filter { it.owner == owner }) {
-                    RepoRow(r.repo, accountId, r.repo, isMember(accountId, r.repo), ::set,
-                        note = "${r.threads} ${if (r.threads == 1) "thread" else "threads"}")
+                val ownRepos = repos.filter { it.owner == owner }
+                val threads = ownRepos.sumOf { it.threads }
+                var open by remember(accountId, owner) { mutableStateOf(false) }
+                val expanded = open || (q.isNotEmpty() && !owner.contains(q, ignoreCase = true))
+                RepoRow("All of $owner", accountId, "$owner/*", isMember(accountId, "$owner/*"), ::set,
+                    note = "${ownRepos.size} ${if (ownRepos.size == 1) "repository" else "repositories"} · $threads ${if (threads == 1) "thread" else "threads"}",
+                    icon = Glyphs.Org, expanded = expanded, onExpand = { open = !open })
+                if (expanded) for (r in ownRepos) {
+                    RepoRow(r.name, accountId, r.repo, isMember(accountId, r.repo), ::set,
+                        note = "${r.threads} ${if (r.threads == 1) "thread" else "threads"}", indent = true)
                 }
             }
         }
@@ -79,12 +87,18 @@ private fun RepoMembers(api: Api, p: Profile, github: List<Account>, act: (suspe
 }
 
 @Composable
-private fun RepoRow(label: String, accountId: String, repo: String, member: Boolean, set: (String, String, Boolean) -> Unit, note: String? = null) {
-    Row(Modifier.fillMaxWidth().clickable { set(accountId, repo, !member) }.padding(horizontal = 12.dp, vertical = 2.dp),
+private fun RepoRow(label: String, accountId: String, repo: String, member: Boolean, set: (String, String, Boolean) -> Unit, note: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Glyphs.Repo, indent: Boolean = false, expanded: Boolean? = null, onExpand: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().clickable { set(accountId, repo, !member) }
+        .padding(start = if (indent) 44.dp else 12.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (expanded != null) {
+            TextButton(onClick = onExpand) { Text(if (expanded) "▲" else "▼") }
         }
         Switch(checked = member, onCheckedChange = { set(accountId, repo, it) })
     }

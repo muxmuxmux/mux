@@ -137,38 +137,61 @@ fun githubRailChannels(accounts: List<Account>): List<RailChannel> {
     }
 }
 
-/** A repository channel from its key, repo:<account>/<owner>/<name>. */
-fun repoRailChannel(key: String): RailChannel? {
+/** The parts of a repository key, repo:<account>/<owner>/<name>; name "*" is the whole organization. */
+data class RepoKeyParts(val account: String, val owner: String, val name: String) {
+    val isOrg: Boolean get() = name == "*"
+    fun covers(repo: String): Boolean {
+        val o = repo.substringBefore('/')
+        return o.equals(owner, ignoreCase = true) && (isOrg || repo.substringAfter('/').equals(name, ignoreCase = true))
+    }
+}
+
+fun parseRepoKey(key: String): RepoKeyParts? {
     if (!key.startsWith("repo:")) return null
     val rest = key.removePrefix("repo:")
     val name = rest.substringAfterLast('/')
     val owner = rest.substringBeforeLast('/').substringAfterLast('/')
     val account = rest.substringBeforeLast('/').substringBeforeLast('/')
-    if (name.isBlank() || owner.isBlank() || account.isBlank()) return null
-    return RailChannel(key, "$owner/$name", "github", accountId = account, tag = name.take(8).trimEnd(), repo = key)
-}
-
-/** Whether a hub row is in a repository channel. */
-fun repoMatches(key: String, t: Thread): Boolean {
-    val c = repoRailChannel(key) ?: return false
-    if (c.accountId !in t.accountIds) return false
-    val wanted = c.label
-    return t.githubRepos.any { it.equals(wanted, ignoreCase = true) || wanted.endsWith("/*") && it.startsWith(wanted.dropLast(1), ignoreCase = true) }
+    if (name.isBlank() || owner.isBlank() || account.isBlank() || '/' !in rest) return null
+    return RepoKeyParts(account, owner, name)
 }
 
 /**
- * The rail's channels with the repositories of the selected GitHub account (or of the selected
- * repository's account) listed right under its entry, most recent first, at most 12 (views.md).
+ * A GitHub rail channel from its key: an organization (repo:<account>/<owner>/ *), shown by the
+ * owner's name, or a single repository (repo:<account>/<owner>/<name>), shown as "owner/name".
+ */
+fun repoRailChannel(key: String): RailChannel? {
+    val k = parseRepoKey(key) ?: return null
+    return if (k.isOrg) RailChannel(key, k.owner, "github", accountId = k.account, tag = k.owner.take(8).trimEnd(), repo = key)
+    else RailChannel(key, "${k.owner}/${k.name}", "github", accountId = k.account, tag = k.name.take(8).trimEnd(), repo = key)
+}
+
+/** Whether a hub row is in an organization or repository channel. */
+fun repoMatches(key: String, t: Thread): Boolean {
+    val k = parseRepoKey(key) ?: return false
+    return k.account in t.accountIds && t.githubRepos.any { k.covers(it) }
+}
+
+/**
+ * The rail's channels with the GitHub organizations of the selected account listed under its
+ * entry, and the selected organization's repositories under it (views.md "Channel rail"): the
+ * organization is the unit, repositories the finer filter. Most recent first, at most 12 each.
  */
 fun withRepoChannels(channels: List<RailChannel>, threads: List<Thread>, selected: RailChannel?): List<RailChannel> {
     val account = selected?.takeIf { it.network == "github" }?.accountId ?: return channels
-    val repos = threads.filter { account in it.accountIds && it.githubRepos.isNotEmpty() }
-        .sortedByDescending { it.lastActivityTs }
-        .flatMap { it.githubRepos }.distinct().take(12)
-        .mapNotNull { repoRailChannel("repo:$account/$it") }
+    val recent = threads.filter { account in it.accountIds && it.githubRepos.isNotEmpty() }
+        .sortedByDescending { it.lastActivityTs }.flatMap { it.githubRepos }.distinct()
+    val owners = recent.map { it.substringBefore('/') }.distinctBy { it.lowercase() }.take(12)
+    val openOwner = selected.repo?.let { parseRepoKey(it) }?.owner
+    val entries = owners.flatMap { owner ->
+        val org = listOfNotNull(repoRailChannel("repo:$account/$owner/*"))
+        if (!owner.equals(openOwner, ignoreCase = true)) org
+        else org + recent.filter { it.substringBefore('/').equals(owner, ignoreCase = true) }.take(12)
+            .mapNotNull { repoRailChannel("repo:$account/$it") }
+    }
     val at = channels.indexOfFirst { it.accountId == account && it.repo == null }
     if (at < 0) return channels
-    return channels.take(at + 1) + repos + channels.drop(at + 1)
+    return channels.take(at + 1) + entries + channels.drop(at + 1)
 }
 
 // ---- thread header ----

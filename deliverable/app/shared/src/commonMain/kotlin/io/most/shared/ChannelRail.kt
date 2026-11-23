@@ -143,7 +143,7 @@ fun ChannelRail(
         ) {
             RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
             for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
-                icon = if (c.repo != null) Glyphs.Repo else null) { onPick(c) }
+                icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             if (labels.isNotEmpty()) {
                 // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
