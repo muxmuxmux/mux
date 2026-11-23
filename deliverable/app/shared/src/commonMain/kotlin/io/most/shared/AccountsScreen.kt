@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 /** Accounts with their health badges (login-and-health.md), and the networks to add one on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) -> Unit, onTelegramSetup: () -> Unit, onLogs: () -> Unit = {}) {
+fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) -> Unit, onTelegramSetup: () -> Unit, onLogs: () -> Unit = {}, onDoctor: () -> Unit = {}) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -67,7 +67,7 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
             actions = { TextButton(onClick = onLogs) { Text("Logs") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-            BackgroundHealthCard()
+            BackgroundHealthCard(onOpenDoctor = onDoctor)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (accounts.isEmpty()) {
                 Text("No accounts yet.", modifier = Modifier.padding(vertical = 8.dp))

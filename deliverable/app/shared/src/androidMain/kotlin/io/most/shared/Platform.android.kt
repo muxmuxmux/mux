@@ -1,12 +1,8 @@
 package io.most.shared
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.PowerManager
-import android.provider.Settings
 import android.text.format.DateUtils
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -15,27 +11,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import java.text.DateFormat
 import java.util.Date
 
@@ -150,44 +136,3 @@ private fun collect(view: WebView, url: String, params: CookiesParams, done: (Ma
 }
 
 private fun quoteJs(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
-/** Connection doctor in brief: battery exemption and notification permission (login-and-health.md). */
-@Composable
-actual fun BackgroundHealthCard() {
-    val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
-    val exempt = remember(tick) {
-        (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
-    }
-    if (exempt) return
-    Card(Modifier.fillMaxWidth().padding(12.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Let most run in the background", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Chats arrive only while most's service keeps its connections open. Allow unrestricted battery use. " +
-                    "On Samsung, also add most to Never sleeping apps (Settings → Battery → Background usage limits).",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedButton(onClick = { requestBatteryExemption(context) }, modifier = Modifier.padding(top = 6.dp)) {
-                Text("Allow")
-            }
-        }
-    }
-}
-
-@SuppressLint("BatteryLife")
-fun requestBatteryExemption(context: Context) {
-    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}

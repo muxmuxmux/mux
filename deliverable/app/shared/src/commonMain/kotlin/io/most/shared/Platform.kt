@@ -20,9 +20,16 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 @Composable
 expect fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
 
-/** The platform's background-execution checks (battery exemption, notifications), if any. */
+/**
+ * The platform's background-execution checks, if any. With [onOpenDoctor], a summary that opens the
+ * connection doctor; without it, only the most important fix.
+ */
 @Composable
-expect fun BackgroundHealthCard()
+expect fun BackgroundHealthCard(onOpenDoctor: (() -> Unit)? = null)
+
+/** The connection doctor screen (login-and-health.md); Android only. */
+@Composable
+expect fun ConnectionDoctorScreen(onBack: () -> Unit)
 
 /** Shared UI state that platform code (notifications) reads. */
 object UiState {
