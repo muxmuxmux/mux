@@ -97,3 +97,7 @@ Every change these actions cause reaches the UI as events, like any other change
 Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin
 code) delivers its data through `ingest`. An ingested item enters the store along the same native
 source path as email, so it is grouped into persons and deduplicated like any other item.
+
+Native address books arrive through `contacts.device_sync` (see [contacts.md](contacts.md)): the
+platform sends every contact (key, name, phones, emails, thumbnail) with the region its phone numbers
+are read in, and the core makes the contact cards match that list exactly, removing the rest.
