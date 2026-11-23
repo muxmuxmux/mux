@@ -15,7 +15,7 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /** Runs a bridgev2 "cookies" login step in an embedded web view (login-and-health.md). */
 @Composable
-expect fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
+expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
 
 /**
  * The platform's background-execution checks, if any. With [onOpenDoctor], a summary that opens the

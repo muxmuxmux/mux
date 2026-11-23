@@ -3,6 +3,7 @@
 package networks
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -54,8 +55,15 @@ func TestLinkedInRegistered(t *testing.T) {
 	if code.Instructions != "Enter the code." {
 		t.Errorf("code step changed: %q", code.Instructions)
 	}
-	cookie := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, CookiesParams: &bridgev2.LoginCookiesParams{URL: "https://linkedin.com/login"}}
+	cookie := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, CookiesParams: &bridgev2.LoginCookiesParams{URL: "https://linkedin.com/login",
+		Fields: []bridgev2.LoginCookieField{{ID: linkedin.CookieLoginXLITrackField, Pattern: "clientVersion"}, {ID: "other", Pattern: "x"}}}}
 	n.AdjustLoginStep(cookie)
+	track := regexp.MustCompile(cookie.CookiesParams.Fields[0].Pattern)
+	signIn := `{"clientVersion":"0.1.1","mpVersion":"0.1.1","osName":"web","mpName":"web"}`
+	feed := `{"clientVersion":"1.13.1","mpVersion":"1.13.1","osName":"web","deviceFormFactor":"DESKTOP","mpName":"voyager-web"}`
+	if track.MatchString(signIn) || !track.MatchString(feed) || cookie.CookiesParams.Fields[1].Pattern != "x" {
+		t.Errorf("X-LI-Track pattern %q accepts the wrong header", track)
+	}
 	ua := cookie.CookiesParams.UserAgent
 	if ua != LinkedInCookieUserAgent || !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Mobile") || strings.Contains(ua, "Android") {
 		t.Errorf("cookie step user agent = %q", ua)
