@@ -65,6 +65,10 @@ class Api(val client: CoreClient) {
     suspend fun loginWait(loginId: String, stepId: String): LoginStepResponse =
         client.request("login.wait", buildJsonObject { put("login_id", loginId); put("step_id", stepId) })
 
+    /** The Back of a wait step marked can_cancel: the step the network goes back to. */
+    suspend fun loginCancelStep(loginId: String, stepId: String): LoginStepResponse =
+        client.request("login.cancel_step", buildJsonObject { put("login_id", loginId); put("step_id", stepId) })
+
     suspend fun loginCancel(loginId: String) {
         client.call("login.cancel", buildJsonObject { put("login_id", loginId) })
     }
