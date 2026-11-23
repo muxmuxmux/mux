@@ -29,7 +29,10 @@ An account is one login.
 
 - Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` or `imessage`.
+  `imap`, `pop3`, `gcontacts`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`
+  or `imessage`.
+- A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
+  [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
 - Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
   share one OAuth grant.
@@ -102,10 +105,10 @@ A conversation is a container for items, always within one account. It is one of
 
 - a chat room, 1:1 or group
 - an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
-- a calendar, one per subscribed calendar
+- a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
 
-Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
+Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`
 or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
 [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
@@ -123,7 +126,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 |---|---|---|
 | `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |
 | `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
-| `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
+| `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
 
@@ -137,7 +140,8 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
-  into the timeline where they happen.
+  into the timeline where they happen. An event conversation's `last_activity_ts` is the start of
+  its latest instance that has already started, or 0 while all are in the future.
 - `summary` is the one-line text shown in list rows.
 
 ### Participants

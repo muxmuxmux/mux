@@ -29,7 +29,9 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
-| P2 | Google Calendar, several accounts | calendar |
+| **P1** | Phone calendar on Android: events in threads, Agenda, Upcoming, Join and event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
+| P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
+| P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
@@ -87,6 +89,11 @@ The user pulled LinkedIn and Slack forward from P2, so they are built now, besid
 They need no measurement gate of their own: each is one more pure Go connector on the shared
 release set, logged in by the user on the phone (see
 [chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
+
+The user also asked for calendar integration, so the phone's calendar on Android is built now (see
+[calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)). It reads the calendars
+the phone already syncs, so it needs no sign-in, scope or cloud setup. The Google Calendar API and
+Zoom stay P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan.
 
 ## Phase 4: P2 wave
 

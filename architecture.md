@@ -47,7 +47,9 @@ The core consists of these packages:
 - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
   [chat-networks.md](chat-networks.md).
 - The bridgev2 network connectors provide the chat networks.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.
+- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`, and
+  the device sources the platform feeds: `devicecontacts` (the phone's address book) and
+  `devicecalendar` (the phone's calendar).
 
 ## Two ingestion paths into one store
 
