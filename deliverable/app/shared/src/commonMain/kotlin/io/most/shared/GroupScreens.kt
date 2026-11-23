@@ -168,6 +168,8 @@ fun GroupScreen(
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -175,7 +177,10 @@ fun GroupScreen(
                     if (g != null) Avatar(g.title, "", g.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (g != null) NetworkBadges(g.conversations.map { it.network }.distinct())
                     }
                 }
@@ -191,7 +196,6 @@ fun GroupScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
                 if (searchQuery.isNotBlank()) {
@@ -277,6 +281,7 @@ fun GroupScreen(
                 })
             }
         }
+    }
     }
 }
 

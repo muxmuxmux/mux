@@ -192,6 +192,8 @@ fun PersonScreen(
     }
 
     val p = person
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -199,7 +201,10 @@ fun PersonScreen(
                     if (p != null) Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: "", p.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (p != null) NetworkBadges(p.networks)
                     }
                 }
@@ -219,7 +224,6 @@ fun PersonScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
                     (network?.let { " on ${chipLabel(it)}" } ?: ""))
@@ -319,6 +323,7 @@ fun PersonScreen(
             }
             translateSend.Sheet()
         }
+    }
     }
 }
 

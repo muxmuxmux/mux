@@ -114,11 +114,16 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
         }
     }
 
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(networks, nets, { network = it }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 Column {
-                    Text("All activity", maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("All activity", maxLines = 1)
+                        TimelineFilterMark(nets)
+                    }
                     if (name.isNotBlank()) Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -132,7 +137,6 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            NetworkChips(networks, network) { network = it }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search all of ${name.ifBlank { "this contact" }}'s activity")
                 if (searchQuery.isNotBlank()) {
@@ -181,6 +185,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 }
             }
         }
+    }
     }
 }
 
