@@ -78,9 +78,8 @@ func TestNetworkFlowsRecommendAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Shutdown()
-	if err = core.startBridge("whatsapp"); err != nil {
-		t.Fatal(err)
-	}
+	// The core starts its networks itself; wait for that rather than starting one a second time.
+	core.startWG.Wait()
 	wa := core.networkInfo("whatsapp")
 	if len(wa.Flows) == 0 || !wa.Flows[0].Recommended || wa.Flows[0].ID != "qr" || wa.Flows[0].Reason == "" {
 		t.Errorf("whatsapp flows = %+v", wa.Flows)

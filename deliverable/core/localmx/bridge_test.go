@@ -263,7 +263,7 @@ func TestBridgev2RoundTrip(t *testing.T) {
 
 	// Account health arrives through SendBridgeStatus.
 	waitFor(t, "bridge state", func() bool {
-		for _, s := range sink.states {
+		for _, s := range sink.bridgeStates() {
 			if s.RemoteID == "me" && s.StateEvent == status.StateConnected {
 				return true
 			}

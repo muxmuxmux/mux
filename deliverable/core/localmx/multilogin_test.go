@@ -133,7 +133,7 @@ func TestTwoLoginsOneBridge(t *testing.T) {
 
 	waitFor(t, "health for both logins", func() bool {
 		seen := map[networkid.UserLoginID]bool{}
-		for _, s := range sink.states {
+		for _, s := range sink.bridgeStates() {
 			if s.StateEvent == status.StateConnected {
 				seen[s.RemoteID] = true
 			}
