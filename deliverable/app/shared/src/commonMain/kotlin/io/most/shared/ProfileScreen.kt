@@ -142,7 +142,22 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                HorizontalDivider()
+                // The default send channel (views.md "Reply channel"): set from the Send dropdown's pin.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val d = p.defaultChannel
+                    val label = when {
+                        d == null -> "Default send channel: last used"
+                        d.address.isNotBlank() -> "Default send channel: Email · ${d.address}"
+                        else -> p.channels.firstOrNull { it.id == d.conversationId }
+                            ?.let { "Default send channel: " + networkWithAccount(LocalAccounts.current, it.network, it.accountId) }
+                            ?: "Default send channel: last used"
+                    }
+                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
+                }
+                Text("Set it with the pin next to a channel in the Send menu.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(Modifier.padding(top = 8.dp))
                 SectionLabel("Identities")
             }
             items(rows.size) { i ->
