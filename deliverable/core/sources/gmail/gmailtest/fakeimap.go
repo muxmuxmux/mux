@@ -5,6 +5,7 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -31,6 +32,9 @@ type IMAP struct {
 	conns    map[*fakeConn]bool
 	stores   []string
 	logins   int
+	token    string
+	moved    []string
+	stalled  bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
 }
@@ -246,7 +250,7 @@ func (c *fakeConn) run() {
 		c.f.mu.Unlock()
 		_ = c.c.Close()
 	}()
-	c.write("* OK [CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1] fake Gmail ready\r\n")
+	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] fake Gmail ready\r\n")
 	selected := false
 	for {
 		line, err := c.readCommand()
@@ -264,19 +268,38 @@ func (c *fakeConn) run() {
 		}
 		switch cmd {
 		case "CAPABILITY":
-			c.write("* CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
+			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2\r\n" + tag + " OK done\r\n")
 		case "LOGIN":
 			c.f.mu.Lock()
 			c.f.logins++
 			ok := len(args) == 2 && args[0] == c.f.user && args[1] == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
-				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1] logged in\r\n")
+				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] logged in\r\n")
+			} else {
+				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
+			}
+		case "AUTHENTICATE":
+			c.f.mu.Lock()
+			c.f.logins++
+			want := "user=" + c.f.user + "\x01auth=Bearer " + c.f.token + "\x01\x01"
+			hasToken := c.f.token != ""
+			c.f.mu.Unlock()
+			ir := ""
+			if len(args) > 1 {
+				ir = args[1]
+			}
+			got, _ := base64.StdEncoding.DecodeString(ir)
+			if len(args) > 0 && strings.EqualFold(args[0], "XOAUTH2") && hasToken && string(got) == want {
+				c.write(tag + " OK authenticated\r\n")
 			} else {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}
 		case "LIST":
-			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n" + tag + " OK listed\r\n")
+			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n" +
+				"* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n* LIST (\\Trash \\HasNoChildren) \"/\" \"[Gmail]/Trash\"\r\n" +
+				"* LIST (\\Junk \\HasNoChildren) \"/\" \"[Gmail]/Spam\"\r\n* LIST (\\HasNoChildren) \"/\" \"Work\"\r\n" +
+				"* LIST (\\HasNoChildren) \"/\" \"Family trips\"\r\n" + tag + " OK listed\r\n")
 		case "SELECT", "EXAMINE":
 			c.f.mu.Lock()
 			n, v, next := len(c.f.msgs), c.f.validity, c.f.nextUID
@@ -307,8 +330,17 @@ func (c *fakeConn) run() {
 				c.write(tag + " BAD store\r\n")
 				continue
 			}
-			c.store(uid, args[0], strings.ToUpper(args[1]), strings.Trim(args[2], "()"))
+			c.store(uid, args[0], strings.ToUpper(args[1]), strings.Join(args[2:], " "))
 			c.write(tag + " OK stored\r\n")
+		case "MOVE":
+			if len(args) < 2 {
+				c.write(tag + " BAD move\r\n")
+				continue
+			}
+			for _, seq := range c.f.remove(c.matching(uid, args[0]), args[1]) {
+				c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
+			}
+			c.write(tag + " OK moved\r\n")
 		case "IDLE":
 			c.f.mu.Lock()
 			c.idling = true
@@ -321,8 +353,14 @@ func (c *fakeConn) run() {
 			done, err := c.r.ReadString('\n')
 			c.f.mu.Lock()
 			c.idling = false
+			stalled := c.f.stalled
 			c.f.mu.Unlock()
 			if err != nil {
+				return
+			}
+			if stalled {
+				// A dead connection: nothing answers until the client gives up and closes it.
+				_, _ = io.Copy(io.Discard, c.r)
 				return
 			}
 			if strings.EqualFold(strings.TrimSpace(done), "DONE") {
@@ -470,19 +508,106 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 	}
 }
 
-func (c *fakeConn) store(uid bool, set, op, flags string) {
+func (c *fakeConn) store(uid bool, set, op, values string) {
 	idx := c.matching(uid, set)
+	values = strings.TrimSpace(values)
+	if strings.HasPrefix(values, "(") && strings.HasSuffix(values, ")") {
+		values = values[1 : len(values)-1]
+	}
+	vals := tokens(values)
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
+	add := strings.HasPrefix(op, "+")
+	labels := strings.Contains(op, "X-GM-LABELS")
 	for _, i := range idx {
 		m := c.f.msgs[i]
-		for _, fl := range strings.Fields(flags) {
-			if strings.HasPrefix(op, "+") && !slices.Contains(m.Flags, fl) {
-				m.Flags = append(m.Flags, fl)
+		list := &m.Flags
+		if labels {
+			list = &m.Labels
+		}
+		for _, v := range vals {
+			if add && !slices.Contains(*list, v) {
+				*list = append(*list, v)
+			} else if !add {
+				*list = slices.DeleteFunc(*list, func(x string) bool { return x == v })
 			}
 		}
-		c.f.stores = append(c.f.stores, fmt.Sprintf("%d %s %s", m.UID, op, flags))
+		c.f.stores = append(c.f.stores, fmt.Sprintf("%d %s %s", m.UID, op, strings.Join(vals, " ")))
 	}
+}
+
+// remove takes messages out of All Mail (moved to dest) and returns their sequence numbers, highest
+// first, as EXPUNGE responses must be sent.
+func (f *IMAP) remove(idx []int, dest string) []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var seqs []int
+	for k := len(idx) - 1; k >= 0; k-- {
+		i := idx[k]
+		f.moved = append(f.moved, fmt.Sprintf("%d %s", f.msgs[i].UID, dest))
+		f.msgs = append(f.msgs[:i], f.msgs[i+1:]...)
+		seqs = append(seqs, i+1)
+	}
+	return seqs
+}
+
+// Expunge deletes a message as another client would, and tells idling clients.
+func (f *IMAP) Expunge(uid uint32) {
+	f.mu.Lock()
+	seq := 0
+	for i, m := range f.msgs {
+		if m.UID == uid {
+			seq = i + 1
+			f.msgs = append(f.msgs[:i], f.msgs[i+1:]...)
+			break
+		}
+	}
+	var idlers []*fakeConn
+	for c := range f.conns {
+		if c.idling {
+			idlers = append(idlers, c)
+		}
+	}
+	f.mu.Unlock()
+	if seq == 0 {
+		return
+	}
+	for _, c := range idlers {
+		c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
+	}
+}
+
+// Moved lists "uid mailbox" for every message moved out of All Mail.
+func (f *IMAP) Moved() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.moved...)
+}
+
+// LabelsOf returns a message's labels.
+func (f *IMAP) LabelsOf(uid uint32) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.msgs {
+		if m.UID == uid {
+			return append([]string(nil), m.Labels...)
+		}
+	}
+	return nil
+}
+
+// Stall makes the server stop answering, as a connection that died while the phone slept.
+func (f *IMAP) Stall(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stalled = on
+}
+
+// Conns counts open client connections.
+func (f *IMAP) Conns() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.conns)
 }
 
 // Logins counts LOGIN commands, accepted or not.
@@ -490,4 +615,11 @@ func (f *IMAP) Logins() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.logins
+}
+
+// AcceptToken makes XOAUTH2 logins with this access token succeed.
+func (f *IMAP) AcceptToken(token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.token = token
 }

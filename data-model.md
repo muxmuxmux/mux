@@ -27,11 +27,12 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+  `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` or `imessage`.
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
+- Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
+  share one OAuth grant.
 
 ## Identity
 
@@ -137,13 +138,20 @@ Every conversation and every activity stores `thread_kind` (`person`, `group`, `
 `standalone`) and, for person threads, `thread_person_id`. [views.md](views.md) defines how they are
 computed; `marketplace` applies only to Messenger Marketplace chats.
 
+A group conversation that belongs to a merged group (see [views.md](views.md#merged-groups)) also
+stores `thread_group_id`: the local ID of the merged group's anchor, its member with the lowest
+row ID. It is NULL for every other conversation. Like `thread_kind`, it is derived: replaying the
+`group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
+recomputes it, so it is never synced.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
 one row per thread the user ever pinned.
 
 - `thread_key` names the thread without local row IDs, so it means the same on every device:
-  - `conv:<native_id>` for a group or standalone thread, the conversation's native ID;
+  - `conv:<native_id>` for a group or standalone thread, the conversation's native ID; for a
+    merged group, the anchor conversation's;
   - `person:<network>/<native_id>` for a person thread, one of the person's identities (the
     anchor). The pin follows the person that holds the anchor identity.
 - `position` orders the pinned rows, lowest first.
@@ -197,9 +205,22 @@ The store has at least these indexes:
 - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
   Keystore or the macOS Keychain.
 - Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
-  outside the database, keyed by account. For the MVP the secret store is a file only the app can
-  read (`secrets.json` in its private data directory), relying on the operating system's file
-  encryption like the database; wrapping its key with the Keystore or Keychain comes before release.
+  outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
+  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret.
+- On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
+  AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
+  in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start
+  and hands it to the core in memory; it is never written in the clear or logged.
+- Elsewhere (macOS until the Keychain wrapping lands, and tests), the secret store is `secrets.json`,
+  a file only the app can read, relying on the operating system's file encryption.
+- Moving to the encrypted store keeps every secret:
+  - Secrets in a plaintext `secrets.json` are copied into `secrets.enc`, and `secrets.json` is
+    deleted only after the copy reads back.
+  - An `api_hash` found in `settings.json` is moved to the secret store the same way: it is written
+    and read back first, and only then removed from `settings.json`. Telegram's login lives in the
+    database and is not touched.
+  - If the encrypted store cannot be opened (for example the Keystore key is gone), the unreadable
+    file is kept aside, and the user enters what is lost again; nothing is logged out.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.

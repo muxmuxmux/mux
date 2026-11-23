@@ -10,7 +10,7 @@ Read state syncs through the networks themselves, for example IMAP `\Seen` for e
 
 What should match across the Mac and the phone is the state the user curates:
 
-- manual person merges and splits (the `merge_op` log)
+- manual person merges and splits, and group merges and splits (the `merge_op` log)
 - pins, archive and mute (hub pins are keyed by a stable thread key; see
   [data-model.md](data-model.md#pins))
 - drafts, later

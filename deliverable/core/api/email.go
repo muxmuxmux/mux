@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"os"
+	"sync"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -12,6 +14,7 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
+	"most/core/sources/gcontacts"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -38,12 +41,16 @@ func gmailSecretKey(accountID string) string { return accountID + "/app_password
 
 func (c *Core) openSecrets() error {
 	c.gmailServers = testGmailServers
-	fs, err := secrets.NewFileStore(filepath.Join(c.cfg.DataDir, "secrets.json"))
+	key, err := c.cfg.secretsKey()
 	if err != nil {
 		return err
 	}
-	c.secrets = fs
-	return nil
+	store, err := secrets.Open(c.cfg.DataDir, key, func(msg string) { c.log.Warn().Msg(msg) })
+	if err != nil {
+		return err
+	}
+	c.secrets = store
+	return c.moveTelegramHash()
 }
 
 // startSources starts every native-source account found in the store.
@@ -54,16 +61,15 @@ func (c *Core) startSources() {
 		return
 	}
 	for _, acc := range accounts {
-		pass, err := c.secrets.Get(gmailSecretKey(acc.ID))
+		auth, err := c.gmailAuth(acc)
 		if err != nil {
-			if !errors.Is(err, secrets.ErrNotFound) {
-				c.log.Err(err).Str("account", acc.ID).Msg("Failed to read the Gmail credential")
-			}
-			(*sink)(c).AccountState(c.ctx, acc.ID, sources.StateBadCreds, "no saved app password; log in again")
+			c.log.Warn().Err(err).Str("account", acc.ID).Msg("Gmail account has no usable credential")
+			(*sink)(c).AccountState(c.ctx, acc.ID, sources.StateBadCreds, err.Error())
 			continue
 		}
-		c.startGmail(acc.ID, acc.LoginID, gmail.AppPassword{Username: acc.LoginID, Password: pass})
+		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
+	c.startContactsAccounts()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -124,6 +130,9 @@ func gmailNetworkInfo() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
+			ID: "oauth", Name: "Sign in with Google",
+			Description: "Uses your own Google OAuth client; the sign-in explains how to create one.",
+		}, {
 			ID: "app_password", Name: "Sign in with an app password",
 			Description: "Uses IMAP and SMTP with a Google app password. Your account needs 2-Step Verification.",
 		}},
@@ -182,6 +191,9 @@ func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]strin
 	if err := c.secrets.Put(gmailSecretKey(accountID), pass); err != nil {
 		return nil, fmt.Errorf("save the app password: %w", err)
 	}
+	if err := c.Store.SetSourceState(c.ctx, accountID, "auth", "app_password"); err != nil {
+		return nil, err
+	}
 	if err := c.Store.UpsertAccount(c.ctx, &store.Account{
 		ID: accountID, Kind: "email", Network: gmail.Network, LoginID: address, RemoteName: address,
 	}); err != nil {
@@ -201,10 +213,15 @@ func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]strin
 func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, bool, error) {
 	switch networkID {
 	case gmail.Network:
-		if flowID != "" && flowID != "app_password" {
-			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
+		switch flowID {
+		case "oauth":
+			return &googleLogin{c: c, feature: gmail.Network}, true, nil
+		case "", "app_password":
+			return &gmailLogin{c: c}, true, nil
 		}
-		return &gmailLogin{c: c}, true, nil
+		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
+	case gcontacts.Network:
+		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
 	}
 	return nil, false, nil
 }
@@ -212,4 +229,135 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 // sendEmail sends a reply typed in an email thread (only ever on the user's Send).
 func (c *Core) sendEmail(acc *gmail.Account, conv *store.Conversation, text string) (*store.Item, error) {
 	return acc.Reply(c.ctx, conv.ID, text)
+}
+
+// handleEmail answers the email methods: email.html renders an email's full HTML for the sandboxed
+// view (email.md, Rendering).
+func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, error) {
+	switch method {
+	case "email.html":
+		p, err := parse[struct {
+			ItemID      int64 `json:"item_id"`
+			AllowRemote bool  `json:"allow_remote"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		if err != nil {
+			return nil, true, err
+		} else if it == nil || it.Kind != "email" {
+			return nil, true, errors.New("no such email")
+		}
+		if it.BlobRef == "" {
+			return nil, true, errors.New("the full email is not on this device")
+		}
+		path, err := c.blobs.PathFor(c.blobs.URI(it.BlobRef))
+		if err != nil {
+			return nil, true, err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, true, fmt.Errorf("the full email is not on this device: %w", err)
+		}
+		html, remote, err := gmail.RenderHTML(raw, p.AllowRemote)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]any{"html": html, "remote_images": remote}, true, nil
+
+	case "email.action":
+		// Sent only on the user's tap (email.md, Actions).
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ItemID         int64  `json:"item_id"`
+			Action         string `json:"action"`
+			Label          string `json:"label"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		convID := p.ConversationID
+		if p.ItemID != 0 {
+			it, err := c.Store.GetItem(c.ctx, p.ItemID)
+			if err != nil {
+				return nil, true, err
+			} else if it == nil {
+				return nil, true, errors.New("no such email")
+			}
+			convID = it.ConversationID
+		}
+		conv, err := c.Store.GetConversation(c.ctx, convID)
+		if err != nil {
+			return nil, true, err
+		}
+		acc := c.gmailAccount(conv)
+		if acc == nil {
+			return nil, true, errors.New("this is not a connected Gmail thread")
+		}
+		if err = acc.Action(c.ctx, convID, p.ItemID, p.Action, p.Label); err != nil {
+			return nil, true, err
+		}
+		return map[string]any{"ok": true}, true, nil
+
+	case "email.labels":
+		p, err := parse[struct {
+			AccountID      string `json:"account_id"`
+			ConversationID int64  `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		accountID := p.AccountID
+		if accountID == "" && p.ConversationID != 0 {
+			if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && conv != nil {
+				accountID = conv.AccountID
+			}
+		}
+		c.mu.Lock()
+		h := c.gmail[accountID]
+		c.mu.Unlock()
+		if h == nil {
+			return nil, true, errors.New("no such Gmail account")
+		}
+		return map[string]any{"labels": h.acc.Labels(), "actions": gmail.Actions}, true, nil
+	}
+	return nil, false, nil
+}
+
+// wakeGmail checks every Gmail connection after the device woke (email.md, Waking).
+func (c *Core) wakeGmail(ctx context.Context) (checked, reset int) {
+	c.mu.Lock()
+	accs := make([]*gmail.Account, 0, len(c.gmail))
+	for _, h := range c.gmail {
+		accs = append(accs, h.acc)
+	}
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, a := range accs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ch, rs := a.Wake(ctx)
+			mu.Lock()
+			if ch {
+				checked++
+			}
+			if rs {
+				reset++
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return checked, reset
+}
+
+// ConversationRemoved tells the UI a conversation is gone (an email thread whose messages were all
+// deleted).
+func (s *sink) ConversationRemoved(ctx context.Context, conversationID int64) {
+	c := s.core()
+	c.publish(map[string]any{"type": "conversation.removed", "conversation_id": conversationID})
+	c.publishHubChanged()
 }

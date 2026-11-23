@@ -24,6 +24,11 @@ func (c *Core) startPeople() {
 	} else if n > 0 {
 		c.log.Info().Int("identities", n).Msg("Re-derived identity keys")
 	}
+	if n, err := c.people.KeysFromLIDMap(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
+	} else if n > 0 {
+		c.log.Info().Int("identities", n).Msg("Paired WhatsApp LIDs with their phone numbers")
+	}
 	start := time.Now()
 	if _, err := c.people.Recompute(c.ctx); err != nil {
 		c.log.Err(err).Msg("Failed to group people")
@@ -76,6 +81,10 @@ func (c *Core) peopleLoop() {
 				break settle
 			}
 		}
+		// LID pairings arrive over time; their phone keys let a LID and its phone JID auto-merge.
+		if _, err := c.people.KeysFromLIDMap(c.ctx); err != nil && c.ctx.Err() == nil {
+			c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
+		}
 		change, err := c.people.Recompute(c.ctx)
 		if err != nil {
 			if c.ctx.Err() == nil {
@@ -95,7 +104,7 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 		c.publish(map[string]any{"type": "hub.changed"})
 	}
 	if change.Persons || change.SuggestionsChanged {
-		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions())})
+		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
 	}
 }
 
@@ -256,6 +265,43 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, p.BeforeTS, p.Limit)
 		return entries, ok, err
 
+	case "person.activity":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			BeforeTS int64 `json:"before_ts"`
+			Limit    int   `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		entries, err := c.Store.PersonActivity(ctx, p.PersonID, p.BeforeTS, p.Limit)
+		return entries, ok, err
+
+	case "person.groups":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		groups, err := c.Store.PersonGroups(ctx, p.PersonID)
+		if groups == nil && err == nil {
+			groups = []*store.Conversation{}
+		}
+		return groups, ok, err
+
+	case "person.of_identity":
+		p, err := parse[struct {
+			IdentityID int64 `json:"identity_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var person int64
+		err = c.Store.DB.QueryRowContext(ctx, `SELECT person_id FROM most_person_identity WHERE identity_id = ? ORDER BY person_id LIMIT 1`, p.IdentityID).Scan(&person)
+		if err != nil {
+			return nil, ok, errors.New("no person for this identity")
+		}
+		return map[string]any{"person_id": person}, ok, nil
+
 	case "chat.capabilities":
 		return c.allChatCaps(), ok, nil
 
@@ -287,11 +333,22 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		p, err := parse[struct {
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
+			// Contacts leaves out Marketplace buyers and sellers (views.md "New conversation").
+			Contacts bool `json:"contacts"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		if p.Contacts && err == nil {
+			kept := res[:0]
+			for _, ps := range res {
+				if !c.people.IsMarketplaceOnly(ps) {
+					kept = append(kept, ps)
+				}
+			}
+			res = kept
+		}
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
 		}

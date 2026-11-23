@@ -24,7 +24,7 @@ var sensitiveKeys = map[string]bool{
 	"secret": true, "client_secret": true, "authorization": true, "auth": true, "credentials": true,
 	"cookie": true, "cookies": true, "set-cookie": true, "headers": true, "header": true,
 	"login_input": true, "input": true, "fields": true, "qr": true, "qr_code": true, "pairing_code": true,
-	"private_key": true, "noise_key": true, "identity_key": true, "adv_secret": true, "pickle": true,
+	"secrets_key": true, "private_key": true, "noise_key": true, "identity_key": true, "adv_secret": true, "pickle": true,
 	// message content
 	"body": true, "text": true, "content": true, "caption": true, "message_text": true, "formatted_body": true,
 	"html": true, "snippet": true, "preview": true, "summary": true, "payload": true, "raw_message": true,

@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -120,8 +121,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Column {
-                    Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                // In a 1:1, the header opens the other person's contact profile (views.md).
+                val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
+                val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+                Column(when {
+                    dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
+                    isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
+                    else -> Modifier
+                }) {
+                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)
@@ -132,7 +142,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); EmailThreadMenu(api, conv, onBack) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -142,8 +152,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    if (item.kind == "email") EmailBubble(item, conv?.title.orEmpty())
-                    else Bubble(api, item, showSender = conv?.kind != "dm")
+                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                    else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
+                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
+                    })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -174,7 +186,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
 }
 
 @Composable
-private fun Bubble(api: Api, item: Item, showSender: Boolean) {
+private fun Bubble(api: Api, item: Item, showSender: Boolean, onSender: (Long) -> Unit = {}) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -183,8 +195,10 @@ private fun Bubble(api: Api, item: Item, showSender: Boolean) {
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             if (showSender && !mine && item.senderName.isNotBlank()) {
+                val sender = item.senderIdentityId
                 Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary)
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = if (sender != null) Modifier.clickable { onSender(sender) } else Modifier)
             }
             if (item.blobRef.isNotBlank() && !item.redacted) {
                 val image by produceState<ImageBitmap?>(null, item.blobRef) {

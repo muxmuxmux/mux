@@ -28,10 +28,40 @@ into Matrix events.
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
-  carries the Inbox label and its latest message is not the user's own.
+  carries the Inbox label and at least one of them is from someone else; a thread of only the user's
+  own messages stays visible.
 - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
   messages, and a message read elsewhere stops counting as unread at the next sync. A thread's unread
   count is the number of its unseen messages.
+
+- **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
+  elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
+  every full refresh. A thread left without messages is removed too.
+- **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
+  each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
+  10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
+  unless its login was rejected.
+
+### Actions
+
+Email threads and single messages offer these actions. Each runs only on the user's tap, takes
+effect in `most` at once and is applied to Gmail over IMAP, queued until the connection is up:
+
+| Action | On Gmail | On a thread |
+|---|---|---|
+| Delete | moves the message to Trash (the `\Trash` mailbox) | every message |
+| Archive | removes the Inbox label | every message |
+| Move to Inbox | adds the Inbox label | every message |
+| Mark read | sets `\Seen` | every unseen message |
+| Mark unread | clears `\Seen` | the latest message from someone else |
+| Star, Unstar | sets or clears `\Flagged` | star: the latest message; unstar: every message |
+| Label, Remove label | adds or removes a user label (`X-GM-LABELS`) | every message |
+| Move to label | adds the label and removes the Inbox label | every message |
+| Report spam | moves the message to Spam (the `\Junk` mailbox) | every message |
+
+- The labels offered are the account's own Gmail labels, listed from IMAP at each connect.
+- Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
+  again.
 
 ### Login
 
@@ -50,11 +80,28 @@ with one of two methods. Either way the credential goes to the secret store (see
 ### OAuth
 
 - One Google Cloud project with an OAuth client covers Gmail (a restricted scope), Contacts and
-  Calendar (sensitive scopes). There are separate OAuth clients for desktop and Android.
+  Calendar (sensitive scopes).
+- The client is of type **Desktop app**, and the same client serves the Mac and the phone. Sign-in
+  uses the authorization-code flow with PKCE (S256) and a loopback redirect
+  (`http://127.0.0.1:<port>/`) that the core listens on for the one sign-in. Google's Android client
+  type would need the app's signing-key fingerprint and no longer takes custom-scheme redirects, while
+  the loopback redirect of a Desktop client works on both platforms.
+- The user pastes the client ID and client secret into the sign-in step. They are kept in the secret
+  store and offered again for every later Google sign-in. A Desktop client's secret is not
+  confidential; Google still requires it at the token endpoint.
+- Sign-in opens Google's consent page in the system browser, never in an embedded webview, which
+  Google blocks. The page then redirects to the loopback address, and the core exchanges the code
+  for tokens and reads the account's address from the ID token.
+- The refresh token is stored per Google account in the secret store and shared by that account's
+  Gmail and Contacts. Access tokens are refreshed shortly before they expire; a refresh Google
+  rejects (`invalid_grant`) marks the accounts using it `BAD_CREDENTIALS`.
+- Gmail asks for `https://mail.google.com/` with `openid` and `email`, and IMAP and SMTP log in with
+  XOAUTH2. An account that already logged in with an app password switches to OAuth.
 - The app's publishing status is "In production" and unverified, for under 100 users: users see a
   one-time warning screen, and refresh tokens do not expire after 7 days as they would in Testing
   mode.
-- Scopes are added incrementally, per feature.
+- Scopes are added incrementally, per feature: each sign-in asks only for its feature's scopes and
+  sets `include_granted_scopes`, so the newest refresh token covers everything granted so far.
 - For a Google Workspace domain the user administers, the admin marks the OAuth client as
   **Trusted** (Admin console → Security → API controls → App access control), which removes the
   unverified-app block for that domain.
@@ -67,8 +114,12 @@ with one of two methods. Either way the credential goes to the secret store (see
 
 - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
   heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
-- The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.
-- Remote images are blocked by default.
+- An email with an HTML part offers "View full email", which opens the HTML from the cached raw MIME
+  in a sandboxed WebView or WKWebView with JavaScript, file access and storage off. Inline images
+  (`cid:` parts) show from the MIME itself.
+- Remote images are blocked by default. The full view says when it blocked some and offers "Load
+  remote images" for that email.
+- Links in the full view open in the system browser.
 
 ## Generic IMAP and POP3 (P2)
 

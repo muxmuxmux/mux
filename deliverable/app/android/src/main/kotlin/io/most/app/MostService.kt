@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class MostService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collecting = false
+    private var watcher: DeviceWatcher? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -36,6 +37,9 @@ class MostService : Service() {
             AndroidCore.ensureStarted(this)
         } catch (e: Exception) {
             Log.e("most", "Core did not start", e)
+        }
+        if (watcher == null) {
+            watcher = DeviceWatcher(this, scope).also { it.start() }
         }
         if (!collecting) {
             collecting = true
@@ -67,6 +71,8 @@ class MostService : Service() {
     }
 
     override fun onDestroy() {
+        watcher?.stop()
+        watcher = null
         scope.cancel()
         super.onDestroy()
     }

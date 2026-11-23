@@ -47,7 +47,17 @@ type Parsed struct {
 	Calendars    [][]byte
 	Attachments  []Attachment
 	RemoteImages bool
+	// Inline holds the images an HTML body references by cid:, keyed by Content-ID.
+	Inline map[string]InlinePart
 }
+
+// InlinePart is an image an HTML body shows inline.
+type InlinePart struct {
+	Type string
+	Data []byte
+}
+
+const maxInlineBytes = 8 << 20
 
 const maxPartBytes = 4 << 20
 
@@ -60,7 +70,17 @@ func Parse(raw []byte) (*Parsed, error) {
 	}
 	defer mr.Close()
 	h := mr.Header
-	p := &Parsed{}
+	p := &Parsed{Inline: map[string]InlinePart{}}
+	inlineBytes := 0
+	keepInline := func(h interface{ Get(string) string }, ct string, body []byte) bool {
+		cid := strings.Trim(strings.TrimSpace(h.Get("Content-Id")), "<>")
+		if cid == "" || !strings.HasPrefix(ct, "image/") || inlineBytes+len(body) > maxInlineBytes {
+			return false
+		}
+		inlineBytes += len(body)
+		p.Inline[cid] = InlinePart{Type: ct, Data: body}
+		return true
+	}
 	p.MessageID, _ = h.MessageID()
 	if ids, _ := h.MsgIDList("In-Reply-To"); len(ids) > 0 {
 		p.InReplyTo = ids[0]
@@ -95,6 +115,8 @@ func Parse(raw []byte) (*Parsed, error) {
 				}
 			case "text/calendar", "application/ics":
 				p.Calendars = append(p.Calendars, body)
+			default:
+				keepInline(ph, strings.ToLower(ct), body)
 			}
 		case *mail.AttachmentHeader:
 			ct, _, _ := ph.ContentType()
@@ -103,6 +125,14 @@ func Parse(raw []byte) (*Parsed, error) {
 			if ct == "text/calendar" || ct == "application/ics" || strings.HasSuffix(strings.ToLower(name), ".ics") {
 				body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
 				p.Calendars = append(p.Calendars, body)
+				continue
+			}
+			if strings.HasPrefix(ct, "image/") && ph.Get("Content-Id") != "" {
+				body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
+				if keepInline(ph, ct, body) {
+					continue
+				}
+				p.Attachments = append(p.Attachments, Attachment{Name: name, Type: ct, Size: int64(len(body))})
 				continue
 			}
 			n, _ := io.Copy(io.Discard, part.Body)

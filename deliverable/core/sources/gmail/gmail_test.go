@@ -59,6 +59,7 @@ func (s *testSink) ItemAdded(_ context.Context, it *store.Item, notify bool) {
 }
 func (s *testSink) ItemChanged(context.Context, int64, string) {}
 func (s *testSink) ConversationChanged(context.Context, int64) {}
+func (s *testSink) ConversationRemoved(context.Context, int64) {}
 func (s *testSink) AccountState(_ context.Context, _ string, state, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -403,5 +404,47 @@ func TestReplyThreadsOverSMTP(t *testing.T) {
 	})
 	if n := len(h.items(conv.ID)); n != 2 {
 		t.Fatalf("the sent copy was stored twice: %d items", n)
+	}
+}
+
+// TestTwoAccounts syncs two Gmail accounts into one store: a message both received is one item per
+// account, in each account's own thread, with shared participant identities.
+func TestTwoAccounts(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	const other = "work.test@gmail.com"
+	raw := mkMail("nadja@example.com", me+", "+other, "", "Both of you", "both1@example.com", "", "Hello both")
+	var accs []*Account
+	for _, addr := range []string{me, other} {
+		f := gmailtest.New(t, addr, appPass)
+		f.Add(&gmailtest.Msg{ThrID: 77, Labels: []string{`\Inbox`}, Raw: raw})
+		if err := st.UpsertAccount(ctx, &store.Account{ID: AccountID(addr), Kind: "email", Network: Network, LoginID: addr}); err != nil {
+			t.Fatal(err)
+		}
+		acc := New(Options{Address: addr, Auth: AppPassword{Username: addr, Password: appPass}, Store: st, Sink: &testSink{},
+			Log: zerolog.Nop(), IMAPAddr: f.Addr(), Plain: true})
+		accs = append(accs, acc)
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { acc.Run(runCtx); close(done) }()
+		t.Cleanup(func() { cancel(); <-done })
+	}
+	waitFor(t, "both accounts synced", func() bool {
+		var n int
+		_ = st.DB.QueryRow(`SELECT COUNT(*) FROM most_item WHERE kind = 'email'`).Scan(&n)
+		return n == 2
+	})
+	var convs, idents int
+	_ = st.DB.QueryRow(`SELECT COUNT(DISTINCT conversation_id) FROM most_item`).Scan(&convs)
+	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM most_identity WHERE native_id = 'nadja@example.com'`).Scan(&idents)
+	if convs != 2 || idents != 1 {
+		t.Fatalf("%d conversations, %d sender identities", convs, idents)
+	}
+	for _, a := range accs {
+		var acct string
+		_ = st.DB.QueryRow(`SELECT account_id FROM most_conversation WHERE native_id = ?`, a.convNativeID("77")).Scan(&acct)
+		if acct != a.ID() {
+			t.Fatalf("thread of %s belongs to %q", a.ID(), acct)
+		}
 	}
 }

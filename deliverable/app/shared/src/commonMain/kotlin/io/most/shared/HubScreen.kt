@@ -21,11 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +82,8 @@ fun HubScreen(
     onSuggestions: () -> Unit,
     onLogs: () -> Unit,
     onMergePerson: (Long) -> Unit,
+    onNewConversation: () -> Unit,
+    onMergeGroup: (Long) -> Unit,
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -89,19 +93,26 @@ fun HubScreen(
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var peopleHits by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     var filter by remember { mutableStateOf(HubFilter()) }
+    // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
+    var channel by remember { mutableStateOf<RailChannel?>(null) }
+    var railOpen by remember { mutableStateOf(false) }
+    var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter) {
+    LaunchedEffect(api, filter, channel) {
         launch {
             api.client.events.collect { evt -> if (evt.type() in HubEvents) refresh.trySend(Unit) }
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
             try {
-                threads = api.threads(filter)
+                val effective = channel?.apply(filter) ?: filter
+                val t = api.threads(effective)
+                threads = t
+                allThreads = if (effective == HubFilter()) t else api.threads()
                 accounts = api.accounts()
-                suggestionCount = api.suggestions().size
+                suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
             } catch (e: Exception) {
                 error = e.message
@@ -148,10 +159,17 @@ fun HubScreen(
         }
     }
     fun closeSearch() { searchOpen = false; query = "" }
-    PlatformBackHandler(enabled = searchOpen) { closeSearch() }
+    PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
+    PlatformBackHandler(enabled = railOpen) { railOpen = false }
+    val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
-        TopAppBar(title = { Text("most") }, actions = {
+        TopAppBar(title = {
+            val c = channel
+            if (c != null) Box(Modifier.clickable { railOpen = true }) { RailTitle(c) }
+            else Box(Modifier.clickable { railOpen = true }) { Wordmark() }
+        }, actions = {
             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
                     modifier = Modifier.size(22.dp))
@@ -177,8 +195,12 @@ fun HubScreen(
                 }
             }
         })
+    }, floatingActionButton = {
+        FloatingActionButton(onClick = onNewConversation) {
+            Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+        }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize().swipeRightToOpen(swipeThreshold) { railOpen = true }) {
             BackgroundHealthCard()
             if (searchOpen) {
                 LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
@@ -222,7 +244,11 @@ fun HubScreen(
                                 onClick = { onOpenThread(thread) },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
-                                onMerge = thread.personId?.takeIf { thread.kind == "person" }?.let { pid -> { onMergePerson(pid) } },
+                                onMerge = when {
+                                    thread.kind == "person" && thread.personId != null -> { { onMergePerson(thread.personId) } }
+                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onMergeGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+                                    else -> null
+                                },
                                 onMove = { delta ->
                                     val i = pinnedIds.indexOf(thread.id)
                                     val j = i + delta
@@ -242,6 +268,17 @@ fun HubScreen(
             }
         }
     }
+    if (railOpen) {
+        ChannelRail(
+            channels = railChannels(accounts) + listOfNotNull(
+                RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace").takeIf { allThreads.any { it.kind == "marketplace" } }),
+            selected = channel,
+            unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
+            onPick = { channel = it; railOpen = false },
+            onClose = { railOpen = false },
+        )
+    }
+    }
 }
 
 @Composable
@@ -250,7 +287,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, onChange: (Hub
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val kinds = listOf("person" to "People", "group" to "Groups", "standalone" to "Other")
+        val kinds = listOf("person" to "People", "group" to "Groups", "marketplace" to "Marketplace", "standalone" to "Other")
         FilterChip(selected = filter.kinds.isEmpty(), onClick = { onChange(filter.copy(kinds = emptyList())) }, label = { Text("All") })
         for ((kind, label) in kinds) {
             FilterChip(selected = kind in filter.kinds, label = { Text(label) }, onClick = {
@@ -321,6 +358,29 @@ fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
 }
 
+/** A Marketplace chat's title, "<other party> · <listing title>" (views.md "Marketplace threads"). */
+data class MarketplaceTitle(val party: String, val listing: String)
+
+fun marketplaceParts(title: String): MarketplaceTitle {
+    val i = title.indexOf(" · ")
+    return if (i < 0) MarketplaceTitle("", title.ifBlank { "Marketplace listing" })
+    else MarketplaceTitle(title.substring(0, i).trim(), title.substring(i + 3).trim().ifBlank { "Marketplace listing" })
+}
+
+/** The quiet "Marketplace" label with the other party's name. */
+@Composable
+fun MarketplaceLabel(party: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Marketplace", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 5.dp, vertical = 1.dp))
+        if (party.isNotBlank()) {
+            Text("  with $party", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** A subtle section header in the hub list ("Pinned", "All chats"). */
 @Composable
 private fun HubSectionHeader(text: String) {
@@ -356,7 +416,8 @@ private fun ThreadRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
 ) {
-    val title = thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
+    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
+    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -377,6 +438,7 @@ private fun ThreadRow(
                     }
                     Text(formatTime(thread.lastActivityTs), style = MaterialTheme.typography.labelSmall)
                 }
+                if (market != null) MarketplaceLabel(market.party)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val prefix = when {
                         thread.previewFromMe -> "You: "
@@ -422,7 +484,7 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                person.identities.joinToString(" · ") { "${networkLabel(it.network)} ${it.displayName.ifBlank { it.handle }}" },
+                identityRows(person.identities).joinToString(" · ") { "${networkLabel(it.network)} ${it.name}" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )

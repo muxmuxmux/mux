@@ -1,0 +1,112 @@
+package api
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/networks"
+)
+
+// DeviceState is what the phone reports about itself (apps.md). It is logged on every change, so a
+// dropped connection in the diagnostic log can be matched to what the phone was doing.
+type DeviceState struct {
+	ScreenOn  bool   `json:"screen_on"`
+	Idle      bool   `json:"idle"`       // Doze
+	PowerSave bool   `json:"power_save"` // battery saver
+	Charging  bool   `json:"charging"`
+	Network   string `json:"network"` // "wifi", "cellular", "none", ...
+}
+
+type deviceParams struct {
+	DeviceState
+	// Reason names the event that caused the report, such as "network" or "idle_exit".
+	Reason string `json:"reason"`
+	// Wake asks the core to check its connections now.
+	Wake bool `json:"wake"`
+}
+
+// wakeTimeout bounds one wake check; the phone holds a wake lock for about this long.
+const wakeTimeout = 12 * time.Second
+
+type deviceTracker struct {
+	mu    sync.Mutex
+	state *DeviceState
+}
+
+// deviceState logs a changed device state and, when asked, checks every connection that can be
+// checked with a keepalive, resetting the ones that do not answer.
+func (c *Core) deviceState(p deviceParams) map[string]any {
+	c.device.mu.Lock()
+	changed := c.device.state == nil || *c.device.state != p.DeviceState
+	st := p.DeviceState
+	c.device.state = &st
+	c.device.mu.Unlock()
+	if changed {
+		c.log.Info().Str("reason", p.Reason).Bool("screen_on", st.ScreenOn).Bool("idle", st.Idle).
+			Bool("power_save", st.PowerSave).Bool("charging", st.Charging).Str("network", st.Network).
+			Msg("Device state")
+	}
+	if !p.Wake {
+		return map[string]any{"checked": 0, "reset": 0}
+	}
+	checked, reset := c.wakeConnections(p.Reason)
+	return map[string]any{"checked": checked, "reset": reset}
+}
+
+func (c *Core) wakeConnections(reason string) (checked, reset int) {
+	type target struct {
+		network string
+		wake    func(context.Context, bridgev2.NetworkAPI) networks.WakeResult
+		login   *bridgev2.UserLogin
+	}
+	var targets []target
+	c.mu.Lock()
+	for id, h := range c.bridges {
+		if !h.running || h.net == nil || h.net.Wake == nil {
+			continue
+		}
+		for _, login := range h.br.GetAllCachedUserLogins() {
+			if login.Client != nil {
+				targets = append(targets, target{id, h.net.Wake, login})
+			}
+		}
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(c.ctx, wakeTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	// Native sources hold their own connections (email.md, Waking).
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ch, rs := c.wakeGmail(ctx)
+		mu.Lock()
+		checked, reset = checked+ch, reset+rs
+		mu.Unlock()
+	}()
+	for _, t := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res := t.wake(ctx, t.login.Client)
+			if res.Reset {
+				c.log.Warn().Str("network", t.network).Str("reason", reason).Msg("Connection did not answer a keepalive after waking; reconnecting")
+			}
+			mu.Lock()
+			if res.Checked {
+				checked++
+			}
+			if res.Reset {
+				reset++
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	c.log.Debug().Str("reason", reason).Int("checked", checked).Int("reset", reset).Msg("Wake check done")
+	return checked, reset
+}
