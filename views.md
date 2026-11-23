@@ -639,11 +639,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
      the most recently active 1:1 channel.
-- **Default send channel.** Each dropdown entry offers **Make default** (a pin icon on the entry), and
-  the contact profile shows and changes it. It can be a specific 1:1 (network and account) or an
-  email address. The Send chip marks the default with a small dot; **Clear default** removes it. If
-  the default channel no longer exists, the composer silently falls back to the next rule and shows
-  that channel. Group merges get the same later; for now it is per person.
+- **Default send channel.** It is set only on the [contact profile](#contact-profile), which shows
+  it and offers **Change** (a menu of the person's 1:1 channels and email addresses) and **Clear
+  default**. It can be a specific 1:1 (network and account) or an email address. The Send dropdown
+  only lists the channels, with no default controls or markers; the default just preselects its
+  channel. If the default channel no longer exists, the composer silently falls back to the next
+  rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
@@ -665,24 +666,34 @@ The same composer serves the channel view, the person view and the merged group 
 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
-  microphone. Only what the chat's network supports shows. "+" appears only when not every action fits
+  microphone. The icons are plain, on the screen's background, with no container or tint behind
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
-- **Send.** The Send button sits to the right of the field and carries the dropdown chip (the
-  network glyph, plus the default-channel dot). The dropdown lists the channels, then **Send
-  later…** and **Translate…** and the other features' entries. A chat with one channel still has the
-  dropdown when it offers those.
+- **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
+  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
+  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
+  features' entries. A chat with one channel still has the dropdown when it offers those.
+- **One pill.** The field and the Send button join into one connected pill: the field's outer
+  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
+  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
+  field grows, the Send button stays anchored at the bottom.
+- **Space above the composer.** The timeline keeps about 10 dp of space between the last message
+  and the composer, in the channel, person and group views.
 - **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
-  While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
-  message instead of sending it.
-- **Translate mode.** Translate… shows a bar above the field with the language pair (the
-  conversation's stored pair by default; tap to pick the source, or detection, and the target; an
-  explicit source is never overridden by detection) and a live preview of the translation as the
-  user types; its × leaves the mode. Send
+  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
+  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
+  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
+  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
+  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
+  "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
+  or **Detect**; the right chip picks the target. An explicit source is never overridden by
+  detection. The live preview of the translation follows below as the user types; its × leaves the
+  mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
@@ -691,8 +702,8 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
-  not a line.
+- The composer sits on the screen's background, with no tinted or raised surface and no line; the
+  field and the Send pill carry the only fills.
 
 ### Query
 
@@ -705,6 +716,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Default send channel.** The profile shows the person's default send channel (or "last used")
+  with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
+  This is the only place it is set (see [Reply channel](#reply-channel)).
 - **Remote images.** When the person is approved for remote images in emails (see
   [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
 - **Identities per network.** Each identity is one row under its network's heading (glyph and
