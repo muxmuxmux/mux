@@ -27,10 +27,10 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcontacts`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`
-  or `imessage`.
+  `imap`, `pop3`, `gcontacts`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
+  `imessage` or `github`.
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
@@ -54,6 +54,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 | Email | address | email |
 | Google Calendar attendee | email | email |
 | Zoom participant / host | email or Zoom user id | email |
+| GitHub | lowercased login | `github` (the login), and email when the profile shows a public one |
 
 - Phone keys are normalized to E.164.
 - Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
@@ -107,9 +108,10 @@ A conversation is a container for items, always within one account. It is one of
 - an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
 - a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
+- a GitHub issue, pull request or discussion (see [github.md](github.md))
 
-Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`
-or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
+`meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
 [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
 chat the network removed); the user's archive in `most` is stored separately (see
@@ -129,6 +131,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
+| `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
@@ -277,7 +280,11 @@ they can later sync between devices (see [sync.md](sync.md)).
   - a thread key (see [Pins](#pins)) with mode `assign`: the thread is assigned to this profile. A
     thread key is assigned to at most one profile; Global's assignments use `profile_id = global`;
   - a thread key with mode `exclude`: the thread is excluded from this profile. Assigning a thread
-    removes its exclusions, and excluding it from its assigned profile removes the assignment.
+    removes its exclusions, and excluding it from its assigned profile removes the assignment;
+  - `repo:<account id>/<owner>/<name>` with mode `include`: a repository member, the GitHub
+    conversations of that repository on that account (see [github.md](github.md#repositories));
+    `repo:<account id>/<owner>/*` covers every repository of the owner. Owner and name are
+    lowercased.
 - Several keys can name one thread after persons merge; the earliest assignment row wins.
 - When a split moves a person member's or a thread key's anchor identity off the person, the row is
   re-anchored to an identity that stayed, as pins are.
@@ -316,7 +323,10 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
     account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
-    backoff, the day's budget use, the last full pass, the count and the last error
+    backoff, the day's budget use, the last full pass, the count and the last error. A GitHub account
+    keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and
+    each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
+    `gh/thread/<owner>/<repo>/<type>/<number>`
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 
@@ -338,7 +348,9 @@ The store has at least these indexes:
   Keystore or the macOS Keychain.
 - Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
-  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret.
+  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
+  are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
+  `github/oauth_client_id`.
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

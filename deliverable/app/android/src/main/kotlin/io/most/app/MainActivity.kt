@@ -50,11 +50,24 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Notifications.appResumed = true
+        tellAppVisible(true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
+        tellAppVisible(false)
         super.onPause()
+    }
+
+    /** Tells the core whether the app is on screen; GitHub polls every minute then (github.md). */
+    private fun tellAppVisible(visible: Boolean) {
+        Thread {
+            runCatching {
+                AndroidCore.callBlocking("app.visible", kotlinx.serialization.json.buildJsonObject {
+                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible))
+                })
+            }
+        }.start()
     }
 
     /** A notification tapped while the activity exists (open or in the background). */

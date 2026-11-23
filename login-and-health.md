@@ -12,6 +12,10 @@ Every account logs in through one generic, step-based login UI.
   redirect.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
+  GitHub's token login is one user input step (the token) whose instructions explain how to create
+  a classic token; its device-flow login is a user input step (the client ID of the user's own OAuth
+  App), then a code step showing the user code with **Open github.com/login/device** (see
+  [github.md](github.md#accounts-and-login)).
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
 
@@ -124,6 +128,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Slack | Browser | Works with every workspace's sign-in |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
+| GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
 The sheet repeats the network's warnings (the Meta pacing rule, the Google Messages pairing note)
 and, when the network already has an account, that logging in the same account again replaces this
@@ -159,7 +164,8 @@ Each account has a settings screen with:
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:
-  - **Reconnect:** disconnects and connects the account again, which also catches up on chats.
+  - **Reconnect:** connects the account again with a fresh client, which also catches up on
+    chats. A second tap while it runs does nothing more.
   - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
     account's chats and data.
   - **View logs:** the diagnostic log filtered to the account's network.
@@ -182,6 +188,9 @@ Each account has a settings screen with:
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
   that the connector adds to the login's name. Each workspace is its own account.
+- A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
+  "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
+  [github.md](github.md#rate-limits)).
 
 ## Diagnostic log
 

@@ -298,6 +298,8 @@ type Conversation struct {
 	Preview       string `json:"preview"`
 	PreviewFromMe bool   `json:"preview_from_me"`
 	PreviewSender string `json:"preview_sender,omitempty"`
+	// GitHubRepo is "owner/name" of a GitHub conversation (github.md "Repositories").
+	GitHubRepo string `json:"github_repo,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -467,6 +469,7 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	if personID.Valid {
 		c.ThreadPersonID = &personID.Int64
 	}
+	c.GitHubRepo = GitHubRepoOf(&c)
 	return &c, err
 }
 

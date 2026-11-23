@@ -13,6 +13,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/secrets"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -96,6 +97,16 @@ func (c *Core) features(convID int64) (*Features, error) {
 	}
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
+		return f, nil
+	}
+	if conv.Network == store.GitHubNetwork {
+		// GitHub threads: reply quotes a comment; reactions go through github.react (github.md).
+		f.Reply = c.githubAccount(conv) != nil
+		f.React = f.Reply
+		f.AllowedReactions = github.ReactionKinds
+		if !f.Reply {
+			f.UnavailableReason = "Not connected to GitHub"
+		}
 		return f, nil
 	}
 	r, err := c.chatRoom(convID)

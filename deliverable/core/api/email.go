@@ -16,6 +16,7 @@ import (
 	"most/core/secrets"
 	"most/core/sources"
 	"most/core/sources/gcontacts"
+	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -117,6 +118,7 @@ func (c *Core) startSources() {
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
 	c.startContactsAccounts()
+	c.startGitHubAccounts()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -285,6 +287,12 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 	case gcontacts.Network:
 		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+	case github.Network:
+		switch flowID {
+		case "", "token", "device":
+			return &githubLogin{c: c, flow: flowID}, true, nil
+		}
+		return nil, true, fmt.Errorf("unknown GitHub login %q", flowID)
 	}
 	return nil, false, nil
 }
