@@ -249,22 +249,56 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		} else if it == nil || it.Kind != "email" {
 			return nil, true, errors.New("no such email")
 		}
-		if it.BlobRef == "" {
-			return nil, true, errors.New("the full email is not on this device")
-		}
-		path, err := c.blobs.PathFor(c.blobs.URI(it.BlobRef))
+		payload, _ := gmail.DecodePayload(it.Payload)
+		always, err := c.Store.SourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr))
 		if err != nil {
 			return nil, true, err
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, true, fmt.Errorf("the full email is not on this device: %w", err)
+		allow := p.AllowRemote || always != ""
+		var r *gmail.Rendered
+		if it.BlobRef != "" {
+			if path, perr := c.blobs.PathFor(c.blobs.URI(it.BlobRef)); perr == nil {
+				if raw, rerr := os.ReadFile(path); rerr == nil {
+					r, err = gmail.Render(raw, allow)
+					if err != nil {
+						return nil, true, err
+					}
+				}
+			}
 		}
-		html, remote, err := gmail.RenderHTML(raw, p.AllowRemote)
+		if r == nil {
+			// The raw MIME is only a cache (data-model.md): fall back to the stored text.
+			r = &gmail.Rendered{Plain: true, Text: payload.Text, QuotedText: payload.Quoted, CSP: gmail.CSP(allow)}
+		}
+		return map[string]any{"rendered": r, "remote_allowed": allow, "always_remote": always != ""}, true, nil
+
+	case "email.remote_images":
+		// "Always for this sender" (email.md, Rendering); sent only on the user's tap.
+		p, err := parse[struct {
+			ItemID int64 `json:"item_id"`
+			Always bool  `json:"always"`
+		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		return map[string]any{"html": html, "remote_images": remote}, true, nil
+		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		if err != nil {
+			return nil, true, err
+		} else if it == nil || it.Kind != "email" {
+			return nil, true, errors.New("no such email")
+		}
+		payload, _ := gmail.DecodePayload(it.Payload)
+		if people.NormalizeEmail(payload.From.Addr) == "" {
+			return nil, true, errors.New("this email has no sender address")
+		}
+		value := ""
+		if p.Always {
+			value = "1"
+		}
+		if err = c.Store.SetSourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr), value); err != nil {
+			return nil, true, err
+		}
+		return map[string]any{"always_remote": p.Always}, true, nil
 
 	case "email.action":
 		// Sent only on the user's tap (email.md, Actions).
@@ -323,6 +357,10 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return map[string]any{"labels": h.acc.Labels(), "actions": gmail.Actions}, true, nil
 	}
 	return nil, false, nil
+}
+
+func remoteImagesKey(sender string) string {
+	return "remote_images/" + people.NormalizeEmail(sender)
 }
 
 // wakeGmail checks every Gmail connection after the device woke (email.md, Waking).
