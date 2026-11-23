@@ -28,6 +28,15 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// An email thread out of the Inbox (archived on the server) stays silent.
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
 	}
+	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
+	// notifications"): loud, silent, held for a summary, or not at all.
+	if evt["notify"] == true && !it.FromMe {
+		fields, deliver := c.deliveryFields(ctx, conv.ID, it.Kind == "call")
+		for k, v := range fields {
+			evt[k] = v
+		}
+		evt["notify"] = deliver
+	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
 			evt["call"] = d
@@ -89,7 +98,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		evt.Msg("Connection dropped")
 	}
-	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
 		return
@@ -97,7 +106,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 	if !ok {
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
-		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	}
 	c.publishAccount(accountID)
 }

@@ -10,6 +10,29 @@ import (
 // handleDeviceContacts answers contacts.device_sync (contacts.md "Phone contacts on Android"): the
 // platform sends its whole address book, and the cards are made to match it.
 func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (result any, ok bool, err error) {
+	if method == "contacts.device_state" {
+		// The platform reports what the core can't see: access turned off, or a sync that failed.
+		p, err := parse[struct {
+			Network string `json:"network"`
+			State   string `json:"state"` // "off" or "error"
+			Message string `json:"message"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.Network == "" {
+			p.Network = "androidcontacts"
+		}
+		state, msg := devicecontacts.StateError, p.Message
+		if p.State == "off" {
+			state, msg = devicecontacts.StateAccessOff, "Contacts access off"
+		}
+		if err = devicecontacts.SetState(c.ctx, c.Store, p.Network, state, msg); err != nil {
+			return nil, true, err
+		}
+		c.publishAccount(devicecontacts.AccountID(p.Network))
+		return nil, true, nil
+	}
 	if method != "contacts.device_sync" {
 		return nil, false, nil
 	}

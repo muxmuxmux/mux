@@ -17,6 +17,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | New conversation: start 1:1 chats and create groups | feature |
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
+| **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
@@ -26,11 +27,12 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | User labels on chats and people, with label filters | feature |
 | **P1** | Message blasts, throttled, with review and confirm | feature |
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
+| **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
-| P2 | Signal, Discord, Slack | chat |
+| P2 | Signal, Discord | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |
@@ -80,9 +82,10 @@ battery onboarding, the connection doctor, and Google Messages on the phone wher
 
 ## Pulled forward
 
-The user pulled LinkedIn forward from P2, so it is built now, beside the MVP networks. It needs no
-measurement gate of its own: it is one more pure Go connector on the shared release set, logged in
-by the user on the phone (see [chat-networks.md](chat-networks.md#linkedin-p1)).
+The user pulled LinkedIn and Slack forward from P2, so they are built now, beside the MVP networks.
+They need no measurement gate of their own: each is one more pure Go connector on the shared
+release set, logged in by the user on the phone (see
+[chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
 
 ## Phase 4: P2 wave
 

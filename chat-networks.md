@@ -59,11 +59,11 @@ Inbound, `localmx` keeps what the connectors report:
 Mute, mark unread and delete chat act on one conversation. They reach the network where the
 connector supports them; otherwise they stay on this device, and the UI says so.
 
-| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn |
-|---|---|---|---|---|---|---|
-| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device |
-| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network |
-| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network |
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack |
+|---|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device |
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
@@ -105,16 +105,41 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 | Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
 | Audio file | `m.audio` | the picked file |
 | Document or file | `m.file` | the picked file |
-| Sticker | `m.sticker` | a sticker the user received before, or a picked WebP |
-| Location | `m.location` with `geo:` URI | the current position, or a point the user enters |
+| Sticker | `m.sticker` | a sticker the user received before |
+| Location | `m.location` with `geo:` URI, the place's name or address in `body` | the current position, or a point picked on a map |
 | Contact card | `m.file`, `text/vcard` | a `.vcf` built from one picked phone contact |
-| Calendar event | `m.file`, `text/calendar` | the picked `.ics` file |
+| Calendar event | `m.file`, `text/calendar` | an `.ics` built from a calendar event or the quick form |
 
 - No connector sends a native contact or calendar message from Matrix, so contact cards and
   calendar events arrive as files.
-- A picked point is entered as coordinates or pasted as a map link; there is no map in the app.
-- Stickers and GIFs the user has received are offered again in the sticker and GIF picker, newest
-  first, so they can be sent without a file. Sending one points at the same stored file.
+- Stickers and GIFs the user has received are offered again in the picker, newest first, so they
+  can be sent without a file. Sending one points at the same stored file. bridgev2 has no API for a
+  network's sticker packs, so only received stickers are offered.
+- A received GIF is a looping video marked `fi.mau.gif`, `fi.mau.loop` or `fi.mau.autoplay`, or an
+  image of type `image/gif`.
+
+### Maps
+
+Locations use OpenStreetMap, with no account, key or cost:
+
+- The map picker and the location previews draw OpenStreetMap's standard raster tiles
+  (`tile.openstreetmap.org`) in the app's own small map view. Following the tile usage policy, every
+  request sends a `User-Agent` naming the app, tiles are cached on the device for at least seven
+  days, and nothing is downloaded ahead of what is on screen. This suits one person's use. For
+  heavier use, a tile provider's free tier (MapTiler or Stadia Maps) would need a key that the user
+  creates; none is used now.
+- Address search and the address of a picked point use Android's built-in `Geocoder` (on the
+  device, through Google Play services, free). Where it has no result, Nominatim
+  (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same
+  `User-Agent`, and only when the user searches or stops moving the map.
+- The Google Maps SDK would need an API key and a cloud project, so it is not used.
+
+### GIF search
+
+GIF search is optional. It appears in the picker's GIFs tab once the user enters a Giphy API key
+there; the key is kept in the core's settings. Without a key, the tab offers the GIFs the user
+has received. To get a key, the user signs in at developers.giphy.com, creates an "API" app, and
+copies its key; the free tier is enough for one person. The core never creates one.
 - Voice notes stay under the network's maximum duration; recording stops at it.
 
 ## Incognito
@@ -143,9 +168,9 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |
 | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
+| **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
-| P2 | Slack | mautrix-slack | Token or cookie login |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
 | P3 | X | mautrix-twitter | XChat E2EE supported |
@@ -173,9 +198,10 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all five P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name, and
-LinkedIn groups need both a name and at least 2 other people.
+At the pinned release, all six P1 connectors implement both interfaces. Their group limits differ:
+Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
+LinkedIn groups need both a name and at least 2 other people, and Slack groups are group DMs with 2
+to 8 other people. `most` never creates Slack channels.
 
 ## WhatsApp LIDs
 
@@ -221,6 +247,34 @@ the portal and drops the live copy), or the catch-up after a reconnect.
   [views.md](views.md#archive)).
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
+
+### Profiles and notifications
+
+A message that passes the rules above is then delivered by the profiles its conversation is in (see
+[views.md](views.md#profile-notifications)):
+
+1. Each of the conversation's profiles (usually one; two or more while it is ambiguous) has a level
+   right now, from its setting, its timed mute and its schedule: **loud**, **silent**, **summary**
+   (held for the profile's summary) or **off**.
+2. **The most permissive level wins:** loud, then silent, then summary, then off. A colleague who is
+   also a friend still rings in the evening when Personal allows it, even though Work is outside its
+   hours.
+3. **Quiet hours are a ceiling** over the result: during quiet hours a message is at most silent, or
+   held for the quiet-hours summary, or off, as the quiet-hours setting says.
+4. The profile whose level won owns the notification (its channel, stack, colour and name). On a tie
+   the earliest profile wins, in the order Global, then the custom profiles in the user's order.
+5. Messages delivered silently stay silent: nothing re-alerts when a schedule opens or quiet hours
+   end.
+
+- **Summaries.** At the start of a profile's next schedule window, or at the end of quiet hours, the
+  core announces a summary: the profile (or quiet hours) and its conversations that got messages
+  while held and are still unread, with how many. Nothing is announced when they were all read
+  meanwhile. A summary is announced once, even across restarts.
+- Reminders the user set always notify; they are explicit requests.
+- **Incoming calls** ignore schedules and quiet hours but follow **Off** and timed mutes: outside a
+  schedule a call is delivered silently, so it is seen but not heard.
+- Schedules and quiet hours are wall-clock times in the phone's current time zone, which the app
+  tells the core at start and whenever it changes.
 
 ## Building connectors
 
@@ -298,7 +352,10 @@ app's own messaging API and realtime stream, as a logged-in browser does.
   [login-and-health.md](login-and-health.md#login-flows)). The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
-  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
+  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests. The `X-LI-Track` value
+    must come from LinkedIn's signed-in web app (`"mpName":"voyager-web"`), so it is taken from the
+    feed's requests, not the sign-in page's. Otherwise the connector would use a built-in default
+    instead of the browser's own value;
   - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
     same browser.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
@@ -319,6 +376,66 @@ app's own messaging API and realtime stream, as a logged-in browser does.
   agent, under a banner "An unexpected error has occurred", which also appears without `most`'s
   page script. Whether the banner blocks signing in, and whether the page sends both `X-LI-*`
   headers, is **[unverified]** until the first cookie login on the phone.
+
+## Slack (P1)
+
+Slack runs through mautrix-slack (`go.mau.fi/mautrix-slack`), a pure Go bridgev2 connector from the
+same monthly release set as the other connectors. It uses the Slack web client's own API and
+realtime connection with the user's browser session, as a logged-in browser does. It needs no Slack
+app and no workspace admin.
+
+- **Login** offers two of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **Browser**, a cookie step in the embedded webview. The user signs in on `slack.com/signin` the
+    way they would in a desktop browser: email code, password, or the workspace's single sign-on.
+    When Slack offers to open the desktop app, the step continues in the browser instead. The step
+    is submitted once the Slack web client has loaded the workspace. It collects:
+    - the workspace's `xoxc-` session token, from the web client's `localConfig_v2` in local
+      storage, for the workspace whose ID is in the page's `/client/<team>` address;
+    - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
+  - **Email code**, in `most`'s own form. The user types their Slack email address and the
+    six-character code Slack emails them, in a text field because the code has letters, then picks
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
+    sign-on or a browser sign-in continues as the Browser step above.
+  - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud
+    resource `most` never creates (see [safety.md](safety.md)).
+- The Browser step loads Slack with the same desktop Chrome user agent as LinkedIn's cookie step,
+  because Slack's web client does not run in a phone browser and sends it to the app store instead.
+  The connector's own requests with that session use a browser user agent too; `most` sets it to the
+  same desktop Chrome one, so Slack sees one browser.
+- **Several workspaces** are several logins, one per workspace (see
+  [login-and-health.md](login-and-health.md#several-accounts-per-network)). Each login is keyed by
+  the workspace and the user's ID in it, and its account is titled by the workspace's name. To add
+  another workspace, the user starts the login again and signs in to that workspace on Slack's page;
+  the webview's Slack session already knows the earlier ones, and the token is read for the
+  workspace the page has open. Logging in to the same workspace again refreshes its login.
+- **Conversations:** each channel, DM and group DM the user is in is one conversation. Public
+  channels are named `#name` and private ones `name`; DMs are `dm` conversations with the other
+  person; group DMs and channels are groups. The workspace itself becomes a bridgev2 space, which
+  `most` does not show. Channels start muted, the way Slack notifies by default only for DMs and
+  mentions; DMs and group DMs notify. Mute is per device for Slack.
+- **Threads:** Slack thread replies appear in their channel's timeline in time order, each as a
+  reply quoting the thread's first message. Replying to any message in a thread posts the reply in
+  that thread. Replying to a message outside a thread starts a thread under it, because Slack has
+  no quoted replies; bridgev2 turns every reply into a thread reply.
+- **Identities** are Slack users, keyed by workspace and user ID. Their names are their real name,
+  else their display name, else their username, without a network suffix; bots end in "(bot)".
+  The connector reports only Slack's internal user ID as an identifier, not the profile email, so
+  Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)).
+- **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
+  custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
+  read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
+  1:1 chats start through `ResolveIdentifier` on the identity's ghost.
+- **Chat sync** at login uses the channels and DMs of Slack's own boot response, the list the web
+  client loads, and fetches nothing else. Backfill follows the shared human-like limits.
+- **Health:** the connector keeps its realtime connection alive itself and reconnects with
+  backoff, so it has no wake check. When Slack ends the session (`invalid_auth`), the account turns
+  red with "log in again".
+- Whether Slack's sign-in page in a phone's webview shows the desktop sign-in and lets the user
+  pick another workspace while already signed in to one is **[unverified]** until the first login
+  on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

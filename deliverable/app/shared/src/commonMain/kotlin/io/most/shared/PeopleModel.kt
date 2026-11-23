@@ -132,7 +132,24 @@ data class PersonDetail(
     val channels: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
+    val defaultChannel: DefaultChannel? = null,
 )
+
+/** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
+@Serializable
+data class DefaultChannel(val conversationId: Long = 0, val address: String = "", val accountId: String = "")
+
+/** Sets a person's default send channel to [target], or clears it when null. */
+suspend fun Api.setDefaultChannel(personId: Long, target: ReplyTarget?) {
+    client.call("person.set_default_channel", buildJsonObject {
+        put("person_id", personId)
+        when (target) {
+            is ReplyTarget.Existing -> put("conversation_id", target.channel.id)
+            is ReplyTarget.Email -> { put("address", target.option.address); put("account_id", target.option.defaultAccountId) }
+            else -> {}
+        }
+    })
+}
 
 /** A network a 1:1 with a person can be started on (views.md "Reply channel"). */
 @Serializable
@@ -186,6 +203,8 @@ data class HubFilter(
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
+    /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
+    val profileId: String? = null,
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -200,10 +219,14 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.unreadOnly) put("unread_only", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
+        filter.profileId?.let { put("profile_id", it) }
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
     client.request("thread.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.threadInfo(threadId: String): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("thread_id", threadId) })
 
 suspend fun Api.pin(threadId: String): ThreadInfo =
     client.request("hub.pin", buildJsonObject { put("thread_id", threadId) })
@@ -308,8 +331,11 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false): List<PersonSummary> =
-    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit); if (contacts) put("contacts", true) })
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false, profileId: String? = null): List<PersonSummary> =
+    client.request("people.search", buildJsonObject {
+        put("query", query); put("limit", limit); if (contacts) put("contacts", true)
+        profileId?.let { put("profile_id", it) }
+    })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 

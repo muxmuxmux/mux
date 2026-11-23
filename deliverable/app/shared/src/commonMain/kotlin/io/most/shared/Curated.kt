@@ -320,11 +320,13 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val actions = rememberThreadActions(api) { refresh.trySend(Unit) }
-    LaunchedEffect(api) {
+    // The active profile's archived threads (views.md "What a profile scopes").
+    val profileId = LocalProfiles.current?.scopeId
+    LaunchedEffect(api, profileId) {
         launch { api.client.events.collect { if (it.type() in HubEvents) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            threads = runCatching { api.threads(HubFilter(archivedOnly = true)) }.getOrElse { threads ?: emptyList() }
+            threads = runCatching { api.threads(HubFilter(archivedOnly = true, profileId = profileId)) }.getOrElse { threads ?: emptyList() }
             delay(400)
         }
     }
@@ -359,7 +361,6 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                                 actions.MenuItems(t.id, 0, archived = true, reminder = t.reminder) { menu = false }
                             }
                         }
-                        ListDivider()
                     }
                 }
             }

@@ -123,6 +123,12 @@ with one of two methods. Either way the credential goes to the secret store (see
 
 ## Rendering
 
+- **Summary:** every email has a one-line plain-text summary, "Subject — first lines", which
+  notifications, hub previews and search use. It comes from the plain-text part, or from the HTML
+  when that is all the email has (or when its text part is really HTML): tags, style and script
+  blocks, comments, hidden preheader text and zero-width padding are dropped, entities decoded,
+  whitespace collapsed, quoted history and signatures removed, and the result truncated. Stored
+  summaries that still hold markup are cleaned once when the core starts.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
@@ -157,9 +163,19 @@ with one of two methods. Either way the credential goes to the secret store (see
 - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
   carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
   remote images were allowed, every remote load; the web view also blocks network loads until then.
-- **Remote images** are blocked by default. A bubble that blocked some says so and offers "Load
-  remote images" for that one message, and "Always for this sender", which the core remembers per
-  account and sender.
+- **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
+  when any email in a thread or a person view has blocked remote images, a small banner at the top
+  of the timeline offers:
+  - **Load once:** remote images load in every email of this thread or view, including emails that
+    render later while scrolling, until the app restarts;
+  - **Always for this contact:** the core remembers the approval for the person behind each sender
+    of the blocked emails, so every email from that person, in every thread and on every account,
+    loads its images from then on. It is stored against the sender's identity and applies to every
+    identity of the person holding it, so it survives merges and follows a split identity. A sender
+    who belongs to no person is approved as that sender alone.
+  - Tracking pixels stay removed either way.
+- A person approved for remote images shows "Remote images: always load" with **Revoke** in their
+  contact profile.
 - **Links** never open inside the web view. Tapping one shows the real URL, and opens it in the
   system browser after the user confirms.
 - **Scaling:** the page uses the device width; a newsletter wider than the screen is scaled down to

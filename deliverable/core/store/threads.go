@@ -49,7 +49,10 @@ type HubFilter struct {
 	ArchivedOnly bool `json:"archived_only,omitempty"`
 	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
 	LabelIDs []int64 `json:"label_ids,omitempty"`
-	Limit    int     `json:"limit,omitempty"`
+	// ProfileID keeps only the profile's conversations (views.md "Profiles"); empty or
+	// "everything" keeps every conversation.
+	ProfileID string `json:"profile_id,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
 }
 
 type personInfo struct {
@@ -121,6 +124,20 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return nil, err
+	}
+	if f.ProfileID != "" && f.ProfileID != EverythingProfile {
+		// A row in a profile is built from only its conversations in that profile.
+		m, err := s.LoadMembership(ctx)
+		if err != nil {
+			return nil, err
+		}
+		kept := convs[:0]
+		for _, c := range convs {
+			if m.In(c, f.ProfileID) {
+				kept = append(kept, c)
+			}
+		}
+		convs = kept
 	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {

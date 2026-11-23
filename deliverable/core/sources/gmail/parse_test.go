@@ -1,8 +1,11 @@
 package gmail
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"most/core/store"
 )
 
 func TestStripGmailQuoteHTML(t *testing.T) {
@@ -83,5 +86,73 @@ func TestSplitQuoted(t *testing.T) {
 		if !strings.Contains(main, c.main) || (c.quoted == "" && quoted != "") || (c.quoted != "" && (!strings.Contains(quoted, c.quoted) || strings.Contains(main, c.quoted))) {
 			t.Errorf("%s: main %q quoted %q", c.name, main, quoted)
 		}
+	}
+}
+
+// HTML-only newsletters must summarize to clean text: no tags, styles, preheader junk or entities.
+func TestSummariesOfHTMLOnlyEmails(t *testing.T) {
+	newsletter := "From: Shop <news@shop.example>\r\nSubject: =?UTF-8?Q?Weekly_deals_=26_more?=\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: text/html; charset=utf-8\r\n\r\n" +
+		"<!DOCTYPE html><html><head><title>Deals</title><style>.x{color:red} @media (max-width:600px){.y{display:block}}</style></head><body>" +
+		"<div style=\"display:none;max-height:0;overflow:hidden\">Preheader you never see &zwnj;&nbsp;&zwnj;&nbsp;‌‌‌</div>" +
+		"<!--[if mso]><table><tr><td><![endif]-->" +
+		"<table width=\"600\"><tr><td style=\"padding:16px\"><h1>Save 20%&nbsp;today</h1><p>Fish &amp; chips &#8211; only <b>this week</b>.</p>" +
+		"<script>track()</script><img src=\"https://shop.example/hero.jpg\" alt=\"hero\"></td></tr></table></body></html>"
+	p, err := Parse([]byte(newsletter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := Strip(p.PlainText, p.HTML)
+	s := EmailSummary(p.Subject, text)
+	if s != "Weekly deals & more — Save 20% today Fish & chips – only this week." {
+		t.Fatalf("summary %q", s)
+	}
+	// HTML sent as text/plain is treated as HTML.
+	disguised := "From: a@example.com\r\nSubject: Hi\r\nContent-Type: text/plain\r\n\r\n<html><body><div>Hello <b>there</b></div><p>Second&nbsp;line</p></body></html>"
+	p, _ = Parse([]byte(disguised))
+	text, _ = Strip(p.PlainText, p.HTML)
+	if s = EmailSummary(p.Subject, text); s != "Hi — Hello there Second line" {
+		t.Fatalf("disguised summary %q", s)
+	}
+	// A reply drops its quoted history and signature.
+	reply := "From: a@example.com\r\nSubject: Re: Plans\r\nContent-Type: text/html\r\n\r\n<div>Sounds good</div><div class=\"gmail_quote\">On Mon, B wrote:<blockquote>Old text</blockquote></div>"
+	p, _ = Parse([]byte(reply))
+	text, _ = Strip(p.PlainText, p.HTML)
+	if s = EmailSummary(p.Subject, text); s != "Re: Plans — Sounds good" {
+		t.Fatalf("reply summary %q", s)
+	}
+	if got := strings.Join(strings.Fields(CleanText("<p>A &lt;tag&gt; &amp; <i>more</i></p>")), " "); got != "A <tag> & more" {
+		t.Fatalf("clean %q", got)
+	}
+}
+
+func TestResummarizeCleansStoredSummaries(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	convID, _, _ := st.EnsureConversation(ctx, "c1", "gmail:me@gmail.com", "email_thread")
+	payload := `{"message_id":"x1","subject":"Deals","text":"<div>Save <b>20%</b></div>","seen":true}`
+	it := &store.Item{AccountID: "gmail:me@gmail.com", ConversationID: convID, Kind: "email", NativeID: "n1", TS: 1,
+		Summary: "<html><body><div>Save <b>20%</b>&nbsp;now</div></body></html>", Payload: []byte(payload), BlobRef: "raw1"}
+	if _, err := st.InsertItem(ctx, it, false); err != nil {
+		t.Fatal(err)
+	}
+	clean := &store.Item{AccountID: "gmail:me@gmail.com", ConversationID: convID, Kind: "email", NativeID: "n2", TS: 2, Summary: "Hi — all good", Payload: []byte(`{}`)}
+	_, _ = st.InsertItem(ctx, clean, false)
+	raw := "From: a@example.com\r\nSubject: Deals\r\nContent-Type: text/html\r\n\r\n<div style=\"display:none\">preheader</div><div>Save <b>20%</b>&nbsp;now</div>"
+	n, err := Resummarize(ctx, st, func(ref string) ([]byte, error) { return []byte(raw), nil })
+	if err != nil || n != 1 {
+		t.Fatalf("resummarized %d, %v", n, err)
+	}
+	got, _ := st.GetItem(ctx, it.ID)
+	if got.Summary != "Deals — Save 20% now" {
+		t.Fatalf("summary %q", got.Summary)
+	}
+	if p, _ := DecodePayload(got.Payload); p.Text != "Save 20% now" {
+		t.Fatalf("text %q", p.Text)
+	}
+	// Search finds the clean text.
+	hits, _ := st.Search(ctx, "Save", 10)
+	if len(hits) != 1 || strings.Contains(hits[0].Text, "<") {
+		t.Fatalf("search %+v", hits)
 	}
 }
