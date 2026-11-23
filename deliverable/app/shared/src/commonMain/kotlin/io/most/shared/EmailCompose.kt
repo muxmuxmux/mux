@@ -1,6 +1,9 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -50,9 +53,10 @@ suspend fun Api.emailAddresses(personId: Long): List<EmailAddressOption> =
     client.request("email.addresses", buildJsonObject { put("person_id", personId) })
 
 /** Sends a new email; [accountId] empty picks the default account for the first recipient. */
-suspend fun Api.emailCompose(accountId: String, to: List<String>, cc: List<String>, subject: String, body: String): Item =
+suspend fun Api.emailCompose(accountId: String, to: List<String>, cc: List<String>, subject: String, body: String, draftId: String = ""): Item =
     client.request("email.compose", buildJsonObject {
         if (accountId.isNotBlank()) put("account_id", accountId)
+        if (draftId.isNotBlank()) put("draft_id", draftId)
         put("to", JsonArray(to.map { JsonPrimitive(it) }))
         put("cc", JsonArray(cc.map { JsonPrimitive(it) }))
         put("subject", subject)
@@ -94,12 +98,27 @@ fun EmailComposeDialog(
     initialTo: String = "",
     accounts: List<EmailAccountOption> = emptyList(),
     initialAccountId: String = "",
+    /** A new-email draft to continue (email.md, Drafts). */
+    draft: EmailDraft? = null,
 ) {
-    var to by remember { mutableStateOf(initialTo) }
-    var cc by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var accountId by remember { mutableStateOf(initialAccountId) }
+    var to by remember { mutableStateOf(draft?.to?.joinToString(", ") ?: initialTo) }
+    var cc by remember { mutableStateOf(draft?.cc?.joinToString(", ") ?: "") }
+    var subject by remember { mutableStateOf(draft?.subject ?: "") }
+    var body by remember { mutableStateOf(draft?.body ?: "") }
+    var accountId by remember { mutableStateOf(draft?.accountId ?: initialAccountId) }
+    // A new email is kept as a draft as it is typed; the core saves it to Gmail after a pause.
+    var draftId by remember { mutableStateOf(draft?.id ?: "") }
+    if (reply == null) {
+        LaunchedEffect(to, cc, subject, body) {
+            if (draftId.isBlank() && body.isBlank() && subject.isBlank()) return@LaunchedEffect
+            delay(800)
+            runCatching {
+                val saved = api.emailDraftSet(EmailDraft(id = draftId, accountId = accountId, to = splitAddresses(to),
+                    cc = splitAddresses(cc), subject = subject, body = body))
+                draftId = saved.id
+            }
+        }
+    }
     var accountMenu by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -136,7 +155,7 @@ fun EmailComposeDialog(
                 scope.launch {
                     try {
                         if (reply != null) api.emailReply(reply.itemId, reply.all, body)
-                        else api.emailCompose(accountId, split(to), split(cc), subject, body)
+                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId)
                         onDismiss()
                     } catch (e: Exception) {
                         e.rethrowCancellation()
@@ -146,6 +165,15 @@ fun EmailComposeDialog(
                 }
             }) { Text(if (sending) "Sending…" else "Send") }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !sending) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                if (reply == null && draftId.isNotBlank()) {
+                    TextButton(onClick = {
+                        scope.launch { runCatching { api.emailDraftDelete(draftId) }; onDismiss() }
+                    }, enabled = !sending) { Text("Discard") }
+                }
+                TextButton(onClick = onDismiss, enabled = !sending) { Text(if (reply == null) "Close" else "Cancel") }
+            }
+        },
     )
 }

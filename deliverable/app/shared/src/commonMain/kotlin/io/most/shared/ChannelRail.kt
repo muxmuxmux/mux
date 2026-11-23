@@ -39,16 +39,20 @@ import androidx.compose.ui.unit.sp
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
     val labelId: Long? = null, val color: String? = null, val tag: String? = null,
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
-    val repo: String? = null) {
+    val repo: String? = null,
+    /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
+    val drafts: Boolean = false) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
+        if (drafts) f.copy(hasDraft = true)
+        else if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
         else if (labelId != null) f.copy(labelIds = listOf(labelId))
         else if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
+        drafts -> t.draft.isNotBlank()
         repo != null -> repoMatches(repo, t)
         labelId != null -> labelId in t.labels
         kind != null -> t.kind == kind
@@ -57,7 +61,10 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     }
 }
 
-private val railOrder = listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+/** The rail's Drafts entry (views.md "Drafts"). */
+val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
+
+private val railOrder =listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
@@ -129,6 +136,8 @@ fun ChannelRail(
     labels: List<RailChannel> = emptyList(),
     /** The rail's very bottom, below "+" (the profile switcher). */
     bottomContent: @Composable ColumnScope.() -> Unit = {},
+    /** The number of drafts; the Drafts entry shows below Inbox only while there are some. */
+    draftCount: Int = 0,
 ) {
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -142,6 +151,9 @@ fun ChannelRail(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
+            if (draftCount > 0) {
+                RailEntry(DraftsChannel.label, null, selected?.drafts == true, draftCount, icon = Glyphs.Compose) { onPick(DraftsChannel) }
+            }
             for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
                 icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             if (labels.isNotEmpty()) {
@@ -203,7 +215,8 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
 @Composable
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (channel.color != null) LabelDot(channel.color, 14)
+        if (channel.drafts) Icon(Glyphs.Compose, contentDescription = null, modifier = Modifier.size(22.dp))
+        else if (channel.color != null) LabelDot(channel.color, 14)
         else NetworkIcon(channel.network, 22)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

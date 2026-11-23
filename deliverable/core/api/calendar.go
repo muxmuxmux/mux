@@ -11,21 +11,12 @@ import (
 	"most/core/store"
 )
 
-// The phone calendar (calendar-meetings.md): the platform sends its calendar read, the UI asks for
-// the Agenda and Upcoming, and the core's timer moves event threads in the hub as events start and
-// fires event reminders when the user turned them on.
+// The phone calendar (calendar-meetings.md): the platform sends its calendar read, the core's timer
+// surfaces events in the inbox at their surface time, and fires event reminders where the user
+// turned them on.
 
 // reminderLead is how far ahead of an event its reminders are looked for (a week's alert).
 const reminderLead = 7 * 24 * time.Hour
-
-// agendaOverlap is how long before a window an event may start and still be in progress in it.
-const agendaOverlap = 2 * 24 * time.Hour
-
-// AgendaEntry is one event instance on the Agenda or Upcoming, with its thread and activity sources.
-type AgendaEntry struct {
-	*store.EventEntry
-	Sources []store.ActivitySource `json:"sources"`
-}
 
 func (c *Core) handleCalendar(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
@@ -83,19 +74,6 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		}
 		return nil, true, err
 
-	case "calendar.agenda":
-		p, err := parse[struct {
-			FromTS    int64  `json:"from_ts"`
-			ToTS      int64  `json:"to_ts"`
-			ProfileID string `json:"profile_id"`
-			Limit     int    `json:"limit"`
-		}](params)
-		if err != nil {
-			return nil, true, err
-		}
-		res, err := c.agenda(p.FromTS, p.ToTS, p.ProfileID, p.Limit)
-		return res, true, err
-
 	case "calendar.sources":
 		p, err := parse[struct {
 			ItemID int64 `json:"item_id"`
@@ -120,15 +98,10 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		value := ""
 		if p.On {
 			value = "on"
-			// Reminders start from now: nothing that came due before is fired.
-			if err = c.Store.SetPref(ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(time.Now().UnixMilli(), 10)); err != nil {
-				return nil, true, err
-			}
 		}
-		if err = c.Store.SetPref(ctx, devicecalendar.PrefScope, "reminders", value); err != nil {
+		if err = c.setReminderPref("reminders", value); err != nil {
 			return nil, true, err
 		}
-		c.calendarTimerChanged()
 		res, err := c.calendarSettings()
 		return res, true, err
 
@@ -153,17 +126,67 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		}
 		res, err := c.calendarSettings()
 		return res, true, err
+
+	case "calendar.set_notify":
+		// One calendar's event reminders: on or off whatever the global setting says.
+		p, err := parse[struct {
+			ID string `json:"id"`
+			On bool   `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.ID == "" {
+			return nil, true, fmt.Errorf("id is required")
+		}
+		value := "off"
+		if p.On {
+			value = "on"
+		}
+		if err = c.setReminderPref("notify/"+p.ID, value); err != nil {
+			return nil, true, err
+		}
+		res, err := c.calendarSettings()
+		return res, true, err
 	}
 	return nil, false, nil
 }
 
-// CalendarChoice is one calendar on the Calendars… list.
+// CalendarChoice is one calendar on a calendar account's settings: whether it is read and whether
+// its events remind.
 type CalendarChoice struct {
 	devicecalendar.Calendar
-	On bool `json:"on"`
+	On     bool `json:"on"`
+	Notify bool `json:"notify"`
 }
 
-// CalendarSettings is the Upcoming screen's settings.
+// setReminderPref changes a reminder setting. Reminders start from now: nothing that came due
+// before is fired.
+func (c *Core) setReminderPref(key, value string) error {
+	if value == "on" {
+		if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(time.Now().UnixMilli(), 10)); err != nil {
+			return err
+		}
+	}
+	if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, key, value); err != nil {
+		return err
+	}
+	c.calendarTimerChanged()
+	return nil
+}
+
+// notifies reports whether a calendar's events remind: its own switch, else the global setting.
+func notifies(prefs map[string]string, calendarID string) bool {
+	switch prefs["notify/"+calendarID] {
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	return prefs["reminders"] == "on"
+}
+
+// CalendarSettings is the calendar settings on the Accounts screen.
 type CalendarSettings struct {
 	Reminders bool             `json:"reminders"`
 	Calendars []CalendarChoice `json:"calendars"`
@@ -181,53 +204,7 @@ func (c *Core) calendarSettings() (*CalendarSettings, error) {
 			return nil, err
 		}
 		for _, cal := range cals {
-			out.Calendars = append(out.Calendars, CalendarChoice{Calendar: cal, On: devicecalendar.Included(cal, prefs)})
-		}
-	}
-	return out, nil
-}
-
-// agenda lists the event instances in progress at from or starting before to, in a profile.
-func (c *Core) agenda(from, to int64, profileID string, limit int) ([]*AgendaEntry, error) {
-	if from <= 0 {
-		from = time.Now().UnixMilli()
-	}
-	if to <= from {
-		to = from + int64(24*time.Hour/time.Millisecond)
-	}
-	entries, err := c.Store.EventsBetween(c.ctx, from-int64(agendaOverlap/time.Millisecond), to, 0)
-	if err != nil {
-		return nil, err
-	}
-	var convs map[int64]bool
-	if profileID != "" && profileID != store.EverythingProfile {
-		if convs, _, err = c.Store.ProfileScope(c.ctx, profileID); err != nil {
-			return nil, err
-		}
-	}
-	out := []*AgendaEntry{}
-	for _, e := range entries {
-		var p devicecalendar.Payload
-		if json.Unmarshal(e.Item.Payload, &p) != nil {
-			continue
-		}
-		end := p.End
-		if end <= e.Item.TS {
-			end = e.Item.TS + 1
-		}
-		if end <= from {
-			continue
-		}
-		if convs != nil && !convs[e.Item.ConversationID] {
-			continue
-		}
-		sources, err := c.Store.ActivitySources(c.ctx, e.Item.ID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, &AgendaEntry{EventEntry: e, Sources: sources})
-		if limit > 0 && len(out) >= limit {
-			break
+			out.Calendars = append(out.Calendars, CalendarChoice{Calendar: cal, On: devicecalendar.Included(cal, prefs), Notify: notifies(prefs, cal.ID)})
 		}
 	}
 	return out, nil
@@ -242,13 +219,21 @@ func (c *Core) calendarTimerChanged() {
 	c.publishNextTimer()
 }
 
-func (c *Core) calendarRemindersOn() (bool, int64) {
+// calendarRemindersOn reports whether any event can remind (globally or for one calendar), the
+// settings, and the time up to which reminders have fired.
+func (c *Core) calendarRemindersOn() (bool, map[string]string, int64) {
 	prefs, err := c.Store.Prefs(c.ctx, devicecalendar.PrefScope)
-	if err != nil || prefs["reminders"] != "on" {
-		return false, 0
+	if err != nil {
+		return false, nil, 0
+	}
+	on := prefs["reminders"] == "on"
+	for k, v := range prefs {
+		if v == "on" && len(k) > len("notify/") && k[:len("notify/")] == "notify/" {
+			on = true
+		}
 	}
 	until, _ := strconv.ParseInt(prefs["reminded_until"], 10, 64)
-	return true, until
+	return on, prefs, until
 }
 
 // eventReminder is one alert of an event instance, with its due time.
@@ -260,7 +245,7 @@ type eventReminder struct {
 }
 
 // eventReminders lists the alerts due after since of the events that start in [since, startTo).
-func (c *Core) eventReminders(since, startTo int64) ([]eventReminder, error) {
+func (c *Core) eventReminders(prefs map[string]string, since, startTo int64) ([]eventReminder, error) {
 	entries, err := c.Store.EventsBetween(c.ctx, since, startTo, 0)
 	if err != nil {
 		return nil, err
@@ -268,7 +253,7 @@ func (c *Core) eventReminders(since, startTo int64) ([]eventReminder, error) {
 	var out []eventReminder
 	for _, e := range entries {
 		var p devicecalendar.Payload
-		if json.Unmarshal(e.Item.Payload, &p) != nil || p.Cancelled || p.SelfStatus == "declined" {
+		if json.Unmarshal(e.Item.Payload, &p) != nil || p.Cancelled || p.SelfStatus == "declined" || !notifies(prefs, p.CalendarID) {
 			continue
 		}
 		for _, m := range p.Reminders {
@@ -284,19 +269,19 @@ func (c *Core) eventReminders(since, startTo int64) ([]eventReminder, error) {
 	return out, nil
 }
 
-// nextCalendarDue is when the calendar next needs the core awake: the next event start (its thread
-// moves in the hub) or the next event reminder. 0 means never.
+// nextCalendarDue is when the calendar next needs the core awake: the next surface time (an event
+// enters the inbox) or the next event reminder. 0 means never.
 func (c *Core) nextCalendarDue() int64 {
 	now := time.Now().UnixMilli()
-	next, err := c.Store.NextEventStart(c.ctx, now)
+	next, err := c.Store.NextEventSurface(c.ctx, now)
 	if err != nil {
 		return 0
 	}
-	if on, until := c.calendarRemindersOn(); on {
+	if on, prefs, until := c.calendarRemindersOn(); on {
 		if until <= 0 {
 			until = now
 		}
-		if rs, err := c.eventReminders(until, now+int64(reminderLead/time.Millisecond)); err == nil {
+		if rs, err := c.eventReminders(prefs, until, now+int64(reminderLead/time.Millisecond)); err == nil {
 			for _, r := range rs {
 				if next == 0 || r.due < next {
 					next = r.due
@@ -309,7 +294,7 @@ func (c *Core) nextCalendarDue() int64 {
 
 var calendarFireMu sync.Mutex
 
-// fireCalendar moves event threads whose start has come and fires due event reminders
+// fireCalendar surfaces event threads whose surface time has come and fires due event reminders
 // (calendar-meetings.md "Event reminders"). A reminder missed while the phone was off fires once,
 // while its event has not ended.
 func (c *Core) fireCalendar() {
@@ -325,14 +310,14 @@ func (c *Core) fireCalendar() {
 		c.publishHubChanged()
 		c.publish(map[string]any{"type": "calendar.changed"})
 	}
-	on, until := c.calendarRemindersOn()
+	on, prefs, until := c.calendarRemindersOn()
 	if !on {
 		return
 	}
 	if until <= 0 {
 		until = now
 	}
-	rs, err := c.eventReminders(until, now+int64(reminderLead/time.Millisecond))
+	rs, err := c.eventReminders(prefs, until, now+int64(reminderLead/time.Millisecond))
 	if err != nil {
 		return
 	}

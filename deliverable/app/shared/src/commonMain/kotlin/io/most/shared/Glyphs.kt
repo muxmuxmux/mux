@@ -464,6 +464,14 @@ object Glyphs {
         }
     }
 
+    /** Send: a paper plane pointing right. */
+    val SendPlane: ImageVector = glyph("send_plane") {
+        stroked(1.8f) {
+            moveTo(3.5f, 4.5f); lineTo(20.5f, 12f); lineTo(3.5f, 19.5f); lineTo(6f, 12f); close()
+            moveTo(6f, 12f); lineTo(13f, 12f)
+        }
+    }
+
     val Clock: ImageVector = glyph("clock") {
         stroked(1.9f) {
             moveTo(12f, 3.5f)
