@@ -97,7 +97,8 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   - The small icon stays the network's glyph. The header text names the profile before the network
     ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
     on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
-    text names the profile either way.
+    text names the profile either way. Global's notifications carry Global's name and colour in the
+    same way while the user has a custom profile; without one they look as before profiles.
   - A message delivered **silently** is posted on the same channel with no sound, vibration or
     heads-up. A held message is not posted, but is kept in the conversation's notification, so the
     next message that does notify shows it too.
