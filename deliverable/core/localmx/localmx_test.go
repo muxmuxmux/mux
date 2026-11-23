@@ -41,6 +41,17 @@ func TestMapEvent(t *testing.T) {
 		{"reaction", "m.reaction", `{"m.relates_to":{"rel_type":"m.annotation","event_id":"$t","key":"❤️"}}`, "",
 			Mapped{Kind: "message", Summary: "❤️", RelatesTo: "$t", RelationType: "reaction"}, true},
 		{"redaction", "m.room.redaction", `{}`, "$t", Mapped{Kind: "message", RelatesTo: "$t", RelationType: "redaction"}, true},
+		{"whatsapp ring", "m.room.message", `{"msgtype":"m.text","body":"Incoming call. Use the WhatsApp app to answer.","com.beeper.action_message":{"type":"call"}}`, "",
+			Mapped{Kind: "call", Summary: "Incoming voice call"}, true},
+		{"telegram ring", "m.room.message", `{"msgtype":"m.notice","body":"Started a video call","com.beeper.action_message":{"type":"call","call_type":"video"}}`, "",
+			Mapped{Kind: "call", Summary: "Incoming video call"}, true},
+		{"telegram missed", "m.room.message", `{"msgtype":"m.notice","body":"Call missed"}`, "", Mapped{Kind: "call", Summary: "Missed voice call"}, true},
+		{"telegram ended", "m.room.message", `{"msgtype":"m.notice","body":"Video call ended (1m 2s)"}`, "", Mapped{Kind: "call", Summary: "Video call ended (1m 2s)"}, true},
+		{"messenger missed log", "m.room.message", `{"msgtype":"m.text","body":"Missed audio call","com.beeper.action_message":{"type":"call","call_type":"voice"}}`, "",
+			Mapped{Kind: "call", Summary: "Missed voice call"}, true},
+		{"most missed", "most.call", `{"msgtype":"m.notice","body":"Missed voice call","com.beeper.action_message":{"type":"call"},"most.call_state":"missed"}`, "",
+			Mapped{Kind: "call", Summary: "Missed voice call"}, true},
+		{"plain notice is no call", "m.room.message", `{"msgtype":"m.notice","body":"Call me maybe"}`, "", Mapped{Kind: "message", Summary: "Call me maybe"}, true},
 		{"redaction in content", "m.room.redaction", `{"redacts":"$t"}`, "", Mapped{Kind: "message", RelatesTo: "$t", RelationType: "redaction"}, true},
 		{"sticker", "m.sticker", `{"body":"😀"}`, "", Mapped{Kind: "message", Summary: "Sticker 😀"}, true},
 		{"state is not an item", "m.room.name", `{"name":"x"}`, "", Mapped{}, false},
@@ -87,6 +98,13 @@ type recordingSink struct {
 	notified []bool
 	changed  int
 	states   []*status.BridgeState
+	typing   []Typing
+}
+
+func (r *recordingSink) Typing(_ context.Context, t Typing) {
+	r.mu.Lock()
+	r.typing = append(r.typing, t)
+	r.mu.Unlock()
 }
 
 func (r *recordingSink) ItemAdded(_ context.Context, it *store.Item, notify bool) {

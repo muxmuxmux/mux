@@ -34,6 +34,17 @@ type Sink interface {
 	ItemChanged(ctx context.Context, conversationID int64, nativeID string)
 	ConversationChanged(ctx context.Context, conversationID int64)
 	BridgeState(ctx context.Context, bridgeID string, state *status.BridgeState)
+	// Typing reports someone typing in a conversation; it is never stored.
+	Typing(ctx context.Context, t Typing)
+}
+
+// Typing is one typing notification from a contact. Typing is false when they stopped.
+type Typing struct {
+	ConversationID int64
+	IdentityID     int64
+	Typing         bool
+	Recording      bool
+	Timeout        time.Duration
 }
 
 // NopSink ignores every change.
@@ -43,6 +54,7 @@ func (NopSink) ItemAdded(context.Context, *store.Item, bool)             {}
 func (NopSink) ItemChanged(context.Context, int64, string)               {}
 func (NopSink) ConversationChanged(context.Context, int64)               {}
 func (NopSink) BridgeState(context.Context, string, *status.BridgeState) {}
+func (NopSink) Typing(context.Context, Typing)                           {}
 
 // notifyWindow: live messages older than this (offline catch-up of long ago) don't raise notifications.
 const notifyWindow = time.Hour
@@ -126,6 +138,9 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 	switch st.Status {
 	case event.MessageStatusSuccess:
 		statusText = "sent"
+		if len(st.DeliveredTo) > 0 {
+			statusText = "delivered"
+		}
 	case event.MessageStatusPending:
 		statusText = "pending"
 	case event.MessageStatusRetriable:
@@ -133,7 +148,7 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 	default:
 		statusText = "failed"
 	}
-	if statusText != "sent" {
+	if statusText != "sent" && statusText != "delivered" {
 		errText = st.Message
 		if errText == "" && st.InternalError != nil {
 			errText = st.InternalError.Error()

@@ -80,14 +80,25 @@ The hub list is the first screen.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
+  [Drafts](#drafts)).
+- Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
+  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  [Reminders and snooze](#reminders-and-snooze)).
 
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
-  suggestions are open.
+  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
+  [Labels](#labels)), **Accounts**, **Logs** and **Incognito**. The overflow button shows a small
+  dot while suggestions are open.
+- **Incognito** toggles the global Incognito setting (see
+  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
+  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
+  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
+  label.
 
 ### Channel rail
 
@@ -98,11 +109,14 @@ narrow panel on the left with one icon per channel.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
   have no entry of their own; they are under Messenger.
+- Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
+  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
+  the hub to the threads with that label, and the top bar shows the label's name.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
   it, and a badge with the number of unread threads on that channel.
 - Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
-  network, the account for a Gmail account. The top bar then shows the channel's glyph and name in
-  place of the wordmark.
+  network, the account for a Gmail account, the label for a label. The top bar then shows the
+  channel's glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left, tapping outside the rail or Back closes
   it without changing the filter.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
@@ -112,8 +126,9 @@ narrow panel on the left with one icon per channel.
 - Search and the filters are hidden by default, so the list starts right under the top bar.
 - They appear when the user pulls the list down from its top, or taps the search action.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, unread only, and thread kind (people, groups or
-  standalone). Marketplace chats have no filter of their own; they show under Messenger.
+  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
+  thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
+  show under Messenger.
 - Closing search clears the query and hides the panel again. While a filter is active, a one-line
   summary of it stays visible and reopens the panel.
 
@@ -124,7 +139,7 @@ Network identity is shown quietly:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages and Gmail itself; other networks show a neutral generic glyph.
+  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
 
 ### Long-press menu
 
@@ -134,6 +149,10 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
+- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
+  reminder** while one is set or has come due.
+- **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
+- **Labels…** (see [Labels](#labels)).
 
 ### New conversation
 
@@ -186,6 +205,83 @@ The user pins the chats and groups they care about to the top of the hub.
   pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
   pinned become the initial hub pins.
 
+### Drafts
+
+Text typed in any composer is kept as a draft until it is sent.
+
+- Every composer keeps its draft: the channel view's (chats and email replies) per conversation,
+  and the person view's and a merged group's per thread.
+- The core saves the draft as the user types, a moment after typing pauses, so it survives closing
+  the app or the phone restarting. Reopening the conversation or thread restores the text.
+- The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
+  several drafts (its person view and one of its channel views), the newest is shown.
+- Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
+- Clearing the text in the composer deletes the draft.
+- Drafts are user-curated state, stored by a stable thread key like pins (see
+  [data-model.md](data-model.md#drafts)).
+
+### Archive
+
+Archive hides a chat from the hub without leaving or deleting it.
+
+- **Archive** on a hub row's long-press menu hides the whole thread: for a person thread, every 1:1
+  channel of the person.
+- Archive is local to `most`. It never reaches the networks: the chat stays where it was in
+  WhatsApp, Telegram or Gmail.
+- A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
+  activity. Messages older than the archive (history arriving later) do not.
+- The **Archived** view, from the top bar's overflow menu, lists the archived threads newest first,
+  each with **Unarchive** on its long-press menu. Opening one works as from the hub.
+- Archived threads are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
+  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
+  Archived view.
+
+### Labels
+
+The user sorts chats and people with their own labels, such as "Family" or "Climbing".
+
+- A label has a name and a colour from a fixed palette of eight.
+- The **Labels** screen, from the top bar's overflow menu, lists the labels with how many threads
+  each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
+  from every thread; it never deletes a chat.
+- **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
+  header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
+  so labelling a person thread labels the person on every network. A thread can have several
+  labels.
+- A labelled row shows its labels as small coloured dots after its network glyphs.
+- The hub filters by label from the filter panel or the channel rail's Labels section (see
+  [Channel rail](#channel-rail)).
+- A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
+- Labels are local to `most`; they never reach the networks, and a Gmail label is not a user label.
+  They are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
+
+### Reminders and snooze
+
+**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
+set time, or until a new message arrives.
+
+- Both are on a hub row's long-press menu and in the header of the person view, the channel view
+  and a merged group, and apply to the whole thread.
+- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
+  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
+- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
+  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
+- At the due time:
+  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
+  - a snoozed chat returns to the hub without a notification;
+  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
+    user opens it or taps **Clear reminder**.
+- A hidden thread also comes back early when a new message arrives, like any archived thread. That
+  ends a snooze; a reminder still fires at its time.
+- A thread has at most one reminder or snooze; setting a new one replaces it.
+- Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
+  the due time, even in Doze. Anything that came due while the device was off fires when the core
+  next starts.
+- Reminders are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
+
 ## Person view
 
 Clicking a person opens the person view: the person's 1:1 conversation across every network, merged
@@ -198,7 +294,8 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name, and a pin action (see [Pinning](#pinning)). Tapping
+The header shows the person's picture and name, a pin action (see [Pinning](#pinning)) and a menu
+with Remind me…, Snooze… and Archive (see [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
@@ -318,6 +415,58 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+
+### Message bubbles
+
+- A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
+  and the first line of its text, or "Original message not loaded" when it is not on this device.
+  Tapping the quote scrolls to the quoted message when it is loaded.
+- Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
+  more than one person used it, with the emoji large enough to read at a glance. The user's own
+  reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
+  user's own.
+- Images and videos fill the bubble's width edge to edge, with no inner padding and with the
+  bubble's rounded corners. A caption, if any, goes below the media.
+- In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
+  sender show the name once.
+- Swiping the message list to the left reveals each message's sent time on the right, like
+  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+  on release.
+- When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
+  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
+  open, even as the messages are marked read.
+- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+  deleted" in italics instead of its text.
+- The user's own messages show their status next to the time: a clock while sending, one tick when
+  sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
+  error when it failed.
+- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
+  newest message, until they stop or the indicator times out.
+- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
+  composer.
+
+### Message actions
+
+Long-pressing a message opens its menu. Each action appears only where the conversation's network
+supports it (see [chat-networks.md](chat-networks.md#message-features)); nothing is sent until the
+user taps an action.
+
+- A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
+  already the user's reaction.
+- **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
+  button. The next message sent is a reply to it.
+- **Edit** (own text messages, within the network's time limit) puts the text into the composer
+  with an "Editing" bar; sending saves the edit.
+- **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
+  then deletes the message on the network.
+- **Copy** copies the message text.
+
+### Typing and read receipts
+
+- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
+  is on.
+- Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
+  seconds without typing or when the message is sent, unless Incognito is on.
 
 ## Search
 

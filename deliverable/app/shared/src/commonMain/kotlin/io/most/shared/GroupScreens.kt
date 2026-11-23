@@ -83,7 +83,7 @@ fun GroupScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, threadId = "c:$conversationId")
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -167,6 +167,7 @@ fun GroupScreen(
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
                 }
                 ThreadPinButton(api, conversationId)
+                ThreadMenuButton(api, conversationId = conversationId)
             },
         )
     }) { padding ->

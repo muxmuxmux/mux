@@ -63,11 +63,13 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 		return nil, err
 	}
 	if flowID == "" {
-		flows := h.br.Network.GetLoginFlows()
+		flows := h.net.Flows(h.br.Network)
 		if len(flows) == 0 {
 			return nil, fmt.Errorf("%s has no login flows", networkID)
 		}
 		flowID = flows[0].ID
+	} else if !h.net.OffersFlow(flowID) {
+		return nil, fmt.Errorf("%s does not offer the login flow %q", networkID, flowID)
 	}
 	proc, err := h.br.Network.CreateLogin(c.ctx, user, flowID)
 	if err != nil {

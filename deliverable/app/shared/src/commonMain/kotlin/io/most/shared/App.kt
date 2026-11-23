@@ -29,6 +29,8 @@ sealed interface Screen {
     data object Suggestions : Screen
     data object Logs : Screen
     data object Doctor : Screen
+    data object Archived : Screen
+    data object Labels : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -46,14 +48,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, network ->
-                        val person = t.personId
-                        push(when {
-                            t.kind == "person" && person != null -> Screen.Person(person, network)
-                            t.groupId != 0L -> Screen.Group(t.groupId, network)
-                            else -> Screen.Channel(t.conversationId, t.title)
-                        })
-                    },
+                    onOpenThread = { t, network -> push(threadScreen(t, network)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
@@ -62,7 +57,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLogs = { push(Screen.Logs) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
-                    onEditGroup = { push(Screen.EditGroup(it)) })
+                    onEditGroup = { push(Screen.EditGroup(it)) },
+                    onArchived = { push(Screen.Archived) },
+                    onLabels = { push(Screen.Labels) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -110,6 +107,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
+                Screen.Labels -> LabelsScreen(api, onBack = { pop() })
+                Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
             }
         }
     }
@@ -132,6 +131,17 @@ fun networkColor(network: String): Color = when (network) {
     "telegram" -> Color(0xFF2AABEE)
     "messenger" -> Color(0xFF8A5CF6)
     "gmessages" -> Color(0xFF1A73E8)
+    "linkedin" -> Color(0xFF0A66C2)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
+}
+
+/** The screen a hub row opens: the person view, a merged group, or the channel view. */
+fun threadScreen(t: Thread, network: String? = null): Screen {
+    val person = t.personId
+    return when {
+        t.kind == "person" && person != null -> Screen.Person(person, network)
+        t.groupId != 0L -> Screen.Group(t.groupId, network)
+        else -> Screen.Channel(t.conversationId, t.title)
+    }
 }

@@ -78,14 +78,30 @@ func (i *Intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.
 	return &mautrix.RespSendEvent{EventID: RandomEventID()}, nil
 }
 
-// MarkRead from the owner means the chat was read on another device.
+// MarkRead from the owner means the chat was read on another device. From a ghost, it is that
+// person's read receipt: the user's own messages up to it are read (chat-networks.md).
 func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID, ts time.Time) error {
-	if i.kind != intentOwner {
+	if i.kind == intentBot {
 		return nil
 	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
 	if err != nil || convID == 0 {
 		return err
+	}
+	if i.kind == intentGhost {
+		upTo := ts.UnixMilli()
+		if it, err := i.c.Store.ItemByNativeID(ctx, string(eventID)); err == nil && it != nil && it.TS > upTo {
+			upTo = it.TS
+		}
+		if ts.IsZero() && upTo <= 0 {
+			upTo = time.Now().UnixMilli()
+		}
+		latest, err := i.c.Store.MarkOwnMessagesRead(ctx, convID, upTo)
+		if err != nil || latest == "" {
+			return err
+		}
+		i.c.Sink.ItemChanged(ctx, convID, latest)
+		return nil
 	}
 	if err = i.c.Store.MarkConversationRead(ctx, convID); err != nil {
 		return err
@@ -106,8 +122,21 @@ func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) 
 	return nil
 }
 
-// MarkTyping is not stored; typing lasts seconds.
+// MarkTyping is not stored; typing lasts seconds. A ghost's typing goes to the UI as an event.
 func (i *Intent) MarkTyping(ctx context.Context, roomID id.RoomID, typingType bridgev2.TypingType, timeout time.Duration) error {
+	if i.kind != intentGhost {
+		return nil
+	}
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	identityID, err := i.c.ensureIdentity(ctx, i.ghost)
+	if err != nil {
+		return err
+	}
+	i.c.Sink.Typing(ctx, Typing{ConversationID: convID, IdentityID: identityID, Typing: timeout > 0,
+		Recording: typingType == bridgev2.TypingTypeRecordingMedia, Timeout: timeout})
 	return nil
 }
 

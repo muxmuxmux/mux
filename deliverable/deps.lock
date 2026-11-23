@@ -11,6 +11,7 @@ go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc
 go.mau.fi/mautrix-telegram   v0.2611.0  8d85e547208fcdeae47b08f57bca0a7c8cf910af  https://github.com/mautrix/telegram
 go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540  https://github.com/mautrix/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
+go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
