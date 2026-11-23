@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin")
+private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack")
 
 /** The identity a new chat or group on a network goes to: phone JIDs before LIDs, then with a phone. */
 private fun bestIdentity(p: PersonSummary, network: String): IdentityInfo? =

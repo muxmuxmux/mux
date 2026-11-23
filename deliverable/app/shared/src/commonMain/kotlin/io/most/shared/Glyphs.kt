@@ -125,6 +125,19 @@ object Glyphs {
         }
     }
 
+    /**
+     * Slack: a hash drawn as a pinwheel of four rounded bars, each bar running from the centre square
+     * out past one side.
+     */
+    val Slack: ImageVector = glyph("slack") {
+        stroked(3f) {
+            moveTo(9.5f, 3.5f); lineTo(9.5f, 14.5f)
+            moveTo(9.5f, 9.5f); lineTo(20.5f, 9.5f)
+            moveTo(14.5f, 9.5f); lineTo(14.5f, 20.5f)
+            moveTo(3.5f, 14.5f); lineTo(14.5f, 14.5f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -377,6 +390,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "telegram" -> Glyphs.Telegram
     "gmessages" -> Glyphs.GoogleMessages
     "linkedin" -> Glyphs.LinkedIn
+    "slack" -> Glyphs.Slack
     "gmail", "email", "imap" -> Glyphs.Gmail
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
     "marketplace" -> Glyphs.Tag
