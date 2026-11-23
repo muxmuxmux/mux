@@ -1,6 +1,9 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
@@ -9,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -383,16 +387,28 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     else -> Glyphs.Generic
 }
 
-/** One network's glyph in the neutral secondary colour. */
+/**
+ * A network's icon, the one style used everywhere (views.md "Network branding"): the app's glyph in
+ * the theme's main text colour, as in the channel rail, never a brand colour.
+ */
 @Composable
-fun NetworkGlyph(network: String, size: Int = 14, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = tint, modifier = Modifier.size(size.dp))
+fun NetworkIcon(network: String, size: Int = 14) {
+    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(size.dp))
+}
+
+/** [NetworkIcon] in a small neutral circle, for avatar badges and icons on coloured surfaces. */
+@Composable
+fun NetworkIconChip(network: String, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+    }
 }
 
 /** The networks a row spans, as a quiet row of glyphs (views.md "Network branding"). */
 @Composable
 fun NetworkBadges(networks: List<String>, size: Int = 13) {
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (n in networks) NetworkGlyph(n, size, LocalContentColor.current.copy(alpha = 0.6f))
+        for (n in networks) NetworkIcon(n, size)
     }
 }

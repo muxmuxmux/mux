@@ -194,6 +194,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.loginWait(p.LoginID, p.StepID)
 
+	case "login.cancel_step":
+		p, err := parse[struct {
+			LoginID string `json:"login_id"`
+			StepID  string `json:"step_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.loginCancelStep(p.LoginID, p.StepID)
+
 	case "login.cancel":
 		p, err := parse[struct {
 			LoginID string `json:"login_id"`

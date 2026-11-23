@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HubScreen(
     api: Api,
-    onOpenThread: (Thread, String?) -> Unit,
+    onOpenThread: (Thread, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
@@ -171,11 +171,11 @@ fun HubScreen(
     PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
     PlatformBackHandler(enabled = railOpen) { railOpen = false }
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
-    // The network a person or merged group opens filtered to (views.md "Network filter and search"):
-    // the hub's one network, or the network of its one account.
-    val activeNetwork: String? = (channel?.apply(filter) ?: filter).let { f ->
-        f.networks.singleOrNull() ?: f.accountIds.singleOrNull()?.let { id -> accounts.firstOrNull { it.id == id }?.network }
-    }
+    // The networks a person or merged group opens filtered to (views.md "Network filter and search"):
+    // while the hub is narrowed by network, account or label, the row's own networks, which the core
+    // computed from only the matching conversations. Works the same for chips, the rail and labels.
+    val effectiveFilter = channel?.apply(filter) ?: filter
+    fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter, t)
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
@@ -265,7 +265,7 @@ fun HubScreen(
                                 onClick = {
                                     // Opening a thread whose reminder came due clears its mark (views.md).
                                     if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                                    onOpenThread(thread, activeNetwork)
+                                    onOpenThread(thread, scopeOf(thread))
                                 },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
@@ -291,7 +291,7 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                            HorizontalDivider(thickness = 0.5.dp)
+                            ListDivider()
                         } }
                     }
                 }
@@ -371,7 +371,7 @@ private fun SearchResults(
             item { SectionLabel("People") }
             items(people, key = { "person-${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                HorizontalDivider(thickness = 0.5.dp)
+                ListDivider(64.dp)
             }
             item { SectionLabel("Messages") }
         }
@@ -384,7 +384,7 @@ private fun SearchResults(
                 Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 item?.let { Text(formatTime(it.ts, withTime = true), style = MaterialTheme.typography.labelSmall) }
             }
-            HorizontalDivider(thickness = 0.5.dp)
+            ListDivider(12.dp)
         }
     }
 }
@@ -393,6 +393,26 @@ private fun SearchResults(
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
+}
+
+/**
+ * The divider between hub rows (views.md): subtle and inset like a Material list divider, so it starts
+ * after the avatar (12 dp padding + 44 dp avatar + 12 dp gap).
+ */
+@Composable
+fun ListDivider(inset: androidx.compose.ui.unit.Dp = 68.dp) {
+    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+}
+
+/**
+ * The networks a hub row opens its person or merged group filtered to: while the hub is narrowed by
+ * network, account or label, the row's networks (the core lists only the matching conversations'),
+ * otherwise none, meaning all.
+ */
+fun hubScope(filter: HubFilter, t: Thread): List<String> {
+    val narrowed = filter.networks.isNotEmpty() || filter.accountIds.isNotEmpty() || filter.labelIds.isNotEmpty()
+    return if (narrowed) t.networks else emptyList()
 }
 
 /** A Marketplace chat's title, "<other party> · <listing title>" (views.md "Marketplace threads"). */

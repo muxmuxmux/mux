@@ -850,6 +850,76 @@ func TestMarketplaceThreads(t *testing.T) {
 	}
 }
 
+// A unique full name shared with a contact card links automatically (people.md rule 3); ambiguous
+// names, splits and dismissed name suggestions do not.
+func TestUniqueCardNameLinks(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "device/1", "Dávid Novák")
+	fb := f.ident("messenger", "1", "david novak")
+	// Ambiguous: two cards with one name.
+	f.ident("androidcontacts", "device/2", "Eve Ford")
+	f.ident("androidcontacts", "device/3", "Eve Ford")
+	eve := f.ident("messenger", "2", "Eve Ford")
+	// Ambiguous: two WhatsApp identities with the card's name.
+	f.ident("androidcontacts", "device/4", "Adam Roe")
+	wa1 := f.ident("whatsapp", "16135550001", "Adam Roe", "phone:+16135550001")
+	wa2 := f.ident("whatsapp", "16135550002", "Adam Roe", "phone:+16135550002")
+	// One word is not a full name.
+	f.ident("androidcontacts", "device/5", "Nadja")
+	nadja := f.ident("messenger", "3", "Nadja")
+	f.recompute()
+	if f.personOf(card) != f.personOf(fb) {
+		t.Error("unique full name should link")
+	}
+	if f.personOf(eve) == f.personOf(f.ident("androidcontacts", "device/2", "Eve Ford")) || f.personOf(wa1) == f.personOf(wa2) {
+		t.Errorf("ambiguous names linked: %v", f.groups())
+	}
+	if f.personOf(nadja) == f.personOf(f.ident("androidcontacts", "device/5", "Nadja")) {
+		t.Error("a one-word name linked")
+	}
+	// A split is respected.
+	if _, _, err := f.e.Split(f.ctx, f.personOf(card), []int64{fb}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(card) == f.personOf(fb) {
+		t.Error("split name link re-merged")
+	}
+}
+
+// Names show in full (people.md "Person name and picture"): a card's full name and the most complete
+// identity name win, and an apostrophe stays part of its word, also for the full-name link.
+func TestFullNames(t *testing.T) {
+	f := newFixture(t)
+	// A business card with an apostrophe keeps its whole name.
+	dave := f.ident("androidcontacts", "device/d", "Dave's Auto Repair", "phone:+16135550300")
+	wa := f.ident("whatsapp", "16135550300", "Dave", "phone:+16135550300")
+	// A WhatsApp push name loses to a Messenger full name of the same person.
+	sim := f.ident("whatsapp", "16135550301", "Sofia", "phone:+16135550301")
+	f.ident("gmessages", "g.9", "Sofia Kovac", "phone:+16135550301")
+	// "Dave's" alone is one word: no full-name link to a Messenger "Dave S".
+	f.ident("androidcontacts", "device/e", "Dave's")
+	daveS := f.ident("messenger", "9", "Dave S")
+	// The full-name link works with the apostrophe intact.
+	card := f.ident("androidcontacts", "device/f", "Ann O'Brien")
+	fb := f.ident("messenger", "10", "Ann O’Brien")
+	f.recompute()
+	if got := f.person(f.personOf(wa)).DisplayName; got != "Dave's Auto Repair" || f.personOf(wa) != f.personOf(dave) {
+		t.Errorf("business card name = %q", got)
+	}
+	if got := f.person(f.personOf(sim)).DisplayName; got != "Sofia Kovac" {
+		t.Errorf("most complete name = %q, want the full name", got)
+	}
+	if f.personOf(daveS) == f.personOf(f.ident("androidcontacts", "device/e", "Dave's")) {
+		t.Error(`"Dave's" was split at the apostrophe and linked to "Dave S"`)
+	}
+	if f.personOf(card) != f.personOf(fb) {
+		t.Error("full-name link with an apostrophe failed")
+	}
+	if got := fullName("Dave's Auto Repair"); got != "daves auto repair" {
+		t.Errorf("fullName = %q", got)
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)

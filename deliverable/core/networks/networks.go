@@ -34,21 +34,26 @@ type Network struct {
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
-	// LoginFlows lists the connector's login flow IDs most offers, in the connector's order, or is
-	// nil to offer them all (login-and-health.md).
+	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
+	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
+	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
+	// before the UI sees it (login-and-health.md). It must not change what the step collects.
+	AdjustLoginStep func(step *bridgev2.LoginStep)
 }
 
-// Flows returns the connector's login flows that most offers.
+// Flows returns the connector's login flows that most offers, in the order it offers them.
 func (n *Network) Flows(connector bridgev2.NetworkConnector) []bridgev2.LoginFlow {
 	all := connector.GetLoginFlows()
 	if n.LoginFlows == nil {
 		return all
 	}
-	out := make([]bridgev2.LoginFlow, 0, len(all))
-	for _, f := range all {
-		if n.OffersFlow(f.ID) {
-			out = append(out, f)
+	out := make([]bridgev2.LoginFlow, 0, len(n.LoginFlows))
+	for _, id := range n.LoginFlows {
+		for _, f := range all {
+			if f.ID == id {
+				out = append(out, f)
+			}
 		}
 	}
 	return out

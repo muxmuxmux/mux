@@ -193,6 +193,34 @@ the parent portal `-12`.
   reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
 - bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
   real thread. It is harmless upstream behaviour, and `most` leaves it alone.
+- Marketplace offers ("Saber offered you CA$250"), shipping updates, "marked as sold" and other
+  system cards arrive from mautrix-meta as XMA cards. Their text is in the event's
+  `com.beeper.meta.full_post_title` and `com.beeper.meta.caption_body_text` fields, and the body
+  holds the listing photo's file name or the card's link. `localmx` uses the card's title and
+  caption as the item's text, so the card is shown, searched and notified like a message.
+- Accept, Decline and other card buttons work only in Messenger itself: mautrix-meta does not bridge
+  them, and `most` never accepts or declines anything. A card shows its title and caption with
+  **Open in Messenger**, which opens the chat at `https://www.messenger.com/t/<thread>/`; an offer
+  says "Open in Messenger to accept or decline".
+- Messenger admin messages without a card (people joining or leaving) are dropped by mautrix-meta
+  itself and never reach `most`. Notices that do arrive (`m.notice`) are stored and shown like
+  messages.
+
+## Notifications
+
+One policy decides whether an incoming item notifies, whatever path bridgev2 delivered it on: a live
+message, a forward batch, the first messages of a new chat (bridgev2 backfills them when it creates
+the portal and drops the live copy), or the catch-up after a reconnect.
+
+- It notifies when it is from someone else, unread (the network did not report it read), not
+  history from before the conversation's oldest message, and less than an hour old.
+- Backward history and anything older than an hour never notify. A message already stored never
+  notifies again.
+- Only the user's mute silences a chat: a mute set in `most`, or the chat's own mute on the network.
+  Archiving in `most` does not silence it, because a new message unarchives the thread (see
+  [views.md](views.md#archive)).
+- A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
+  the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 
 ## Building connectors
 
@@ -239,17 +267,32 @@ LinkedIn messaging runs through mautrix-linkedin (`go.mau.fi/mautrix-linkedin`),
 connector from the same monthly release set as the other connectors. It talks to the LinkedIn web
 app's own messaging API and realtime stream, as a logged-in browser does.
 
-- **Login** uses the connector's cookie flow in the embedded webview (see
-  [login-and-health.md](login-and-health.md#login-flows)). The user signs in on linkedin.com,
-  including any two-step verification or security check LinkedIn shows, and the step is submitted
-  when the feed loads. It collects:
+- **Login** offers two of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **Email and password**, the user's choice. The user types their LinkedIn email or phone number
+    and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
+    verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
+    likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
+    login steps:
+    - a six-digit code sent by email or text, or from an authenticator app;
+    - a choice between approving the sign-in in the LinkedIn app and another method. While it
+      waits for the app, the user can go back to that choice;
+    - when the connector cannot finish the sign-in itself, a choice between trying again and
+      continuing in the webview, which then runs the cookie step below.
+
+    The password is used only for that sign-in. It is never stored or logged, by `most` or by the
+    connector, which keeps only the session cookies and browser headers LinkedIn returns.
+  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+- The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
+  current, because LinkedIn's mobile sign-in page in a phone's webview shows little more than a
+  Google sign-in button. The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
   - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
   - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
     same browser.
-- `most` offers only the cookie flow. The connector's email-and-password flow is hidden, because it
-  signs in from a non-browser client, which LinkedIn is likelier to challenge.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
@@ -264,8 +307,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
   backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
   "log in again".
-- LinkedIn's web app on a phone's webview may differ from the desktop one; whether it sends both
-  `X-LI-*` headers is **[unverified]** until the first login on the phone.
+- Whether LinkedIn's desktop page in a phone's webview shows its normal email-and-password form and
+  sends both `X-LI-*` headers is **[unverified]** until the first cookie login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

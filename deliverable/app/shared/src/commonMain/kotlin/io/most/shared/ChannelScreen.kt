@@ -70,7 +70,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
-    var unread by remember { mutableStateOf<UnreadMark?>(null) }
+    val opener = rememberUnreadOpener(conversationId, scope)
+    val unread = opener.mark
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -103,8 +104,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 conv = api.conversation(conversationId)
                 reloadLatest()
                 if (!markedRead) {
-                    unread = unreadMark(items, conv?.unreadCount ?: 0)
-                    unread?.let { scrollToUnread(listState, it, items) }
+                    // Open at the unread divider (views.md): rows are the typing line, then the
+                    // messages newest first, with the divider right after the first unread one.
+                    opener.onLoaded(listState, mapOf(conversationId to (conv?.unreadCount ?: 0)), { items },
+                        loadOlder = {
+                            val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
+                            if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
+                            older.isNotEmpty()
+                        },
+                        rowOf = { m -> items.asReversed().indexOfFirst { it.id == m.firstUnreadId } + 2 })
                 }
                 if (!markedRead || (conv?.unreadCount ?: 0) > 0) {
                     markedRead = true
@@ -149,7 +157,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkGlyph(it.network, 12)
+                            NetworkIcon(it.network, 12)
                             Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

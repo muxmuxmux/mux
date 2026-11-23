@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,15 +63,20 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
         value = path?.let { if (item.isPicture()) loadImageFile(it, 720) else loadVideoFrame(it, 720) }
     }
     val img = frame
+    // Known proportions fix the height before the picture loads, so the list does not shift (the
+    // unread divider stays put). Very tall pictures are cropped at 260 by 360.
+    val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
+    val sized = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio) else null
     Box(
         Modifier.fillMaxWidth().then(if (item.isVideo()) Modifier.clickable(enabled = path != null) { path?.let { open(it, item.mime().ifBlank { "video/mp4" }) } } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (img != null) {
-            Image(img, contentDescription = item.caption().ifBlank { item.summary }, contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
+            Image(img, contentDescription = item.caption().ifBlank { item.summary },
+                contentScale = if (sized != null) ContentScale.Crop else ContentScale.FillWidth,
+                modifier = sized ?: Modifier.fillMaxWidth().heightIn(max = 360.dp))
         } else {
-            Box(Modifier.fillMaxWidth().height(160.dp).background(
+            Box((sized ?: Modifier.fillMaxWidth().height(160.dp)).background(
                 if (item.isVideo()) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceDim))
         }
         if (item.isVideo()) {
@@ -142,6 +148,18 @@ fun FileChip(api: Api, item: Item, onError: (String) -> Unit = {}) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * The way to a card's buttons, which work only in the network's app (chat-networks.md "Facebook
+ * Marketplace"). most never accepts or declines anything itself.
+ */
+@Composable
+fun CardLink(item: Item, openUrl: String) {
+    val open = rememberUrlOpener {}
+    Text(if (item.isOffer()) "Open in Messenger to accept or decline" else "Open in Messenger",
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { open(openUrl) }.padding(vertical = 4.dp))
 }
 
 /** Whether a bubble shows a file chip: files and audio that are not voice notes, stored here. */

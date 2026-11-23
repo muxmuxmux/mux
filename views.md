@@ -79,9 +79,14 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
+- Rows are separated by subtle dividers, inset like Material list dividers so they start after the
+  avatar. The Archived list and search results use the same dividers.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
+  person view's and channel view's headers and in the contact profile, ellipsized only when the
+  space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
@@ -140,9 +145,13 @@ narrow panel on the left with one icon per channel.
 Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
-  coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+- Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
+  Telegram, Google Messages, LinkedIn and Gmail (a neutral generic glyph for other sources), drawn in
+  the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
+  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
+  surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
@@ -312,9 +321,11 @@ the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
 
-- Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
-  Tapping it opens that conversation's channel view.
-- Emails render as stripped bubbles that expand to the full HTML.
+- Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
+  the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
+- Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
+  as tall as its content, a plain-text email as a text bubble, both with their quoted history
+  collapsed.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge before the time. Each message offers the actions of its own conversation's network. Reply
@@ -357,6 +368,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
+  composes a new email with a Subject field, from the address's default sending account (see
+  [email.md](email.md)); it replaces listing each email thread separately.
+- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) set the composer's
+  target to that message, so the reply goes out with its threading headers without picking a
+  thread in the dropdown.
 - The dropdown also offers **Translate and send…** (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 
@@ -378,8 +395,9 @@ group chat.
     the LID WhatsApp pairs with it are the same account, so they show once.
   - When the person has more than one identity, each row says why it belongs to the person, in plain
     language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
-    "Linked automatically (same email)", "Same phone number in your contacts" or "Same email in your
-    contacts" (linked through a contact card). The card itself shows "In your contacts".
+    "Linked automatically (same email)", "Same phone number in your contacts", "Same email in your
+    contacts" or "Same name in your contacts" (linked through a contact card). The card itself shows
+    "In your contacts".
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
@@ -453,8 +471,15 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
   on release.
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
-  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
-  open, even as the messages are marked read.
+  where they start. The chat opens scrolled so the divider is at the top of the screen with the
+  first unread message right below it, or as far up as the messages allow; with nothing unread it
+  opens at the newest message. If the first unread message is older than the first page, older
+  pages load until it is there. The position holds while pictures and emails take their size, until
+  the user scrolls. The divider stays where it is while the chat stays open, even as the messages
+  are marked read.
+- The person view and merged groups open the same way, with the divider above the oldest unread
+  message of any of their conversations.
+- Pictures and videos take their final height before they load, from the size the network sends.
 - An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status next to the time: a clock while sending, one tick when

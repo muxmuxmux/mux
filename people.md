@@ -46,12 +46,20 @@ The rules apply in this order:
    belong to one person.
 2. **Contact cards are glue.** A contact card with phone P and email E links every identity that
    carries P or E into one person.
-3. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
+3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
+   least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
+   is linked to that card automatically, but only when the match is unique: exactly one card has
+   that name, and no network has two identities with it. This is how keyless identities, such as
+   Messenger's, join the person their phone contact describes. A name that is only a phone number
+   never counts.
+4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
    suggests merging them. One tap accepts a suggestion.
-4. **Manual merges and splits always win** over automatic grouping.
+5. **Manual merges and splits always win** over automatic grouping. A pair the user split apart is
+   never re-linked by a key or a name; a pair whose name suggestion the user dismissed is never
+   linked by name.
 
-Auto-merge uses exact normalized keys only, never fuzzy matching.
+Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.
 
 The user's own identities (the identity of each logged-in account, and everything grouped with it)
 form the **self** person. It never appears in the hub as a person thread and is never suggested.
@@ -63,8 +71,11 @@ form the **self** person. It never appears in the hub as a person thread and is 
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
 - Contact cards count as names but not as networks: a person's card name is compared like any
-  other name, and two persons that both have a card can still be suggested (a contact saved twice).
-  Display names that are only a phone number are never compared.
+  other name, and two persons that both have a card can still be suggested. Two persons that are
+  only contact cards, with no chat or email identity, are never suggested: that is the address
+  book's own business. Display names that are only a phone number are never compared.
+- Pairs that share an exact key, or a unique full name with a card, are linked automatically and
+  never appear as suggestions.
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
 - Persons the user split apart are never suggested again.
@@ -76,9 +87,16 @@ form the **self** person. It never appears in the hub as a person thread and is 
 ## Person name and picture
 
 - A rename always wins.
-- Otherwise the person takes the name of a contact card, then of an identity in network order
-  (Google Messages, WhatsApp, Telegram, Signal, Messenger, then the rest). A name that is only a
-  phone number is used only when nothing better exists.
+- Otherwise the person takes a contact card's full display name. With several cards, the most
+  complete name wins (the most words, then the longest).
+- Otherwise the most complete identity name wins: the one with the most words, so a Messenger
+  "Sofia Kovac" beats a WhatsApp push name "Sofia". With the same number of words, the network
+  order decides (Google Messages, WhatsApp, Telegram, Signal, Messenger, then the rest), then the
+  longer name.
+- A name that is only a phone number is used only when nothing better exists.
+- Names are shown in full: a name with an apostrophe or a business name ("Dave's Auto Repair") is
+  never cut at the first word or at the apostrophe. When names are compared for the full-name link,
+  an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages and the rest.
 
@@ -120,8 +138,9 @@ network and offers merge, split, rename and pin.
   - `manual`: "Linked by you";
   - `auto`: "Linked automatically (same phone number)" or "Linked automatically (same email)",
     by the key it shares with another identity of the person;
-  - `contacts`: "Same phone number in your contacts" or "Same email in your contacts", by the key
-    the identity shares with the contact card (the card itself shows "In your contacts").
+  - `contacts`: "Same phone number in your contacts", "Same email in your contacts" or "Same name
+    in your contacts", by what the identity shares with the contact card (the card itself shows
+    "In your contacts").
   A person with a single identity shows no link label.
 
 ## Merge management

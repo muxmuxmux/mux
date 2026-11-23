@@ -27,6 +27,17 @@ into Matrix events.
 - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
+- **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
+  thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
+  except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
+  the account that received it.
+- **New email:** a new message with recipients, a subject and a body starts a new thread. It is
+  stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
+  sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
+  and the provisional conversation is removed.
+- **Sending account:** for a new email to a contact, the default account is the Gmail account the
+  user last sent to that address from; otherwise the primary account, the Gmail account added
+  first. The user can pick another.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
@@ -112,14 +123,50 @@ with one of two methods. Either way the credential goes to the secret store (see
 
 ## Rendering
 
-- Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
-  heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
-- An email with an HTML part offers "View full email", which opens the HTML from the cached raw MIME
-  in a sandboxed WebView or WKWebView with JavaScript, file access and storage off. Inline images
-  (`cid:` parts) show from the MIME itself.
-- Remote images are blocked by default. The full view says when it blocked some and offers "Load
-  remote images" for that email.
-- Links in the full view open in the system browser.
+- **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
+  email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
+- **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
+  web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
+  content, never scrolls inside, and is created only when the bubble comes on screen. Views are
+  reused as the list scrolls, so a long thread scrolls smoothly.
+- **Stable heights:** a bubble takes its final height before its web view has measured, so the
+  thread does not jump while emails load:
+  - its height is the one measured the last time it was shown at about the same width, which the
+    app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
+  - the page's measurements are coalesced: the bubble changes size once, animated, after the page
+    and its images have settled (about a second), and afterwards it only grows;
+  - an email whose remembered height still fits does not change size at all, so a reopened thread
+    lays out exactly, including where it opens at "New messages".
+- **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
+  quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
+  Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
+  with everything after it.
+- **The core** prepares the HTML from the cached raw MIME: it inlines `cid:` images as `data:` URIs
+  and splits off the quoted history.
+- **The app sanitizes** that HTML with the OWASP Java HTML Sanitizer before rendering. Unlike a
+  safelist that allows or drops whole `style` attributes, it parses inline CSS property by property,
+  so layout tables and inline styles survive while `url()`, `expression()` and positioning that could
+  overlay the app are dropped. The policy:
+  - keeps text formatting, lists, tables with their layout attributes, links, images and inline
+    styles from a safe CSS property set;
+  - drops scripts, styles sheets, forms and inputs, iframes, objects, embeds, `meta` and `base`, all
+    event-handler attributes, and every URL whose scheme is not `http`, `https`, `mailto`, `tel` or
+    (for images) `data:image`;
+  - removes tracking pixels: images sized 1×1 or smaller and images from known tracker hosts. They
+    stay removed even after remote images are loaded.
+- **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
+  carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
+  remote images were allowed, every remote load; the web view also blocks network loads until then.
+- **Remote images** are blocked by default. A bubble that blocked some says so and offers "Load
+  remote images" for that one message, and "Always for this sender", which the core remembers per
+  account and sender.
+- **Links** never open inside the web view. Tapping one shows the real URL, and opens it in the
+  system browser after the user confirms.
+- **Scaling:** the page uses the device width; a newsletter wider than the screen is scaled down to
+  fit. Inline bubbles do not zoom; "Full screen" opens the email in a full-screen view with pinch
+  zoom.
+- **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
+  designed emails and their images, so `most` does not transform them.
 
 ## Generic IMAP and POP3 (P2)
 

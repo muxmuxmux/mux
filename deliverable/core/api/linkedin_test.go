@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"most/core/networks"
 )
 
 // TestLinkedInLoginFlow starts and stops the core with only LinkedIn, not logged in, and checks that
-// the login it offers is the webview cookie step (chat-networks.md "LinkedIn"). Starting the step
+// the logins it offers are email and password, then the webview cookie step (chat-networks.md "LinkedIn"). Starting the step
 // makes no request to LinkedIn.
 func TestLinkedInLoginFlow(t *testing.T) {
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
@@ -62,12 +64,44 @@ func TestLinkedInLoginFlow(t *testing.T) {
 	if li == nil || !li.Running || li.DisplayName != "LinkedIn" || li.NeedsConfig != "" {
 		t.Fatalf("linkedin not running: %+v", li)
 	}
-	if len(li.Flows) != 1 || li.Flows[0].ID != "cookies" {
-		t.Fatalf("linkedin should offer only the cookie flow: %+v", li.Flows)
+	if len(li.Flows) != 2 || li.Flows[0].ID != "password" || li.Flows[0].Name != "Email and password" || li.Flows[1].ID != "cookies" {
+		t.Fatalf("linkedin should offer email and password, then cookies: %+v", li.Flows)
 	}
 
-	if resp := call(`{"method":"login.start","params":{"network":"linkedin","flow_id":"password"}}`, nil); resp.OK {
-		t.Fatal("the hidden password flow started")
+	if resp := call(`{"method":"login.start","params":{"network":"linkedin","flow_id":"bogus"}}`, nil); resp.OK {
+		t.Fatal("an unknown flow started")
+	}
+
+	// The default flow is email and password: most's own form, with the risk hint once. Starting it
+	// makes no request to LinkedIn.
+	var pw struct {
+		LoginID string `json:"login_id"`
+		Step    struct {
+			Type         string `json:"type"`
+			StepID       string `json:"step_id"`
+			Instructions string `json:"instructions"`
+			UserInput    struct {
+				Fields []struct {
+					Type string `json:"type"`
+					ID   string `json:"id"`
+				} `json:"fields"`
+			} `json:"user_input"`
+		} `json:"step"`
+	}
+	if resp := call(`{"method":"login.start","params":{"network":"linkedin"}}`, &pw); !resp.OK {
+		t.Fatalf("login.start: %s", resp.Error)
+	}
+	if pw.Step.Type != "user_input" || pw.Step.StepID != "fi.mau.linkedin.login.credentials" {
+		t.Fatalf("unexpected password step: %+v", pw.Step)
+	}
+	if strings.Count(pw.Step.Instructions, networks.LinkedInPasswordHint) != 1 {
+		t.Errorf("password step instructions = %q", pw.Step.Instructions)
+	}
+	if f := pw.Step.UserInput.Fields; len(f) != 2 || f[0].ID != "identifier" || f[1].ID != "password" || f[1].Type != "password" {
+		t.Errorf("password step fields = %+v", f)
+	}
+	if resp := call(`{"method":"login.cancel","params":{"login_id":"`+pw.LoginID+`"}}`, nil); !resp.OK {
+		t.Fatalf("login.cancel: %s", resp.Error)
 	}
 
 	type source struct {
@@ -82,6 +116,7 @@ func TestLinkedInLoginFlow(t *testing.T) {
 			StepID  string `json:"step_id"`
 			Cookies struct {
 				URL               string `json:"url"`
+				UserAgent         string `json:"user_agent"`
 				WaitForURLPattern string `json:"wait_for_url_pattern"`
 				ExtractJS         string `json:"extract_js"`
 				Fields            []struct {
@@ -92,7 +127,7 @@ func TestLinkedInLoginFlow(t *testing.T) {
 			} `json:"cookies"`
 		} `json:"step"`
 	}
-	if resp := call(`{"method":"login.start","params":{"network":"linkedin"}}`, &start); !resp.OK {
+	if resp := call(`{"method":"login.start","params":{"network":"linkedin","flow_id":"cookies"}}`, &start); !resp.OK {
 		t.Fatalf("login.start: %s", resp.Error)
 	}
 	st := start.Step
@@ -102,6 +137,9 @@ func TestLinkedInLoginFlow(t *testing.T) {
 	c := st.Cookies
 	if !strings.Contains(c.URL, "linkedin.com/login") || !strings.Contains(c.WaitForURLPattern, "feed") || c.ExtractJS == "" {
 		t.Errorf("cookie step params: %+v", c)
+	}
+	if c.UserAgent != networks.LinkedInCookieUserAgent {
+		t.Errorf("cookie step user agent = %q, want the desktop one", c.UserAgent)
 	}
 	required := map[string]string{}
 	for _, f := range c.Fields {

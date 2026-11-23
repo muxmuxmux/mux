@@ -24,7 +24,7 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	f := gmailtest.New(t, addr, pass)
 	firstUID := f.Add(&gmailtest.Msg{ThrID: 42, Labels: []string{`\Inbox`}, Raw: []byte("From: Nadja <nadja@example.com>\r\nTo: " + addr +
 		"\r\nSubject: Coffee?\r\nMessage-ID: <c1@example.com>\r\nDate: Mon, 16 Nov 2026 10:00:00 +0000\r\n\r\nTomorrow at 10?\r\n")})
-	testGmailServers = gmailServers{imap: f.Addr(), plain: true}
+	testGmailServers = gmailServers{imap: f.Addr(), smtp: "127.0.0.1:1", plain: true}
 	t.Cleanup(func() { testGmailServers = gmailServers{} })
 	dir := t.TempDir()
 	start := func() *Core {
@@ -103,11 +103,46 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 		t.Fatal("the Gmail thread did not reach the hub")
 	}
 	waitHub(core)
+	deadline := time.Now()
 	var itemID int64
 	_ = core.Store.DB.QueryRow(`SELECT id FROM most_item WHERE kind = 'email'`).Scan(&itemID)
 	html := call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
 	if raw, _ := json.Marshal(html.Result); !html.OK || !strings.Contains(string(raw), "Tomorrow at 10?") {
 		t.Fatalf("email.html: %s %s", raw, html.Error)
+	}
+	if r := call(core, fmt.Sprintf(`{"method":"email.remote_images","params":{"item_id":%d,"always":true}}`, itemID)); !r.OK {
+		t.Fatalf("email.remote_images: %s", r.Error)
+	}
+	html = call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
+	if raw, _ := json.Marshal(html.Result); !strings.Contains(string(raw), `"always_remote":true`) || !strings.Contains(string(raw), "img-src data: https: http:") {
+		t.Fatalf("always for this sender is not applied: %s", raw)
+	}
+	if r := call(core, fmt.Sprintf(`{"method":"email.view_height","params":{"item_id":%d,"key":"main/false","width":360,"height":412}}`, itemID)); !r.OK {
+		t.Fatalf("email.view_height: %s", r.Error)
+	}
+	if it, _ := core.Store.GetItem(core.ctx, itemID); !strings.Contains(string(it.Payload), `"view_heights":{"main/false":{"w":360,"h":412}}`) {
+		t.Fatalf("height not stored: %s", it.Payload)
+	}
+	// The composer's "Email · <address>" entries: the sender's person has their address with this
+	// account as its default.
+	var personID int64
+	deadline = time.Now().Add(10 * time.Second)
+	for personID == 0 && time.Now().Before(deadline) {
+		_ = core.Store.DB.QueryRow(`SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+			WHERE i.network = 'gmail' AND i.native_id = 'nadja@example.com'`).Scan(&personID)
+		time.Sleep(30 * time.Millisecond)
+	}
+	addrs := call(core, fmt.Sprintf(`{"method":"email.addresses","params":{"person_id":%d}}`, personID))
+	if raw, _ := json.Marshal(addrs.Result); !addrs.OK || !strings.Contains(string(raw), `"address":"nadja@example.com"`) || !strings.Contains(string(raw), `"default_account_id":"gmail:`+addr+`"`) {
+		t.Fatalf("email.addresses: %s %s", raw, addrs.Error)
+	}
+	sent := call(core, `{"method":"email.compose","params":{"to":["nadja@example.com"],"subject":"Coffee again?","body":"Next week?"}}`)
+	if raw, _ := json.Marshal(sent.Result); !sent.OK || !strings.Contains(string(raw), `"account_id":"gmail:`+addr+`"`) || !strings.Contains(string(raw), `"send_status":"pending"`) {
+		t.Fatalf("email.compose: %s %s", raw, sent.Error)
+	}
+	reply := call(core, fmt.Sprintf(`{"method":"email.compose","params":{"reply_to_item_id":%d,"body":"Yes"}}`, itemID))
+	if raw, _ := json.Marshal(reply.Result); !reply.OK || !strings.Contains(string(raw), `Re: Coffee?`) {
+		t.Fatalf("email.compose reply: %s %s", raw, reply.Error)
 	}
 	labels := call(core, fmt.Sprintf(`{"method":"email.labels","params":{"conversation_id":%d}}`, convOf(core, itemID)))
 	if raw, _ := json.Marshal(labels.Result); !labels.OK || !strings.Contains(string(raw), `"Work"`) || !strings.Contains(string(raw), `"archive"`) {
@@ -119,7 +154,7 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if r := call(core, fmt.Sprintf(`{"method":"email.action","params":{"item_id":%d,"action":"explode"}}`, itemID)); r.OK {
 		t.Fatal("an unknown action is accepted")
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(10 * time.Second)
 	for !slices.Contains(f.FlagsOf(firstUID), `\Flagged`) && time.Now().Before(deadline) {
 		time.Sleep(30 * time.Millisecond)
 	}
