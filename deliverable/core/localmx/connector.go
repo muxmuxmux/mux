@@ -68,6 +68,9 @@ type Connector struct {
 	Blobs    *Blobs
 	Sink     Sink
 	Log      zerolog.Logger
+	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts
+	// muted on this device (chat-networks.md "Discord"). It never reaches the network.
+	StartMuted func(info *event.BridgeEventContent) bool
 
 	bot *Intent
 }

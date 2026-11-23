@@ -20,6 +20,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
 | **P1** | Reddit chat and DMs, at the user's request ([chat-networks.md](chat-networks.md#reddit-p1)) | chat |
 | **P1** | Signal, as a linked device, pulled forward from P2 at the user's request | chat |
+| **P1** | Discord, several accounts, pulled forward from P2 at the user's request | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
@@ -38,7 +39,6 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
-| P2 | Discord | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |

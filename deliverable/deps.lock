@@ -27,6 +27,15 @@ github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593
 # Replace directive required by mautrix-slack:
 github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e  c51406334f5e94090af3c345d40730631060b8d1  https://github.com/beeper/slackgo
 
+# Branch-commit pin, outside the monthly release set (chat-networks.md "Discord"): the bridgev2 port
+# of mautrix-discord has no release, so one commit of its branch is pinned. bump-release.sh keeps it
+# unless DISCORD_COMMIT names another.
+# branch_pin: go.mau.fi/mautrix-discord megadiscord
+go.mau.fi/mautrix-discord  v0.7.6-0.20261123104031-c0ade76546d2  c0ade76546d261d7348195913ba9ae1e7773debc  https://github.com/mautrix/discord
+
+# Replace directive required by mautrix-discord:
+github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20261112155533-db8398b15663  db8398b15663c0287cf78070477e3d2e42905d4f  https://github.com/beeper/discordgo
+
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----

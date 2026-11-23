@@ -64,6 +64,9 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A warning appears when a blast has more than 20 recipients on Meta networks.
 - A blast never sends to an identity the user has no prior conversation with: the recipient's
   conversation must already hold at least one message.
+- A blast never sends on Discord, which treats bulk messages from a user account as self-bot use
+  (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
+  a recipient reachable only on Discord is shown as not eligible: "Discord chats never get blasts".
 
 ## Incognito mode
 

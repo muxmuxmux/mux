@@ -13,3 +13,10 @@ for r in whatsapp telegram meta gmessages linkedin slack signal; do
   git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
   echo "mautrix-$r $(git -C "$dir" rev-parse HEAD)"
 done
+# Discord is a branch-commit pin (deps.lock "branch_pin"), not part of the release set.
+DISCORD=$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
+dir="$ROOT/third_party/mautrix-discord"
+[ -d "$dir" ] || git clone -q "https://github.com/mautrix/discord" "$dir"
+git -C "$dir" fetch -q origin megadiscord
+git -C "$dir" -c advice.detachedHead=false checkout -q "$DISCORD"
+echo "mautrix-discord $(git -C "$dir" rev-parse HEAD)"

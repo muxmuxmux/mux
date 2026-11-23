@@ -10,6 +10,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/event"
 	"most/core/directory"
 )
 
@@ -69,6 +70,23 @@ type Network struct {
 	// Directory, when set, reads one page of the account's directory where the connector lists no
 	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
 	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
+	// AdjustBridge, when set, changes the shared bridge config for this network only.
+	AdjustBridge func(cfg *bridgeconfig.BridgeConfig)
+	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts
+	// muted on this device, such as Discord's guild channels (chat-networks.md "Discord").
+	StartMuted func(info *event.BridgeEventContent) bool
+	// Spaces, when set, lists the account's spaces the user can choose to bridge, such as Discord's
+	// guilds, and SetSpace picks one (chat-networks.md "Discord"). The choice takes effect when the
+	// account next connects.
+	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
+	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+}
+
+// Space is one space of an account (a Discord guild), and whether most bridges it.
+type Space struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Bridged bool   `json:"bridged"`
 }
 
 // AccountNameOf returns the name most shows for a login with this remote name.

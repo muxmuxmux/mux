@@ -22,6 +22,7 @@ NETWORKS = {
     "linkedin": "linkedin",
     "reddit": "reddit",
     "signal": "signal",
+    "discord": "discord",
     "gmail": "gmail",
     "generic": "generic",
     "contacts": "contact",

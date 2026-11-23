@@ -100,6 +100,11 @@ It also offers the actions the hub, person view and merge screens need:
   through the usual send request, with the replied-to item quoted. Hub requests take a repository
   filter, and profiles take repository members
 
+- spaces (see [chat-networks.md](chat-networks.md#discord-p1)): an account's spaces (Discord's
+  guilds) with whether each is bridged, and bridging or unbridging one, which takes effect when the
+  account next connects. Conversations and hub rows carry their Discord guild (ID and name), and
+  hub requests take a guild filter (`space:<account>/<guild>`)
+
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
   preferences: get the global or a conversation's settings, set one and clear one. The engines run

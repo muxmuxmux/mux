@@ -35,6 +35,24 @@ those accounts.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
   number off their phone, and never offers or starts such a flow. It never unlinks devices.
+- Discord is logged in only by the user: with the QR code approved in the Discord app, in the
+  webview on Discord's own sign-in page, or by pasting a token. Using a personal account through an
+  unofficial client breaks Discord's terms of service, which forbid self-bots and modified
+  clients, and the connector's own documentation warns that Discord may ban users who are too
+  suspicious. So `most` keeps Discord human-paced and quiet (see
+  [chat-networks.md](chat-networks.md#discord-p1)):
+  - no automation: every send, reaction, edit and delete is a tap or a send later the user
+    scheduled, and blasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
+  - one consistent client: the webview's sign-in and the connector's requests present the same
+    desktop Chrome browser, and the connector keeps Discord's web client properties and TLS
+    fingerprint;
+  - a conservative backfill: 20 messages per new conversation and 100 on catch-up, and guilds are
+    bridged only when the user picks them, one switch at a time;
+  - no mass actions: `most` never joins or leaves guilds, never sends friend requests, never DMs
+    anyone who is not a friend, never creates bots, apps or webhooks, and never mutes, marks or
+    deletes in bulk. The starting mute of guild channels stays on the device;
+  - the email-and-password flow, the likeliest to be challenged, is not offered, and `most` never
+    logs the session out or touches the account's other sessions.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -66,6 +84,7 @@ those accounts.
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
+| Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -95,6 +114,8 @@ Beeper keeps running in parallel until the user decides to switch.
 | Slack ends the session | The account turns red with "log in again" | Slack can invalidate a browser session it finds unusual. No automated sends, chat sync limited to the web client's own boot list, one consistent browser user agent, and the session left alone after login |
 | Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Blasts reach only existing Reddit chats, with the shared throttle and caps |
 | Reddit changes its chat login | Login or renewal breaks until `most` adapts | The `com.reddit.token` login and the `<rs-app>` token are undocumented; the connector reports the failure on the login screen and the account turns red with "log in again" |
+| Discord bans or locks the account | Losing the Discord account, or a forced password reset and phone verification | Discord's terms forbid self-bots and modified clients; the connector's docs warn that Discord may ban users who are too suspicious. No automation, one consistent client fingerprint, a conservative backfill, guilds bridged only on request, DMs only to friends, no mass actions, and no email-and-password login. The user accepts the remaining risk for this account |
+| The Discord connector is unreleased | A bump or a Discord change breaks Discord in `most` | The `megadiscord` commit is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests |
 | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
