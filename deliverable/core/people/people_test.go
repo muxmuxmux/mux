@@ -990,11 +990,23 @@ func TestHubMutedOrder(t *testing.T) {
 	for _, th := range threads {
 		got = append(got, th.ConversationID)
 	}
-	if fmt.Sprint(got) != fmt.Sprint([]int64{unread, mutedUnread, readNew, readOld}) {
+	// Unmuted rows by last message, unread or not; then muted rows by last message.
+	if fmt.Sprint(got) != fmt.Sprint([]int64{readNew, unread, mutedUnread, readOld}) {
 		t.Errorf("order = %v", got)
 	}
-	if !threads[1].Muted || threads[0].Muted {
-		t.Errorf("muted flags: %+v", threads[:2])
+	if threads[1].Muted || !threads[2].Muted || !threads[3].Muted {
+		t.Errorf("muted flags: %+v", threads)
+	}
+	muted, err := f.s.ListThreads(ctx, store.HubFilter{MutedOnly: true, MutedAccounts: map[string]bool{"tg": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, th := range muted {
+		got = append(got, th.ConversationID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]int64{mutedUnread, readOld}) {
+		t.Errorf("muted only = %v", got)
 	}
 }
 
