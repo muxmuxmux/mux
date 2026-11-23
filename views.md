@@ -91,9 +91,14 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts** and
-  **Logs**. The overflow button shows a small dot while
-  suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
+- **Incognito** toggles the global Incognito setting (see
+  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
+  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
+  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
+  label.
 
 ### Channel rail
 
@@ -318,6 +323,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- The dropdown also offers **Translate and send…** (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
@@ -393,6 +400,144 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+
+### Message bubbles
+
+- A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
+  and the first line of its text, or "Original message not loaded" when it is not on this device.
+  Tapping the quote scrolls to the quoted message when it is loaded.
+- Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
+  more than one person used it, with the emoji large enough to read at a glance. The user's own
+  reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
+  user's own.
+- Images and videos fill the bubble's width edge to edge, with no inner padding and with the
+  bubble's rounded corners. A caption, if any, goes below the media.
+- In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
+  sender show the name once.
+- Swiping the message list to the left reveals each message's sent time on the right, like
+  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+  on release.
+- When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
+  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
+  open, even as the messages are marked read.
+- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+  deleted" in italics instead of its text.
+- The user's own messages show their status next to the time: a clock while sending, one tick when
+  sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
+  error when it failed.
+- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
+  newest message, until they stop or the indicator times out.
+- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
+  composer.
+
+### Message actions
+
+Long-pressing a message opens its menu. Each action appears only where the conversation's network
+supports it (see [chat-networks.md](chat-networks.md#message-features)); nothing is sent until the
+user taps an action.
+
+- A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
+  already the user's reaction.
+- **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
+  button. The next message sent is a reply to it.
+- **Edit** (own text messages, within the network's time limit) puts the text into the composer
+  with an "Editing" bar; sending saves the edit.
+- **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
+  then deletes the message on the network.
+- **Copy** copies the message text.
+
+### Typing and read receipts
+
+- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
+  is on.
+- Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
+  seconds without typing or when the message is sent, unless Incognito is on.
+
+## Voice notes and translation
+
+Voice notes can be transcribed and messages translated. Both run **on the device only**: no message
+text or audio is ever sent to a cloud service for them. The engines and their language coverage are
+in [apps.md](apps.md#on-device-language-tools).
+
+They work in every timeline that shows chat bubbles: the person view, a merged group and the
+channel view. Email bubbles are not transcribed or translated.
+
+### Transcribing voice notes
+
+- A voice note's bubble (an audio message the network marks as a voice message) shows a
+  **Transcribe** action. Other audio files and videos have no Transcribe action.
+- Tapping Transcribe transcribes the note on the device and shows the text inside the bubble under
+  the voice-note label, with the language it was heard in ("Transcript · Slovak").
+- The language is detected automatically. The bubble's long-press menu offers **Transcribe again
+  as** English, Slovak, Mongolian or Auto, for when detection picked the wrong language.
+- While it runs, the bubble shows "Transcribing…". A failure shows its reason and **Retry**.
+- A transcript is stored locally per item (see [data-model.md](data-model.md#item-texts)), so it is
+  done once and shows immediately the next time.
+- **Auto-transcribe** is a setting, off by default. When it is on and a speech model is installed,
+  every voice note is transcribed without a tap as soon as it is shown in a timeline.
+
+#### Speech model
+
+- Transcription needs a speech model that is not part of the app. The first Transcribe tap, or the
+  **Voice and translation** screen, offers the models with their download sizes:
+  - **Base**, about 60 MB: faster, good for English;
+  - **Small**, about 190 MB: slower, noticeably better for Slovak and Mongolian.
+- Nothing is downloaded until the user taps **Download** for a model. The download shows its
+  progress and can be cancelled. The file is checked against its known SHA-256 and kept in the app's
+  private files. The Voice and translation screen shows the installed model and can delete it.
+
+### Translating what the user receives
+
+- A long-press on a message bubble with text opens a small menu with **Translate**.
+- Translate detects the message's language on the device and translates it into the **translation
+  language**, a setting that defaults to the device's language when it can be translated into, and
+  English otherwise.
+- The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
+  Show original". Tapping it switches between the original and the translation.
+- When the message is already in the translation language, or its language cannot be recognized
+  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
+  and keeps the original.
+- The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
+  every incoming message with text in that conversation is shown translated, with the same toggle
+  back to the original. The user's own messages are left as they are.
+- Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Translation models
+
+- Each language needs its own translation model, about 30 MB, downloaded once. English is always
+  needed, because translations go through English.
+- When a translation needs a model that is not installed, the app asks first, naming the languages
+  and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
+  downloaded before the user taps **Download**. The Voice and translation screen lists the
+  installed models and can delete them.
+
+### Translating what the user sends
+
+The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
+
+- It opens the translate-and-send sheet: the target language, which defaults to the language of the
+  conversation's latest incoming message, then the last language used in the conversation; the
+  translated text as a preview, which the user can still edit; and a choice between **Once** and
+  **Always for this conversation**.
+- Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- **Always for this conversation** stores the language as a per-conversation setting. From then on,
+  each tap on the composer's Send in that conversation opens the sheet with the translation preview
+  first, and the dropdown offers **Stop translating** instead.
+- Sending on a channel with no conversation yet (a "new chat" channel) offers only Once.
+- The message the network receives is the translation. The user's original text is kept locally
+  on the sent item, and its bubble says "Translated from English · Show original".
+- The channel view's plain Send button follows the conversation's Always setting in the same way.
+
+### Voice and translation settings
+
+The **Voice and translation** screen, from the hub's overflow menu, holds:
+
+- the speech model: installed or not, its size, **Download** and **Delete**;
+- **Auto-transcribe voice notes**, on or off;
+- the **translation language**;
+- the installed translation models, each with its size and **Delete**;
+- a line saying that transcription and translation run on the device and never send message text or
+  audio anywhere.
 
 ## Search
 

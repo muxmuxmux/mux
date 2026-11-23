@@ -183,7 +183,9 @@ fun PersonScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             if (p != null && target != null) {
-                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it }, onSend = {
+                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)), onSend = {
                     val text = draft.trim()
                     draft = ""
                     sending = true
@@ -223,7 +225,7 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
         ) {
             when {
                 item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> Text(item.summary)
+                item.summary.isNotBlank() -> MessageText(api, item)
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }

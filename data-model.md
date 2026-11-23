@@ -110,6 +110,12 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+  One that the network rejected keeps `send_status = failed` and is not applied.
+- A reply keeps its target in the Matrix content (`m.relates_to.m.in_reply_to`); the channel view
+  reads the target's sender and summary from the store when it lists the reply.
+- The user's own messages carry a `send_status`: `pending`, `retrying`, `failed`, `sent`,
+  `delivered` or `read`. Status only moves forward from `sent`: a late "sent" never undoes
+  `delivered` or `read`.
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
@@ -183,6 +189,37 @@ person thread covers all of the person's 1:1 channels.
 - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
   added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
   Deleting a label deletes its `label_thread` rows.
+## Item texts
+
+Text the device derives from an item, for voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)), is stored in
+`item_text(item_native_id, kind, lang, source_lang, text, engine, updated_ts)`, one row per item and
+kind.
+
+- `kind` is one of:
+  - `transcript`: a voice note's transcript; `lang` is the language it was heard in;
+  - `translation`: a received message (or its transcript) translated; `lang` is the target and
+    `source_lang` the detected source language;
+  - `original`: the user's own text before translate-and-send; `lang` is its language and
+    `source_lang` is empty. The item itself holds the translation that was sent.
+- `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
+  `mlkit`.
+- Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
+  device. A new transcript or translation of the same kind replaces the old one.
+- These rows are local caches of on-device work, except `original`, which only this device has.
+  They are never sent to a network or a cloud service.
+
+## Preferences
+
+Small user settings are stored in `pref(scope, key, value, updated_ts)`.
+
+- `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
+  `translate.target` (the translation language, a BCP-47 code).
+- Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
+  `translate.send` (the target language while Always for this conversation is on) and
+  `translate.send_last` (the last language translate-and-send used there).
+- Removing a setting deletes its row.
 
 ## Outbound tables (P2)
 
@@ -195,7 +232,9 @@ person thread covers all of the person's 1:1 channels.
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
-- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.
+- `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
+  Incognito setting is not a row; it lives in the core's settings (see
+  [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
 [outbound.md](outbound.md) describes these features.

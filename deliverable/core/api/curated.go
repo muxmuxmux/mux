@@ -331,12 +331,13 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		c.mu.Unlock()
 		if ready { // before that, the loop fires them once the UI listens
 			c.fireDueReminders()
+			c.runScheduled("alarm")
 		}
-		next, err := c.Store.NextReminderDue(ctx)
+		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
 
 	case "timers.next":
-		next, err := c.Store.NextReminderDue(ctx)
+		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
 	}
 	return nil, false, nil
@@ -354,10 +355,23 @@ func (c *Core) remindersChanged() {
 	c.publishNextTimer()
 }
 
+// nextTimerDue is when the core next needs to wake: the earlier of the next reminder and the next
+// send-later message (outbound.md). 0 means nothing is scheduled.
+func (c *Core) nextTimerDue() (int64, error) {
+	next, err := c.Store.NextReminderDue(c.ctx)
+	if err != nil {
+		return 0, err
+	}
+	if s := c.nextScheduledDue(); s > 0 && (next == 0 || s < next) {
+		next = s
+	}
+	return next, nil
+}
+
 // publishNextTimer tells the platform when to wake the core next, so Android can set an exact
 // alarm (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
 func (c *Core) publishNextTimer() {
-	next, err := c.Store.NextReminderDue(c.ctx)
+	next, err := c.nextTimerDue()
 	if err != nil {
 		return
 	}
@@ -371,7 +385,7 @@ func (c *Core) reminderLoop() {
 	const recheck = time.Minute
 	for {
 		wait := recheck
-		if next, err := c.Store.NextReminderDue(c.ctx); err == nil && next > 0 {
+		if next, err := c.nextTimerDue(); err == nil && next > 0 {
 			wait = min(recheck, max(0, time.Until(time.UnixMilli(next))))
 		}
 		timer := time.NewTimer(wait)
@@ -383,6 +397,7 @@ func (c *Core) reminderLoop() {
 			timer.Stop()
 		case <-timer.C:
 			c.fireDueReminders()
+			c.runScheduled("timer")
 		}
 	}
 }

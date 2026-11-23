@@ -102,6 +102,7 @@ type Core struct {
 
 	device deviceTracker
 	calls  callTracker
+	sched  scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -333,6 +334,7 @@ func (c *Core) startAll() {
 	c.peopleWG.Add(1)
 	go c.blastLoop()
 	c.publishNextTimer()
+	go c.startScheduled()
 }
 
 func (c *Core) startBridge(networkID string) error {

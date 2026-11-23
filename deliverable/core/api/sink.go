@@ -52,6 +52,19 @@ func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {
 	c.publish(map[string]any{"type": "conversation.changed", "conversation": conv})
 }
 
+// Typing passes a contact's typing notification to the UI; it is never stored.
+func (s *sink) Typing(ctx context.Context, t localmx.Typing) {
+	c := s.core()
+	name := ""
+	if ident, err := c.Store.GetIdentity(ctx, t.IdentityID); err == nil && ident != nil {
+		name = ident.DisplayName
+	}
+	c.publish(map[string]any{
+		"type": "typing", "conversation_id": t.ConversationID, "identity_id": t.IdentityID, "sender_name": name,
+		"typing": t.Typing, "recording": t.Recording, "timeout_ms": t.Timeout.Milliseconds(),
+	})
+}
+
 // BridgeState updates the health badge of the login it is about (login-and-health.md).
 func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.BridgeState) {
 	c := s.core()

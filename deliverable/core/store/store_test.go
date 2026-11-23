@@ -156,6 +156,70 @@ func TestItemsHubAndRelations(t *testing.T) {
 	}
 }
 
+// TestRepliesFailedRelationsAndReads covers reply quotes, the user's rejected actions and their
+// read receipts (data-model.md).
+func TestRepliesFailedRelationsAndReads(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	_ = s.UpsertAccount(ctx, &Account{ID: "wa:1", Kind: "chat", Network: "whatsapp"})
+	alice, _, _ := s.EnsureIdentity(ctx, "whatsapp", "1", "@wa_1:most.local")
+	_ = s.SetIdentityName(ctx, alice, "Alice")
+	dm, _, _ := s.EnsureConversation(ctx, "!dm:most.local", "wa:1", "dm")
+	insert := func(it *Item) {
+		t.Helper()
+		it.AccountID, it.ConversationID, it.Kind = "wa:1", dm, "message"
+		if _, err := s.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(&Item{NativeID: "$a", TS: 1000, Summary: "lunch?", SenderIdentityID: &alice})
+	insert(&Item{NativeID: "$ae", TS: 1100, Summary: "lunch at 1?", RelatesTo: "$a", RelationType: "edit"})
+	insert(&Item{NativeID: "$me", TS: 2000, Summary: "sure", FromMe: true, SendStatus: "sent",
+		Payload: []byte(`{"msgtype":"m.text","body":"sure","m.relates_to":{"m.in_reply_to":{"event_id":"$a"}}}`)})
+	insert(&Item{NativeID: "$orphan", TS: 2100, Summary: "re", FromMe: true, SendStatus: "delivered",
+		Payload: []byte(`{"msgtype":"m.text","body":"re","m.relates_to":{"m.in_reply_to":{"event_id":"$gone"}}}`)})
+	// The network rejected the user's edit and delete: neither applies.
+	insert(&Item{NativeID: "$bad-edit", TS: 2200, Summary: "nope", FromMe: true, RelatesTo: "$me", RelationType: "edit", SendStatus: "failed"})
+	insert(&Item{NativeID: "$bad-del", TS: 2300, FromMe: true, RelatesTo: "$me", RelationType: "redaction", SendStatus: "failed"})
+	insert(&Item{NativeID: "$myreact", TS: 2400, Summary: "❤️", FromMe: true, RelatesTo: "$a", RelationType: "reaction", SendStatus: "sent"})
+
+	items, err := s.ListItems(ctx, dm, 0, 10)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("items = %d, %v", len(items), err)
+	}
+	if r := items[1].Reply; r == nil || !r.Found || r.SenderName != "Alice" || r.Summary != "lunch at 1?" || r.FromMe {
+		t.Fatalf("reply preview = %+v", items[1].Reply)
+	}
+	if r := items[2].Reply; r == nil || r.Found || r.NativeID != "$gone" {
+		t.Fatalf("orphan reply = %+v", items[2].Reply)
+	}
+	if items[1].Edited || items[1].Redacted || items[1].Summary != "sure" {
+		t.Fatalf("failed relations applied: %+v", items[1])
+	}
+	if rs := items[0].Reactions; len(rs) != 1 || rs[0].MyEventID != "$myreact" {
+		t.Fatalf("own reaction = %+v", rs)
+	}
+
+	// Their read receipt at 2050 reads "$me" only.
+	latest, err := s.MarkOwnMessagesRead(ctx, dm, 2050)
+	if err != nil || latest != "$me" {
+		t.Fatalf("MarkOwnMessagesRead = %q, %v", latest, err)
+	}
+	if it, _ := s.ItemByNativeID(ctx, "$orphan"); it.SendStatus != "delivered" {
+		t.Fatalf("later message status = %q", it.SendStatus)
+	}
+	if latest, _ = s.MarkOwnMessagesRead(ctx, dm, 2050); latest != "" {
+		t.Fatalf("second receipt changed %q", latest)
+	}
+	// A late "pending" never undoes read; a failure still shows.
+	if n, _ := s.SetItemSendStatus(ctx, "$me", "pending", ""); n != 0 {
+		t.Fatal("pending overwrote read")
+	}
+	if n, _ := s.SetItemSendStatus(ctx, "$orphan", "failed", "boom"); n == 0 {
+		t.Fatal("failed did not apply")
+	}
+}
+
 func TestState(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

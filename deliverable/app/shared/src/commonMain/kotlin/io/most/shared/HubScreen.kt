@@ -87,6 +87,8 @@ fun HubScreen(
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
     onBlasts: () -> Unit = {},
+    onScheduled: () -> Unit = {},
+    onVoiceSettings: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -176,6 +178,7 @@ fun HubScreen(
             if (c != null) Box(Modifier.clickable { railOpen = true }) { RailTitle(c) }
             else Box(Modifier.clickable { railOpen = true }) { Wordmark() }
         }, actions = {
+            IncognitoBadge(api)
             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
                     modifier = Modifier.size(22.dp))
@@ -199,8 +202,11 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
+                    DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
+                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                    IncognitoMenuItem(api) { overflow = false }
                 }
             }
         })
