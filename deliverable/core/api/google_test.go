@@ -72,7 +72,7 @@ func TestGoogleSignInForGmailAndContacts(t *testing.T) {
 	imap.AcceptToken("at1")
 	imap.Add(&gmailtest.Msg{ThrID: 7, Labels: []string{`\Inbox`}, Raw: []byte("From: nadja@example.com\r\nTo: " + addr +
 		"\r\nSubject: Hi\r\nMessage-ID: <h1@example.com>\r\n\r\nHello\r\n")})
-	testGmailServers = gmailServers{imap: imap.Addr(), plain: true}
+	testGmailServers = gmailServers{imap: imap.Addr(), smtp: "127.0.0.1:1", plain: true}
 	testGoogle.endpoints = google.Endpoints{Auth: srv.URL + "/auth", Token: srv.URL + "/token"}
 	testGoogle.peopleURL = srv.URL
 	t.Cleanup(func() {
