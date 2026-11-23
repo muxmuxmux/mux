@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2qn5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-requests-and-events-6ws5
+message: crit:core-api-requests-and-events-6ws5 is derived and no document states it.
+reasoning: Kotlin types generated. (from req:core-api-requests-and-events-x29d)
+prompt:
+  question: Should core-api.md state it? "The app build runs a code generation step over the API schema, and the Kotlin request and event classes the UI uses are its output rather than hand-written files."
+  options:
+  - label: Insert into core-api.md /core-api/requests-and-events
+    edit:
+      doc: core-api.md
+      section: /core-api/requests-and-events
+      old_text: ''
+      new_text: The app build runs a code generation step over the API schema, and the Kotlin request and event classes the UI uses are its output rather than hand-written files.
+  - label: Retract
+    answer: retract
+  freeform: true

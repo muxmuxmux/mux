@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-whez
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-0c42
+message: crit:apps-android-app-0c42 is derived and no document states it.
+reasoning: Negative side of 'only when'. (from req:apps-android-app-tcqv)
+lifecycle: resolved
+prompt:
+  question: Should apps.md state it? "When gmessages runs on the Mac, the Android app offers no Google Messages pairing."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: When gmessages runs on the Mac, the Android app offers no Google Messages pairing.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jawn
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-incognito-mode-g52z
+message: crit:outbound-incognito-mode-g52z is derived and no document states it.
+reasoning: No receipts or typing; local read. (from req:outbound-incognito-mode-9ynr)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, reading and typing in a WhatsApp chat while incognito shows no blue ticks or typing indicator to the other side, while the chat's unread count in most drops to 0."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/incognito-mode
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/incognito-mode
+      old_text: ''
+      new_text: In the P2 build, reading and typing in a WhatsApp chat while incognito shows no blue ticks or typing indicator to the other side, while the chat's unread count in most drops to 0.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-89ev
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-activity-z2je
+message: crit:data-model-activity-z2je is derived and no document states it.
+reasoning: Match keys in activity_key. (from req:data-model-activity-fmsr)
+prompt:
+  question: Should data-model.md state it? "A calendar event with iCalUID `abc123` yields an `activity_key` row with type `ical_uid` linked to its activity id."
+  options:
+  - label: Insert into data-model.md /data-model/activity
+    edit:
+      doc: data-model.md
+      section: /data-model/activity
+      old_text: ''
+      new_text: A calendar event with iCalUID `abc123` yields an `activity_key` row with type `ical_uid` linked to its activity id.
+  - label: Retract
+    answer: retract
+  freeform: true

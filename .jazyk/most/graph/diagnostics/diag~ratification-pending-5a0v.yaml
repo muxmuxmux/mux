@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-5a0v
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-google-contacts-p1-31a2
+message: crit:contacts-google-contacts-p1-31a2 is derived and no document states it.
+reasoning: Phones and emails become keys driving auto-merge. (from req:contacts-google-contacts-p1-1ksj)
+prompt:
+  question: Should contacts.md state it? "A Google contact with phone `+421900111222` and email `jana@example.com` produces `identity_key` rows of type `phone` and `email` with those values, and identities carrying either value join the same person."
+  options:
+  - label: Insert into contacts.md /contacts/google-contacts-p1
+    edit:
+      doc: contacts.md
+      section: /contacts/google-contacts-p1
+      old_text: ''
+      new_text: A Google contact with phone `+421900111222` and email `jana@example.com` produces `identity_key` rows of type `phone` and `email` with those values, and identities carrying either value join the same person.
+  - label: Retract
+    answer: retract
+  freeform: true

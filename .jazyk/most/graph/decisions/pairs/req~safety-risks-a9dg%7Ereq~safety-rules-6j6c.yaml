@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:safety-risks-a9dg~req:safety-rules-6j6c
+verdict: consistent
+statements:
+  req:safety-risks-a9dg: b0fcf126b0822a68
+  req:safety-rules-6j6c: 91dad9e178db2d1d

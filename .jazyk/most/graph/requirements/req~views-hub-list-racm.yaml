@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-hub-list-racm
+statement: The hub list is the first screen.
+entities:
+- ent:hub-list
+sources:
+- doc: views.md
+  section: /views/hub-list
+  quote: The hub list is the first screen.

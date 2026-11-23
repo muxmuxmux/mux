@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-dqkw
+requirement: req:readme-2wmj
+statement: The source tree has no most server component and no Matrix homeserver dependency such as Synapse, Dendrite or Conduit, and a running app makes no connection to one.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:readme-2wmj
+    reasoning: No server, no homeserver.

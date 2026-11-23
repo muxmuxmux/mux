@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2k1f
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-b6vp
+message: crit:data-model-identity-b6vp is derived and no document states it.
+reasoning: Zoom identity yields email key. (from req:data-model-identity-pf50)
+prompt:
+  question: Should data-model.md state it? "A Zoom meeting host `host@example.com` produces an identity with an `email` key `host@example.com`."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: A Zoom meeting host `host@example.com` produces an identity with an `email` key `host@example.com`.
+  - label: Retract
+    answer: retract
+  freeform: true

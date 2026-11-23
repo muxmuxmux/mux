@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-czev
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-device-contacts-p2-dsbs
+message: crit:contacts-device-contacts-p2-dsbs is derived and no document states it.
+reasoning: Observable effect of pushing device contacts. (from req:contacts-device-contacts-p2-83x1)
+prompt:
+  question: Should contacts.md state it? "A phone number saved in an Android contact links that contact's WhatsApp identity into one person in `most`."
+  options:
+  - label: Insert into contacts.md /contacts/device-contacts-p2
+    edit:
+      doc: contacts.md
+      section: /contacts/device-contacts-p2
+      old_text: ''
+      new_text: A phone number saved in an Android contact links that contact's WhatsApp identity into one person in `most`.
+  - label: Retract
+    answer: retract
+  freeform: true

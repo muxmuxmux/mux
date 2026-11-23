@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-t1vv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-go-core-tww7
+message: crit:architecture-the-go-core-tww7 is derived and no document states it.
+reasoning: Build-tag effect observed. (from req:architecture-the-go-core-t0ad)
+prompt:
+  question: Should architecture.md state it? "Building the core with the `no_whatsapp` tag yields a smaller library whose network list omits WhatsApp."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core
+      old_text: ''
+      new_text: Building the core with the `no_whatsapp` tag yields a smaller library whose network list omits WhatsApp.
+  - label: Retract
+    answer: retract
+  freeform: true

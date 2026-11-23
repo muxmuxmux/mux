@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-shared-ui-pyyw~req:architecture-fsgd
+verdict: consistent
+statements:
+  req:apps-shared-ui-pyyw: b4b50a181a435f45
+  req:architecture-fsgd: c4db2445ed5af34f

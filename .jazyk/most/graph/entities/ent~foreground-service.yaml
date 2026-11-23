@@ -1,0 +1,8 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:foreground-service
+name: Foreground Service
+not_about:
+- req:safety-risks-a9dg
+definition: The Android foreground service that runs the Go core and holds every socket.
+parent: ent:android-app

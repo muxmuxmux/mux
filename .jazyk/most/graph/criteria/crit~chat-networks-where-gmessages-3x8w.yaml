@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-where-gmessages-3x8w
+requirement: req:chat-networks-where-gmessages-dyks
+statement: When the Phase 0 report records that two Google Messages web sessions stayed active together, the configuration enables `gmessages` on both the Mac host and the Android app.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-where-gmessages-dyks
+    reasoning: Covers the two-session branch.

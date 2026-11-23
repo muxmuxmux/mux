@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-session-limits-mzpk
+statement: 'Session limits per network: Telegram and Signal have generous limits (Signal allows 5 linked devices); WhatsApp has 4 linked-device slots with one per most install; Messenger and Instagram add one device at a time, days apart; Google Messages likely allows a single active web pairing [unverified]; LINE allows a single session; LinkedIn probably allows several.'
+entities:
+- ent:bridge-connectors
+- ent:account
+sources:
+- doc: safety.md
+  section: /account-safety/session-limits
+  quote: |-
+    | Telegram, Signal | Generous limits; Signal allows 5 linked devices |
+    | WhatsApp | 4 linked-device slots; each `most` install takes one |
+    | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
+    | Google Messages | Likely a single active web pairing **[unverified]** |
+    | LINE | A single session |
+    | LinkedIn | Probably several sessions |

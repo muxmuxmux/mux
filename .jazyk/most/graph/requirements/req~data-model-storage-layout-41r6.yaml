@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-storage-layout-41r6
+statement: Every view is a query over the store's tables, and nothing is stored twice.
+entities:
+- ent:store
+- ent:ui
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout
+  quote: Every view is a query over these tables. Nothing is stored twice.
+- doc: views.md
+  section: /views
+  quote: Every view is a query over the store. Nothing is stored twice.

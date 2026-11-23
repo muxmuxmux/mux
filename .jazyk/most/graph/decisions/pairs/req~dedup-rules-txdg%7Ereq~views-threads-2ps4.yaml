@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:dedup-rules-txdg~req:views-threads-2ps4
+verdict: consistent
+statements:
+  req:dedup-rules-txdg: 21f9e55972df4fe9
+  req:views-threads-2ps4: c6833f1623c0fa5a

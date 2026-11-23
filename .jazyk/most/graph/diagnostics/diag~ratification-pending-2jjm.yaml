@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2jjm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-storage-layout-e58r
+message: crit:data-model-storage-layout-e58r is derived and no document states it.
+reasoning: WAL mode plus blob dir. (from req:data-model-storage-layout-3r5h)
+prompt:
+  question: Should data-model.md state it? "`PRAGMA journal_mode` on `most.db` returns `wal`, and the data directory holds that database plus a `blobs/` directory."
+  options:
+  - label: Insert into data-model.md /data-model/storage-layout
+    edit:
+      doc: data-model.md
+      section: /data-model/storage-layout
+      old_text: ''
+      new_text: '`PRAGMA journal_mode` on `most.db` returns `wal`, and the data directory holds that database plus a `blobs/` directory.'
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-localmx-dq6k
+requirement: req:chat-networks-localmx-3rxy
+statement: A WhatsApp reaction, an edit and a deletion made on another device show in `most` on the original message, and an image message shows its picture.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-localmx-3rxy
+    reasoning: Supported event kinds observed.

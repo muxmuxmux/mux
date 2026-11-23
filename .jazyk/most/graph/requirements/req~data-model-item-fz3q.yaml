@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-fz3q
+statement: Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`, `sender_identity_id`, `ts`, `summary`, nullable `activity_id`, `payload` (JSON) and `blob_ref`.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: |-
+    - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
+      `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-outbound-tables-p2-qn82
+statement: '`pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.'
+entities:
+- ent:store
+- ent:conversation
+- ent:incognito-mode
+sources:
+- doc: data-model.md
+  section: /data-model/outbound-tables-p2
+  quote: '- `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.'

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:sync-user-curated-state-p2-tjwk
+statement: The user-curated state that should match across devices is manual person merges and splits (the `merge_op` log), pins, archive and mute, and later drafts.
+entities:
+- ent:merge-op-log
+- ent:conversation
+sources:
+- doc: sync.md
+  section: /sync-between-devices/user-curated-state-p2
+  quote: 'What should match across the Mac and the phone is the state the user curates:'

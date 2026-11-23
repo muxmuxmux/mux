@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-g1ge
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-zoom-y4gr
+message: crit:calendar-meetings-zoom-y4gr is derived and no document states it.
+reasoning: Verification artifact. (from req:calendar-meetings-zoom-p1sd)
+prompt:
+  question: Should calendar-meetings.md state it? "A recorded check against a free Zoom account states whether past meetings and participant lists are returned before the zoom source reads them."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/zoom
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/zoom
+      old_text: ''
+      new_text: A recorded check against a free Zoom account states whether past meetings and participant lists are returned before the zoom source reads them.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xrrw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-google-messages-f6s9
+message: crit:chat-networks-google-messages-f6s9 is derived and no document states it.
+reasoning: Phone must be online. (from req:chat-networks-google-messages-s4q4)
+prompt:
+  question: Should chat-networks.md state it? "With the phone in airplane mode, `most` on the Mac receives no new SMS and shows the Google Messages account as disconnected."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1
+      old_text: ''
+      new_text: With the phone in airplane mode, `most` on the Mac receives no new SMS and shows the Google Messages account as disconnected.
+  - label: Retract
+    answer: retract
+  freeform: true

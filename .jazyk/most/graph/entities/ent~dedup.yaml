@@ -1,0 +1,13 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:dedup
+name: Dedup
+aliases:
+- dedup/
+- dedup component
+not_about:
+- req:roadmap-priorities-c5r1
+- req:safety-risks-a9dg
+definition: The core package that clusters items into activities.
+stereotype: component
+parent: ent:core

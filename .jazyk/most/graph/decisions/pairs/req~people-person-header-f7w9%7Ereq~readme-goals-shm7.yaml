@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-person-header-f7w9~req:readme-goals-shm7
+verdict: consistent
+statements:
+  req:people-person-header-f7w9: 20d1305aa08acbeb
+  req:readme-goals-shm7: 23fa37daf2bb8762

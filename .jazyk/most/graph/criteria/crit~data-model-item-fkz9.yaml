@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-fkz9
+requirement: req:data-model-item-fz3q
+statement: The `item` table has columns `id`, `account_id`, `conversation_id`, `kind`, `sender_identity_id`, `ts`, `summary`, a nullable `activity_id`, `payload` and `blob_ref`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-fz3q
+    reasoning: Common columns.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-search-w029
+statement: Full-text search uses the FTS5 index over item summaries, stripped bodies and person names.
+entities:
+- ent:store
+- ent:item
+- ent:person
+sources:
+- doc: views.md
+  section: /views/search
+  quote: Full-text search uses the FTS5 index over item summaries, stripped bodies and person names.

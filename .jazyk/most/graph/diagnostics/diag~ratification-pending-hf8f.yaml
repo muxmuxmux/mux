@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hf8f
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-message-blasts-wa2m
+message: crit:outbound-message-blasts-wa2m is derived and no document states it.
+reasoning: Preview content. (from req:outbound-message-blasts-pz90)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, the blast preview shows a line per recipient with their channel, such as `WhatsApp` or the Gmail account, and the text with `{first_name}` already filled in."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts
+      old_text: ''
+      new_text: In the P2 build, the blast preview shows a line per recipient with their channel, such as `WhatsApp` or the Gmail account, and the text with `{first_name}` already filled in.
+  - label: Retract
+    answer: retract
+  freeform: true

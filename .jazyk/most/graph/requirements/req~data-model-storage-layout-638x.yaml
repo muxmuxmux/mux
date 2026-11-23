@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-storage-layout-638x
+statement: '`most.db` holds bridgev2''s own tables (portal, ghost, message, user_login, …), which most leaves untouched.'
+entities:
+- ent:store
+- ent:bridge-connectors
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout
+  quote: '- bridgev2''s own tables (portal, ghost, message, user_login, …), which `most` leaves untouched'

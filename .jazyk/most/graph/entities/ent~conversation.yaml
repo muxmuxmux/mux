@@ -1,0 +1,10 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:conversation
+name: Conversation
+not_about:
+- req:outbound-ban-safety-60ze
+- req:outbound-send-later-yh1n
+- req:readme-goals-p97b
+definition: 'A container for items within one account: a chat room, email thread, calendar or Zoom meeting list.'
+parent: ent:account

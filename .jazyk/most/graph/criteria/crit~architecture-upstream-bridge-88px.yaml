@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-upstream-bridge-88px
+requirement: req:architecture-upstream-bridge-xhsx
+statement: Every adaptation to bridge behaviour, such as encoding the network in room IDs, lives in `localmx` source files.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-upstream-bridge-xhsx
+    reasoning: Location of adaptations.

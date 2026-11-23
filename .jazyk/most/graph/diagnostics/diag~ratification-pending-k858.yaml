@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-k858
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-y7vn
+message: crit:views-threads-y7vn is derived and no document states it.
+reasoning: Own accounts excluded from count. (from req:views-threads-qrtq)
+prompt:
+  question: Should views.md state it? "An email from the user's work Gmail to the user's personal Gmail and Jana, all connected accounts except Jana, resolves to Jana's person thread."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: An email from the user's work Gmail to the user's personal Gmail and Jana, all connected accounts except Jana, resolves to Jana's person thread.
+  - label: Retract
+    answer: retract
+  freeform: true

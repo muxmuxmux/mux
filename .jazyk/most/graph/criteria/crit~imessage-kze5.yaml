@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-kze5
+requirement: req:imessage-shhs
+statement: In the P2 build, adding iMessage without Full Disk Access or Accessibility granted shows a prompt naming the missing permission instead of syncing.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:imessage-shhs
+    reasoning: Permissions required.

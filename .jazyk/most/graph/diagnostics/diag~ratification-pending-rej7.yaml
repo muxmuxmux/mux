@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rej7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-login-flows-ta53
+message: crit:login-and-health-login-flows-ta53 is derived and no document states it.
+reasoning: OAuth uses generic steps. (from req:login-and-health-login-flows-b2qg)
+prompt:
+  question: Should login-and-health.md state it? "Adding a Gmail account walks through the same login screen used for chat networks, showing the Google consent step as one of its steps."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/login-flows
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/login-flows
+      old_text: ''
+      new_text: Adding a Gmail account walks through the same login screen used for chat networks, showing the Google consent step as one of its steps.
+  - label: Retract
+    answer: retract
+  freeform: true

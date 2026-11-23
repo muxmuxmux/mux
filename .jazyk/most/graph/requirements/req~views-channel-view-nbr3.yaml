@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-channel-view-nbr3
+statement: The channel view shows a single conversation (one network chat, one email thread or one event), exactly like a normal chat app.
+entities:
+- ent:channel-view
+- ent:conversation
+edges:
+- a: ent:channel-view
+  b: ent:conversation
+  type: association
+  cardinality: '1'
+sources:
+- doc: views.md
+  section: /views/channel-view
+  quote: |-
+    The channel view shows a single conversation (one network chat, one email thread or one event),
+    exactly like a normal chat app.

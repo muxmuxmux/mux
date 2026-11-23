@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-c-abi-c7mm
+statement: 'The core library exports exactly four functions: `most_init`, `most_call`, `most_set_event_callback` and `most_shutdown`.'
+entities:
+- ent:c-abi
+- ent:core
+sources:
+- doc: core-api.md
+  section: /core-api/c-abi
+  quote: 'The core library exports exactly four functions:'

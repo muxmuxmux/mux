@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-determinism-b9k4
+requirement: req:people-determinism-sp41
+statement: Running auto-merge twice over the same identities and contact cards, in different insertion orders, yields identical person groupings.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-determinism-sp41
+    reasoning: Determinism.

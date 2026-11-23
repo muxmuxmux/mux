@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-upstream-bridge-ycyr
+requirement: req:architecture-upstream-bridge-05wh
+statement: The build contains no `replace` directive pointing a mautrix connector at a local or forked copy.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:architecture-upstream-bridge-05wh
+    reasoning: Absence of modified bridge code.

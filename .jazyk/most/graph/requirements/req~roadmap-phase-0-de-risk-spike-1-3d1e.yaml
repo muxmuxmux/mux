@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-3d1e
+statement: On Android, messages arrive within seconds with the screen off for hours.
+entities:
+- ent:android-app
+- ent:foreground-service
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: '- Messages arrive within seconds with the screen off for hours.'

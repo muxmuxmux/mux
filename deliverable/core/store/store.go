@@ -1,0 +1,761 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Store wraps the shared SQLite database. It only reads and writes the most_* tables.
+type Store struct {
+	DB *sql.DB
+	// fts5 is true when the SQLite build has FTS5; otherwise the index uses FTS4.
+	fts5 bool
+}
+
+// New wraps an already opened database. Call Upgrade before use.
+func New(db *sql.DB) *Store {
+	return &Store{DB: db}
+}
+
+// Upgrade creates or migrates the most_* tables.
+func (s *Store) Upgrade(ctx context.Context) error {
+	if _, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS most_version (version INTEGER NOT NULL)`); err != nil {
+		return fmt.Errorf("create version table: %w", err)
+	}
+	var version int
+	err := s.DB.QueryRowContext(ctx, `SELECT version FROM most_version LIMIT 1`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_version (version) VALUES (0)`); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	hasFTS5 := false
+	if _, perr := s.DB.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS temp.most_fts_probe USING fts5(x)`); perr == nil {
+		hasFTS5 = true
+		_, _ = s.DB.ExecContext(ctx, `DROP TABLE temp.most_fts_probe`)
+	}
+	var existing string
+	err = s.DB.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE name = 'most_fts'`).Scan(&existing)
+	if err == nil {
+		s.fts5 = strings.Contains(strings.ToLower(existing), "fts5")
+	} else {
+		s.fts5 = hasFTS5
+	}
+	fts := ftsFour
+	if s.fts5 {
+		fts = ftsFive
+	}
+	for v := version; v < len(upgrades); v++ {
+		tx, err := s.DB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, strings.Replace(upgrades[v], "{{FTS}}", fts, 1)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE most_version SET version = ?`, v+1); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func now() int64 { return time.Now().UnixMilli() }
+
+// ---- accounts ----
+
+type Account struct {
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Network      string `json:"network"`
+	BridgeID     string `json:"bridge_id,omitempty"`
+	LoginID      string `json:"login_id,omitempty"`
+	RemoteName   string `json:"remote_name"`
+	State        string `json:"state"`
+	StateError   string `json:"state_error,omitempty"`
+	StateMessage string `json:"state_message,omitempty"`
+	CreatedTS    int64  `json:"created_ts"`
+	UpdatedTS    int64  `json:"updated_ts"`
+}
+
+// UpsertAccount creates the account or refreshes its descriptive fields; state is left alone when empty.
+func (s *Store) UpsertAccount(ctx context.Context, a *Account) error {
+	ts := now()
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_account (id, kind, network, bridge_id, login_id, remote_name, state, created_ts, updated_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET
+			remote_name = CASE WHEN excluded.remote_name <> '' THEN excluded.remote_name ELSE most_account.remote_name END,
+			state = CASE WHEN excluded.state <> '' THEN excluded.state ELSE most_account.state END,
+			updated_ts = excluded.updated_ts`,
+		a.ID, a.Kind, a.Network, a.BridgeID, a.LoginID, a.RemoteName, a.State, ts, ts)
+	return err
+}
+
+func (s *Store) SetAccountState(ctx context.Context, id, state, stateErr, msg, remoteName string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `
+		UPDATE most_account SET state = ?, state_error = ?, state_message = ?,
+			remote_name = CASE WHEN ? <> '' THEN ? ELSE remote_name END, updated_ts = ?
+		WHERE id = ?`, state, stateErr, msg, remoteName, remoteName, now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+const accountCols = `id, kind, network, COALESCE(bridge_id, ''), COALESCE(login_id, ''), remote_name, state, state_error, state_message, created_ts, updated_ts`
+
+func scanAccount(row interface{ Scan(...any) error }) (*Account, error) {
+	var a Account
+	err := row.Scan(&a.ID, &a.Kind, &a.Network, &a.BridgeID, &a.LoginID, &a.RemoteName, &a.State, &a.StateError, &a.StateMessage, &a.CreatedTS, &a.UpdatedTS)
+	return &a, err
+}
+
+func (s *Store) GetAccount(ctx context.Context, id string) (*Account, error) {
+	a, err := scanAccount(s.DB.QueryRowContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return a, err
+}
+
+func (s *Store) ListAccounts(ctx context.Context) ([]*Account, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+accountCols+` FROM most_account ORDER BY created_ts`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Account{}
+	for rows.Next() {
+		a, err := scanAccount(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ---- identities ----
+
+type Identity struct {
+	ID          int64  `json:"id"`
+	Network     string `json:"network"`
+	NativeID    string `json:"native_id"`
+	MXID        string `json:"-"`
+	DisplayName string `json:"display_name"`
+	Avatar      string `json:"avatar,omitempty"`
+}
+
+// EnsureIdentity returns the identity for (network, nativeID), creating it if needed.
+func (s *Store) EnsureIdentity(ctx context.Context, network, nativeID, mxid string) (int64, bool, error) {
+	var mx any
+	if mxid != "" {
+		mx = mxid
+	}
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO most_identity (network, native_id, mxid) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, network, nativeID, mx)
+	if err != nil {
+		return 0, false, err
+	}
+	n, _ := res.RowsAffected()
+	var id int64
+	err = s.DB.QueryRowContext(ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`, network, nativeID).Scan(&id)
+	return id, n > 0, err
+}
+
+func (s *Store) IdentityByMXID(ctx context.Context, mxid string) (*Identity, error) {
+	var i Identity
+	err := s.DB.QueryRowContext(ctx, `SELECT id, network, native_id, COALESCE(mxid, ''), display_name, avatar FROM most_identity WHERE mxid = ?`, mxid).
+		Scan(&i.ID, &i.Network, &i.NativeID, &i.MXID, &i.DisplayName, &i.Avatar)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &i, err
+}
+
+func (s *Store) GetIdentity(ctx context.Context, id int64) (*Identity, error) {
+	var i Identity
+	err := s.DB.QueryRowContext(ctx, `SELECT id, network, native_id, COALESCE(mxid, ''), display_name, avatar FROM most_identity WHERE id = ?`, id).
+		Scan(&i.ID, &i.Network, &i.NativeID, &i.MXID, &i.DisplayName, &i.Avatar)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &i, err
+}
+
+func (s *Store) SetIdentityName(ctx context.Context, id int64, name string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+func (s *Store) SetIdentityAvatar(ctx context.Context, id int64, avatar string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ?`, avatar, id)
+	return err
+}
+
+func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
+	return err
+}
+
+// ---- conversations ----
+
+type Conversation struct {
+	ID             int64  `json:"id"`
+	AccountID      string `json:"account_id"`
+	Network        string `json:"network"`
+	NativeID       string `json:"native_id"`
+	Kind           string `json:"kind"`
+	Title          string `json:"title"`
+	Avatar         string `json:"avatar,omitempty"`
+	LastActivityTS int64  `json:"last_activity_ts"`
+	UnreadCount    int    `json:"unread_count"`
+	Muted          bool   `json:"muted"`
+	Archived       bool   `json:"archived"`
+	Pinned         bool   `json:"pinned"`
+	ThreadKind     string `json:"thread_kind"`
+	ThreadPersonID *int64 `json:"thread_person_id,omitempty"`
+	Preview        string `json:"preview"`
+	PreviewFromMe  bool   `json:"preview_from_me"`
+	PreviewSender  string `json:"preview_sender,omitempty"`
+}
+
+// EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
+func (s *Store) EnsureConversation(ctx context.Context, nativeID, accountID, kind string) (int64, bool, error) {
+	threadKind := "group"
+	if kind == "dm" {
+		threadKind = "person"
+	}
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_conversation (account_id, native_id, kind, thread_kind) VALUES (?, ?, ?, ?)
+		ON CONFLICT (native_id) DO NOTHING`, accountID, nativeID, kind, threadKind)
+	if err != nil {
+		return 0, false, err
+	}
+	n, _ := res.RowsAffected()
+	var id int64
+	err = s.DB.QueryRowContext(ctx, `SELECT id FROM most_conversation WHERE native_id = ?`, nativeID).Scan(&id)
+	return id, n > 0, err
+}
+
+func (s *Store) ConversationIDByNativeID(ctx context.Context, nativeID string) (int64, string, error) {
+	var id int64
+	var account string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, account_id FROM most_conversation WHERE native_id = ?`, nativeID).Scan(&id, &account)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	return id, account, err
+}
+
+func (s *Store) SetConversationTitle(ctx context.Context, id int64, title string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET title = ? WHERE id = ?`, title, id)
+	return err
+}
+
+func (s *Store) SetConversationAvatar(ctx context.Context, id int64, avatar string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET avatar = ? WHERE id = ?`, avatar, id)
+	return err
+}
+
+func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) error {
+	threadKind := "group"
+	if kind == "dm" {
+		threadKind = "person"
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ?`, kind, threadKind, id)
+	return err
+}
+
+func (s *Store) SetConversationThreadPerson(ctx context.Context, id int64, personID int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET thread_person_id = ? WHERE id = ? AND thread_kind = 'person'`, personID, id)
+	return err
+}
+
+func (s *Store) SetConversationMuted(ctx context.Context, id int64, muted bool) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET muted = ? WHERE id = ?`, muted, id)
+	return err
+}
+
+func (s *Store) SetConversationArchived(ctx context.Context, id int64, archived bool) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET archived = ? WHERE id = ?`, archived, id)
+	return err
+}
+
+func (s *Store) SetConversationPinned(ctx context.Context, id int64, pinned bool) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET pinned = ? WHERE id = ?`, pinned, id)
+	return err
+}
+
+func (s *Store) AddConversationIdentity(ctx context.Context, convID, identityID int64) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID)
+	return err
+}
+
+func (s *Store) RemoveConversationIdentity(ctx context.Context, convID, identityID int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_conversation_identity WHERE conversation_id = ? AND identity_id = ?`, convID, identityID)
+	return err
+}
+
+// ConversationIdentities lists the participant identities of a conversation.
+func (s *Store) ConversationIdentities(ctx context.Context, convID int64) ([]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT identity_id FROM most_conversation_identity WHERE conversation_id = ?`, convID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) MarkConversationRead(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool) error {
+	q := `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`
+	if unread {
+		q = `UPDATE most_conversation SET unread_count = MAX(unread_count, 1) WHERE id = ?`
+	}
+	_, err := s.DB.ExecContext(ctx, q, id)
+	return err
+}
+
+// conversationSelect yields hub rows. A conversation without a title (a DM whose name bridgev2 did not
+// set) falls back to its participants' names; the preview is the latest timeline item.
+const conversationSelect = `
+	SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind,
+		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
+			SELECT group_concat(name, ', ') FROM (
+				SELECT i.display_name AS name FROM most_conversation_identity ci
+				JOIN most_identity i ON i.id = ci.identity_id
+				WHERE ci.conversation_id = c.id AND i.display_name <> '' LIMIT 4)
+		), '') END,
+		c.avatar, c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id,
+		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, '')
+	FROM most_conversation c
+	LEFT JOIN most_account a ON a.id = c.account_id
+	LEFT JOIN most_item p ON p.id = (
+		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1)
+	LEFT JOIN most_identity pi ON pi.id = p.sender_identity_id`
+
+func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
+	var c Conversation
+	var personID sql.NullInt64
+	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
+		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender)
+	if personID.Valid {
+		c.ThreadPersonID = &personID.Int64
+	}
+	return &c, err
+}
+
+func (s *Store) GetConversation(ctx context.Context, id int64) (*Conversation, error) {
+	c, err := scanConversation(s.DB.QueryRowContext(ctx, conversationSelect+` WHERE c.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return c, err
+}
+
+// ListHub returns conversations sorted by last activity, pinned first. Empty conversations are hidden.
+func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([]*Conversation, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	where := ` WHERE c.last_activity_ts > 0`
+	if !includeArchived {
+		where += ` AND c.archived = 0`
+	}
+	rows, err := s.DB.QueryContext(ctx, conversationSelect+where+` ORDER BY c.pinned DESC, c.last_activity_ts DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Conversation{}
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ---- items ----
+
+type Reaction struct {
+	Key    string `json:"key"`
+	Count  int    `json:"count"`
+	FromMe bool   `json:"from_me"`
+}
+
+type Item struct {
+	ID               int64           `json:"id"`
+	AccountID        string          `json:"account_id"`
+	ConversationID   int64           `json:"conversation_id"`
+	Kind             string          `json:"kind"`
+	NativeID         string          `json:"native_id"`
+	EventType        string          `json:"event_type"`
+	SenderIdentityID *int64          `json:"sender_identity_id,omitempty"`
+	SenderName       string          `json:"sender_name,omitempty"`
+	SenderMXID       string          `json:"-"`
+	FromMe           bool            `json:"from_me"`
+	TS               int64           `json:"ts"`
+	Summary          string          `json:"summary"`
+	Payload          json.RawMessage `json:"payload"`
+	BlobRef          string          `json:"blob_ref,omitempty"`
+	RelatesTo        string          `json:"relates_to,omitempty"`
+	RelationType     string          `json:"relation_type,omitempty"`
+	SendStatus       string          `json:"send_status,omitempty"`
+	SendError        string          `json:"send_error,omitempty"`
+
+	// Aggregated from related items when listing a timeline.
+	Edited    bool       `json:"edited,omitempty"`
+	Redacted  bool       `json:"redacted,omitempty"`
+	Reactions []Reaction `json:"reactions,omitempty"`
+}
+
+// InsertItem stores an item unless one with the same native ID exists. Timeline items (no relation)
+// move the conversation's last activity forward; bumpUnread also counts it as unread.
+func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool, error) {
+	if len(it.Payload) == 0 {
+		it.Payload = json.RawMessage("{}")
+	}
+	var sender any
+	if it.SenderIdentityID != nil {
+		sender = *it.SenderIdentityID
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO most_item (account_id, conversation_id, kind, native_id, event_type, sender_identity_id, from_me, ts,
+			summary, payload, blob_ref, relates_to, relation_type, send_status, send_error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (native_id) DO NOTHING`,
+		it.AccountID, it.ConversationID, it.Kind, it.NativeID, it.EventType, sender, it.FromMe, it.TS,
+		it.Summary, string(it.Payload), it.BlobRef, it.RelatesTo, it.RelationType, it.SendStatus, it.SendError)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return false, nil
+	}
+	it.ID, _ = res.LastInsertId()
+	if it.SenderIdentityID != nil {
+		role := "from"
+		if _, err = tx.ExecContext(ctx, `INSERT INTO most_item_identity (item_id, identity_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, it.ID, *it.SenderIdentityID, role); err != nil {
+			return false, err
+		}
+	}
+	if it.RelationType == "" {
+		unread := 0
+		if bumpUnread && !it.FromMe {
+			unread = 1
+		}
+		if it.FromMe {
+			// Sending from another device means the chat was read there.
+			_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = 0 WHERE id = ?`, it.TS, it.ConversationID)
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = unread_count + ? WHERE id = ?`, it.TS, unread, it.ConversationID)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
+	COALESCE(si.display_name, ''), COALESCE(si.mxid, ''), it.from_me, it.ts, it.summary, it.payload, it.blob_ref,
+	it.relates_to, it.relation_type, it.send_status, it.send_error`
+
+const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
+
+func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
+	var it Item
+	var sender sql.NullInt64
+	var payload string
+	err := row.Scan(&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
+		&it.SenderName, &it.SenderMXID, &it.FromMe, &it.TS, &it.Summary, &payload, &it.BlobRef,
+		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError)
+	if sender.Valid {
+		it.SenderIdentityID = &sender.Int64
+	}
+	it.Payload = json.RawMessage(payload)
+	return &it, err
+}
+
+func (s *Store) ItemByNativeID(ctx context.Context, nativeID string) (*Item, error) {
+	it, err := scanItem(s.DB.QueryRowContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.native_id = ?`, nativeID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return it, err
+}
+
+func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg string) (int64, error) {
+	var convID int64
+	err := s.DB.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?, send_error = ? WHERE native_id = ? RETURNING conversation_id`,
+		status, errMsg, nativeID).Scan(&convID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return convID, err
+}
+
+// LatestItemNativeID returns the newest timeline item of a conversation, used for read receipts.
+func (s *Store) LatestItemNativeID(ctx context.Context, convID int64) (string, error) {
+	var nativeID string
+	err := s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND relation_type = '' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return nativeID, err
+}
+
+// ListItems returns a page of a conversation's timeline, oldest first, ending before beforeTS (0 = newest).
+// Edits, reactions and redactions are folded into the items they relate to.
+func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, limit int) ([]*Item, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if beforeTS <= 0 {
+		beforeTS = 1<<62 - 1
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ?
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, limit)
+	if err != nil {
+		return nil, err
+	}
+	var items []*Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// Reverse into chronological order.
+	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+		items[i], items[j] = items[j], items[i]
+	}
+	if len(items) == 0 {
+		return []*Item{}, nil
+	}
+	if err = s.foldRelations(ctx, items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
+	byNative := make(map[string]*Item, len(items))
+	args := make([]any, 0, len(items))
+	for _, it := range items {
+		byNative[it.NativeID] = it
+		args = append(args, it.NativeID)
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT r.relates_to, r.relation_type, r.summary, r.from_me, r.native_id,
+			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction')
+		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) ORDER BY r.ts, r.id`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var target, relType, summary, nativeID string
+		var fromMe, redacted bool
+		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted); err != nil {
+			return err
+		}
+		it := byNative[target]
+		if it == nil {
+			continue
+		}
+		switch relType {
+		case "edit":
+			if !redacted {
+				it.Summary = summary
+				it.Edited = true
+			}
+		case "redaction":
+			it.Redacted = true
+			it.Summary = ""
+		case "reaction":
+			if redacted {
+				continue
+			}
+			found := false
+			for i := range it.Reactions {
+				if it.Reactions[i].Key == summary {
+					it.Reactions[i].Count++
+					it.Reactions[i].FromMe = it.Reactions[i].FromMe || fromMe
+					found = true
+					break
+				}
+			}
+			if !found {
+				it.Reactions = append(it.Reactions, Reaction{Key: summary, Count: 1, FromMe: fromMe})
+			}
+		}
+	}
+	return rows.Err()
+}
+
+// ---- search ----
+
+type SearchHit struct {
+	Kind    string `json:"kind"`
+	Ref     int64  `json:"ref"`
+	Text    string `json:"text"`
+	Snippet string `json:"snippet"`
+}
+
+// Search runs a full-text query over item summaries and person names.
+func (s *Store) Search(ctx context.Context, query string, limit int) ([]*SearchHit, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	terms := strings.Fields(query)
+	if len(terms) == 0 {
+		return []*SearchHit{}, nil
+	}
+	for i, t := range terms {
+		terms[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"*`
+	}
+	q := `SELECT kind, ref, text, snippet(most_fts, 0, '[', ']', '…', 12) FROM most_fts
+		WHERE most_fts MATCH ? ORDER BY rank LIMIT ?`
+	if !s.fts5 {
+		for i, t := range terms {
+			terms[i] = strings.TrimSuffix(t, `"*`) + `*"`
+		}
+		q = `SELECT kind, ref, text, snippet(most_fts, '[', ']', '…', 0, 12) FROM most_fts
+		WHERE most_fts MATCH ? ORDER BY rowid DESC LIMIT ?`
+	}
+	rows, err := s.DB.QueryContext(ctx, q, strings.Join(terms, " "), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*SearchHit{}
+	for rows.Next() {
+		var h SearchHit
+		if err = rows.Scan(&h.Kind, &h.Ref, &h.Text, &h.Snippet); err != nil {
+			return nil, err
+		}
+		out = append(out, &h)
+	}
+	return out, rows.Err()
+}
+
+// GetItem returns one item by its row ID.
+func (s *Store) GetItem(ctx context.Context, id int64) (*Item, error) {
+	it, err := scanItem(s.DB.QueryRowContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return it, err
+}
+
+// ---- Matrix room state (localmx bookkeeping) ----
+
+type StateEvent struct {
+	RoomID   string
+	Type     string
+	StateKey string
+	Sender   string
+	Content  json.RawMessage
+	TS       int64
+}
+
+func (s *Store) PutState(ctx context.Context, st *StateEvent) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_mx_state (room_id, type, state_key, sender, content, ts) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (room_id, type, state_key) DO UPDATE SET sender = excluded.sender, content = excluded.content, ts = excluded.ts`,
+		st.RoomID, st.Type, st.StateKey, st.Sender, string(st.Content), st.TS)
+	return err
+}
+
+func (s *Store) GetState(ctx context.Context, roomID, typ, stateKey string) (*StateEvent, error) {
+	st := StateEvent{RoomID: roomID, Type: typ, StateKey: stateKey}
+	var content string
+	err := s.DB.QueryRowContext(ctx, `SELECT sender, content, ts FROM most_mx_state WHERE room_id = ? AND type = ? AND state_key = ?`,
+		roomID, typ, stateKey).Scan(&st.Sender, &content, &st.TS)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	st.Content = json.RawMessage(content)
+	return &st, err
+}
+
+func (s *Store) StatesOfType(ctx context.Context, roomID, typ string) ([]*StateEvent, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT state_key, sender, content, ts FROM most_mx_state WHERE room_id = ? AND type = ?`, roomID, typ)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*StateEvent
+	for rows.Next() {
+		st := StateEvent{RoomID: roomID, Type: typ}
+		var content string
+		if err = rows.Scan(&st.StateKey, &st.Sender, &content, &st.TS); err != nil {
+			return nil, err
+		}
+		st.Content = json.RawMessage(content)
+		out = append(out, &st)
+	}
+	return out, rows.Err()
+}
+
+// RoomsWithMember lists rooms where stateKey has a member event, used to refresh per-room profiles.
+func (s *Store) RoomsWithMember(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT room_id FROM most_mx_state WHERE type = 'm.room.member' AND state_key = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var r string
+		if err = rows.Scan(&r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

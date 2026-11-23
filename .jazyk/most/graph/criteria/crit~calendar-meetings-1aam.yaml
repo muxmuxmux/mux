@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-1aam
+requirement: req:calendar-meetings-b3pe
+statement: A Google Calendar event with a Zoom link and the matching Zoom meeting show as one activity row with two source chips.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-b3pe
+    reasoning: Items deduplicate into one activity.

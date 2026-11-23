@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-qep5
+requirement: req:calendar-meetings-google-j7vd
+statement: A weekly recurring event shows occurrences dated 29 days ago and 89 days ahead, and no occurrence dated 31 days ago or 91 days ahead.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-j7vd
+    reasoning: Both edges of the window.

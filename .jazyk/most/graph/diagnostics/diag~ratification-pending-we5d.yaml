@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-we5d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-priority-wd8q
+message: crit:dedup-priority-wd8q is derived and no document states it.
+reasoning: P1 Gmail extracts keys. (from req:dedup-priority-32gz)
+prompt:
+  question: Should dedup.md state it? "In the MVP build, a Gmail invitation with a `text/calendar` part writes an `ical_uid` row to `activity_key`."
+  options:
+  - label: Insert into dedup.md /deduplication/priority
+    edit:
+      doc: dedup.md
+      section: /deduplication/priority
+      old_text: ''
+      new_text: In the MVP build, a Gmail invitation with a `text/calendar` part writes an `ical_uid` row to `activity_key`.
+  - label: Retract
+    answer: retract
+  freeform: true

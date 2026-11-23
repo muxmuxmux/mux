@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:broken-link-7fvw
+rule: broken-link
+severity: warning
+subjects:
+- README.md
+- core-api.md
+message: README.md:31:3 links to core-api.md which does not exist. Create the document or fix the link.

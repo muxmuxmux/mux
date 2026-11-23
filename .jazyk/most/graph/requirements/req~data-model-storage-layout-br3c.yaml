@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-storage-layout-br3c
+statement: '`most.db` holds an FTS5 index over item summaries, stripped bodies and person names.'
+entities:
+- ent:store
+- ent:item
+- ent:person
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout
+  quote: '- an FTS5 index over item summaries, stripped bodies and person names'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-3rrz
+statement: The NotificationListener fallback provides no history and no media.
+entities:
+- ent:android-app
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/notificationlistener-fallback-p3-android
+  quote: It has no history and no media.

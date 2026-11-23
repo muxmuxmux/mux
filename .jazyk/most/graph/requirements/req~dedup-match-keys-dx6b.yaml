@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-match-keys-dx6b
+statement: The `zoom_id` key plus the occurrence start rounded to 1 minute is extracted from the Zoom API `id` and `occurrences[].start_time`, calendar `conferenceData.conferenceId` or `entryPoints[].uri`, and Zoom notification emails.
+entities:
+- ent:activity-key
+- ent:dedup
+sources:
+- doc: dedup.md
+  section: /deduplication/match-keys
+  quote: '| `zoom_id` + occurrence start, rounded to 1 minute | the Zoom API `id` and `occurrences[].start_time`; calendar `conferenceData.conferenceId` or `entryPoints[].uri`; Zoom notification emails |'

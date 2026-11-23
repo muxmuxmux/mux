@@ -1,0 +1,79 @@
+package io.most.app
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.most.shared.type
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * The foreground service that runs the Go core and holds every network socket (apps.md).
+ * Type specialUse, never dataSync.
+ */
+class MostService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var collecting = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), type)
+        try {
+            AndroidCore.ensureStarted(this)
+        } catch (e: Exception) {
+            Log.e("most", "Core did not start", e)
+        }
+        if (!collecting) {
+            collecting = true
+            scope.launch {
+                AndroidCore.events.collect { evt ->
+                    when (evt.type()) {
+                        "item.added" -> Notifications.onItemAdded(this@MostService, evt)
+                        "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                    }
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun ongoing(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("most is connected")
+            .setContentText("Keeping your chat networks connected on this device")
+            .setOngoing(true)
+            .setContentIntent(open)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, MostService::class.java))
+        }
+    }
+}

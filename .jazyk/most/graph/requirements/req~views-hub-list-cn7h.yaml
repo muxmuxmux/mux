@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-hub-list-cn7h
+statement: The hub list shows one row per thread, sorted by last activity.
+entities:
+- ent:hub-list
+- ent:thread
+sources:
+- doc: views.md
+  section: /views/hub-list
+  quote: '- It shows one row per thread, sorted by last activity.'

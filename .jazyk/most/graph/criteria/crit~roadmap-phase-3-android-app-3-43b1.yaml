@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-3-android-app-3-43b1
+requirement: req:roadmap-phase-3-android-app-3-qe5g
+statement: The Phase 3 Android build shows the shared Compose screens, runs the core in its foreground service notification, posts MessagingStyle notifications, and offers battery onboarding and the connection doctor.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-3-android-app-3-qe5g
+    reasoning: Deliverable checklist observed in the build.

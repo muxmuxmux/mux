@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-f1bx
+statement: A WhatsApp identity (JID / LID) yields an E.164 phone key when the phone is known.
+entities:
+- ent:identity
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '| WhatsApp | JID / LID | phone (E.164) when known |'

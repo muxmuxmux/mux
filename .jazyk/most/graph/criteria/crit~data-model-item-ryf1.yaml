@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-ryf1
+requirement: req:data-model-item-n46e
+statement: The hub row preview text for a conversation equals the `summary` column of its latest item.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-n46e
+    reasoning: Summary shown in list rows.

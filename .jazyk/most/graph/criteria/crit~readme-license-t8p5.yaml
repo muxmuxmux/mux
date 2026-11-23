@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-license-t8p5
+requirement: req:readme-license-mb02
+statement: The repository root contains a `LICENSE` file with the AGPL-3.0 text.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-license-mb02
+    reasoning: AGPL license file.

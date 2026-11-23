@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-native-sms-read-5qk7
+requirement: req:chat-networks-native-sms-read-s6xp
+statement: While the native SMS read fallback is active, `most` offers no send button for SMS threads and Android's default SMS app remains Google Messages.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-native-sms-read-s6xp
+    reasoning: Read-only and no default-SMS role.

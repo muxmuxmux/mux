@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2ptm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-upstream-bridge-88px
+message: crit:architecture-upstream-bridge-88px is derived and no document states it.
+reasoning: Location of adaptations. (from req:architecture-upstream-bridge-xhsx)
+prompt:
+  question: Should architecture.md state it? "Every adaptation to bridge behaviour, such as encoding the network in room IDs, lives in `localmx` source files."
+  options:
+  - label: Insert into architecture.md /architecture/upstream-bridge-code
+    edit:
+      doc: architecture.md
+      section: /architecture/upstream-bridge-code
+      old_text: ''
+      new_text: Every adaptation to bridge behaviour, such as encoding the network in room IDs, lives in `localmx` source files.
+  - label: Retract
+    answer: retract
+  freeform: true

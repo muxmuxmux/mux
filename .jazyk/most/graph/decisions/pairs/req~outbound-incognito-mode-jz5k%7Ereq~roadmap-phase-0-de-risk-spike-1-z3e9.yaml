@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-incognito-mode-jz5k~req:roadmap-phase-0-de-risk-spike-1-z3e9
+verdict: consistent
+statements:
+  req:outbound-incognito-mode-jz5k: afb64bee0f412c29
+  req:roadmap-phase-0-de-risk-spike-1-z3e9: dda21d4f2590ec00

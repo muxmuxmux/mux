@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-9ssa
+requirement: req:people-merge-rules-qd8v
+statement: When a manual split separates two identities that a contact card would join, the identities stay split, and a name-similar third identity is offered only as a suggestion.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-qd8v
+    reasoning: Rule ordering with manual on top.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-priority-fw63
+requirement: req:dedup-priority-qwd6
+statement: The MVP build offers no Google Calendar or Zoom account to add.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:dedup-priority-qwd6
+    reasoning: P2 sources absent in MVP.

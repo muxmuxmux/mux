@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-cwkw
+requirement: req:views-hub-list-3j56
+statement: A meeting starting tomorrow does not sort above a chat that received a message 5 minutes ago because of its future start time.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-3j56
+    reasoning: Start time not used while still in the future.

@@ -1,0 +1,181 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /chat-networks:
+    title: Chat networks
+    kind: root
+    order: 0
+    raw: |
+      # Chat networks
+
+      Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
+      the Go core. `most` replaces only the Matrix side of the bridges.
+    hash: 396cdf7dcad45f0e
+  /chat-networks/building-connectors:
+    title: Building connectors
+    kind: heading
+    order: 2
+    parent: /chat-networks
+    raw: |
+      ## Building connectors
+
+      - Bridges build with the `goolm` tag, so no libolm is needed.
+      - On Android, the Signal connector links `libc++_shared.so`, which the APK ships in
+        `jniLibs/arm64-v8a`.
+    hash: 46c8c95bf2b2a1fb
+  /chat-networks/cross-network-group-merging-p2:
+    title: Cross-network group merging (P2)
+    kind: heading
+    order: 5
+    parent: /chat-networks
+    raw: |-
+      ## Cross-network group merging (P2)
+
+      The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
+      can be merged manually into one hub row.
+    hash: bfbea3c0c4c30fda
+  /chat-networks/google-messages-sms-mms-and-rcs-p1:
+    title: 'Google Messages: SMS, MMS and RCS (P1)'
+    kind: heading
+    order: 3
+    parent: /chat-networks
+    raw: |
+      ## Google Messages: SMS, MMS and RCS (P1)
+
+      Google Messages stays the phone's default SMS app. `most` reaches all texting (SMS, MMS and RCS)
+      through mautrix-gmessages, which uses Google Messages' "Messages for Web" pairing. `most` never
+      takes the default-SMS role, so RCS keeps working normally.
+
+      - **The phone relays everything.** Google Messages on the phone must be online, and every message
+        passes through it, even when `most` runs on the Mac.
+      - **Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone. QR
+        login no longer works. The cookie step runs in an embedded webview and maps onto the generic login
+        steps (see [login-and-health.md](login-and-health.md)).
+      - SMS and RCS identities are E.164 phone numbers, so they auto-merge with WhatsApp, Signal and
+        Telegram identities that share the number.
+      - Running gmessages on the phone itself works through a loop: `most` talks to Google's relay, which
+        talks to Google Messages on the same phone. It is the only way to show RCS inside `most` on
+        Android.
+    hash: f051bf0673a51b64
+  /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android:
+    title: Native SMS read fallback (P3, Android)
+    kind: heading
+    order: 1
+    parent: /chat-networks/google-messages-sms-mms-and-rcs-p1
+    raw: |
+      ### Native SMS read fallback (P3, Android)
+
+      When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and
+      `Telephony.Mms` (with `READ_SMS` and a `ContentObserver`). This fallback is read-only: it never sends
+      and never takes the default-SMS role. RCS is never visible this way.
+    hash: 81a36db9f4420a2a
+  /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
+    title: Where gmessages runs
+    kind: heading
+    order: 0
+    parent: /chat-networks/google-messages-sms-mms-and-rcs-p1
+    raw: |
+      ### Where gmessages runs
+
+      Google Messages for Web likely allows only one active session at a time **[unverified]**. The Phase 0
+      pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:
+
+      - If two sessions stay active together, gmessages runs on both the Mac and the phone, like the other
+        networks.
+      - If only one session stays active, gmessages runs on one device only, by default the Mac. The
+        Android app then shows a deep link into Google Messages for those threads.
+    hash: 3548305fb5149a3b
+  /chat-networks/localmx:
+    title: '`localmx`'
+    kind: heading
+    order: 0
+    parent: /chat-networks
+    raw: |
+      ## `localmx`
+
+      bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
+      `MatrixConnector` / `MatrixAPI`. `localmx` is `most`'s own implementation of `MatrixConnector` and
+      `MatrixAPI`.
+
+      - `localmx` writes rooms, ghosts and events into the local store instead of a homeserver.
+      - User actions go back into a connector through `Bridge.QueueMatrixEvent`.
+      - `localmx` maps bridgev2 portals to conversations, ghosts to identities, and messages to items.
+      - `localmx` supports reactions, edits, redactions, read receipts, typing notifications, media and
+        backfill.
+      - It creates a conversation when the connector calls `CreateRoom`.
+
+      whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
+    hash: e527758cbafb0659
+  /chat-networks/networks-and-priorities:
+    title: Networks and priorities
+    kind: heading
+    order: 1
+    parent: /chat-networks
+    raw: |
+      ## Networks and priorities
+
+      | Priority | Network | Connector | Notes |
+      |---|---|---|---|
+      | **P1** | Messenger | mautrix-meta | The busiest network, with the highest checkpoint risk |
+      | **P1** | WhatsApp | mautrix-whatsapp | Each install uses one of the 4 linked-device slots |
+      | **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |
+      | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
+      | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
+      | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
+      | P2 | LinkedIn | mautrix-linkedin | Pure Go |
+      | P2 | Slack | mautrix-slack | Token or cookie login |
+      | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
+      | P3 | LINE | beeper/line | Single session |
+      | P3 | X | mautrix-twitter | XChat E2EE supported |
+      | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
+      | P3 | Google Chat | — | The bridge is stale Python |
+      | P3 | Teams | beeper/teams | Personal accounts only |
+    hash: c73e82c8bc6881b4
+  /chat-networks/notificationlistener-fallback-p3-android:
+    title: NotificationListener fallback (P3, Android)
+    kind: heading
+    order: 4
+    parent: /chat-networks
+    raw: |
+      ## NotificationListener fallback (P3, Android)
+
+      For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
+      `RemoteInput`. It has no history and no media.
+    hash: 98787571a721ce90
+coverage:
+  /chat-networks:
+    state: covered
+    note: 'Both sentences: "Chat networks run through" and "most replaces only the Matrix side".'
+    claimedBy: g12
+  /chat-networks/building-connectors:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g13
+  /chat-networks/cross-network-group-merging-p2:
+    state: covered
+    note: 'One sentence: "The same group on two networks can be merged manually".'
+    claimedBy: g14
+  /chat-networks/google-messages-sms-mms-and-rcs-p1:
+    state: covered
+    note: Three intro sentences and four bullets each carried by a requirement.
+    claimedBy: g13
+  /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android:
+    state: covered
+    note: Three sentences, three requirements.
+    claimedBy: g14
+  /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
+    state: covered
+    note: Lead-in plus both outcome bullets.
+    claimedBy: g13
+  /chat-networks/localmx:
+    state: covered
+    note: Seams paragraph and each bullet carried by a requirement. The tuimessenger line is a prior-art reference, not an obligation.
+    claimedBy: g12
+  /chat-networks/networks-and-priorities:
+    state: covered
+    note: One requirement per table row; the Instagram row also carries the P3 set summary.
+    claimedBy: g12
+  /chat-networks/notificationlistener-fallback-p3-android:
+    state: covered
+    note: Two sentences, two requirements.
+    claimedBy: g14

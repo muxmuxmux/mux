@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-upstream-bridge-jwgx
+statement: When the core imports mautrix-meta as a library, its build adds the replace directive `github.com/imroc/req/v3` → `github.com/beeper/req/v3`.
+entities:
+- ent:core
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/upstream-bridge-code
+  quote: |-
+    - When `most` imports mautrix-meta as a library, its build adds the replace directive
+      `github.com/imroc/req/v3` → `github.com/beeper/req/v3`, because replace directives in dependencies
+      do not propagate.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-d5vh
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-c-abi-3wf0
+message: crit:core-api-c-abi-3wf0 is derived and no document states it.
+reasoning: One request, one response. (from req:core-api-c-abi-1gte)
+prompt:
+  question: Should core-api.md state it? "Passing a hub list request JSON to `most_call` returns a JSON string holding the hub list response for that request."
+  options:
+  - label: Insert into core-api.md /core-api/c-abi
+    edit:
+      doc: core-api.md
+      section: /core-api/c-abi
+      old_text: ''
+      new_text: Passing a hub list request JSON to `most_call` returns a JSON string holding the hub list response for that request.
+  - label: Retract
+    answer: retract
+  freeform: true

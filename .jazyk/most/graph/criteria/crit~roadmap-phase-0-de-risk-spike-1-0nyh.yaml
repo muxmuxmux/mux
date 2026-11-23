@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-0nyh
+requirement: req:roadmap-phase-0-de-risk-spike-1-h65q
+statement: The Phase 0 `localmx` writes a log line for each MatrixAPI call it receives, and after a test login its SQLite file holds the rooms and messages the connector created.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-h65q
+    reasoning: Step 1 artifact.

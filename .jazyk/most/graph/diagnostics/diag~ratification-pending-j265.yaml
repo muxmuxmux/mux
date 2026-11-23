@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-j265
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-user-curated-state-p2-74te
+message: crit:sync-user-curated-state-p2-74te is derived and no document states it.
+reasoning: Scope of synced state. (from req:sync-user-curated-state-p2-tjwk)
+prompt:
+  question: Should sync.md state it? "In the P2 build, a manual merge, a pin, an archive and a mute made on one device all show on the other device after sync."
+  options:
+  - label: Insert into sync.md /sync-between-devices/user-curated-state-p2
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/user-curated-state-p2
+      old_text: ''
+      new_text: In the P2 build, a manual merge, a pin, an archive and a mute made on one device all show on the other device after sync.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-n41d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-requests-and-events-myaa
+message: crit:core-api-requests-and-events-myaa is derived and no document states it.
+reasoning: Schema-first typed JSON. (from req:core-api-requests-and-events-khk9)
+prompt:
+  question: Should core-api.md state it? "The source tree contains one API schema file that defines every request, response and event type, and the core rejects a request whose JSON does not match it."
+  options:
+  - label: Insert into core-api.md /core-api/requests-and-events
+    edit:
+      doc: core-api.md
+      section: /core-api/requests-and-events
+      old_text: ''
+      new_text: The source tree contains one API schema file that defines every request, response and event type, and the core rejects a request whose JSON does not match it.
+  - label: Retract
+    answer: retract
+  freeform: true

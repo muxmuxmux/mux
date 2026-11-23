@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-bjwf
+requirement: req:safety-rules-th7s
+statement: The test log shows 2FA enabled on the WhatsApp and Messenger accounts during testing, and no scripted burst of messages or logins.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-rules-th7s
+    reasoning: Policy evidence.

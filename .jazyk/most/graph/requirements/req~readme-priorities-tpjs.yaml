@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-priorities-tpjs
+statement: 'Every most feature carries a priority: P1 is the MVP and is built first, P2 is the second wave, and P3 is built only if wanted.'
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/priorities
+  quote: 'Every feature carries a priority:'

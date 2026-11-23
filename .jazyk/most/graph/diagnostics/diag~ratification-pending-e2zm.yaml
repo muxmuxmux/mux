@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e2zm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-0nyh
+message: crit:roadmap-phase-0-de-risk-spike-1-0nyh is derived and no document states it.
+reasoning: Step 1 artifact. (from req:roadmap-phase-0-de-risk-spike-1-h65q)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 `localmx` writes a log line for each MatrixAPI call it receives, and after a test login its SQLite file holds the rooms and messages the connector created."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 `localmx` writes a log line for each MatrixAPI call it receives, and after a test login its SQLite file holds the rooms and messages the connector created.
+  - label: Retract
+    answer: retract
+  freeform: true

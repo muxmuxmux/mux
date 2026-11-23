@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-070t
+statement: '`people/` groups identities into persons.'
+entities:
+- ent:people
+- ent:person
+- ent:identity
+edges:
+- a: ent:people
+  b: ent:person
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '- `people/` groups identities into persons, as described in [people.md](people.md).'
+- doc: people.md
+  section: /people
+  quote: The `people` component groups identities into persons.

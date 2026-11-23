@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-4evn
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-oauth-s3v8
+message: crit:email-oauth-s3v8 is derived and no document states it.
+reasoning: User creates; instructions ship. (from req:email-oauth-a25b)
+prompt:
+  question: Should email.md state it? "The repository ships step-by-step instructions for creating the GCP project and OAuth clients, and the app asks the user to enter the client ids they created."
+  options:
+  - label: Insert into email.md /email/gmail-p1/oauth
+    edit:
+      doc: email.md
+      section: /email/gmail-p1/oauth
+      old_text: ''
+      new_text: The repository ships step-by-step instructions for creating the GCP project and OAuth clients, and the app asks the user to enter the client ids they created.
+  - label: Retract
+    answer: retract
+  freeform: true

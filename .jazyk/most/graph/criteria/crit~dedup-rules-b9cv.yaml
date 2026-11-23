@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-b9cv
+requirement: req:dedup-rules-msyd
+statement: 'An event update email for an existing event adds a `source: email` chip on that event''s row and adds no hub row.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-msyd
+    reasoning: Emails as chips not rows.

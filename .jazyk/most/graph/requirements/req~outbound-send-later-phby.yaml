@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-send-later-phby
+statement: On Android, `AlarmManager.setExactAndAllowWhileIdle` wakes the foreground service for a local scheduled send, using the `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` permission.
+entities:
+- ent:scheduled-send
+- ent:foreground-service
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/send-later
+  quote: |-
+    - On Android, `AlarmManager.setExactAndAllowWhileIdle` wakes the foreground service, which needs
+        the `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` permission.

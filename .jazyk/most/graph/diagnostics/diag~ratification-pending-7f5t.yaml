@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7f5t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-rendering-dv2x
+- crit:email-rendering-he1g
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A Gmail reply containing a `div.gmail_quote` block and a `-- ` signature shows in its bubble with only the new text.: Quote and signature stripping.
+
+  `core/go.mod` lists the `Teamwork/mailstrip` module or the core contains a port of it used for email stripping.: Named library.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into email.md /email/rendering
+    edit:
+      doc: email.md
+      section: /email/rendering
+      old_text: ''
+      new_text: |-
+        A Gmail reply containing a `div.gmail_quote` block and a `-- ` signature shows in its bubble with only the new text.
+
+        `core/go.mod` lists the `Teamwork/mailstrip` module or the core contains a port of it used for email stripping.
+  - label: Retract
+    answer: retract
+  freeform: true

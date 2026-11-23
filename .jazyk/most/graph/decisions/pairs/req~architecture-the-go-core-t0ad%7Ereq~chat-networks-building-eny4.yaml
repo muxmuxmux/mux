@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-t0ad~req:chat-networks-building-eny4
+verdict: consistent
+statements:
+  req:architecture-the-go-core-t0ad: 9adf7f7c3f1d1a2a
+  req:chat-networks-building-eny4: dff3837facbfd4c4

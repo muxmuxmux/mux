@@ -1,0 +1,13 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:store
+name: Store
+aliases:
+- store/
+- local store
+not_about:
+- req:apps-android-app-4des
+- req:sync-user-curated-state-p2-5jtp
+definition: The core package owning the per-device SQLite database.
+stereotype: component
+parent: ent:core

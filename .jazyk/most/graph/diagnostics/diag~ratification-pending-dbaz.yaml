@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-dbaz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-priorities-m0zg
+message: crit:readme-priorities-m0zg is derived and no document states it.
+reasoning: P1 first. (from req:readme-priorities-b2vx)
+prompt:
+  question: Should README.md state it? "Until the MVP is declared done, the source tree contains no P2 or P3 feature code such as Signal, Google Calendar or blasts."
+  options:
+  - label: Insert into README.md /most/priorities
+    edit:
+      doc: README.md
+      section: /most/priorities
+      old_text: ''
+      new_text: Until the MVP is declared done, the source tree contains no P2 or P3 feature code such as Signal, Google Calendar or blasts.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-v8vy
+requirement: req:apps-android-app-jhg3
+statement: An incoming WhatsApp message shows a MessagingStyle notification with an inline Reply action, posted on the `WhatsApp` notification channel.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-jhg3
+    reasoning: One observable notification exercising style, inline reply and per-source channel.

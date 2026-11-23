@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-9dce~req:roadmap-phase-1-core-4-5-weeks-bff8
+verdict: consistent
+statements:
+  req:architecture-the-go-core-9dce: 20b18f36d81ae944
+  req:roadmap-phase-1-core-4-5-weeks-bff8: b9f3f9132d81e787

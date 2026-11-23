@@ -1,0 +1,104 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /email:
+    title: Email
+    kind: root
+    order: 0
+    raw: |
+      # Email
+
+      Email is a native source, not a bridge. It keeps email shapes in the store and is never converted
+      into Matrix events.
+    hash: 93fa97ec77cbb1dd
+  /email/generic-imap-and-pop3-p2:
+    title: Generic IMAP and POP3 (P2)
+    kind: heading
+    order: 2
+    parent: /email
+    raw: |-
+      ## Generic IMAP and POP3 (P2)
+
+      - Generic IMAP and POP3 reuse the same email code as Gmail.
+      - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
+        participants.
+      - POP3 polls, and keeps read state locally.
+    hash: af77407f26737e82
+  /email/gmail-p1:
+    title: Gmail (P1)
+    kind: heading
+    order: 0
+    parent: /email
+    raw: |
+      ## Gmail (P1)
+
+      `most` supports several Gmail accounts at once, each its own account.
+
+      - **Protocol:** IMAP and SMTP with XOAUTH2, using Gmail's IMAP extensions: `X-GM-THRID` (thread id),
+        `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels). These fields need raw fetch items.
+      - **Libraries:** `emersion/go-imap` v2, `go-message` and `go-sasl`.
+      - **Push:** IMAP IDLE, one connection per account, on INBOX or on All Mail to see everything. On
+        Android, IDLE runs in the same foreground service as the bridges.
+      - **Threads:** each `X-GM-THRID` is one conversation.
+      - **Sending:** SMTP, with the threading headers (`In-Reply-To`, `References`) that keep a reply in
+        its thread.
+      - **Archive** removes the Inbox label.
+      - **Read state** syncs through IMAP `\Seen`.
+      - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
+        [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
+    hash: bd0ed3e74a30ad39
+  /email/gmail-p1/oauth:
+    title: OAuth
+    kind: heading
+    order: 0
+    parent: /email/gmail-p1
+    raw: |
+      ### OAuth
+
+      - One Google Cloud project with an OAuth client covers Gmail (a restricted scope), Contacts and
+        Calendar (sensitive scopes). There are separate OAuth clients for desktop and Android.
+      - The app's publishing status is "In production" and unverified, for under 100 users: users see a
+        one-time warning screen, and refresh tokens do not expire after 7 days as they would in Testing
+        mode.
+      - Scopes are added incrementally, per feature.
+      - For a Google Workspace domain the user administers, the admin marks the OAuth client as
+        **Trusted** (Admin console → Security → API controls → App access control), which removes the
+        unverified-app block for that domain.
+      - App passwords are the fallback when OAuth login breaks.
+      - The user creates the GCP project and the OAuth clients under their own Google account, following
+        step-by-step instructions that ship with `most`.
+    hash: fc6a92d57388cedd
+  /email/rendering:
+    title: Rendering
+    kind: heading
+    order: 1
+    parent: /email
+    raw: |
+      ## Rendering
+
+      - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
+        heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
+      - The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.
+      - Remote images are blocked by default.
+    hash: 9e8df169954fd286
+coverage:
+  /email:
+    state: covered
+    note: Both sentences in "Email is a native source".
+    claimedBy: g26
+  /email/generic-imap-and-pop3-p2:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g27
+  /email/gmail-p1:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g26
+  /email/gmail-p1/oauth:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g26
+  /email/rendering:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g27

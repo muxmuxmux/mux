@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:safety-rules-250d~req:safety-running-beside-beeper-ff2j
+verdict: consistent
+statements:
+  req:safety-rules-250d: e32927c7d26b2218
+  req:safety-running-beside-beeper-ff2j: e3cd1aa8598bf225

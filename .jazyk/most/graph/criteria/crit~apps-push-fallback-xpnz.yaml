@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-push-fallback-xpnz
+requirement: req:apps-push-fallback-2a1j
+statement: When the Phase 0 exit criteria pass on the test phone, the v1 Android app contains no FCM relay and receives messages only through its foreground service.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:apps-push-fallback-2a1j
+    reasoning: The conditional's 'otherwise' branch; the fallback branch has no defined observable until Phase 0 fails.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-rendering-pgzb
+statement: The full email HTML opens in a sandboxed WebView or WKWebView with JavaScript off.
+entities:
+- ent:ui
+- ent:email-source
+sources:
+- doc: email.md
+  section: /email/rendering
+  quote: '- The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-required-queries-ngfs
+requirement: req:core-api-required-queries-fxd7
+statement: A channel view request for one conversation id returns only the items of that conversation.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-required-queries-fxd7
+    reasoning: Channel view query answered.

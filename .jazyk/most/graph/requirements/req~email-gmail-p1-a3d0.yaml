@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-a3d0
+statement: The Gmail source is built with `emersion/go-imap` v2, `go-message` and `go-sasl`.
+entities:
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: '- **Libraries:** `emersion/go-imap` v2, `go-message` and `go-sasl`.'

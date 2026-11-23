@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-5wkm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-qz71
+message: crit:readme-qz71 is derived and no document states it.
+reasoning: Two platforms. (from req:readme-4rth)
+prompt:
+  question: Should README.md state it? "The build produces an Android APK and a macOS app bundle."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: The build produces an Android APK and a macOS app bundle.
+  - label: Retract
+    answer: retract
+  freeform: true

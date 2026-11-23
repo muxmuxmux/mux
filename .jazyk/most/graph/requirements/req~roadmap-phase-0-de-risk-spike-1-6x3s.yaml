@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-6x3s
+statement: On Android, the core shows no crash loops over 48 hours.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: '- There are no crash loops over 48 hours.'

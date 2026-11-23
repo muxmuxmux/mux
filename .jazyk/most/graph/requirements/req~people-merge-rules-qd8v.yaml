@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-qd8v
+statement: 'The merge rules apply in order: auto-merge on a strong key, contact cards as glue, suggestions on name similarity, and manual merges and splits.'
+entities:
+- ent:people
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: 'The rules apply in this order:'

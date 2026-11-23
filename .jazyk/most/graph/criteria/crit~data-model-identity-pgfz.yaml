@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-pgfz
+requirement: req:data-model-identity-egec
+statement: Identities `jana.novak@example.com` and `jananovak@example.com` on a non-Gmail domain do not match on their email key.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-egec
+    reasoning: Dot folding applies only to Gmail.

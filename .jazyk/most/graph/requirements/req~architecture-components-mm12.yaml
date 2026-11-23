@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-mm12
+statement: '`store/` owns the SQLite database.'
+entities:
+- ent:store
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '- `store/` owns the SQLite database described in [data-model.md](data-model.md).'

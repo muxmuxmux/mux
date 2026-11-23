@@ -1,0 +1,389 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
+	"most/core/networks"
+	"most/core/store"
+)
+
+// Request is one call from the UI.
+type Request struct {
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+// Response is the answer to one Request.
+type Response struct {
+	OK     bool   `json:"ok"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Call performs one JSON request and returns the JSON response. It never panics into the caller.
+func (c *Core) Call(reqJSON []byte) (out []byte) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.log.Error().Any("panic", r).Msg("Panic in API call")
+			out, _ = json.Marshal(Response{Error: fmt.Sprintf("internal error: %v", r)})
+		}
+	}()
+	var req Request
+	if err := json.Unmarshal(reqJSON, &req); err != nil {
+		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
+		return out
+	}
+	result, err := c.handle(req.Method, req.Params)
+	resp := Response{OK: err == nil, Result: result}
+	if err != nil {
+		resp.Error = err.Error()
+		c.log.Debug().Err(err).Str("method", req.Method).Msg("API call failed")
+	}
+	out, err = json.Marshal(resp)
+	if err != nil {
+		out, _ = json.Marshal(Response{Error: "marshal response: " + err.Error()})
+	}
+	return out
+}
+
+func parse[T any](raw json.RawMessage) (T, error) {
+	var v T
+	if len(raw) == 0 {
+		return v, nil
+	}
+	err := json.Unmarshal(raw, &v)
+	if err != nil {
+		err = fmt.Errorf("invalid params: %w", err)
+	}
+	return v, err
+}
+
+// NetworkInfo describes one linked network for the accounts screen.
+type NetworkInfo struct {
+	ID          string      `json:"id"`
+	DisplayName string      `json:"display_name"`
+	Running     bool        `json:"running"`
+	NeedsConfig string      `json:"needs_config,omitempty"`
+	StartError  string      `json:"start_error,omitempty"`
+	State       string      `json:"state,omitempty"`
+	Flows       []LoginFlow `json:"flows"`
+}
+
+type LoginFlow struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func (c *Core) networkInfo(networkID string) *NetworkInfo {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.bridges[networkID]
+	if h == nil {
+		return nil
+	}
+	info := &NetworkInfo{ID: networkID, DisplayName: h.net.DisplayName, Running: h.running, StartError: h.startErr,
+		State: h.state, NeedsConfig: h.net.NeedsConfig(&c.settings), Flows: []LoginFlow{}}
+	if h.running {
+		for _, f := range h.br.Network.GetLoginFlows() {
+			info.Flows = append(info.Flows, LoginFlow{ID: f.ID, Name: f.Name, Description: f.Description})
+		}
+	}
+	return info
+}
+
+func (c *Core) handle(method string, params json.RawMessage) (any, error) {
+	ctx := c.ctx
+	switch method {
+	case "core.info":
+		c.mu.Lock()
+		ready := c.ready
+		c.mu.Unlock()
+		return map[string]any{"version": Version, "ready": ready, "linked_networks": networks.IDs()}, nil
+
+	case "logs.tail":
+		q, err := parse[logsQuery](params)
+		if err != nil {
+			return nil, err
+		}
+		entries, err := c.logsTail(q)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"entries": entries, "debug": c.debugLogging()}, nil
+
+	case "logs.set_debug":
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		c.setDebugLogging(p.On)
+		return map[string]any{"debug": c.debugLogging()}, nil
+
+	case "networks.list":
+		out := []*NetworkInfo{}
+		for _, id := range networks.IDs() {
+			if info := c.networkInfo(id); info != nil {
+				out = append(out, info)
+			}
+		}
+		return out, nil
+
+	case "telegram.configure":
+		p, err := parse[struct {
+			APIID   int    `json:"api_id"`
+			APIHash string `json:"api_hash"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if p.APIID == 0 || len(p.APIHash) < 16 {
+			return nil, errors.New("api_id and api_hash from my.telegram.org are required")
+		}
+		c.mu.Lock()
+		c.settings.Telegram.APIID, c.settings.Telegram.APIHash = p.APIID, p.APIHash
+		err = c.saveSettings()
+		c.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if err = c.startBridge("telegram"); err != nil {
+			return nil, err
+		}
+		return c.networkInfo("telegram"), nil
+
+	case "accounts.list":
+		return c.Store.ListAccounts(ctx)
+
+	case "login.start":
+		p, err := parse[struct {
+			Network string `json:"network"`
+			FlowID  string `json:"flow_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.loginStart(p.Network, p.FlowID)
+
+	case "login.submit":
+		p, err := parse[struct {
+			LoginID string            `json:"login_id"`
+			StepID  string            `json:"step_id"`
+			Input   map[string]string `json:"input"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.loginSubmit(p.LoginID, p.StepID, p.Input)
+
+	case "login.wait":
+		p, err := parse[struct {
+			LoginID string `json:"login_id"`
+			StepID  string `json:"step_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.loginWait(p.LoginID, p.StepID)
+
+	case "login.cancel":
+		p, err := parse[struct {
+			LoginID string `json:"login_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return nil, c.loginCancel(p.LoginID)
+
+	case "hub.list":
+		p, err := parse[struct {
+			Limit           int  `json:"limit"`
+			IncludeArchived bool `json:"include_archived"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.Store.ListHub(ctx, p.Limit, p.IncludeArchived)
+
+	case "conversation.get":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.Store.GetConversation(ctx, p.ConversationID)
+
+	case "channel.items":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			BeforeTS       int64 `json:"before_ts"`
+			Limit          int   `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.Store.ListItems(ctx, p.ConversationID, p.BeforeTS, p.Limit)
+
+	case "channel.send":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			Text           string `json:"text"`
+			ReplyTo        string `json:"reply_to"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.sendText(p.ConversationID, p.Text, p.ReplyTo)
+
+	case "channel.mark_read":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return nil, c.markRead(p.ConversationID)
+
+	case "search":
+		p, err := parse[struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.search(p.Query, p.Limit)
+
+	case "media.path":
+		p, err := parse[struct {
+			URI string `json:"uri"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		path, err := c.blobs.PathFor(id.ContentURIString(p.URI))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"path": path}, nil
+
+	default:
+		return nil, fmt.Errorf("unknown method %q", method)
+	}
+}
+
+// sendText sends a text message the user typed, through the conversation's connector.
+func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error) {
+	if text == "" {
+		return nil, errors.New("empty message")
+	}
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil {
+		return nil, err
+	} else if conv == nil {
+		return nil, errors.New("no such conversation")
+	}
+	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	if !ok {
+		return nil, errors.New("this conversation cannot be sent to")
+	}
+	h, err := c.bridge(bridgeID)
+	if err != nil {
+		return nil, err
+	}
+	content := &event.MessageEventContent{MsgType: event.MsgText, Body: text}
+	if replyTo != "" {
+		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
+	}
+	evt := &event.Event{
+		ID: localmx.RandomEventID(), RoomID: id.RoomID(conv.NativeID), Sender: localmx.OwnerMXID,
+		Type: event.EventMessage, Timestamp: time.Now().UnixMilli(), Content: event.Content{Parsed: content},
+	}
+	raw, err := json.Marshal(&evt.Content)
+	if err != nil {
+		return nil, err
+	}
+	it := &store.Item{
+		AccountID: conv.AccountID, ConversationID: conv.ID, Kind: "message", NativeID: string(evt.ID),
+		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: text, Payload: raw, SendStatus: "pending",
+	}
+	if _, err = c.Store.InsertItem(c.ctx, it, false); err != nil {
+		return nil, err
+	}
+	(*sink)(c).ItemAdded(c.ctx, it, false)
+	res := h.br.QueueMatrixEvent(c.ctx, evt)
+	if res.Error != nil {
+		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
+		it.SendStatus, it.SendError = "failed", res.Error.Error()
+		(*sink)(c).ItemChanged(c.ctx, conv.ID, it.NativeID)
+	}
+	return it, nil
+}
+
+// markRead clears the unread count and, unless disabled, tells the network the chat was read.
+func (c *Core) markRead(convID int64) error {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil || conv == nil {
+		return err
+	}
+	if err = c.Store.MarkConversationRead(c.ctx, convID); err != nil {
+		return err
+	}
+	(*sink)(c).ConversationChanged(c.ctx, convID)
+	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
+		return nil
+	}
+	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
+	if err != nil || latest == "" {
+		return err
+	}
+	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	if !ok {
+		return nil
+	}
+	h, err := c.bridge(bridgeID)
+	if err != nil {
+		return nil // the network is down; the local unread count is still cleared
+	}
+	receipt := event.ReceiptEventContent{}
+	receipt.Set(id.EventID(latest), event.ReceiptTypeRead, localmx.OwnerMXID, event.ReadReceipt{Timestamp: time.Now()})
+	// bridgev2 routes receipts by EventSource; without the ephemeral flag it treats one as a
+	// message event with no sender and panics.
+	evt := &event.Event{
+		Type: event.EphemeralEventReceipt, RoomID: id.RoomID(conv.NativeID), Content: event.Content{Parsed: &receipt},
+	}
+	evt.Mautrix.EventSource = event.SourceEphemeral
+	h.br.QueueMatrixEvent(c.ctx, evt)
+	return nil
+}
+
+type searchResult struct {
+	*store.SearchHit
+	Item *store.Item `json:"item,omitempty"`
+}
+
+func (c *Core) search(q string, limit int) ([]*searchResult, error) {
+	hits, err := c.Store.Search(c.ctx, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*searchResult, 0, len(hits))
+	for _, h := range hits {
+		r := &searchResult{SearchHit: h}
+		if h.Kind == "item" {
+			r.Item, _ = c.Store.GetItem(c.ctx, h.Ref)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}

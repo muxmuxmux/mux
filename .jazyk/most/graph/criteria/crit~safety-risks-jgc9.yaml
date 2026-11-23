@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-risks-jgc9
+requirement: req:safety-risks-a9dg
+statement: 'Each listed risk, such as Meta bans, Android killing the service, bridgev2 churn, PMI dedup false positives and blast spam, has a matching mechanism in the build or docs: 2FA and slow session additions, a foreground service with exemption, a pinned `deps.lock`, `zoom_id` plus occurrence start, and the mandatory blast throttle and cap.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-risks-a9dg
+    reasoning: Risk-to-mitigation mapping evidence.

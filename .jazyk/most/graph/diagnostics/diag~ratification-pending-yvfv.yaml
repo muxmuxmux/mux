@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-yvfv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-outbound-tables-p2-r86h
+message: crit:data-model-outbound-tables-p2-r86h is derived and no document states it.
+reasoning: Scheduled send row lifecycle. (from req:data-model-outbound-tables-p2-rqj7)
+lifecycle: resolved
+prompt:
+  question: Should data-model.md state it? "In the P2 build, a locally scheduled WhatsApp message is a `scheduled_send` row with `mode` `local` and `status` `pending`, which becomes `sent` after the due time passes."
+  options:
+  - label: Insert into data-model.md /data-model/outbound-tables-p2
+    edit:
+      doc: data-model.md
+      section: /data-model/outbound-tables-p2
+      old_text: ''
+      new_text: In the P2 build, a locally scheduled WhatsApp message is a `scheduled_send` row with `mode` `local` and `status` `pending`, which becomes `sent` after the due time passes.
+  - label: Retract
+    answer: retract
+  freeform: true

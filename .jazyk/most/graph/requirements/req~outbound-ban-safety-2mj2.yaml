@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-ban-safety-2mj2
+statement: Blast sends are throttled per network with randomized delays of tens of seconds and a hard cap per hour.
+entities:
+- ent:blast
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts/ban-safety
+  quote: '- Sends are throttled per network with randomized delays of tens of seconds, and a hard cap per hour.'

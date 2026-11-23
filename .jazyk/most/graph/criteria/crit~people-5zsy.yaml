@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-5zsy
+requirement: req:people-kt0s
+statement: Adding a Telegram identity to Jana's person makes her Telegram chat appear in her person view, joins it to her hub row, and offers Telegram as a reply channel.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-kt0s
+    reasoning: All three features use identities.

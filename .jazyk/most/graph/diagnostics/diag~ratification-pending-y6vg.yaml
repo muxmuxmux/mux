@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-y6vg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-account-h9sd
+message: crit:data-model-account-h9sd is derived and no document states it.
+reasoning: Two accounts, one grant. (from req:data-model-account-57kj)
+prompt:
+  question: Should data-model.md state it? "Connecting Gmail and Google Calendar for `me@gmail.com` yields two account rows, one `email` and one `calendar`, that reference the same OAuth grant."
+  options:
+  - label: Insert into data-model.md /data-model/account
+    edit:
+      doc: data-model.md
+      section: /data-model/account
+      old_text: ''
+      new_text: Connecting Gmail and Google Calendar for `me@gmail.com` yields two account rows, one `email` and one `calendar`, that reference the same OAuth grant.
+  - label: Retract
+    answer: retract
+  freeform: true

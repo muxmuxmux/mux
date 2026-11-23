@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-0wq9
+requirement: req:calendar-meetings-google-v1me
+statement: Adding a personal and a work Google Calendar account shows events from both in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-v1me
+    reasoning: Several accounts at once.

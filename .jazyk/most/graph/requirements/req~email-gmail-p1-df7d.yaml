@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-df7d
+statement: The Gmail source sends over SMTP with the threading headers `In-Reply-To` and `References` that keep a reply in its thread.
+entities:
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: |-
+    - **Sending:** SMTP, with the threading headers (`In-Reply-To`, `References`) that keep a reply in
+      its thread.

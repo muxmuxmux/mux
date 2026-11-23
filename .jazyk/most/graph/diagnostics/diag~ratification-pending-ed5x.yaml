@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ed5x
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-session-limits-ad2b
+message: crit:safety-session-limits-ad2b is derived and no document states it.
+reasoning: Per-network hosting. (from req:safety-session-limits-jzsh)
+prompt:
+  question: Should safety.md state it? "The configuration names a hosting device for each network, and logging in on one device never logs out the session on the other."
+  options:
+  - label: Insert into safety.md /account-safety/session-limits
+    edit:
+      doc: safety.md
+      section: /account-safety/session-limits
+      old_text: ''
+      new_text: The configuration names a hosting device for each network, and logging in on one device never logs out the session on the other.
+  - label: Retract
+    answer: retract
+  freeform: true

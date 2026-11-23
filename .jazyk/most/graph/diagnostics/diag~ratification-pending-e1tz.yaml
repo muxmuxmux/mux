@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e1tz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-localmx-k8p9
+message: crit:chat-networks-localmx-k8p9 is derived and no document states it.
+reasoning: Interface conformance in code. (from req:chat-networks-localmx-9af5)
+prompt:
+  question: Should chat-networks.md state it? "The `localmx` package implements the bridgev2 `MatrixConnector` interface, and connectors are used through their unmodified `NetworkConnector`."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/localmx
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/localmx
+      old_text: ''
+      new_text: The `localmx` package implements the bridgev2 `MatrixConnector` interface, and connectors are used through their unmodified `NetworkConnector`.
+  - label: Retract
+    answer: retract
+  freeform: true

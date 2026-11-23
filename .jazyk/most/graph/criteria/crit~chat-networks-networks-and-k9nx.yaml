@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-k9nx
+requirement: req:chat-networks-networks-and-yx66
+statement: A Teams login with a work or school account is refused with a message that only personal accounts are supported.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-yx66
+    reasoning: Personal-only coverage.

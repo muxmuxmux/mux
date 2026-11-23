@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-gt68
+requirement: req:email-gmail-p1-ww9c
+statement: Opening an unread Gmail thread in most shows it as read in Gmail web, and reading a thread in Gmail web clears its unread count in most.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-ww9c
+    reasoning: Seen flag sync both ways.

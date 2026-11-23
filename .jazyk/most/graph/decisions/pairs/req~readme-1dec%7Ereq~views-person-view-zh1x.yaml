@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:readme-1dec~req:views-person-view-zh1x
+verdict: consistent
+statements:
+  req:readme-1dec: 0febd1526506b1d9
+  req:views-person-view-zh1x: 24353859ca444252

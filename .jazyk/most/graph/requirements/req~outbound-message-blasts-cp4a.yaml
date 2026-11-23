@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-cp4a
+statement: A blast composes one message once and sends it to a list of persons or groups.
+entities:
+- ent:blast
+- ent:person
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: A blast composes one message once and sends it to a list of persons or groups.

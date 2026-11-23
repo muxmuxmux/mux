@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-v64p
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-csc9
+message: crit:roadmap-phase-0-de-risk-spike-1-csc9 is derived and no document states it.
+reasoning: Step 3 measurements. (from req:roadmap-phase-0-de-risk-spike-1-epfq)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 report gives, for a 48-hour run of the APK in a `specialUse` foreground service with a battery exemption, the latency after Doze, battery use per day, RAM and APK size."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 report gives, for a 48-hour run of the APK in a `specialUse` foreground service with a battery exemption, the latency after Doze, battery use per day, RAM and APK size.
+  - label: Retract
+    answer: retract
+  freeform: true

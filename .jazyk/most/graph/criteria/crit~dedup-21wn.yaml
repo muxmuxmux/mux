@@ -1,0 +1,16 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-21wn
+requirement: req:dedup-antz
+statement: Given a "Coffee with Nadja" calendar event with a Zoom link, its Zoom meeting and its Gmail invitation email, the user sees one activity, shown once in the hub and once in Nadja's timeline, with a Join button.
+given: A "Coffee with Nadja" Google Calendar event with a Zoom link, the matching Zoom meeting, and the Gmail invitation email
+when: all three items are ingested
+then: they form one activity that appears once in the hub and once in Nadja's timeline, with a Join button
+kind: positive
+source:
+  doc: dedup.md
+  section: /deduplication/example
+  quote: |-
+    A "Coffee with Nadja" Google Calendar event that has a Zoom link, the matching Zoom meeting, and the
+    Gmail invitation email form one activity. It appears once in the hub and once in Nadja's timeline,
+    with a Join button.

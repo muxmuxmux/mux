@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-24pm
+requirement: req:outbound-send-later-3van
+statement: In the P2 build, with the setting on ask first, a missed scheduled message prompts the user on next start and is not sent until confirmed.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-3van
+    reasoning: Ask-first branch.

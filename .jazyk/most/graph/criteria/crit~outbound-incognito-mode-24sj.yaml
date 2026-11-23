@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-incognito-mode-24sj
+requirement: req:outbound-incognito-mode-0e6t
+statement: In the P2 build, with incognito on, the WhatsApp composer shows a note that replying will mark the chat read.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-incognito-mode-0e6t
+    reasoning: UI notice.

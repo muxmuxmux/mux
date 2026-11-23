@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-c9ct
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-the-merge-op-log-mtbf
+message: crit:people-the-merge-op-log-mtbf is derived and no document states it.
+reasoning: Splits remembered. (from req:people-the-merge-op-log-fxwk)
+prompt:
+  question: Should people.md state it? "After the user splits a shared family email `family@example.com` between two persons, a contacts resync does not merge them again."
+  options:
+  - label: Insert into people.md /people/the-merge-op-log
+    edit:
+      doc: people.md
+      section: /people/the-merge-op-log
+      old_text: ''
+      new_text: After the user splits a shared family email `family@example.com` between two persons, a contacts resync does not merge them again.
+  - label: Retract
+    answer: retract
+  freeform: true

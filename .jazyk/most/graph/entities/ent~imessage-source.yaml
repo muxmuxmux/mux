@@ -1,0 +1,15 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:imessage-source
+name: iMessage Source
+aliases:
+- iMessage
+not_about:
+- req:apps-macos-app-pat8
+- req:architecture-platform-helpers-ttjg
+- req:data-model-identity-v8sr
+- req:data-model-item-2t54
+- req:readme-license-k8tc
+- req:roadmap-priorities-ekez
+definition: iMessage on the user's own Mac, run by the Swift helper and fed through ingest.
+parent: ent:swift-helper

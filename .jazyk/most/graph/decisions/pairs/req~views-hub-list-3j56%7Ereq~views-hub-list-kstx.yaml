@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:views-hub-list-3j56~req:views-hub-list-kstx
+verdict: consistent
+statements:
+  req:views-hub-list-3j56: e0b4e4ea8c344641
+  req:views-hub-list-kstx: 4b7cee0b2506990e

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ghf5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-merge-rules-fpp1
+message: crit:people-merge-rules-fpp1 is derived and no document states it.
+reasoning: Exact keys only. (from req:people-merge-rules-vqbk)
+prompt:
+  question: Should people.md state it? "Identities with phone keys `+421900111222` and `+421900111223`, differing in one digit, are not auto-merged."
+  options:
+  - label: Insert into people.md /people/merge-rules
+    edit:
+      doc: people.md
+      section: /people/merge-rules
+      old_text: ''
+      new_text: Identities with phone keys `+421900111222` and `+421900111223`, differing in one digit, are not auto-merged.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-baj8
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-participants-1khh
+message: crit:data-model-participants-1khh is derived and no document states it.
+reasoning: Participant roles. (from req:data-model-participants-10mf)
+prompt:
+  question: Should data-model.md state it? "An email from A to B with C in cc produces `item_identity` rows with roles `from` for A, `to` for B and `cc` for C."
+  options:
+  - label: Insert into data-model.md /data-model/item/participants
+    edit:
+      doc: data-model.md
+      section: /data-model/item/participants
+      old_text: ''
+      new_text: An email from A to B with C in cc produces `item_identity` rows with roles `from` for A, `to` for B and `cc` for C.
+  - label: Retract
+    answer: retract
+  freeform: true

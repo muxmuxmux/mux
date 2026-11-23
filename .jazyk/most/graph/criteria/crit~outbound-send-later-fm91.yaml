@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-fm91
+requirement: req:outbound-send-later-yh1n
+statement: In the P2 build, a scheduled message shows in its conversation as a pending bubble with edit, send now and cancel actions, and cancel removes it without sending.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-yh1n
+    reasoning: Pending bubble actions.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-tbxn
+requirement: req:views-hub-list-kstx
+statement: A calendar event starting 30 hours from now does not show in the Agenda strip.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-kstx
+    reasoning: 'Covers the bound: events past the next 24 hours stay out of the strip.'

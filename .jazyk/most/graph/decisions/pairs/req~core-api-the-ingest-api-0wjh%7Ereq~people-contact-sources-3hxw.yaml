@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-the-ingest-api-0wjh~req:people-contact-sources-3hxw
+verdict: consistent
+statements:
+  req:core-api-the-ingest-api-0wjh: aeb99419e3b07057
+  req:people-contact-sources-3hxw: 25aebaa921cd5df9

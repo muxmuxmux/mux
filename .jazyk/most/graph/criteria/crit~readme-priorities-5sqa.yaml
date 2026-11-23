@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-priorities-5sqa
+requirement: req:readme-priorities-cj6t
+statement: No P3 feature such as Instagram or LINE appears in a build unless the user has asked for it.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:readme-priorities-cj6t
+    reasoning: P3 only if wanted.

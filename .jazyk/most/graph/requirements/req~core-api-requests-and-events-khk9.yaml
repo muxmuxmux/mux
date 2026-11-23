@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-requests-and-events-khk9
+statement: 'The API is schema-first: requests, responses and events are typed JSON defined by one schema.'
+entities:
+- ent:api
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events
+  quote: '- The API is schema-first: requests, responses and events are typed JSON defined by one schema.'

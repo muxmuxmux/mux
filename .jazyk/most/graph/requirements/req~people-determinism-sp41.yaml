@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-determinism-sp41
+statement: Auto-merges are a deterministic function of the identities and contact cards, so two devices that see the same contacts produce the same automatic grouping.
+entities:
+- ent:people
+- ent:identity
+- ent:contact-card
+sources:
+- doc: people.md
+  section: /people/determinism
+  quote: |-
+    Auto-merges are a deterministic function of the identities and contact cards. Two devices that see
+    the same contacts produce the same automatic grouping.

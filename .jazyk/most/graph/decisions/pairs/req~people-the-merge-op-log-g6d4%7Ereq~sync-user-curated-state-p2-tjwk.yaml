@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-the-merge-op-log-g6d4~req:sync-user-curated-state-p2-tjwk
+verdict: consistent
+statements:
+  req:people-the-merge-op-log-g6d4: fa37c94c85f6a193
+  req:sync-user-curated-state-p2-tjwk: 319b869b1f35ef60

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-source-swmn
+statement: The `Source` operation `connect` opens the source's connection or credentials.
+entities:
+- ent:source-interface
+sources:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+  quote: '- `connect` opens the source''s connection or credentials.'

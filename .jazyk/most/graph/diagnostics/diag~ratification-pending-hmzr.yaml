@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hmzr
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-user-curated-state-p2-bdev
+- crit:sync-user-curated-state-p2-y7pq
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, when the same conversation is pinned on one device and unpinned later on the other, both devices end up with the later choice.: Last-writer-wins per key.
+
+  In the P2 build, a merge made on the Mac appears on the phone after both sync through the configured blob store, and the files in that store are encrypted and only ever appended to.: Encrypted append-only sync.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into sync.md /sync-between-devices/user-curated-state-p2
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/user-curated-state-p2
+      old_text: ''
+      new_text: |-
+        In the P2 build, when the same conversation is pinned on one device and unpinned later on the other, both devices end up with the later choice.
+
+        In the P2 build, a merge made on the Mac appears on the phone after both sync through the configured blob store, and the files in that store are encrypted and only ever appended to.
+  - label: Retract
+    answer: retract
+  freeform: true

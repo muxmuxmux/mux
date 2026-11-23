@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3c1w
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-the-groups-toggle-2hbe
+message: crit:views-the-groups-toggle-2hbe is derived and no document states it.
+reasoning: Per-person memory. (from req:views-the-groups-toggle-hp48)
+prompt:
+  question: Should views.md state it? "Setting Jana's person view to 1:1 only, then opening Peter's, shows Peter's in include groups, and reopening Jana's shows 1:1 only again."
+  options:
+  - label: Insert into views.md /views/person-view/the-groups-toggle
+    edit:
+      doc: views.md
+      section: /views/person-view/the-groups-toggle
+      old_text: ''
+      new_text: Setting Jana's person view to 1:1 only, then opening Peter's, shows Peter's in include groups, and reopening Jana's shows 1:1 only again.
+  - label: Retract
+    answer: retract
+  freeform: true

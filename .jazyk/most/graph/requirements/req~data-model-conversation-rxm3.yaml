@@ -1,0 +1,21 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-conversation-rxm3
+statement: 'A conversation is a container for items, always within one account: a 1:1 or group chat room, an email thread (one Gmail `X-GM-THRID`, or one `References` chain for generic IMAP), one subscribed calendar, or a Zoom account''s meeting list.'
+entities:
+- ent:conversation
+- ent:account
+- ent:item
+edges:
+- a: ent:account
+  b: ent:conversation
+  type: composition
+  cardinality: '*'
+- a: ent:conversation
+  b: ent:item
+  type: composition
+  cardinality: '*'
+sources:
+- doc: data-model.md
+  section: /data-model/conversation
+  quote: 'A conversation is a container for items, always within one account. It is one of:'

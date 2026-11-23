@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-person-header-f7w9
+statement: The person view's header lists the person's identities (phones, emails, network handles) and offers merge and split actions.
+entities:
+- ent:person-view
+- ent:identity
+- ent:person
+sources:
+- doc: people.md
+  section: /people/person-header
+  quote: |-
+    The person view's header lists the person's identities (phones, emails, network handles) and offers
+    merge and split actions.

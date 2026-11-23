@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-p4hp
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-networks-and-m6pm
+message: crit:chat-networks-networks-and-m6pm is derived and no document states it.
+reasoning: Single session fact. (from req:chat-networks-networks-and-5wn5)
+prompt:
+  question: Should chat-networks.md state it? "Logging in to LINE in `most` while LINE is logged in elsewhere is documented to end the other session."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/networks-and-priorities
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/networks-and-priorities
+      old_text: ''
+      new_text: Logging in to LINE in `most` while LINE is logged in elsewhere is documented to end the other session.
+  - label: Retract
+    answer: retract
+  freeform: true

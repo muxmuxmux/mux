@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-37cy
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-participants-82q3
+message: crit:data-model-participants-82q3 is derived and no document states it.
+reasoning: Single indexed query. (from req:data-model-participants-pctq)
+prompt:
+  question: Should data-model.md state it? "The query plan for selecting all items of one person's identities uses the `item_identity(identity_id, item_id)` index in a single statement without a table scan."
+  options:
+  - label: Insert into data-model.md /data-model/item/participants
+    edit:
+      doc: data-model.md
+      section: /data-model/item/participants
+      old_text: ''
+      new_text: The query plan for selecting all items of one person's identities uses the `item_identity(identity_id, item_id)` index in a single statement without a table scan.
+  - label: Retract
+    answer: retract
+  freeform: true

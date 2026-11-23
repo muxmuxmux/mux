@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-hub-list-3j56
+statement: For events and meetings, the hub sort key is the start time once it is in the past.
+entities:
+- ent:hub-list
+sources:
+- doc: views.md
+  section: /views/hub-list
+  quote: '- For events and meetings, the sort key is the start time once it is in the past.'

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-y8xy
+statement: 'most never automates sends: every message is sent by a human action, except throttled blasts and scheduled sends the user created.'
+entities:
+- ent:most
+- ent:blast
+- ent:scheduled-send
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: |-
+    - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
+      scheduled sends the user created (see [outbound.md](outbound.md)).

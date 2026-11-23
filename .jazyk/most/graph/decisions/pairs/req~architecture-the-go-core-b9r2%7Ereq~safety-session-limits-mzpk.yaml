@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-b9r2~req:safety-session-limits-mzpk
+verdict: consistent
+statements:
+  req:architecture-the-go-core-b9r2: 9803852ac725a206
+  req:safety-session-limits-mzpk: 24ded71569cc3024

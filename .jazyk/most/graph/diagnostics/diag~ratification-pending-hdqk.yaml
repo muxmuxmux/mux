@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hdqk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-goals-4z6b
+message: crit:readme-goals-4z6b is derived and no document states it.
+reasoning: One mixed list. (from req:readme-goals-53yt)
+prompt:
+  question: Should README.md state it? "In the MVP build, a WhatsApp chat and a Gmail thread appear as rows of the same hub list, interleaved by recency."
+  options:
+  - label: Insert into README.md /most/goals
+    edit:
+      doc: README.md
+      section: /most/goals
+      old_text: ''
+      new_text: In the MVP build, a WhatsApp chat and a Gmail thread appear as rows of the same hub list, interleaved by recency.
+  - label: Retract
+    answer: retract
+  freeform: true

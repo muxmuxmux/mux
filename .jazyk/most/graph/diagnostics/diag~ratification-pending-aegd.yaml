@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-aegd
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-merge-rules-katp
+message: crit:people-merge-rules-katp is derived and no document states it.
+reasoning: Strong key auto-merge. (from req:people-merge-rules-8pzk)
+prompt:
+  question: Should people.md state it? "A WhatsApp identity and an SMS identity that both carry phone key `+421900111222` show as one person without any user action."
+  options:
+  - label: Insert into people.md /people/merge-rules
+    edit:
+      doc: people.md
+      section: /people/merge-rules
+      old_text: ''
+      new_text: A WhatsApp identity and an SMS identity that both carry phone key `+421900111222` show as one person without any user action.
+  - label: Retract
+    answer: retract
+  freeform: true

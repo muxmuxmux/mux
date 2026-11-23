@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-x0w1
+requirement: req:safety-rules-250d
+statement: Without a recorded user approval, the build and test scripts never start a Google Messages pairing.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:safety-rules-250d
+    reasoning: Pair only after approval.

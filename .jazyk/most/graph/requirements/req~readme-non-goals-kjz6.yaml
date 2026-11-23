@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-non-goals-kjz6
+statement: most performs no automated or bulk sending other than the throttled, user-initiated blast feature.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/non-goals
+  quote: '- No automated or bulk sending outside the throttled, user-initiated blast feature.'

@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-person-k56j
+statement: Identities belong to persons through `person_identity(person_id, identity_id, source, confidence)`, where `source` is `auto`, `contacts` or `manual`.
+entities:
+- ent:person
+- ent:identity
+edges:
+- a: ent:person
+  b: ent:identity
+  type: aggregation
+  cardinality: 1..*
+sources:
+- doc: data-model.md
+  section: /data-model/person
+  quote: |-
+    A person is a user-facing contact. Identities belong to persons through
+    `person_identity(person_id, identity_id, source, confidence)`, where `source` is `auto`,
+    `contacts` or `manual`.

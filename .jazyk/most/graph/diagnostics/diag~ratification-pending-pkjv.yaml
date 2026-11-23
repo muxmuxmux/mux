@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pkjv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-fkz9
+message: crit:data-model-item-fkz9 is derived and no document states it.
+reasoning: Common columns. (from req:data-model-item-fz3q)
+prompt:
+  question: Should data-model.md state it? "The `item` table has columns `id`, `account_id`, `conversation_id`, `kind`, `sender_identity_id`, `ts`, `summary`, a nullable `activity_id`, `payload` and `blob_ref`."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: The `item` table has columns `id`, `account_id`, `conversation_id`, `kind`, `sender_identity_id`, `ts`, `summary`, a nullable `activity_id`, `payload` and `blob_ref`.
+  - label: Retract
+    answer: retract
+  freeform: true

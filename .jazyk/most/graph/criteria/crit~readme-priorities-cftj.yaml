@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-priorities-cftj
+requirement: req:readme-priorities-tpjs
+statement: Every feature section in the product docs is labelled with one of `P1`, `P2` or `P3`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-priorities-tpjs
+    reasoning: Every feature carries a priority.

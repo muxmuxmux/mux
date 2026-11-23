@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-google-k3e3~req:data-model-conversation-rxm3
+verdict: consistent
+statements:
+  req:calendar-meetings-google-k3e3: 799eb2aa75871ea7
+  req:data-model-conversation-rxm3: 413ced486b2183a1

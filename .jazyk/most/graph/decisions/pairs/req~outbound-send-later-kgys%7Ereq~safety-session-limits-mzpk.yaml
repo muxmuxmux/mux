@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-send-later-kgys~req:safety-session-limits-mzpk
+verdict: consistent
+statements:
+  req:outbound-send-later-kgys: 143d34f8bed9125d
+  req:safety-session-limits-mzpk: 24ded71569cc3024

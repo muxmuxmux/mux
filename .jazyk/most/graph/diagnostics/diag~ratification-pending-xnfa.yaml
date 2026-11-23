@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xnfa
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-outbound-tables-p2-cvhp
+- crit:data-model-outbound-tables-p2-r86h
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  The MVP schema of `most.db` has no `scheduled_send` table.: P2 table absent in MVP.
+
+  In the P2 build, a locally scheduled WhatsApp message is a `scheduled_send` row with `mode` `local` and `status` `pending`, which becomes `sent` after the due time passes.: Scheduled send row lifecycle.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into data-model.md /data-model/outbound-tables-p2
+    edit:
+      doc: data-model.md
+      section: /data-model/outbound-tables-p2
+      old_text: ''
+      new_text: |-
+        The MVP schema of `most.db` has no `scheduled_send` table.
+
+        In the P2 build, a locally scheduled WhatsApp message is a `scheduled_send` row with `mode` `local` and `status` `pending`, which becomes `sent` after the due time passes.
+  - label: Retract
+    answer: retract
+  freeform: true

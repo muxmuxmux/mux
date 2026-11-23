@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-account-k1by
+statement: An account's `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`, `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+entities:
+- ent:account
+sources:
+- doc: data-model.md
+  section: /data-model/account
+  quote: |-
+    - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
+      `imap`, `pop3`, `gcal`, `zoom` or `imessage`.

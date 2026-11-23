@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-jjqm
+requirement: req:outbound-4fm0
+statement: The MVP build shows no blast, incognito or send-later controls anywhere in the UI.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:outbound-4fm0
+    reasoning: P2 features absent in MVP.

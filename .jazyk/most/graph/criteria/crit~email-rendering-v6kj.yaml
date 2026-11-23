@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-rendering-v6kj
+requirement: req:email-rendering-pgzb
+statement: Opening the full HTML of an email that contains a `<script>` tag shows the HTML in a WebView (Android) or WKWebView (macOS) where the script does not run.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-rendering-pgzb
+    reasoning: Sandboxed view, JS off.

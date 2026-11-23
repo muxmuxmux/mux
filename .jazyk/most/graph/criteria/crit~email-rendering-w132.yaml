@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-rendering-w132
+requirement: req:email-rendering-kkfq
+statement: Opening a newsletter email with remote images makes no network request to the image hosts until the user chooses to load images.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-rendering-kkfq
+    reasoning: Remote images blocked.

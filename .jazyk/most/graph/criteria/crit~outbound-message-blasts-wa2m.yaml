@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-message-blasts-wa2m
+requirement: req:outbound-message-blasts-pz90
+statement: In the P2 build, the blast preview shows a line per recipient with their channel, such as `WhatsApp` or the Gmail account, and the text with `{first_name}` already filled in.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-message-blasts-pz90
+    reasoning: Preview content.

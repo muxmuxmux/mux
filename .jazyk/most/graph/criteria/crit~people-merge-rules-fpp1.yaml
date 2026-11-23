@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-fpp1
+requirement: req:people-merge-rules-vqbk
+statement: Identities with phone keys `+421900111222` and `+421900111223`, differing in one digit, are not auto-merged.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-vqbk
+    reasoning: Exact keys only.

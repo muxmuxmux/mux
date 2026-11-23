@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-5-p3-hsjy
+statement: Phase 5 delivers P3 items only if wanted.
+entities:
+- ent:most
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-5-p3
+  quote: P3 items, only if wanted.

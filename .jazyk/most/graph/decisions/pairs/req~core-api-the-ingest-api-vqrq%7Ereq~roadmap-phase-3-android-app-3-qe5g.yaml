@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-the-ingest-api-vqrq~req:roadmap-phase-3-android-app-3-qe5g
+verdict: consistent
+statements:
+  req:core-api-the-ingest-api-vqrq: f009a618ae8a7663
+  req:roadmap-phase-3-android-app-3-qe5g: 5cae4ce9e347ce19

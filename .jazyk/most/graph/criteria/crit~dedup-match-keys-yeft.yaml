@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-yeft
+requirement: req:dedup-match-keys-w2sn
+statement: A calendar event with no conferenceData whose description contains `zoom.us/j/1234` (4 digits) yields no `zoom_id` key.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-w2sn
+    reasoning: Pattern requires 9-11 digits.

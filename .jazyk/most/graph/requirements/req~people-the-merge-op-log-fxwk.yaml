@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-the-merge-op-log-fxwk
+statement: 'A split is remembered: identities the user split apart are never re-merged automatically, even when they share a key such as a shared family phone or email.'
+entities:
+- ent:people
+- ent:merge-op-log
+- ent:identity
+sources:
+- doc: people.md
+  section: /people/the-merge-op-log
+  quote: |-
+    - A split is remembered. Identities the user split apart are never re-merged automatically, even
+      when they share a key, such as a shared family phone or email.

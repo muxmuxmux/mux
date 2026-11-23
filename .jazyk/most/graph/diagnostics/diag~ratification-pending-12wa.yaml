@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-12wa
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-message-blasts-bjta
+message: crit:outbound-message-blasts-bjta is derived and no document states it.
+reasoning: Individual 1:1 sends, no group. (from req:outbound-message-blasts-70gs)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, a blast to three persons creates three 1:1 messages, each in the chat last used with that person, and no new group conversation appears."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts
+      old_text: ''
+      new_text: In the P2 build, a blast to three persons creates three 1:1 messages, each in the chat last used with that person, and no new group conversation appears.
+  - label: Retract
+    answer: retract
+  freeform: true

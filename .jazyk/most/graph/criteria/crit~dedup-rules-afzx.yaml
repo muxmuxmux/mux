@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-afzx
+requirement: req:dedup-rules-xne3
+statement: An invitation email carrying both the `ical_uid` of activity A and the `zoom_id` of activity B leaves one activity holding all three items.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-xne3
+    reasoning: Bridging item merges activities.

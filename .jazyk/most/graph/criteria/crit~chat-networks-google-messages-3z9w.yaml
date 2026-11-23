@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-3z9w
+requirement: req:chat-networks-google-messages-y8cy
+statement: Adding Google Messages opens an embedded Google sign-in webview, then shows an emoji to tap on the phone, and offers no QR code.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-y8cy
+    reasoning: Login steps observed.

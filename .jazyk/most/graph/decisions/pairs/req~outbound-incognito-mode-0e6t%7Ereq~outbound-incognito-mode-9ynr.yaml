@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-incognito-mode-0e6t~req:outbound-incognito-mode-9ynr
+verdict: consistent
+statements:
+  req:outbound-incognito-mode-0e6t: d559f608a5551588
+  req:outbound-incognito-mode-9ynr: 23f8b8d10abae659

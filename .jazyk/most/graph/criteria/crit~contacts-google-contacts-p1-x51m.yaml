@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-google-contacts-p1-x51m
+requirement: req:contacts-google-contacts-p1-0yq6
+statement: With two Google accounts connected, the `gcontacts` source fetches People API connections for each account and requests only the `contacts.readonly` scope for them.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:contacts-google-contacts-p1-0yq6
+    reasoning: Per-account read with readonly scope.

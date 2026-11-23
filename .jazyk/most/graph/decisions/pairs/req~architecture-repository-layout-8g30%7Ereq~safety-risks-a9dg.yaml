@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-repository-layout-8g30~req:safety-risks-a9dg
+verdict: consistent
+statements:
+  req:architecture-repository-layout-8g30: c86c9ba5466b7a7f
+  req:safety-risks-a9dg: b0fcf126b0822a68

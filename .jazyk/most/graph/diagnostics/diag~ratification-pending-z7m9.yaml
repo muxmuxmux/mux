@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-z7m9
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-outbound-tables-p2-57s9
+message: crit:data-model-outbound-tables-p2-57s9 is derived and no document states it.
+reasoning: item_id NULL until sent, status values. (from req:data-model-outbound-tables-p2-54d7)
+lifecycle: resolved
+prompt:
+  question: Should data-model.md state it? "In the P2 build, a queued blast recipient row has `item_id` NULL and `status` `queued`, and after sending it holds the sent item's id and `status` `sent`."
+  options:
+  - label: Insert into data-model.md /data-model/outbound-tables-p2
+    edit:
+      doc: data-model.md
+      section: /data-model/outbound-tables-p2
+      old_text: ''
+      new_text: In the P2 build, a queued blast recipient row has `item_id` NULL and `status` `queued`, and after sending it holds the sent item's id and `status` `sent`.
+  - label: Retract
+    answer: retract
+  freeform: true

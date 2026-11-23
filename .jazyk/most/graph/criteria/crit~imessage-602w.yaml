@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-602w
+requirement: req:imessage-0z4j
+statement: The MVP build of the Swift helper contains no iMessage reader or sender.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:imessage-0z4j
+    reasoning: P2 absent.

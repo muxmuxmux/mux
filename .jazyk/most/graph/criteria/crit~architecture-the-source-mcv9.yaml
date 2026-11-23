@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-source-mcv9
+requirement: req:architecture-the-source-gv84
+statement: A Gmail message arriving while IDLE is active appears in the hub within seconds, without a manual refresh.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-source-gv84
+    reasoning: Event callback observed through its effect.

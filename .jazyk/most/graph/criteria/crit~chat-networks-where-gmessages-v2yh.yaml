@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-where-gmessages-v2yh
+requirement: req:chat-networks-where-gmessages-rkd1
+statement: The Phase 0 report contains the result of the Google Messages pairing test, and the chosen `gmessages` hosting device cites that result.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-where-gmessages-rkd1
+    reasoning: Policy statement; evidence is the Phase 0 report.

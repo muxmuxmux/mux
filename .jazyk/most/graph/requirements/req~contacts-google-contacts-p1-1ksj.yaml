@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-google-contacts-p1-1ksj
+statement: Each Google contact's phones and emails become identity keys, which drive auto-merge.
+entities:
+- ent:google-contacts-source
+- ent:identity
+- ent:people
+- ent:contact-card
+edges:
+- a: ent:people
+  b: ent:google-contacts-source
+  type: dependency
+sources:
+- doc: contacts.md
+  section: /contacts/google-contacts-p1
+  quote: '- Each contact''s phones and emails become identity keys, which drive auto-merge.'

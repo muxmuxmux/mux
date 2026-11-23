@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-x36b
+requirement: req:people-merge-rules-ncf6
+statement: A contact card with phone `+421900111222` and email `jana@example.com` groups a WhatsApp identity with that phone and a Gmail identity with that email into one person, even though the two identities share no key.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-ncf6
+    reasoning: Card as glue.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-awtz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-go-core-31tt
+message: crit:architecture-the-go-core-31tt is derived and no document states it.
+reasoning: Single-process evidence. (from req:architecture-the-go-core-b9r2)
+prompt:
+  question: Should architecture.md state it? "With WhatsApp and Telegram connected on Android, `ps` shows one `most` process and no separate bridge processes."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core
+      old_text: ''
+      new_text: With WhatsApp and Telegram connected on Android, `ps` shows one `most` process and no separate bridge processes.
+  - label: Retract
+    answer: retract
+  freeform: true

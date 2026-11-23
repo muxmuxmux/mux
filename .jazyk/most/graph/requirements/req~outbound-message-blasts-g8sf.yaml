@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-g8sf
+statement: Email blast recipients get individual emails, never one email with every recipient in To or BCC.
+entities:
+- ent:blast
+- ent:email-source
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: '- Email recipients get individual emails, never one email with every recipient in To or BCC.'

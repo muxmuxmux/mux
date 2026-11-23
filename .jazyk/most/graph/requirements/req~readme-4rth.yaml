@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-4rth
+statement: most is a personal unified inbox that runs on Android and macOS.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most
+  quote: '*most* (Slovak for "bridge") is a personal unified inbox for Android and macOS.'

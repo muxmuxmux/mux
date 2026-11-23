@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-session-limits-jzsh
+statement: Each network's hosting device is decided per network, so logins never kick each other out.
+entities:
+- ent:bridge-connectors
+- ent:account
+sources:
+- doc: safety.md
+  section: /account-safety/session-limits
+  quote: Each network's hosting device is decided per network, so logins never kick each other out.

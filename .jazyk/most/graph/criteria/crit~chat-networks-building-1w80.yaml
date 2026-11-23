@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-building-1w80
+requirement: req:chat-networks-building-eny4
+statement: The core builds with `-tags goolm` on a machine without libolm installed.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-building-eny4
+    reasoning: Build evidence.

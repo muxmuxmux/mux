@@ -1,0 +1,26 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-ep6s
+statement: 'The store is person-centric: person → identities → conversations → items → activities.'
+entities:
+- ent:store
+- ent:person
+- ent:identity
+- ent:conversation
+- ent:item
+- ent:activity
+edges:
+- a: ent:person
+  b: ent:identity
+  type: aggregation
+  cardinality: 1..*
+- a: ent:conversation
+  b: ent:item
+  type: composition
+- a: ent:activity
+  b: ent:item
+  type: aggregation
+sources:
+- doc: data-model.md
+  section: /data-model
+  quote: 'The store is person-centric: person → identities → conversations → items → activities.'

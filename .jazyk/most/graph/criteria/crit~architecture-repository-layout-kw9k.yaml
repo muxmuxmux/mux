@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-repository-layout-kw9k
+requirement: req:architecture-repository-layout-pj0r
+statement: The `plan/` directory contains no source files such as `.go`, `.kt` or `.swift`.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:architecture-repository-layout-pj0r
+    reasoning: Absence check.

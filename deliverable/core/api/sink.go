@@ -1,0 +1,65 @@
+package api
+
+import (
+	"context"
+
+	"maunium.net/go/mautrix/bridgev2/status"
+
+	"most/core/localmx"
+	"most/core/store"
+)
+
+// sink turns localmx store changes into UI events.
+type sink Core
+
+func (s *sink) core() *Core { return (*Core)(s) }
+
+func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
+	c := s.core()
+	conv, err := c.Store.GetConversation(ctx, it.ConversationID)
+	if err != nil || conv == nil {
+		return
+	}
+	c.publish(map[string]any{
+		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
+		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
+	})
+}
+
+func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {
+	s.core().publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
+}
+
+func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {
+	c := s.core()
+	conv, err := c.Store.GetConversation(ctx, conversationID)
+	if err != nil || conv == nil {
+		return
+	}
+	c.publish(map[string]any{"type": "conversation.changed", "conversation": conv})
+}
+
+// BridgeState updates the health badge of the login it is about (login-and-health.md).
+func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.BridgeState) {
+	c := s.core()
+	if st.RemoteID == "" {
+		c.mu.Lock()
+		if h := c.bridges[bridgeID]; h != nil {
+			h.state = string(st.StateEvent)
+		}
+		c.mu.Unlock()
+		return
+	}
+	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to save account state")
+		return
+	}
+	if !ok {
+		// A login we have not seen yet (it just completed): create its account first.
+		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
+		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+	}
+	c.publishAccount(accountID)
+}

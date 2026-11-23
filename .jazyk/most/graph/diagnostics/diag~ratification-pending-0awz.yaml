@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0awz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-go-core-tbr4
+message: crit:architecture-the-go-core-tbr4 is derived and no document states it.
+reasoning: Symbol table evidence. (from req:architecture-the-go-core-5vqm)
+prompt:
+  question: Should architecture.md state it? "The `libmost` library exports exactly `most_init`, `most_call`, `most_set_event_callback` and `most_shutdown`, and the UI code calls no other core symbol."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core
+      old_text: ''
+      new_text: The `libmost` library exports exactly `most_init`, `most_call`, `most_set_event_callback` and `most_shutdown`, and the UI code calls no other core symbol.
+  - label: Retract
+    answer: retract
+  freeform: true

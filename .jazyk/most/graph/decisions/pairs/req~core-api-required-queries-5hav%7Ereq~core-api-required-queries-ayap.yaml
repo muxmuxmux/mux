@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-required-queries-5hav~req:core-api-required-queries-ayap
+verdict: consistent
+statements:
+  req:core-api-required-queries-5hav: 5135df1f2034ca8b
+  req:core-api-required-queries-ayap: 38f1b487bf2c3847

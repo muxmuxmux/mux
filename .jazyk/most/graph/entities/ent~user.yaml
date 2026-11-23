@@ -1,0 +1,13 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:user
+name: User
+not_about:
+- req:apps-shared-ui-pyyw
+- req:architecture-fsgd
+- req:calendar-meetings-zoom-4b9p
+- req:chat-networks-localmx-eg2q
+- req:data-model-identity-dv5g
+- req:data-model-identity-jegp
+definition: The single person who owns the accounts and uses most.
+stereotype: actor

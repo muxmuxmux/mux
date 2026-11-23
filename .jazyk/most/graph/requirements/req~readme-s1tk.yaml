@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-s1tk
+statement: most shows chats, several email accounts, address books, calendars and Zoom meetings in one list grouped by person.
+entities:
+- ent:most
+- ent:person
+sources:
+- doc: README.md
+  section: /most
+  quote: |-
+    Chats, several email
+    accounts, address books, calendars and Zoom meetings appear in one list, grouped by **person**, like
+    the BlackBerry Hub.

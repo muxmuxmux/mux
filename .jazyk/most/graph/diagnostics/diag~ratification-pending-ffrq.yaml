@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ffrq
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-account-health-4t8j
+message: crit:login-and-health-account-health-4t8j is derived and no document states it.
+reasoning: Badge follows BridgeState. (from req:login-and-health-account-health-8scw)
+prompt:
+  question: Should login-and-health.md state it? "When the WhatsApp connector reports bridge state `BAD_CREDENTIALS`, the WhatsApp account's badge shows an error state, and it returns to healthy on `CONNECTED`."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/account-health
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/account-health
+      old_text: ''
+      new_text: When the WhatsApp connector reports bridge state `BAD_CREDENTIALS`, the WhatsApp account's badge shows an error state, and it returns to healthy on `CONNECTED`.
+  - label: Retract
+    answer: retract
+  freeform: true

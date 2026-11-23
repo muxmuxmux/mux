@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-8nc8
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-tkqm
+message: crit:imessage-tkqm is derived and no document states it.
+reasoning: Fallback path. (from req:imessage-2g1x)
+prompt:
+  question: Should imessage.md state it? "If the P2 build does not embed platform-imessage, the Swift helper opens `~/Library/Messages/chat.db` read-only and sends through an AppleScript `send` command."
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: If the P2 build does not embed platform-imessage, the Swift helper opens `~/Library/Messages/chat.db` read-only and sends through an AppleScript `send` command.
+  - label: Retract
+    answer: retract
+  freeform: true

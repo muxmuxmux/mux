@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-ffa1
+statement: Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '- Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.'

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-w45d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-where-gmessages-9zy1
+message: crit:chat-networks-where-gmessages-9zy1 is derived and no document states it.
+reasoning: Covers single-session branch with default Mac host and Android deep link. (from req:chat-networks-where-gmessages-wsme)
+lifecycle: resolved
+prompt:
+  question: Should chat-networks.md state it? "With a single active Google Messages web session hosted on the Mac, opening an SMS thread in the Android app shows a deep link that opens Google Messages instead of the conversation."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+      old_text: ''
+      new_text: With a single active Google Messages web session hosted on the Mac, opening an SMS thread in the Android app shows a deep link that opens Google Messages instead of the conversation.
+  - label: Retract
+    answer: retract
+  freeform: true

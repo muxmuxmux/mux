@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-4311
+requirement: req:email-g1xz
+statement: A Gmail message is stored as an `email` item with email fields such as subject and Message-ID, and no Matrix event is created for it in `localmx`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-g1xz
+    reasoning: Native email shape, no Matrix conversion.

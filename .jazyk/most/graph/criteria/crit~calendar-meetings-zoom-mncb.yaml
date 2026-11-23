@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-zoom-mncb
+requirement: req:calendar-meetings-zoom-0hh2
+statement: Two occurrences of a recurring Zoom meeting with the same id on different days stay two activities.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-zoom-0hh2
+    reasoning: Occurrence start keeps reuse apart.

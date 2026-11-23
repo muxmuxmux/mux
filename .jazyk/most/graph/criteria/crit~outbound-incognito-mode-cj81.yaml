@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-incognito-mode-cj81
+requirement: req:outbound-incognito-mode-jz5k
+statement: In the P2 build, choosing not to send at that prompt leaves those chats unread on the other side.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:outbound-incognito-mode-jz5k
+    reasoning: User chooses unsent.

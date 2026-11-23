@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-incognito-mode-ga21
+requirement: req:outbound-incognito-mode-ebx7
+statement: In the P2 build, turning incognito on with a Telegram account connected shows a note that Telegram may still show the user as online or last seen.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-incognito-mode-ebx7
+    reasoning: Presence warning.

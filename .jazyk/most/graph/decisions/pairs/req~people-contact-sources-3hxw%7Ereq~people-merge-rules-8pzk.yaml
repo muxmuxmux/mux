@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-contact-sources-3hxw~req:people-merge-rules-8pzk
+verdict: consistent
+statements:
+  req:people-contact-sources-3hxw: 25aebaa921cd5df9
+  req:people-merge-rules-8pzk: 1b41fecb753588b3

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-native-sms-read-fw24
+requirement: req:chat-networks-native-sms-read-cpzz
+statement: With gmessages disconnected and `READ_SMS` granted, a plain SMS received on the phone appears in `most` within seconds.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-native-sms-read-cpzz
+    reasoning: Positive case of the fallback.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-1ghb~req:dedup-rules-xne3
+verdict: consistent
+statements:
+  req:architecture-components-1ghb: b1c515ffda5a5fde
+  req:dedup-rules-xne3: e17b40d2b58c771c

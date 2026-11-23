@@ -1,0 +1,12 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-25hv
+requirement: req:roadmap-phase-0-de-risk-spike-1-6x3s
+statement: Over a 48-hour run, the Android crash log shows no repeated restarts of the `most` process.
+kind: quality
+measure: crash restarts in 48 hours
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-6x3s
+    reasoning: Measured over the stated window.

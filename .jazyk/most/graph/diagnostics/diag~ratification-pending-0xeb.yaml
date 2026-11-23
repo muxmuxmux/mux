@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0xeb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-yqrn
+message: crit:roadmap-phase-0-de-risk-spike-1-yqrn is derived and no document states it.
+reasoning: Step 4 ordering. (from req:roadmap-phase-0-de-risk-spike-1-jba9)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 log shows the Messenger login dated after the Telegram and WhatsApp logins, followed by days with no new Messenger session."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 log shows the Messenger login dated after the Telegram and WhatsApp logins, followed by days with no new Messenger session.
+  - label: Retract
+    answer: retract
+  freeform: true

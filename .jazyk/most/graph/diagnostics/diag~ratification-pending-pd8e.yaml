@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pd8e
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-source-7f7e
+message: crit:architecture-the-source-7f7e is derived and no document states it.
+reasoning: Connect outcome observed. (from req:architecture-the-source-swmn)
+prompt:
+  question: Should architecture.md state it? "Adding a Gmail account in `most` connects it, and its health badge turns green before the first sync completes."
+  options:
+  - label: Insert into architecture.md /architecture/two-ingestion-paths-into-one-store/the-source-interface
+    edit:
+      doc: architecture.md
+      section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+      old_text: ''
+      new_text: Adding a Gmail account in `most` connects it, and its health badge turns green before the first sync completes.
+  - label: Retract
+    answer: retract
+  freeform: true

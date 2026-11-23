@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-399w
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-ghst
+message: crit:login-and-health-connection-ghst is derived and no document states it.
+reasoning: Both sides of the check. (from req:login-and-health-connection-t7pd)
+prompt:
+  question: Should login-and-health.md state it? "On a Samsung phone where `most` is not in Never sleeping apps, the connection doctor flags it; once added, the check passes."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: On a Samsung phone where `most` is not in Never sleeping apps, the connection doctor flags it; once added, the check passes.
+  - label: Retract
+    answer: retract
+  freeform: true

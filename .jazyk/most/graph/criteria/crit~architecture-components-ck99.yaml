@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-ck99
+requirement: req:architecture-components-mqjg
+statement: WhatsApp, Telegram and Messenger chats in `most` arrive through the linked mautrix connector modules listed in `go.mod`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-mqjg
+    reasoning: Build manifest evidence.

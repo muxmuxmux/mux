@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-the-groups-toggle-k374
+requirement: req:views-the-groups-toggle-ezaj
+statement: The top of the person view shows a two-segment control labelled 1:1 only and include groups, and tapping a segment changes which items are listed.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-the-groups-toggle-ezaj
+    reasoning: Segmented control.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-requests-and-events-8jn8~req:roadmap-phase-1-core-4-5-weeks-bff8
+verdict: consistent
+statements:
+  req:core-api-requests-and-events-8jn8: 40fa877f24d8e12e
+  req:roadmap-phase-1-core-4-5-weeks-bff8: b9f3f9132d81e787

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-android-app-n5qs~req:chat-networks-building-9qa4
+verdict: consistent
+statements:
+  req:apps-android-app-n5qs: c1025cfeac3bfb34
+  req:chat-networks-building-9qa4: d75de0bdfc38ec9b

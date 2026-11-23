@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-activity-fmsr~req:dedup-rules-xne3
+verdict: consistent
+statements:
+  req:data-model-activity-fmsr: 4bffb2b089082368
+  req:dedup-rules-xne3: e17b40d2b58c771c

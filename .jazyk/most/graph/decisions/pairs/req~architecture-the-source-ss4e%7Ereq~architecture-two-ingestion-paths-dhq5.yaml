@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-source-ss4e~req:architecture-two-ingestion-paths-dhq5
+verdict: consistent
+statements:
+  req:architecture-the-source-ss4e: 4f1c0fcec44b463e
+  req:architecture-two-ingestion-paths-dhq5: 0cb3c8be9e9b492b

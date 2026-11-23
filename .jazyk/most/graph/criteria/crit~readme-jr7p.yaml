@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-jr7p
+requirement: req:readme-wy1q
+statement: With the Mac app closed, the Android app still receives new Gmail and WhatsApp messages by itself.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-wy1q
+    reasoning: Each device fetches itself.

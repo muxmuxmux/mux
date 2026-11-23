@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-ban-safety-60ze
+statement: A blast never sends to an identity the user has no prior conversation with.
+entities:
+- ent:blast
+- ent:identity
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts/ban-safety
+  quote: '- A blast never sends to an identity the user has no prior conversation with.'

@@ -1,0 +1,11 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:hub-list
+name: Hub List
+aliases:
+- hub
+not_about:
+- req:calendar-meetings-google-9vrm
+- req:roadmap-priorities-c5r1
+definition: 'The first screen: one list of threads mixing chats, email threads, events and meetings.'
+parent: ent:ui

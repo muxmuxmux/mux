@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-xz3r
+statement: A `meeting` item comes from Zoom and stores meeting id, occurrence id/start, topic, join_url, host and start/duration.
+entities:
+- ent:item
+- ent:zoom-source
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '| `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |'

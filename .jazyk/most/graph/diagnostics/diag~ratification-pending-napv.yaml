@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-napv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-google-qep5
+message: crit:calendar-meetings-google-qep5 is derived and no document states it.
+reasoning: Both edges of the window. (from req:calendar-meetings-google-j7vd)
+prompt:
+  question: Should calendar-meetings.md state it? "A weekly recurring event shows occurrences dated 29 days ago and 89 days ahead, and no occurrence dated 31 days ago or 91 days ahead."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/google-calendar
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/google-calendar
+      old_text: ''
+      new_text: A weekly recurring event shows occurrences dated 29 days ago and 89 days ahead, and no occurrence dated 31 days ago or 91 days ahead.
+  - label: Retract
+    answer: retract
+  freeform: true

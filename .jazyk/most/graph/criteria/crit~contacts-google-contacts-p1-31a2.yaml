@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-google-contacts-p1-31a2
+requirement: req:contacts-google-contacts-p1-1ksj
+statement: A Google contact with phone `+421900111222` and email `jana@example.com` produces `identity_key` rows of type `phone` and `email` with those values, and identities carrying either value join the same person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:contacts-google-contacts-p1-1ksj
+    reasoning: Phones and emails become keys driving auto-merge.

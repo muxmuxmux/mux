@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-vj0d
+requirement: req:chat-networks-networks-and-s436
+statement: The MVP build offers no X account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-s436
+    reasoning: P3 absent from MVP.

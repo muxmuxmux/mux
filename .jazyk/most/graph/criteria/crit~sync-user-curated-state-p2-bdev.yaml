@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:sync-user-curated-state-p2-bdev
+requirement: req:sync-user-curated-state-p2-5jtp
+statement: In the P2 build, when the same conversation is pinned on one device and unpinned later on the other, both devices end up with the later choice.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:sync-user-curated-state-p2-5jtp
+    reasoning: Last-writer-wins per key.

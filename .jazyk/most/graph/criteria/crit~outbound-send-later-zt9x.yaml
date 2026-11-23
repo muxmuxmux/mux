@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-zt9x
+requirement: req:outbound-send-later-94w8
+statement: In the P2 build, the send-later action is available in a channel view, in the person view composer and in the blast composer.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-94w8
+    reasoning: Per conversation, per person, blasts.

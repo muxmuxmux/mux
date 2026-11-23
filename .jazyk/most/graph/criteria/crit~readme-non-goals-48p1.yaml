@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-non-goals-48p1
+requirement: req:readme-non-goals-tg0k
+statement: The repository contains no deployable backend or relay service, and with every account connected the app only talks to the networks' own servers.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:readme-non-goals-tg0k
+    reasoning: No backend or relay.

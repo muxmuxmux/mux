@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-trrz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-channel-view-5zdg
+message: crit:views-channel-view-5zdg is derived and no document states it.
+reasoning: Single conversation, chat-app layout. (from req:views-channel-view-nbr3)
+prompt:
+  question: Should views.md state it? "Opening one email thread in the channel view shows only that thread's messages in time order with a reply box, and no items from other channels."
+  options:
+  - label: Insert into views.md /views/channel-view
+    edit:
+      doc: views.md
+      section: /views/channel-view
+      old_text: ''
+      new_text: Opening one email thread in the channel view shows only that thread's messages in time order with a reply box, and no items from other channels.
+  - label: Retract
+    answer: retract
+  freeform: true

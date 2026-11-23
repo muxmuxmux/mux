@@ -1,0 +1,76 @@
+package io.most.app
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import io.most.shared.CoreClient
+import io.most.shared.CoreError
+import io.most.shared.MostJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/** The process-wide Go core. The foreground service keeps the process (and so the core) alive. */
+object AndroidCore : CoreClient {
+    private const val TAG = "most"
+    private val lock = Any()
+
+    @Volatile
+    private var started = false
+
+    private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val events: SharedFlow<JsonObject> = _events
+
+    /** Starts the core once per process. Safe to call from any component. */
+    fun ensureStarted(context: Context) {
+        if (started) return
+        synchronized(lock) {
+            if (started) return
+            MostNative.eventSink = { bytes ->
+                try {
+                    _events.tryEmit(MostJson.parseToJsonElement(bytes.decodeToString()).jsonObject)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Bad event from core", e)
+                }
+            }
+            val app = context.applicationContext
+            val config = buildJsonObject {
+                put("data_dir", app.filesDir.resolve("most").absolutePath)
+                put("cache_dir", app.cacheDir.resolve("most").absolutePath)
+                put("log_level", "info")
+                put("device_name", "most (" + (Build.MODEL ?: "Android") + ")")
+            }
+            val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
+            if (res["ok"] != JsonPrimitive(true)) {
+                Log.e(TAG, "Core failed to start: $res")
+                throw IllegalStateException("most core failed to start: " + (res["error"] ?: "unknown error"))
+            }
+            started = true
+            Log.i(TAG, "Core started: ${res["result"]}")
+        }
+    }
+
+    override suspend fun call(method: String, params: JsonObject): JsonElement = withContext(Dispatchers.IO) {
+        callBlocking(method, params)
+    }
+
+    fun callBlocking(method: String, params: JsonObject): JsonElement {
+        if (!started) throw CoreError("core is not running")
+        val req = buildJsonObject { put("method", method); put("params", params) }
+        val raw = MostNative.nativeCall(req.toString().encodeToByteArray()).decodeToString()
+        val res = MostJson.parseToJsonElement(raw).jsonObject
+        if (res["ok"] != JsonPrimitive(true)) {
+            throw CoreError((res["error"] as? JsonPrimitive)?.content ?: "unknown error")
+        }
+        return res["result"] ?: JsonNull
+    }
+}

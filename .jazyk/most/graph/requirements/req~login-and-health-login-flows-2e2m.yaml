@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-login-flows-2e2m
+statement: Login steps that collect cookies run in an embedded webview.
+entities:
+- ent:login-ui
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/login-flows
+  quote: '- Steps that collect cookies run in an embedded webview.'

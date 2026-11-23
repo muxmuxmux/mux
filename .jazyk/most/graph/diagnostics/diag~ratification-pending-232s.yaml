@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-232s
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-repository-layout-41ma
+message: crit:architecture-repository-layout-41ma is derived and no document states it.
+reasoning: Layout evidence. (from req:architecture-repository-layout-8g30)
+prompt:
+  question: Should architecture.md state it? "The repository's `deliverable/` directory holds `core/`, `app/`, `mac/` and `deps.lock`."
+  options:
+  - label: Insert into architecture.md /architecture/repository-layout
+    edit:
+      doc: architecture.md
+      section: /architecture/repository-layout
+      old_text: ''
+      new_text: The repository's `deliverable/` directory holds `core/`, `app/`, `mac/` and `deps.lock`.
+  - label: Retract
+    answer: retract
+  freeform: true

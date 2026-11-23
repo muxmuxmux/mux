@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-source-kzmr
+requirement: req:architecture-the-source-jwss
+statement: A reply composed in a Gmail thread in `most` arrives in the recipient's inbox; a Google Contacts source offers no send action.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-source-jwss
+    reasoning: Sending source and non-sending source.

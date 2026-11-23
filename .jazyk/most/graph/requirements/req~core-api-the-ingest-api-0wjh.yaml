@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-the-ingest-api-0wjh
+statement: An ingested item enters the store along the same native source path as email, so it is grouped into persons and deduplicated like any other item.
+entities:
+- ent:ingest-api
+- ent:store
+- ent:people
+- ent:dedup
+- ent:item
+sources:
+- doc: core-api.md
+  section: /core-api/the-ingest-api
+  quote: |-
+    An ingested item enters the store along the same native
+    source path as email, so it is grouped into persons and deduplicated like any other item.

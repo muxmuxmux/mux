@@ -1,0 +1,249 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/skip2/go-qrcode"
+	"go.mau.fi/util/random"
+	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/localmx"
+)
+
+// loginTimeout drops a login nobody finished.
+const loginTimeout = 30 * time.Minute
+
+// loginSession is one bridgev2 LoginProcess in progress. Its steps run on its own context, so a UI
+// call that is abandoned does not break the login halfway.
+type loginSession struct {
+	id      string
+	network string
+	proc    bridgev2.LoginProcess
+	ctx     context.Context
+	cancel  context.CancelFunc
+	endOnce sync.Once
+
+	mu   sync.Mutex // one step at a time
+	step *bridgev2.LoginStep
+}
+
+// LoginStepResponse is what the UI renders: the bridgev2 step (login-step.schema.json) plus, for QR
+// steps, a ready-made PNG of the code.
+type LoginStepResponse struct {
+	LoginID string              `json:"login_id"`
+	Network string              `json:"network"`
+	Step    *bridgev2.LoginStep `json:"step"`
+	QRPNG   string              `json:"qr_png,omitempty"`
+	Done    bool                `json:"done"`
+}
+
+var errLoginGone = errors.New("this login has ended; start it again")
+
+func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) {
+	h, err := c.bridge(networkID)
+	if err != nil {
+		return nil, err
+	}
+	user, err := h.br.GetUserByMXID(c.ctx, localmx.OwnerMXID)
+	if err != nil {
+		return nil, err
+	}
+	if flowID == "" {
+		flows := h.br.Network.GetLoginFlows()
+		if len(flows) == 0 {
+			return nil, fmt.Errorf("%s has no login flows", networkID)
+		}
+		flowID = flows[0].ID
+	}
+	proc, err := h.br.Network.CreateLogin(c.ctx, user, flowID)
+	if err != nil {
+		return nil, err
+	}
+	sctx, cancel := context.WithTimeout(h.br.BackgroundCtx, loginTimeout)
+	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel}
+	s.ctx = c.log.With().Str("login_session", s.id).Str("network", networkID).Logger().WithContext(sctx)
+	c.mu.Lock()
+	c.logins[s.id] = s
+	c.mu.Unlock()
+	go func() {
+		<-sctx.Done()
+		if errors.Is(sctx.Err(), context.DeadlineExceeded) {
+			c.endLogin(s, true)
+		}
+	}()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Logging in again never replaces or logs out an existing login (safety.md): no override is passed.
+	var step *bridgev2.LoginStep
+	if withParams, ok := proc.(bridgev2.LoginProcessWithParams); ok {
+		step, err = withParams.StartWithParams(s.ctx, bridgev2.LoginStartParams{})
+	} else {
+		step, err = proc.Start(s.ctx)
+	}
+	return c.afterStep(s, step, err)
+}
+
+func (c *Core) loginSession(id string) *loginSession {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.logins[id]
+}
+
+// loginSubmit answers a user_input or cookies step.
+func (c *Core) loginSubmit(loginID, stepID string, input map[string]string) (*LoginStepResponse, error) {
+	s := c.loginSession(loginID)
+	if s == nil {
+		return nil, errLoginGone
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
+		return nil, errors.New("this login step is not current anymore")
+	}
+	var next *bridgev2.LoginStep
+	var err error
+	switch s.step.Type {
+	case bridgev2.LoginStepTypeUserInput:
+		submitter, ok := s.proc.(bridgev2.LoginProcessUserInput)
+		if !ok {
+			return nil, errors.New("this network does not take input here")
+		}
+		values, verr := validateLoginInput(s.step.UserInputParams, input)
+		if verr != nil {
+			return nil, verr // fixable by the user; the login goes on
+		}
+		next, err = submitter.SubmitUserInput(s.ctx, values)
+	case bridgev2.LoginStepTypeCookies:
+		submitter, ok := s.proc.(bridgev2.LoginProcessCookies)
+		if !ok {
+			return nil, errors.New("this network does not take cookies here")
+		}
+		if s.step.CookiesParams != nil {
+			for _, f := range s.step.CookiesParams.Fields {
+				if f.Required && input[f.ID] == "" {
+					return nil, fmt.Errorf("%s is missing; log in in the web view again", f.ID)
+				}
+			}
+		}
+		next, err = submitter.SubmitCookies(s.ctx, input)
+	default:
+		return nil, fmt.Errorf("step %s is not submitted with input", s.step.Type)
+	}
+	return c.afterStep(s, next, err)
+}
+
+// loginWait blocks until a display_and_wait step (QR, pairing code, emoji) moves on.
+func (c *Core) loginWait(loginID, stepID string) (*LoginStepResponse, error) {
+	s := c.loginSession(loginID)
+	if s == nil {
+		return nil, errLoginGone
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.step == nil || (stepID != "" && s.step.StepID != stepID) || s.step.Type != bridgev2.LoginStepTypeDisplayAndWait {
+		return nil, errors.New("this login step is not current anymore")
+	}
+	waiter, ok := s.proc.(bridgev2.LoginProcessDisplayAndWait)
+	if !ok {
+		return nil, errors.New("this network does not wait here")
+	}
+	next, err := waiter.Wait(s.ctx)
+	return c.afterStep(s, next, err)
+}
+
+func (c *Core) loginCancel(loginID string) error {
+	s := c.loginSession(loginID)
+	if s == nil {
+		return nil
+	}
+	c.endLogin(s, true)
+	return nil
+}
+
+func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (*LoginStepResponse, error) {
+	if err == nil && step == nil {
+		err = errors.New("the network did not say what comes next")
+	}
+	if err == nil {
+		switch step.Type {
+		case bridgev2.LoginStepTypeUserInput, bridgev2.LoginStepTypeCookies, bridgev2.LoginStepTypeDisplayAndWait, bridgev2.LoginStepTypeComplete:
+		default:
+			err = fmt.Errorf("login step type %s is not supported by this app", step.Type)
+		}
+	}
+	if err != nil {
+		zerolog.Ctx(s.ctx).Warn().Err(err).Msg("Login failed")
+		c.endLogin(s, true)
+		return nil, err
+	}
+	// Step ids and field descriptions (such as where a code was sent) carry no secrets and explain stuck logins.
+	logEvt := zerolog.Ctx(s.ctx).Info().Str("step_type", string(step.Type)).Str("step_id", step.StepID)
+	if p := step.UserInputParams; p != nil && len(p.Fields) > 0 {
+		logEvt = logEvt.Str("field", p.Fields[0].ID).Str("field_description", p.Fields[0].Description)
+	}
+	logEvt.Msg("Login step")
+	resp := &LoginStepResponse{LoginID: s.id, Network: s.network, Step: step}
+	if step.Type == bridgev2.LoginStepTypeComplete {
+		resp.Done = true
+		if step.CompleteParams != nil {
+			name := ""
+			if step.CompleteParams.UserLogin != nil {
+				name = step.CompleteParams.UserLogin.RemoteName
+			}
+			c.upsertLoginAccount(s.network, step.CompleteParams.UserLoginID, name)
+			zerolog.Ctx(s.ctx).Info().Str("user_login_id", string(step.CompleteParams.UserLoginID)).Msg("Logged in")
+		}
+		c.endLogin(s, false)
+		return resp, nil
+	}
+	s.step = step
+	if p := step.DisplayAndWaitParams; p != nil && p.Type == bridgev2.LoginDisplayTypeQR && p.Data != "" {
+		if png, err := qrcode.Encode(p.Data, qrcode.Medium, 512); err == nil {
+			resp.QRPNG = base64.StdEncoding.EncodeToString(png)
+		}
+	}
+	return resp, nil
+}
+
+func (c *Core) endLogin(s *loginSession, cancelProc bool) {
+	s.endOnce.Do(func() {
+		c.mu.Lock()
+		delete(c.logins, s.id)
+		c.mu.Unlock()
+		if cancelProc {
+			s.proc.Cancel()
+		}
+		s.cancel()
+	})
+}
+
+// validateLoginInput checks values the way the network asks and returns them cleaned up.
+func validateLoginInput(params *bridgev2.LoginUserInputParams, input map[string]string) (map[string]string, error) {
+	if params == nil {
+		return nil, errors.New("no input expected")
+	}
+	values := make(map[string]string, len(params.Fields))
+	for _, field := range params.Fields {
+		field.FillDefaultValidate()
+		value := input[field.ID]
+		if value == "" {
+			value = field.DefaultValue
+		}
+		if value == "" && !field.Optional {
+			return nil, fmt.Errorf("%s is required", field.Name)
+		}
+		cleaned, err := field.Validate(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", field.Name, err)
+		}
+		values[field.ID] = cleaned
+	}
+	return values, nil
+}

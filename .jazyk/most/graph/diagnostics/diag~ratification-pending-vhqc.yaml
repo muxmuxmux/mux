@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vhqc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-the-merge-op-log-v6gm
+message: crit:people-the-merge-op-log-v6gm is derived and no document states it.
+reasoning: Append-only log. (from req:people-the-merge-op-log-6a5k)
+prompt:
+  question: Should people.md state it? "Renaming a person, then splitting off an identity, appends two `merge_op` rows with `kind` `rename` and `split`, and earlier rows are never updated or deleted."
+  options:
+  - label: Insert into people.md /people/the-merge-op-log
+    edit:
+      doc: people.md
+      section: /people/the-merge-op-log
+      old_text: ''
+      new_text: Renaming a person, then splitting off an identity, appends two `merge_op` rows with `kind` `rename` and `split`, and earlier rows are never updated or deleted.
+  - label: Retract
+    answer: retract
+  freeform: true

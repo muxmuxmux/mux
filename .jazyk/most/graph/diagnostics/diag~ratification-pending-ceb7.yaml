@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ceb7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-source-mcv9
+message: crit:architecture-the-source-mcv9 is derived and no document states it.
+reasoning: Event callback observed through its effect. (from req:architecture-the-source-gv84)
+prompt:
+  question: Should architecture.md state it? "A Gmail message arriving while IDLE is active appears in the hub within seconds, without a manual refresh."
+  options:
+  - label: Insert into architecture.md /architecture/two-ingestion-paths-into-one-store/the-source-interface
+    edit:
+      doc: architecture.md
+      section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+      old_text: ''
+      new_text: A Gmail message arriving while IDLE is active appears in the hub within seconds, without a manual refresh.
+  - label: Retract
+    answer: retract
+  freeform: true

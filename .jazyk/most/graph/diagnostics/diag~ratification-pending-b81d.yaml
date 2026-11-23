@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-b81d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-zoom-3rhn
+message: crit:calendar-meetings-zoom-3rhn is derived and no document states it.
+reasoning: Per-account app credentials. (from req:calendar-meetings-zoom-4b9p)
+prompt:
+  question: Should calendar-meetings.md state it? "The Zoom login screen asks for that account's own OAuth app client id and secret, or Server-to-Server credentials."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/zoom
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/zoom
+      old_text: ''
+      new_text: The Zoom login screen asks for that account's own OAuth app client id and secret, or Server-to-Server credentials.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x1st
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-native-sms-read-fw24
+message: crit:chat-networks-native-sms-read-fw24 is derived and no document states it.
+reasoning: Positive case of the fallback. (from req:chat-networks-native-sms-read-cpzz)
+lifecycle: resolved
+prompt:
+  question: Should chat-networks.md state it? "With gmessages disconnected and `READ_SMS` granted, a plain SMS received on the phone appears in `most` within seconds."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
+      old_text: ''
+      new_text: With gmessages disconnected and `READ_SMS` granted, a plain SMS received on the phone appears in `most` within seconds.
+  - label: Retract
+    answer: retract
+  freeform: true

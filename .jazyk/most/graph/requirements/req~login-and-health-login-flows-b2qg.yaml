@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-login-flows-b2qg
+statement: OAuth flows for Google and Zoom map onto the same generic login steps.
+entities:
+- ent:login-ui
+- ent:gmail-source
+- ent:zoom-source
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/login-flows
+  quote: '- OAuth flows for Google and Zoom map onto the same generic steps.'

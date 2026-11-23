@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-1rbk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-goals-5xmf
+message: crit:readme-goals-5xmf is derived and no document states it.
+reasoning: Local storage. (from req:readme-goals-mysn)
+prompt:
+  question: Should README.md state it? "With the network turned off, the app still shows previously synced chats and emails from its local `most.db`."
+  options:
+  - label: Insert into README.md /most/goals
+    edit:
+      doc: README.md
+      section: /most/goals
+      old_text: ''
+      new_text: With the network turned off, the app still shows previously synced chats and emails from its local `most.db`.
+  - label: Retract
+    answer: retract
+  freeform: true

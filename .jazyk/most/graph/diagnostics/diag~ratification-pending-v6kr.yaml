@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-v6kr
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-d1t8
+- crit:outbound-send-later-yzg1
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, for a connector confirmed to expose native scheduling, a scheduled message is handed to the network immediately with `mode` `native`, and it is delivered at the due time while the device is off.: Native scheduling.
+
+  The P2 notes record, per connector, whether bridgev2 exposes Telegram's server-side scheduling.: Unverified fact checked per connector.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: |-
+        In the P2 build, for a connector confirmed to expose native scheduling, a scheduled message is handed to the network immediately with `mode` `native`, and it is delivered at the due time while the device is off.
+
+        The P2 notes record, per connector, whether bridgev2 exposes Telegram's server-side scheduling.
+  - label: Retract
+    answer: retract
+  freeform: true

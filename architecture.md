@@ -1,0 +1,104 @@
+# Architecture
+
+`most` is one Go core, linked as a library into a thin UI on each platform. The core holds every
+connection, the local store and all logic. The UI only renders what the core returns and forwards
+user actions.
+
+```
+┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
+│ hub list · person timeline · channel view · agenda · login/merge  │
+└───────────────▲──────────────────────────────┬───────────────────┘
+        events  │        (JSON over C ABI)      │ calls
+┌───────────────┴──────────────────────────────▼───────────────────┐
+│ libmost (Go)                                                      │
+│  api/        request router, event bus, `ingest` for native srcs  │
+│  store/      SQLite: person, identity, conversation, item,        │
+│              activity, FTS5 (+ bridgev2's own tables)              │
+│  people/     contact grouping: auto-merge on phone/email keys,    │
+│              suggestions, manual merge-op log                     │
+│  dedup/      activity keys (iCalUID, zoom id+start, meet code)    │
+│  localmx/    MatrixConnector+MatrixAPI → store                    │
+│  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
+│                       discord · linkedin · slack · …              │
+│  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom        │
+└───────────────────────────────────────────────────────────────────┘
+ macOS Swift helper → ingest: iMessage, Contacts.framework
+ Android Kotlin     → ingest: ContactsContract, SMS read fallback (P3), NotificationListener (P3)
+```
+
+## The Go core
+
+- The core is a single Go module that runs in one process with every connector linked in.
+- It ships as a c-shared library: `libmost.so` on Android and `libmost.dylib` on macOS.
+- The UI talks to it only through the C ABI described in [core-api.md](core-api.md).
+- Build tags can drop individual connectors from the binary to reduce its size.
+- All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
+  monthly release set of the bridges, and a bump script rebuilds every connector together against it.
+
+### Components
+
+The core consists of these packages:
+
+- `api/` routes requests from the UI, publishes events, and exposes the `ingest` API for native
+  sources.
+- `store/` owns the SQLite database described in [data-model.md](data-model.md).
+- `people/` groups identities into persons, as described in [people.md](people.md).
+- `dedup/` clusters items into activities, as described in [dedup.md](dedup.md).
+- `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
+  [chat-networks.md](chat-networks.md).
+- The bridgev2 network connectors provide the chat networks.
+- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.
+
+## Two ingestion paths into one store
+
+The store is the unification layer. Items reach it along exactly two paths:
+
+1. **Chat networks** come through bridgev2 → `localmx` → store. The upstream mautrix network
+   connectors are used unchanged; `localmx` replaces the Matrix homeserver.
+2. **Everything else** implements a native `Source` interface that writes into the store directly.
+   This covers email, contacts, calendars, Zoom, and platform-native data that the Swift and Kotlin
+   helpers push through the `ingest` API.
+
+Email, calendar and meeting data keep their own shapes in the store. They are never converted into
+Matrix event shapes.
+
+### The `Source` interface
+
+Every native source implements four operations:
+
+- `connect` opens the source's connection or credentials.
+- `sync` fetches new and changed data since the last sync.
+- `send` delivers an outgoing item, for sources that can send.
+- an event callback reports incoming changes to the core as they happen.
+
+## Platform helpers
+
+- On macOS, a small Swift helper provides what only native code can reach: iMessage,
+  Contacts.framework, the menu bar and the login item. It feeds the core through `ingest`.
+- On Android, Kotlin code feeds the core through `ingest` with device contacts (`ContactsContract`)
+  and, at P3, the SMS read fallback and the NotificationListener fallback.
+
+## Upstream bridge code
+
+- The mautrix network connectors stay byte-for-byte upstream. `most` never modifies bridge code.
+- Differences between upstream and what `most` needs are adapted in `localmx`.
+- When `most` imports mautrix-meta as a library, its build adds the replace directive
+  `github.com/imroc/req/v3` → `github.com/beeper/req/v3`, because replace directives in dependencies
+  do not propagate.
+
+## Repository layout
+
+The deliverable lives under `deliverable/`:
+
+```
+deliverable/
+  core/       Go module: api/, store/, people/, dedup/, localmx/,
+              sources/{gmail,imap,pop3,gcontacts,gcal,zoom}/, cmd/mostd
+  app/        Compose Multiplatform: shared/, android/, desktop/
+  mac/        Swift helper: iMessage ingest, Contacts, menu bar, login item
+  deps.lock   the pinned mautrix release set
+```
+
+- `cmd/mostd` is a headless host for the core, used on macOS during development and for the Phase 0
+  spike.
+- Code is never written inside `plan/`.

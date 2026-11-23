@@ -1,0 +1,6 @@
+.DS_Store
+# Read-only clones of the pinned bridge sources (scripts/fetch-sources.sh)
+/deliverable/third_party/
+# Core library build output
+/deliverable/build/
+*.apk

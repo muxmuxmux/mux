@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:views-threads-2ps4~req:views-threads-3va6
+verdict: consistent
+statements:
+  req:views-threads-2ps4: c6833f1623c0fa5a
+  req:views-threads-3va6: 2dc209bb8a9b1217

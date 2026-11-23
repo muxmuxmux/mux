@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-the-merge-op-log-mtbf
+requirement: req:people-the-merge-op-log-fxwk
+statement: After the user splits a shared family email `family@example.com` between two persons, a contacts resync does not merge them again.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:people-the-merge-op-log-fxwk
+    reasoning: Splits remembered.

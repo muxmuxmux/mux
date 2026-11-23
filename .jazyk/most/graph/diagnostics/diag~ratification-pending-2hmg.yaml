@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2hmg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-14pa
+message: crit:views-threads-14pa is derived and no document states it.
+reasoning: P2 absent. (from req:views-threads-2pyg)
+prompt:
+  question: Should views.md state it? "In the MVP build, the same family group on WhatsApp and Messenger shows as two separate group rows."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: In the MVP build, the same family group on WhatsApp and Messenger shows as two separate group rows.
+  - label: Retract
+    answer: retract
+  freeform: true

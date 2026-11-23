@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-two-ingestion-paths-twb4
+requirement: req:architecture-two-ingestion-paths-dhq5
+statement: Gmail items are written into the store by the `gmail` source directly, with no Matrix event created for them.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-two-ingestion-paths-dhq5
+    reasoning: Native source writes directly.

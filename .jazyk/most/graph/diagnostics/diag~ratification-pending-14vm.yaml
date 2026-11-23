@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-14vm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-8f02
+- crit:data-model-identity-pgfz
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  Identities `jana.novak+news@gmail.com` and `JanaNovak@gmail.com` match on their email key, while each identity still displays its original stored address.: Lowercase and Gmail folding for matching, no rewrite.
+
+  Identities `jana.novak@example.com` and `jananovak@example.com` on a non-Gmail domain do not match on their email key.: Dot folding applies only to Gmail.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: |-
+        Identities `jana.novak+news@gmail.com` and `JanaNovak@gmail.com` match on their email key, while each identity still displays its original stored address.
+
+        Identities `jana.novak@example.com` and `jananovak@example.com` on a non-Gmail domain do not match on their email key.
+  - label: Retract
+    answer: retract
+  freeform: true

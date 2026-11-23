@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-fsgd
+statement: The UI only renders what the core returns and forwards user actions; it holds no logic of its own.
+entities:
+- ent:ui
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture
+  quote: |-
+    The UI only renders what the core returns and forwards
+    user actions.

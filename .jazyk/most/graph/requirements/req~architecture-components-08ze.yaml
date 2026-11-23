@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-08ze
+statement: '`sources/` holds the native sources `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.'
+entities:
+- ent:sources
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.'

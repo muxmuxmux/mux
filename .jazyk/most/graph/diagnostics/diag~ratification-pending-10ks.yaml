@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-10ks
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-google-nxhy
+message: crit:calendar-meetings-google-nxhy is derived and no document states it.
+reasoning: Scope observed at consent. (from req:calendar-meetings-google-f0d8)
+prompt:
+  question: Should calendar-meetings.md state it? "The Google consent screen shown when adding a calendar account requests only `calendar.readonly`."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/google-calendar
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/google-calendar
+      old_text: ''
+      new_text: The Google consent screen shown when adding a calendar account requests only `calendar.readonly`.
+  - label: Retract
+    answer: retract
+  freeform: true

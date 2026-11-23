@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:roadmap-phase-4-p2-wave-4q5x~req:roadmap-phase-5-p3-hsjy
+verdict: consistent
+statements:
+  req:roadmap-phase-4-p2-wave-4q5x: a2b165141a3b3430
+  req:roadmap-phase-5-p3-hsjy: b0e4c1ace6c104e5

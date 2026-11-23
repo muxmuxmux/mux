@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-shared-ui-s464
+requirement: req:apps-shared-ui-pyyw
+statement: Tapping Send in the channel view issues a `most_call` request to the core, and the sent message appears only after the core's event reports it.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-shared-ui-pyyw
+    reasoning: UI forwards actions and renders core output.

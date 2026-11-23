@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-conversation-4vvd~req:roadmap-phase-0-de-risk-spike-1-h65q
+verdict: consistent
+statements:
+  req:data-model-conversation-4vvd: 4f3494c1493b454f
+  req:roadmap-phase-0-de-risk-spike-1-h65q: 460c4d0c2eaebd82

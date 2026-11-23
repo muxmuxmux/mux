@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pkfs
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-localmx-va8m
+message: crit:chat-networks-localmx-va8m is derived and no document states it.
+reasoning: Outbound path observed. (from req:chat-networks-localmx-eg2q)
+prompt:
+  question: Should chat-networks.md state it? "A message sent from `most` in a WhatsApp chat arrives on the recipient's phone."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/localmx
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/localmx
+      old_text: ''
+      new_text: A message sent from `most` in a WhatsApp chat arrives on the recipient's phone.
+  - label: Retract
+    answer: retract
+  freeform: true

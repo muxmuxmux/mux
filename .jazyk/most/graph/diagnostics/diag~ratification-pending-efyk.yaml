@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-efyk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-storage-layout-feg9
+message: crit:data-model-storage-layout-feg9 is derived and no document states it.
+reasoning: Content addressing, lazy fetch, eviction. (from req:data-model-storage-layout-3d88)
+prompt:
+  question: Should data-model.md state it? "A downloaded photo is stored under `blobs/` at a path derived from its SHA-256, and after the blob is evicted, opening the email re-fetches its MIME from the server."
+  options:
+  - label: Insert into data-model.md /data-model/storage-layout
+    edit:
+      doc: data-model.md
+      section: /data-model/storage-layout
+      old_text: ''
+      new_text: A downloaded photo is stored under `blobs/` at a path derived from its SHA-256, and after the blob is evicted, opening the email re-fetches its MIME from the server.
+  - label: Retract
+    answer: retract
+  freeform: true

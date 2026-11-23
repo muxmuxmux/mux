@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-17qv
+statement: The UI shows one row per activity, which expands to show its sources.
+entities:
+- ent:ui
+- ent:activity
+sources:
+- doc: dedup.md
+  section: /deduplication
+  quote: The UI shows one row per activity, which expands to show its sources.

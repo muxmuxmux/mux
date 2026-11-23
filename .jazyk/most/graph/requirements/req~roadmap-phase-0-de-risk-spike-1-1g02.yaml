@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-1g02
+statement: On Android, the three chat networks together cost under about 5% battery per day.
+entities:
+- ent:android-app
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: '- The three chat networks together cost under about 5% battery per day.'

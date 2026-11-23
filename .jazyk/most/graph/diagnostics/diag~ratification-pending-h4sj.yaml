@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-h4sj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-1c1b
+message: crit:data-model-identity-1c1b is derived and no document states it.
+reasoning: Handle yields phone or email key. (from req:data-model-identity-v8sr)
+prompt:
+  question: Should data-model.md state it? "An SMS handle `+421900111222` yields a `phone` key, and an iMessage handle `jana@icloud.com` yields an `email` key."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: An SMS handle `+421900111222` yields a `phone` key, and an iMessage handle `jana@icloud.com` yields an `email` key.
+  - label: Retract
+    answer: retract
+  freeform: true

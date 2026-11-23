@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-5fg4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-thread-classification-zcb7
+message: crit:data-model-thread-classification-zcb7 is derived and no document states it.
+reasoning: Stored classification columns. (from req:data-model-thread-classification-jxmz)
+prompt:
+  question: Should data-model.md state it? "A 1:1 WhatsApp chat with Jana has `thread_kind` `person` and `thread_person_id` equal to Jana's person id, while a group chat has `thread_kind` `group` and NULL `thread_person_id`."
+  options:
+  - label: Insert into data-model.md /data-model/thread-classification
+    edit:
+      doc: data-model.md
+      section: /data-model/thread-classification
+      old_text: ''
+      new_text: A 1:1 WhatsApp chat with Jana has `thread_kind` `person` and `thread_person_id` equal to Jana's person id, while a group chat has `thread_kind` `group` and NULL `thread_person_id`.
+  - label: Retract
+    answer: retract
+  freeform: true

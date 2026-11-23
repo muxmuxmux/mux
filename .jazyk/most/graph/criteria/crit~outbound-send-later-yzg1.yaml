@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-yzg1
+requirement: req:outbound-send-later-kgys
+statement: The P2 notes record, per connector, whether bridgev2 exposes Telegram's server-side scheduling.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-kgys
+    reasoning: Unverified fact checked per connector.

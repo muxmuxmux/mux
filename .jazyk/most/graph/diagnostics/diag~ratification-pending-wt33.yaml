@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-wt33
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-mxv0
+message: crit:data-model-item-mxv0 is derived and no document states it.
+reasoning: Event item fields. (from req:data-model-item-p0qd)
+prompt:
+  question: Should data-model.md state it? "A synced Google Calendar event is stored as an `event` item holding its iCalUID, recurringEventId, originalStartTime, start/end/tz, attendees with RSVP, location, description and conferenceData."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: A synced Google Calendar event is stored as an `event` item holding its iCalUID, recurringEventId, originalStartTime, start/end/tz, attendees with RSVP, location, description and conferenceData.
+  - label: Retract
+    answer: retract
+  freeform: true

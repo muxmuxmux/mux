@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-whnc
+requirement: req:chat-networks-google-messages-13kw
+statement: After pairing Google Messages in `most`, Android's default SMS app setting still names Google Messages, and RCS chats keep showing typing indicators there.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-13kw
+    reasoning: Role never taken.

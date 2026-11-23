@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-match-keys-ykgs
+statement: The `ical_uid` key plus the recurrence instance start is extracted from the Google Calendar `iCalUID` and from the `UID` in `.ics` attachments of invitation, update and cancellation emails.
+entities:
+- ent:activity-key
+- ent:dedup
+sources:
+- doc: dedup.md
+  section: /deduplication/match-keys
+  quote: '| `ical_uid` + recurrence instance start | the Google Calendar `iCalUID`; the `UID` in `.ics` attachments of invitation, update and cancellation emails |'

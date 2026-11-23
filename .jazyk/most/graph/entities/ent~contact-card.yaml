@@ -1,0 +1,12 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:contact-card
+name: Contact Card
+aliases:
+- address book
+- contact
+not_about:
+- req:contacts-network-contact-names-4zcv
+- req:people-contact-sources-6y3q
+definition: An address-book entry holding a person's phones and emails together.
+parent: ent:people

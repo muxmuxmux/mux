@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-51pj
+requirement: req:imessage-0z4j
+statement: In the P2 build, the Swift helper's package manifest depends on `beeper/platform-imessage`, and an iMessage received on the Mac appears in most.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:imessage-0z4j
+    reasoning: platform-imessage based.

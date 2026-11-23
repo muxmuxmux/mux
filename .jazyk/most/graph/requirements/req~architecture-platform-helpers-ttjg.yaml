@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-platform-helpers-ttjg
+statement: On macOS, the Swift helper provides iMessage, Contacts.framework, the menu bar and the login item, and feeds the core through `ingest`.
+entities:
+- ent:swift-helper
+- ent:ingest-api
+- ent:core
+edges:
+- a: ent:swift-helper
+  b: ent:ingest-api
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/platform-helpers
+  quote: |-
+    - On macOS, a small Swift helper provides what only native code can reach: iMessage,
+      Contacts.framework, the menu bar and the login item. It feeds the core through `ingest`.

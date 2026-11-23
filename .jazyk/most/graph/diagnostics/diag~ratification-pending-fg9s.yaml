@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fg9s
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-running-beside-beeper-macr
+- crit:safety-running-beside-beeper-mp14
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  If the approved pairing test shows a single active Google Messages session, the documented switch procedure has exactly two steps: unpair Beeper, then pair most.: One-step switch.
+
+  Before the user approves the pairing test, Beeper remains the only Google Messages web session.: Stays in Beeper until approval.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into safety.md /account-safety/running-beside-beeper
+    edit:
+      doc: safety.md
+      section: /account-safety/running-beside-beeper
+      old_text: ''
+      new_text: |-
+        If the approved pairing test shows a single active Google Messages session, the documented switch procedure has exactly two steps: unpair Beeper, then pair most.
+
+        Before the user approves the pairing test, Beeper remains the only Google Messages web session.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,14 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:people
+name: People
+aliases:
+- people/
+- people component
+not_about:
+- req:contacts-google-contacts-p1-0yq6
+- req:views-hub-list-xrt6
+definition: The core package that groups identities into persons.
+stereotype: component
+parent: ent:core
+reasoning: The component that does grouping, distinct from the Person record it produces.

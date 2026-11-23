@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-message-blasts-98zj
+requirement: req:outbound-message-blasts-cp4a
+statement: In the P2 build, composing one blast text and selecting a person and a group sends that text to both.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-message-blasts-cp4a
+    reasoning: One composition, list of targets.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-18am
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-localmx-dq6k
+message: crit:chat-networks-localmx-dq6k is derived and no document states it.
+reasoning: Supported event kinds observed. (from req:chat-networks-localmx-3rxy)
+prompt:
+  question: Should chat-networks.md state it? "A WhatsApp reaction, an edit and a deletion made on another device show in `most` on the original message, and an image message shows its picture."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/localmx
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/localmx
+      old_text: ''
+      new_text: A WhatsApp reaction, an edit and a deletion made on another device show in `most` on the original message, and an image message shows its picture.
+  - label: Retract
+    answer: retract
+  freeform: true

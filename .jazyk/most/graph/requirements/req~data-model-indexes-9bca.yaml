@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-indexes-9bca
+statement: The store has at least the indexes `item(conversation_id, ts)`, `item_identity(identity_id, item_id)`, `item(activity_id)`, `identity_key(type, value)` and `person_identity(identity_id)`.
+entities:
+- ent:store
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout/indexes
+  quote: 'The store has at least these indexes:'

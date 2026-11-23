@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:sync-user-curated-state-p2-5jtp
+statement: At P2, most syncs the user-curated op logs as encrypted, append-only files through any blob store (iCloud Drive, a Google Drive app folder, or a self-hosted WebDAV server), resolving conflicts last-writer-wins per key.
+entities:
+- ent:most
+- ent:merge-op-log
+sources:
+- doc: sync.md
+  section: /sync-between-devices/user-curated-state-p2
+  quote: |-
+    At P2, `most` syncs these op logs as encrypted, append-only files through any blob store: iCloud
+    Drive, a Google Drive app folder, or a self-hosted WebDAV server. Conflicts resolve last-writer-wins
+    per key.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-1pt8
+requirement: req:dedup-rules-3anr
+statement: An activity made of a calendar event and its Zoom meeting displays the calendar event's title and time together with the Zoom join URL and host.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-3anr
+    reasoning: Canonical display.

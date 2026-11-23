@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-gwd4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-priorities-6sr0
+message: crit:roadmap-priorities-6sr0 is derived and no document states it.
+reasoning: P1 list present. (from req:roadmap-priorities-c5r1)
+prompt:
+  question: Should roadmap.md state it? "The MVP build lets the user add Messenger, WhatsApp, Telegram, Google Messages, several Gmail accounts and Google Contacts, groups them into persons with dedup, and shows the hub and person view with the 1:1 / groups toggle."
+  options:
+  - label: Insert into roadmap.md /roadmap/priorities
+    edit:
+      doc: roadmap.md
+      section: /roadmap/priorities
+      old_text: ''
+      new_text: The MVP build lets the user add Messenger, WhatsApp, Telegram, Google Messages, several Gmail accounts and Google Contacts, groups them into persons with dedup, and shows the hub and person view with the 1:1 / groups toggle.
+  - label: Retract
+    answer: retract
+  freeform: true

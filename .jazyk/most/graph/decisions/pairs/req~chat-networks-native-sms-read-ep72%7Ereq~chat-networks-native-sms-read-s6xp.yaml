@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-native-sms-read-ep72~req:chat-networks-native-sms-read-s6xp
+verdict: consistent
+statements:
+  req:chat-networks-native-sms-read-ep72: b9a4ed5d60cab772
+  req:chat-networks-native-sms-read-s6xp: 66c85beade2a2d2e

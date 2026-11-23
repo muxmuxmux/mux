@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-m1fv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-k7zt
+message: crit:outbound-send-later-k7zt is derived and no document states it.
+reasoning: Plain SMTP at due time. (from req:outbound-send-later-b4xh)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, an email scheduled for 08:00 is delivered over SMTP at 08:00, and nothing appears in Gmail's Scheduled folder beforehand."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: In the P2 build, an email scheduled for 08:00 is delivered over SMTP at 08:00, and nothing appears in Gmail's Scheduled folder beforehand.
+  - label: Retract
+    answer: retract
+  freeform: true

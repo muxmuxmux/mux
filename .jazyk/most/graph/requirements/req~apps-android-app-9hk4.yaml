@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-9hk4
+statement: On Android, the Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
+entities:
+- ent:foreground-service
+- ent:core
+- ent:android-app
+edges:
+- a: ent:android-app
+  b: ent:foreground-service
+  type: composition
+- a: ent:foreground-service
+  b: ent:core
+  type: dependency
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: '- The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.'

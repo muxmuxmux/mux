@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:readme-priorities-b2vx~req:readme-priorities-tpjs
+verdict: consistent
+statements:
+  req:readme-priorities-b2vx: a964928c3ab0361a
+  req:readme-priorities-tpjs: c8ade2bdf70fee32

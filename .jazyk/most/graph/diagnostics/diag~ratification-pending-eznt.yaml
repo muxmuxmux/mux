@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-eznt
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-session-limits-b5yt
+message: crit:safety-session-limits-b5yt is derived and no document states it.
+reasoning: Session limit adherence. (from req:safety-session-limits-mzpk)
+prompt:
+  question: Should safety.md state it? "Each most install adds exactly one WhatsApp linked device, and a LINE account, if added, is hosted on a single device only."
+  options:
+  - label: Insert into safety.md /account-safety/session-limits
+    edit:
+      doc: safety.md
+      section: /account-safety/session-limits
+      old_text: ''
+      new_text: Each most install adds exactly one WhatsApp linked device, and a LINE account, if added, is hosted on a single device only.
+  - label: Retract
+    answer: retract
+  freeform: true

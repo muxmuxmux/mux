@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-8dth
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-808j
+message: crit:roadmap-phase-0-de-risk-spike-1-808j is derived and no document states it.
+reasoning: Observed in the report. (from req:roadmap-phase-0-de-risk-spike-1-w6pe)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 measurement report names the Samsung Galaxy S23 Ultra as the device measured."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 measurement report names the Samsung Galaxy S23 Ultra as the device measured.
+  - label: Retract
+    answer: retract
+  freeform: true

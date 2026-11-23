@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-30fe
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-jjqm
+message: crit:outbound-jjqm is derived and no document states it.
+reasoning: P2 features absent in MVP. (from req:outbound-4fm0)
+prompt:
+  question: Should outbound.md state it? "The MVP build shows no blast, incognito or send-later controls anywhere in the UI."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2
+      old_text: ''
+      new_text: The MVP build shows no blast, incognito or send-later controls anywhere in the UI.
+  - label: Retract
+    answer: retract
+  freeform: true

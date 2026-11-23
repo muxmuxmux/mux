@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-repository-layout-xyjb
+statement: '`cmd/mostd` is a headless host for the core, used on macOS during development and for the Phase 0 spike.'
+entities:
+- ent:mostd
+- ent:core
+edges:
+- a: ent:mostd
+  b: ent:core
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/repository-layout
+  quote: |-
+    - `cmd/mostd` is a headless host for the core, used on macOS during development and for the Phase 0
+      spike.

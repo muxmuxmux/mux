@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6gfs
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-the-groups-toggle-t5yq
+message: crit:views-the-groups-toggle-t5yq is derived and no document states it.
+reasoning: Exactly the person thread items. (from req:views-the-groups-toggle-25a7)
+prompt:
+  question: Should views.md state it? "With 1:1 only selected, the set of items in Jana's person view equals the set of items in Jana's person thread in the hub."
+  options:
+  - label: Insert into views.md /views/person-view/the-groups-toggle
+    edit:
+      doc: views.md
+      section: /views/person-view/the-groups-toggle
+      old_text: ''
+      new_text: With 1:1 only selected, the set of items in Jana's person view equals the set of items in Jana's person thread in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-message-blasts-8wj2
+requirement: req:outbound-message-blasts-91z7
+statement: In the P2 build, the blast status screen lists each recipient as sent, delivered, read or failed, and a failed recipient offers a retry that resends only to them.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-message-blasts-91z7
+    reasoning: Status and retry.

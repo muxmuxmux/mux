@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xp12
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-generic-imap-and-pop3-p2-6krn
+message: crit:email-generic-imap-and-pop3-p2-6krn is derived and no document states it.
+reasoning: Polling and local read state. (from req:email-generic-imap-and-pop3-p2-z0rt)
+prompt:
+  question: Should email.md state it? "In the P2 build, marking a POP3 email read in most keeps it read after restart without any change on the mail server, and new POP3 mail appears after the next poll."
+  options:
+  - label: Insert into email.md /email/generic-imap-and-pop3-p2
+    edit:
+      doc: email.md
+      section: /email/generic-imap-and-pop3-p2
+      old_text: ''
+      new_text: In the P2 build, marking a POP3 email read in most keeps it read after restart without any change on the mail server, and new POP3 mail appears after the next poll.
+  - label: Retract
+    answer: retract
+  freeform: true

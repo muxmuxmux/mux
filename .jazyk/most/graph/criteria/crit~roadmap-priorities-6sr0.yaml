@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-priorities-6sr0
+requirement: req:roadmap-priorities-c5r1
+statement: The MVP build lets the user add Messenger, WhatsApp, Telegram, Google Messages, several Gmail accounts and Google Contacts, groups them into persons with dedup, and shows the hub and person view with the 1:1 / groups toggle.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-priorities-c5r1
+    reasoning: P1 list present.

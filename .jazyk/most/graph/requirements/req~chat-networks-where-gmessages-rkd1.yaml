@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-where-gmessages-rkd1
+statement: The Phase 0 pairing test decides where gmessages runs, because Google Messages for Web likely allows only one active session at a time [unverified].
+entities:
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+  quote: |-
+    Google Messages for Web likely allows only one active session at a time **[unverified]**. The Phase 0
+    pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:

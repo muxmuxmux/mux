@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-q5aw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-nmcn
+message: crit:data-model-item-nmcn is derived and no document states it.
+reasoning: Reactions are separate linked rows. (from req:data-model-item-ffa1)
+prompt:
+  question: Should data-model.md state it? "Reacting to a message with a thumbs-up adds a new item row whose `relates_to` points at the original message, and the original row is unchanged."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: Reacting to a message with a thumbs-up adds a new item row whose `relates_to` points at the original message, and the original row is unchanged.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,13 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:google-messages-connector
+name: Google Messages Connector
+aliases:
+- gmessages
+- mautrix-gmessages
+- Google Messages
+not_about:
+- req:roadmap-priorities-c5r1
+- req:safety-session-limits-mzpk
+definition: The mautrix-gmessages connector that reaches SMS, MMS and RCS through Google Messages' web pairing.
+parent: ent:bridge-connectors

@@ -1,0 +1,21 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-knca
+statement: The UI is a thin client over the Go core, exchanging JSON messages through a tiny C ABI that is the same on Android and macOS.
+entities:
+- ent:ui
+- ent:core
+- ent:c-abi
+edges:
+- a: ent:ui
+  b: ent:c-abi
+  type: dependency
+- a: ent:core
+  b: ent:c-abi
+  type: realization
+sources:
+- doc: core-api.md
+  section: /core-api
+  quote: |-
+    The UI is a thin client over the Go core. They exchange JSON messages through a tiny C ABI, the same
+    on Android and macOS.

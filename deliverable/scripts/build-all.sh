@@ -1,0 +1,15 @@
+#!/bin/sh
+# Full build: host tests and build of the Go core, the Android libmost.so, then the debug APK.
+# Output: deliverable/app/android/build/outputs/apk/debug/android-debug.apk
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+
+echo "== go test (host)"
+(cd "$ROOT/core" && go vet ./... && go test ./... && go build ./...)
+echo "== libmost.so (android/arm64)"
+"$ROOT/scripts/build-core-android.sh"
+echo "== assembleDebug"
+[ -f "$ROOT/app/local.properties" ] || echo "sdk.dir=$SDK" > "$ROOT/app/local.properties"
+(cd "$ROOT/app" && ./gradlew --no-daemon clean assembleDebug)
+ls -l "$ROOT/app/android/build/outputs/apk/debug/"

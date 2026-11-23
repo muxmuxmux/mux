@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-bq7k
+requirement: req:apps-android-app-jhg3
+statement: Android notification settings for `most` list a separate notification channel for each connected source, such as `WhatsApp` and `Telegram`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-jhg3
+    reasoning: Covers one channel per source as a distinct outcome.

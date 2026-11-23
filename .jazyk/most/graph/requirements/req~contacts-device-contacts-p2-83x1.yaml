@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-device-contacts-p2-83x1
+statement: On Android, Kotlin code reads `ContactsContract` and pushes contacts through `ingest`.
+entities:
+- ent:android-app
+- ent:ingest-api
+edges:
+- a: ent:android-app
+  b: ent:ingest-api
+  type: dependency
+sources:
+- doc: contacts.md
+  section: /contacts/device-contacts-p2
+  quote: '- On Android, Kotlin code reads `ContactsContract` and pushes contacts through `ingest`.'

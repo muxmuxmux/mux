@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-4ewc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-3nct
+- crit:data-model-identity-7grb
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A Telegram user whose phone is hidden gets no `identity_key` row.: No key when phone not shared.
+
+  A Telegram user who shares phone `+421900111222` gets a `phone` key with that value.: Phone key when shared.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: |-
+        A Telegram user whose phone is hidden gets no `identity_key` row.
+
+        A Telegram user who shares phone `+421900111222` gets a `phone` key with that value.
+  - label: Retract
+    answer: retract
+  freeform: true

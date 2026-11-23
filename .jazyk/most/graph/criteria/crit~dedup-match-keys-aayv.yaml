@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-aayv
+requirement: req:dedup-match-keys-xbc3
+statement: A calendar event whose `conferenceData` holds the Meet code `abc-defg-hij` yields a `meet_code` key `abc-defg-hij`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-xbc3
+    reasoning: meet_code extraction.

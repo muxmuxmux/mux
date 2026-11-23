@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-5vqm~req:core-api-knca
+verdict: consistent
+statements:
+  req:architecture-the-go-core-5vqm: 354ab30c98c2fcaf
+  req:core-api-knca: b97823f73df41179

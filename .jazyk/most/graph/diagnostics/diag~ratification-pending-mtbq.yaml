@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mtbq
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-user-curated-state-p2-y7pq
+message: crit:sync-user-curated-state-p2-y7pq is derived and no document states it.
+reasoning: Encrypted append-only sync. (from req:sync-user-curated-state-p2-5jtp)
+lifecycle: resolved
+prompt:
+  question: Should sync.md state it? "In the P2 build, a merge made on the Mac appears on the phone after both sync through the configured blob store, and the files in that store are encrypted and only ever appended to."
+  options:
+  - label: Insert into sync.md /sync-between-devices/user-curated-state-p2
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/user-curated-state-p2
+      old_text: ''
+      new_text: In the P2 build, a merge made on the Mac appears on the phone after both sync through the configured blob store, and the files in that store are encrypted and only ever appended to.
+  - label: Retract
+    answer: retract
+  freeform: true

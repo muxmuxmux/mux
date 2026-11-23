@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vrpy
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-secrets-hg79
+message: crit:data-model-secrets-hg79 is derived and no document states it.
+reasoning: Decision artifact plus build. (from req:data-model-secrets-nbyp)
+prompt:
+  question: Should data-model.md state it? "The Phase 1 notes record whether `most.db` relies on OS file encryption or uses SQLCipher, and the MVP build matches that decision."
+  options:
+  - label: Insert into data-model.md /data-model/secrets
+    edit:
+      doc: data-model.md
+      section: /data-model/secrets
+      old_text: ''
+      new_text: The Phase 1 notes record whether `most.db` relies on OS file encryption or uses SQLCipher, and the MVP build matches that decision.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-963y
+requirement: req:data-model-item-b8e9
+statement: A fetched Gmail message is stored as an `email` item holding its Message-ID, X-GM-MSGID, subject and stripped text, with from/to/cc linked as identities and a `blob_ref` to the raw MIME.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-b8e9
+    reasoning: Email item fields.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-running-beside-beeper-tjya
+statement: For WhatsApp, Beeper, most on the Mac and most on the phone together use 3 of the 4 linked-device slots.
+entities:
+- ent:bridge-connectors
+- ent:macos-app
+- ent:android-app
+sources:
+- doc: safety.md
+  section: /account-safety/running-beside-beeper
+  quote: '- WhatsApp: Beeper, `most` on the Mac and `most` on the phone use 3 of the 4 linked-device slots.'

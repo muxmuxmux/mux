@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-c-abi-91by
+requirement: req:core-api-c-abi-tnb9
+statement: After a function is registered with `most_set_event_callback`, a new incoming message causes that function to be invoked with an event JSON.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-c-abi-tnb9
+    reasoning: Callback receives events.

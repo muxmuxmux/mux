@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-2-macos-app-3-e7pg
+statement: 'Phase 2 (3 weeks) delivers the macOS app: the Compose Desktop UI with every shared screen and notifications, and the core in a login-item helper.'
+entities:
+- ent:macos-app
+- ent:ui
+- ent:login-item-helper
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-2-macos-app-3-weeks
+  quote: |-
+    The Compose Desktop UI with every shared screen and notifications, and the core in a login-item
+    helper (see [apps.md](apps.md)).

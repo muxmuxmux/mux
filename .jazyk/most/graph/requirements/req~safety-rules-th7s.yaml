@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-th7s
+statement: 2FA stays on for Meta accounts, and usage stays human-like.
+entities:
+- ent:account
+- ent:user
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: '- 2FA stays on for Meta accounts, and usage stays human-like.'

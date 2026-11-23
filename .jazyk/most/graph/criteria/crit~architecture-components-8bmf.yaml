@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-8bmf
+requirement: req:architecture-components-vq16
+statement: A hub request sent through `most_call` returns the hub list, a new message emits an event to the registered callback, and an `ingest` call adds an item.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-vq16
+    reasoning: Each of the api package's roles observed.

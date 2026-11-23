@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-cqh3
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-where-gmessages-9zy1
+- crit:chat-networks-where-gmessages-w3nf
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  With a single active Google Messages web session hosted on the Mac, opening an SMS thread in the Android app shows a deep link that opens Google Messages instead of the conversation.: Covers single-session branch with default Mac host and Android deep link.
+
+  With a single active Google Messages web session, the Android app does not run its own `gmessages` login for that account.: Only one device runs gmessages.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+      old_text: ''
+      new_text: |-
+        With a single active Google Messages web session hosted on the Mac, opening an SMS thread in the Android app shows a deep link that opens Google Messages instead of the conversation.
+
+        With a single active Google Messages web session, the Android app does not run its own `gmessages` login for that account.
+  - label: Retract
+    answer: retract
+  freeform: true

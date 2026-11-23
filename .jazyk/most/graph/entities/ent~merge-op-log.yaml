@@ -1,0 +1,9 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:merge-op-log
+name: Merge-op Log
+aliases:
+- merge_op
+- merge-op log
+definition: The append-only log of the user's manual merge, split and rename operations.
+parent: ent:people

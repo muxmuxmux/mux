@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-g0wp
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-building-n2mf
+message: crit:chat-networks-building-n2mf is derived and no document states it.
+reasoning: Packaging and load evidence. (from req:chat-networks-building-9qa4)
+prompt:
+  question: Should chat-networks.md state it? "An APK built with the Signal connector contains `lib/arm64-v8a/libc++_shared.so`, and Signal loads without a missing-library error."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/building-connectors
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/building-connectors
+      old_text: ''
+      new_text: An APK built with the Signal connector contains `lib/arm64-v8a/libc++_shared.so`, and Signal loads without a missing-library error.
+  - label: Retract
+    answer: retract
+  freeform: true

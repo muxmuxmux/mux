@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-two-ingestion-paths-nr5s~req:architecture-upstream-bridge-05wh
+verdict: consistent
+statements:
+  req:architecture-two-ingestion-paths-nr5s: 326df54550bd2bd3
+  req:architecture-upstream-bridge-05wh: 22795ef528461714

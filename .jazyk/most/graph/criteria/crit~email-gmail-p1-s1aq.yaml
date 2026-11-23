@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-s1aq
+requirement: req:email-gmail-p1-d5db
+statement: A Gmail sync authenticates with `AUTHENTICATE XOAUTH2`, and its FETCH commands request `X-GM-THRID`, `X-GM-MSGID` and `X-GM-LABELS`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-d5db
+    reasoning: XOAUTH2 and Gmail extensions.

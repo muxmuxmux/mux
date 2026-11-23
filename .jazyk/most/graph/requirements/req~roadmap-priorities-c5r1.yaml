@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-priorities-c5r1
+statement: The P1 items are Messenger, WhatsApp, Telegram, Gmail with several accounts, Google Contacts, person grouping and dedup, Google Messages (SMS, MMS and RCS), and the hub and person view with the 1:1 / groups toggle.
+entities:
+- ent:most
+sources:
+- doc: roadmap.md
+  section: /roadmap/priorities
+  quote: |-
+    | **P1** | Messenger | chat |
+    | **P1** | WhatsApp | chat |
+    | **P1** | Telegram | chat |
+    | **P1** | Gmail, several accounts | email |
+    | **P1** | Google Contacts | contacts |
+    | **P1** | Person grouping and dedup | feature |
+    | **P1** | Google Messages: SMS, MMS and RCS | chat |
+    | **P1** | Hub and person view with the 1:1 / groups toggle | feature |

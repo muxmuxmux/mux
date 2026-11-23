@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-goals-h671
+statement: The most data model behaves the same on Android and macOS.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/goals
+  quote: the model behaves the same on Android and macOS.

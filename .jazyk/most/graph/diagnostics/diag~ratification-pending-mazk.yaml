@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mazk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-contact-sources-766c
+message: crit:people-contact-sources-766c is derived and no document states it.
+reasoning: Google Contacts as P1 seed. (from req:people-contact-sources-93ar)
+prompt:
+  question: Should people.md state it? "In the MVP build, connecting a Google account imports its contacts, and a contact card with a phone and an email groups the WhatsApp and Gmail identities carrying them."
+  options:
+  - label: Insert into people.md /people/contact-sources
+    edit:
+      doc: people.md
+      section: /people/contact-sources
+      old_text: ''
+      new_text: In the MVP build, connecting a Google account imports its contacts, and a contact card with a phone and an email groups the WhatsApp and Gmail identities carrying them.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-3k76
+statement: An email identity (address) yields an email key.
+entities:
+- ent:identity
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '| Email | address | email |'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-whab
+requirement: req:dedup-match-keys-w2sn
+statement: A calendar event with no conferenceData whose location reads `https://acme.zoom.us/j/85512345678` yields a `zoom_id` key `85512345678`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-w2sn
+    reasoning: Pattern fallback.

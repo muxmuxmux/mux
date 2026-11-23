@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-connection-0tdx
+statement: The connection doctor checks the battery and background settings the core needs to stay connected, and links to the settings that fix them.
+entities:
+- ent:connection-doctor
+- ent:android-app
+- ent:core
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/connection-doctor-android
+  quote: |-
+    The Android app has a "connection doctor" screen that checks the battery and background settings the
+    core needs to stay connected, and links to the settings that fix them.

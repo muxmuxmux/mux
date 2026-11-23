@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-go-core-t27y
+requirement: req:architecture-the-go-core-9dce
+statement: Running the bump script with a new release tag rewrites `deps.lock` and `go.mod` so that every connector moves to that release together.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-go-core-9dce
+    reasoning: Script outcome observed.

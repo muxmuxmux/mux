@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-bpsw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-rendering-v6kj
+message: crit:email-rendering-v6kj is derived and no document states it.
+reasoning: Sandboxed view, JS off. (from req:email-rendering-pgzb)
+prompt:
+  question: Should email.md state it? "Opening the full HTML of an email that contains a `<script>` tag shows the HTML in a WebView (Android) or WKWebView (macOS) where the script does not run."
+  options:
+  - label: Insert into email.md /email/rendering
+    edit:
+      doc: email.md
+      section: /email/rendering
+      old_text: ''
+      new_text: Opening the full HTML of an email that contains a `<script>` tag shows the HTML in a WebView (Android) or WKWebView (macOS) where the script does not run.
+  - label: Retract
+    answer: retract
+  freeform: true

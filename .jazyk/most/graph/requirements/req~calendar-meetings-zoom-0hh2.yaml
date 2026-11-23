@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-zoom-0hh2
+statement: Zoom meetings deduplicate against calendar events on the meeting id plus the occurrence start.
+entities:
+- ent:zoom-source
+- ent:dedup
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings-p2/zoom
+  quote: '- Meetings deduplicate against calendar events on the meeting id plus the occurrence start.'

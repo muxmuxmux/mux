@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ksht
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-risks-jgc9
+message: crit:safety-risks-jgc9 is derived and no document states it.
+reasoning: Risk-to-mitigation mapping evidence. (from req:safety-risks-a9dg)
+prompt:
+  question: 'Should safety.md state it? "Each listed risk, such as Meta bans, Android killing the service, bridgev2 churn, PMI dedup false positives and blast spam, has a matching mechanism in the build or docs: 2FA and slow session additions, a foreground service with exemption, a pinned `deps.lock`, `zoom_id` plus occurrence start, and the mandatory blast throttle and cap."'
+  options:
+  - label: Insert into safety.md /account-safety/risks
+    edit:
+      doc: safety.md
+      section: /account-safety/risks
+      old_text: ''
+      new_text: 'Each listed risk, such as Meta bans, Android killing the service, bridgev2 churn, PMI dedup false positives and blast spam, has a matching mechanism in the build or docs: 2FA and slow session additions, a foreground service with exemption, a pinned `deps.lock`, `zoom_id` plus occurrence start, and the mandatory blast throttle and cap.'
+  - label: Retract
+    answer: retract
+  freeform: true

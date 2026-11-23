@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-generic-imap-and-pop3-p2-b5bw
+statement: Generic IMAP and POP3 threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the participants.
+entities:
+- ent:email-source
+- ent:conversation
+sources:
+- doc: email.md
+  section: /email/generic-imap-and-pop3-p2
+  quote: |-
+    - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
+      participants.

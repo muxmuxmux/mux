@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-fggm
+requirement: req:architecture-components-070t
+statement: A WhatsApp identity and an SMS identity with the same phone number appear in `most` as one person, computed by the core's `people` package.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-070t
+    reasoning: The package's observable effect.

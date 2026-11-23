@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-bqhe
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-person-view-km8g
+- crit:views-person-view-n0wr
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  With include groups on, Jana's person view shows messages from the Fords WhatsApp group she is in and a group email thread that copies her.: Toggle on.
+
+  With 1:1 only selected, the Fords group messages and the group email thread do not appear in Jana's person view.: Toggle off.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into views.md /views/person-view
+    edit:
+      doc: views.md
+      section: /views/person-view
+      old_text: ''
+      new_text: |-
+        With include groups on, Jana's person view shows messages from the Fords WhatsApp group she is in and a group email thread that copies her.
+
+        With 1:1 only selected, the Fords group messages and the group email thread do not appear in Jana's person view.
+  - label: Retract
+    answer: retract
+  freeform: true

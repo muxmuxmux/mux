@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-requests-and-events-bpsw
+requirement: req:core-api-requests-and-events-8jn8
+statement: A message arriving while the hub list is open updates the list through an event delivered to the registered callback, with no periodic hub list request issued by the UI.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-requests-and-events-8jn8
+    reasoning: Push event stream, no polling.

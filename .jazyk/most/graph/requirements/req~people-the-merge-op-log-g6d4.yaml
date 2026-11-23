@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-the-merge-op-log-g6d4
+statement: Replaying the merge-op log reproduces the user's manual grouping, so it can later sync between devices.
+entities:
+- ent:merge-op-log
+sources:
+- doc: people.md
+  section: /people/the-merge-op-log
+  quote: |-
+    - Replaying the log reproduces the user's manual grouping, so it can later sync between devices
+      (see [sync.md](sync.md)).

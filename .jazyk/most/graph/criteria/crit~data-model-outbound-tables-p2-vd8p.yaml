@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-outbound-tables-p2-vd8p
+requirement: req:data-model-outbound-tables-p2-54d7
+statement: The MVP schema of `most.db` has no `blast` or `blast_recipient` table.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-outbound-tables-p2-54d7
+    reasoning: P2 table absent in MVP.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hr0t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-the-groups-toggle-k374
+message: crit:views-the-groups-toggle-k374 is derived and no document states it.
+reasoning: Segmented control. (from req:views-the-groups-toggle-ezaj)
+prompt:
+  question: Should views.md state it? "The top of the person view shows a two-segment control labelled 1:1 only and include groups, and tapping a segment changes which items are listed."
+  options:
+  - label: Insert into views.md /views/person-view/the-groups-toggle
+    edit:
+      doc: views.md
+      section: /views/person-view/the-groups-toggle
+      old_text: ''
+      new_text: The top of the person view shows a two-segment control labelled 1:1 only and include groups, and tapping a segment changes which items are listed.
+  - label: Retract
+    answer: retract
+  freeform: true

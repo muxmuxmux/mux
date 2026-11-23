@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:login-and-health-login-flows-b2qg~req:login-and-health-login-flows-rj16
+verdict: consistent
+statements:
+  req:login-and-health-login-flows-b2qg: d12a2ab553bcf127
+  req:login-and-health-login-flows-rj16: 9fe7ed8938a2713d

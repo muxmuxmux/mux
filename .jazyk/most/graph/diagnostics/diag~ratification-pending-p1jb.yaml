@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-p1jb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-8f02
+message: crit:data-model-identity-8f02 is derived and no document states it.
+reasoning: Lowercase and Gmail folding for matching, no rewrite. (from req:data-model-identity-egec)
+lifecycle: resolved
+prompt:
+  question: Should data-model.md state it? "Identities `jana.novak+news@gmail.com` and `JanaNovak@gmail.com` match on their email key, while each identity still displays its original stored address."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: Identities `jana.novak+news@gmail.com` and `JanaNovak@gmail.com` match on their email key, while each identity still displays its original stored address.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-p6j5
+requirement: req:email-gmail-p1-yxtj
+statement: A Gmail thread of five messages sharing one thread id shows as one conversation with five emails.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-yxtj
+    reasoning: THRID to conversation.

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-localmx-exs5
+statement: '`localmx` maps bridgev2 portals to conversations, ghosts to identities, and messages to items.'
+entities:
+- ent:localmx
+- ent:conversation
+- ent:identity
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/localmx
+  quote: '- `localmx` maps bridgev2 portals to conversations, ghosts to identities, and messages to items.'

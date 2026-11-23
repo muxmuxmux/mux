@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-fwdm
+requirement: req:readme-1dec
+statement: Tapping Jana in the hub opens a timeline that holds her WhatsApp messages, Telegram messages and emails together.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-1dec
+    reasoning: Cross-network person timeline.

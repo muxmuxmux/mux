@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ncgq
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-ew7v
+message: crit:dedup-ew7v is derived and no document states it.
+reasoning: One row per activity, expandable. (from req:dedup-17qv)
+prompt:
+  question: Should dedup.md state it? "A calendar event with its Zoom meeting shows as one hub row, and expanding it lists the calendar, Zoom and email sources."
+  options:
+  - label: Insert into dedup.md /deduplication
+    edit:
+      doc: dedup.md
+      section: /deduplication
+      old_text: ''
+      new_text: A calendar event with its Zoom meeting shows as one hub row, and expanding it lists the calendar, Zoom and email sources.
+  - label: Retract
+    answer: retract
+  freeform: true

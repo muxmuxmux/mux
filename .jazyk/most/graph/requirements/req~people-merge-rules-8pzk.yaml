@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-8pzk
+statement: Any two identities that share a normalized phone or email key are auto-merged into one person.
+entities:
+- ent:people
+- ent:identity
+- ent:identity-key
+- ent:person
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: |-
+    1. **Auto-merge on a strong key.** Any two identities that share a normalized phone or email key
+       belong to one person.

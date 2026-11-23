@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mg09
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-8y4e
+message: crit:apps-android-app-8y4e is derived and no document states it.
+reasoning: Sideloading is observed by installing the APK directly. (from req:apps-android-app-4des)
+prompt:
+  question: Should apps.md state it? "The `most` APK installs on the test phone with `adb install` and runs without being distributed through the Play Store."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: The `most` APK installs on the test phone with `adb install` and runs without being distributed through the Play Store.
+  - label: Retract
+    answer: retract
+  freeform: true

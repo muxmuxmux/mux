@@ -1,0 +1,69 @@
+package io.most.shared
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+
+sealed interface Screen {
+    data object Hub : Screen
+    data class Channel(val conversationId: Long, val title: String) : Screen
+    data object Accounts : Screen
+    data class Login(val network: String, val flowId: String, val flowName: String) : Screen
+    data object TelegramSetup : Screen
+}
+
+/** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
+@Composable
+fun App(client: CoreClient, startScreen: Screen? = null) {
+    val api = remember(client) { Api(client) }
+    val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
+    val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
+    fun push(s: Screen) { stack.add(s) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
+
+    MostTheme {
+        Surface {
+            PlatformBackHandler(enabled = stack.size > 1) { pop() }
+            when (val s = current) {
+                Screen.Hub -> HubScreen(api,
+                    onOpen = { push(Screen.Channel(it.id, it.title)) },
+                    onAccounts = { push(Screen.Accounts) })
+                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() })
+                Screen.Accounts -> AccountsScreen(api,
+                    onBack = { pop() },
+                    onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
+                    onTelegramSetup = { push(Screen.TelegramSetup) })
+                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
+                Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
+            }
+        }
+    }
+}
+
+@Composable
+fun MostTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val accent = Color(0xFF2E6B5E)
+    val scheme = if (dark) {
+        darkColorScheme(primary = Color(0xFF7FC8B6), secondary = Color(0xFF9CCFC2))
+    } else {
+        lightColorScheme(primary = accent, secondary = Color(0xFF4A7A70))
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+fun networkColor(network: String): Color = when (network) {
+    "whatsapp" -> Color(0xFF25D366)
+    "telegram" -> Color(0xFF2AABEE)
+    "messenger" -> Color(0xFF8A5CF6)
+    "gmessages" -> Color(0xFF1A73E8)
+    else -> Color(0xFF888888)
+}

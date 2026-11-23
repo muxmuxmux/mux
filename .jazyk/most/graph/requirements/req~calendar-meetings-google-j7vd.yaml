@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-google-j7vd
+statement: The `gcal` source expands recurring events within the window from 30 days ago to 90 days ahead.
+entities:
+- ent:google-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings-p2/google-calendar
+  quote: '- It expands recurring events within the window from 30 days ago to 90 days ahead.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-at1g
+requirement: req:imessage-stw1
+statement: In the P2 build, iMessage items reach the core as `ingest` requests from the Swift helper, and no bridgev2 connector for iMessage is linked into the core.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:imessage-stw1
+    reasoning: Ingest, not bridgev2.

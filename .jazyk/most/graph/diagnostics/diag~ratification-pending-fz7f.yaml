@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fz7f
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-bubbles-and-reply-ad6g
+message: crit:views-bubbles-and-reply-ad6g is derived and no document states it.
+reasoning: Default channel and switch. (from req:views-bubbles-and-reply-e6rq)
+prompt:
+  question: Should views.md state it? "If the user last messaged Jana 1:1 on Telegram, the person view composer preselects Telegram, and switching it to WhatsApp before sending delivers the reply on WhatsApp."
+  options:
+  - label: Insert into views.md /views/person-view/bubbles-and-reply
+    edit:
+      doc: views.md
+      section: /views/person-view/bubbles-and-reply
+      old_text: ''
+      new_text: If the user last messaged Jana 1:1 on Telegram, the person view composer preselects Telegram, and switching it to WhatsApp before sending delivers the reply on WhatsApp.
+  - label: Retract
+    answer: retract
+  freeform: true

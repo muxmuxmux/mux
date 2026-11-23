@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0pn4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-963y
+message: crit:data-model-item-963y is derived and no document states it.
+reasoning: Email item fields. (from req:data-model-item-b8e9)
+prompt:
+  question: Should data-model.md state it? "A fetched Gmail message is stored as an `email` item holding its Message-ID, X-GM-MSGID, subject and stripped text, with from/to/cc linked as identities and a `blob_ref` to the raw MIME."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: A fetched Gmail message is stored as an `email` item holding its Message-ID, X-GM-MSGID, subject and stripped text, with from/to/cc linked as identities and a `blob_ref` to the raw MIME.
+  - label: Retract
+    answer: retract
+  freeform: true

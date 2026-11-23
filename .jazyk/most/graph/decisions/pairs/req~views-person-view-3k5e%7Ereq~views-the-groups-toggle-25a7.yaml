@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:views-person-view-3k5e~req:views-the-groups-toggle-25a7
+verdict: consistent
+statements:
+  req:views-person-view-3k5e: 9f25eab6c66af1fc
+  req:views-the-groups-toggle-25a7: ee7f2c0a8fae8763

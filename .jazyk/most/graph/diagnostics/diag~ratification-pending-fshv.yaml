@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fshv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-merge-rules-9ssa
+message: crit:people-merge-rules-9ssa is derived and no document states it.
+reasoning: Rule ordering with manual on top. (from req:people-merge-rules-qd8v)
+prompt:
+  question: Should people.md state it? "When a manual split separates two identities that a contact card would join, the identities stay split, and a name-similar third identity is offered only as a suggestion."
+  options:
+  - label: Insert into people.md /people/merge-rules
+    edit:
+      doc: people.md
+      section: /people/merge-rules
+      old_text: ''
+      new_text: When a manual split separates two identities that a contact card would join, the identities stay split, and a name-similar third identity is offered only as a suggestion.
+  - label: Retract
+    answer: retract
+  freeform: true

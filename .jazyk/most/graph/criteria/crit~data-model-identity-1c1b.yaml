@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-1c1b
+requirement: req:data-model-identity-v8sr
+statement: An SMS handle `+421900111222` yields a `phone` key, and an iMessage handle `jana@icloud.com` yields an `email` key.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-v8sr
+    reasoning: Handle yields phone or email key.

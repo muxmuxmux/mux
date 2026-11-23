@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-login-flows-mbz0
+requirement: req:login-and-health-login-flows-2e2m
+statement: The Messenger login shows an embedded webview with the Facebook login page, and the cookies set there are passed to the connector.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-login-flows-2e2m
+    reasoning: Cookie step in webview.

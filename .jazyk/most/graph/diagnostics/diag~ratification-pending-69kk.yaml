@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-69kk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-match-keys-6nh2
+- crit:dedup-match-keys-vwb6
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  Two instances of one weekly recurring event with `iCalUID` `abc123` on different days yield different `ical_uid` keys and stay separate activities.: Instance start is part of key.
+
+  An invitation email whose `.ics` attachment has `UID` `abc123` and the Google Calendar event with `iCalUID` `abc123` yield the same `ical_uid` key and join one activity.: ical_uid from both sources.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into dedup.md /deduplication/match-keys
+    edit:
+      doc: dedup.md
+      section: /deduplication/match-keys
+      old_text: ''
+      new_text: |-
+        Two instances of one weekly recurring event with `iCalUID` `abc123` on different days yield different `ical_uid` keys and stay separate activities.
+
+        An invitation email whose `.ics` attachment has `UID` `abc123` and the Google Calendar event with `iCalUID` `abc123` yield the same `ical_uid` key and join one activity.
+  - label: Retract
+    answer: retract
+  freeform: true

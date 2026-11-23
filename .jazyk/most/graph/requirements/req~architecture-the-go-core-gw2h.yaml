@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-gw2h
+statement: All bridge connectors in one build share one mautrix-go version.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: '- All bridge connectors in one build share one mautrix-go version.'

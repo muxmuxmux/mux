@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0rx4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-localmx-xqtk
+message: crit:chat-networks-localmx-xqtk is derived and no document states it.
+reasoning: CreateRoom effect. (from req:chat-networks-localmx-5gxs)
+prompt:
+  question: Should chat-networks.md state it? "A new WhatsApp chat started from another device appears as a new conversation in `most`."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/localmx
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/localmx
+      old_text: ''
+      new_text: A new WhatsApp chat started from another device appears as a new conversation in `most`.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:sync-user-curated-state-p2-q562
+requirement: req:sync-user-curated-state-p2-wmhp
+statement: In the MVP build, pinning a conversation on the Mac leaves it unpinned on the Android phone.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:sync-user-curated-state-p2-wmhp
+    reasoning: No curated-state sync in MVP.

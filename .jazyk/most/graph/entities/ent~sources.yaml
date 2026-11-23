@@ -1,0 +1,17 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:sources
+name: Sources
+aliases:
+- sources/
+- native sources
+not_about:
+- req:architecture-components-vq16
+- req:architecture-the-source-jwss
+- req:calendar-meetings-1htg
+- req:dedup-17qv
+- req:dedup-antz
+- req:dedup-priority-qwd6
+definition: The core package holding the native, non-bridge sources.
+stereotype: component
+parent: ent:core

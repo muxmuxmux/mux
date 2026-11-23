@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-source-7f7e
+requirement: req:architecture-the-source-swmn
+statement: Adding a Gmail account in `most` connects it, and its health badge turns green before the first sync completes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-source-swmn
+    reasoning: Connect outcome observed.

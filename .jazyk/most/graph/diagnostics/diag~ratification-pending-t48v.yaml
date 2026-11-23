@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-t48v
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-51pj
+message: crit:imessage-51pj is derived and no document states it.
+reasoning: platform-imessage based. (from req:imessage-0z4j)
+lifecycle: resolved
+prompt:
+  question: Should imessage.md state it? "In the P2 build, the Swift helper's package manifest depends on `beeper/platform-imessage`, and an iMessage received on the Mac appears in most."
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: In the P2 build, the Swift helper's package manifest depends on `beeper/platform-imessage`, and an iMessage received on the Mac appears in most.
+  - label: Retract
+    answer: retract
+  freeform: true

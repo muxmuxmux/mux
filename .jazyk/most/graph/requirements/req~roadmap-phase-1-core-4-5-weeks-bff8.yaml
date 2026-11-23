@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-1-core-4-5-weeks-bff8
+statement: 'Phase 1 (4–5 weeks) delivers the core: the store and model with FTS5 and blobs, complete `localmx`, the `gmail` and `gcontacts` sources, the `people` component, the schema-first API with its event stream and required queries, login flows and account health, and `deps.lock` with the bump script.'
+entities:
+- ent:core
+- ent:store
+- ent:localmx
+- ent:gmail-source
+- ent:google-contacts-source
+- ent:people
+- ent:api
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-1-core-4-5-weeks
+  quote: |-
+    - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
+    - `localmx` complete, as in [chat-networks.md](chat-networks.md).
+    - The `gmail` and `gcontacts` sources.
+    - The `people` component.
+    - The schema-first API with its event stream and required queries.
+    - Login flows and account health.
+    - `deps.lock` and the bump script.

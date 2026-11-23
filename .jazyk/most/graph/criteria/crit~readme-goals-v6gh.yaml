@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-v6gh
+requirement: req:readme-goals-p97b
+statement: Jana's person view shows her WhatsApp and Telegram messages and emails in one timeline, and tapping a WhatsApp bubble's channel opens the WhatsApp conversation by itself.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-p97b
+    reasoning: One timeline, channels reachable.

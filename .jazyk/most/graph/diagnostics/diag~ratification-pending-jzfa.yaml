@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jzfa
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-dqkw
+message: crit:readme-dqkw is derived and no document states it.
+reasoning: No server, no homeserver. (from req:readme-2wmj)
+prompt:
+  question: Should README.md state it? "The source tree has no most server component and no Matrix homeserver dependency such as Synapse, Dendrite or Conduit, and a running app makes no connection to one."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: The source tree has no most server component and no Matrix homeserver dependency such as Synapse, Dendrite or Conduit, and a running app makes no connection to one.
+  - label: Retract
+    answer: retract
+  freeform: true

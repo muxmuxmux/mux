@@ -1,0 +1,171 @@
+// Package store owns the most_* tables of the local SQLite database (see data-model.md).
+// bridgev2 and the network connectors keep their own tables in the same file; this package never
+// touches them.
+package store
+
+// schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
+const schemaVersion = 1
+
+// ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
+// `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
+const (
+	ftsFive = `CREATE VIRTUAL TABLE most_fts USING fts5(text, kind UNINDEXED, ref UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');`
+	ftsFour = `CREATE VIRTUAL TABLE most_fts USING fts4(text, kind, ref, notindexed=kind, notindexed=ref, tokenize=unicode61);`
+)
+
+var upgrades = []string{
+	// v1: the Phase 1 model: account, identity, person, conversation, item, activity, FTS.
+	`
+CREATE TABLE most_account (
+	id            TEXT PRIMARY KEY,
+	kind          TEXT NOT NULL,
+	network       TEXT NOT NULL,
+	bridge_id     TEXT,
+	login_id      TEXT,
+	remote_name   TEXT NOT NULL DEFAULT '',
+	state         TEXT NOT NULL DEFAULT '',
+	state_error   TEXT NOT NULL DEFAULT '',
+	state_message TEXT NOT NULL DEFAULT '',
+	created_ts    INTEGER NOT NULL,
+	updated_ts    INTEGER NOT NULL
+);
+
+CREATE TABLE most_identity (
+	id           INTEGER PRIMARY KEY,
+	network      TEXT NOT NULL,
+	native_id    TEXT NOT NULL,
+	mxid         TEXT,
+	display_name TEXT NOT NULL DEFAULT '',
+	avatar       TEXT NOT NULL DEFAULT '',
+	UNIQUE (network, native_id)
+);
+CREATE UNIQUE INDEX most_identity_mxid_idx ON most_identity(mxid);
+
+CREATE TABLE most_identity_key (
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	type        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	PRIMARY KEY (identity_id, type, value)
+);
+CREATE INDEX most_identity_key_value_idx ON most_identity_key(type, value);
+
+CREATE TABLE most_person (
+	id           INTEGER PRIMARY KEY,
+	display_name TEXT NOT NULL DEFAULT '',
+	avatar       TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE most_person_identity (
+	person_id   INTEGER NOT NULL REFERENCES most_person(id) ON DELETE CASCADE,
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	source      TEXT NOT NULL,
+	confidence  REAL NOT NULL DEFAULT 1,
+	PRIMARY KEY (person_id, identity_id)
+);
+CREATE INDEX most_person_identity_identity_idx ON most_person_identity(identity_id);
+
+CREATE TABLE most_activity (
+	id               INTEGER PRIMARY KEY,
+	title            TEXT NOT NULL DEFAULT '',
+	start_ts         INTEGER,
+	thread_kind      TEXT NOT NULL DEFAULT 'standalone',
+	thread_person_id INTEGER REFERENCES most_person(id) ON DELETE SET NULL
+);
+
+CREATE TABLE most_activity_key (
+	activity_id INTEGER NOT NULL REFERENCES most_activity(id) ON DELETE CASCADE,
+	type        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	PRIMARY KEY (activity_id, type, value)
+);
+CREATE INDEX most_activity_key_value_idx ON most_activity_key(type, value);
+
+CREATE TABLE most_conversation (
+	id               INTEGER PRIMARY KEY,
+	account_id       TEXT NOT NULL,
+	native_id        TEXT NOT NULL UNIQUE,
+	kind             TEXT NOT NULL DEFAULT 'group',
+	title            TEXT NOT NULL DEFAULT '',
+	avatar           TEXT NOT NULL DEFAULT '',
+	last_activity_ts INTEGER NOT NULL DEFAULT 0,
+	unread_count     INTEGER NOT NULL DEFAULT 0,
+	muted            INTEGER NOT NULL DEFAULT 0,
+	archived         INTEGER NOT NULL DEFAULT 0,
+	pinned           INTEGER NOT NULL DEFAULT 0,
+	thread_kind      TEXT NOT NULL DEFAULT 'group',
+	thread_person_id INTEGER REFERENCES most_person(id) ON DELETE SET NULL
+);
+CREATE INDEX most_conversation_activity_idx ON most_conversation(last_activity_ts);
+
+CREATE TABLE most_conversation_identity (
+	conversation_id INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
+	identity_id     INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	PRIMARY KEY (conversation_id, identity_id)
+);
+
+CREATE TABLE most_item (
+	id                 INTEGER PRIMARY KEY,
+	account_id         TEXT NOT NULL,
+	conversation_id    INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
+	kind               TEXT NOT NULL,
+	native_id          TEXT NOT NULL UNIQUE,
+	event_type         TEXT NOT NULL DEFAULT '',
+	sender_identity_id INTEGER REFERENCES most_identity(id) ON DELETE SET NULL,
+	from_me            INTEGER NOT NULL DEFAULT 0,
+	ts                 INTEGER NOT NULL,
+	summary            TEXT NOT NULL DEFAULT '',
+	activity_id        INTEGER REFERENCES most_activity(id) ON DELETE SET NULL,
+	payload            TEXT NOT NULL DEFAULT '{}',
+	blob_ref           TEXT NOT NULL DEFAULT '',
+	relates_to         TEXT NOT NULL DEFAULT '',
+	relation_type      TEXT NOT NULL DEFAULT '',
+	send_status        TEXT NOT NULL DEFAULT '',
+	send_error         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX most_item_conversation_ts_idx ON most_item(conversation_id, ts);
+CREATE INDEX most_item_activity_idx ON most_item(activity_id);
+CREATE INDEX most_item_relates_idx ON most_item(relates_to) WHERE relates_to <> '';
+
+CREATE TABLE most_item_identity (
+	item_id     INTEGER NOT NULL REFERENCES most_item(id) ON DELETE CASCADE,
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	role        TEXT NOT NULL,
+	PRIMARY KEY (item_id, identity_id, role)
+);
+CREATE INDEX most_item_identity_identity_idx ON most_item_identity(identity_id, item_id);
+
+-- localmx's view of Matrix room state (names, avatars, members, power levels) that bridgev2 reads back.
+CREATE TABLE most_mx_state (
+	room_id   TEXT NOT NULL,
+	type      TEXT NOT NULL,
+	state_key TEXT NOT NULL,
+	sender    TEXT NOT NULL DEFAULT '',
+	content   TEXT NOT NULL,
+	ts        INTEGER NOT NULL,
+	PRIMARY KEY (room_id, type, state_key)
+);
+
+{{FTS}}
+
+CREATE TRIGGER most_item_fts_ai AFTER INSERT ON most_item WHEN new.summary <> '' AND new.relation_type = '' BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2, new.summary, 'item', new.id);
+END;
+CREATE TRIGGER most_item_fts_au AFTER UPDATE OF summary ON most_item WHEN new.relation_type = '' BEGIN
+	DELETE FROM most_fts WHERE rowid = old.id * 2;
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2, new.summary, 'item', new.id);
+END;
+CREATE TRIGGER most_item_fts_ad AFTER DELETE ON most_item BEGIN
+	DELETE FROM most_fts WHERE rowid = old.id * 2;
+END;
+CREATE TRIGGER most_person_fts_ai AFTER INSERT ON most_person BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2 + 1, new.display_name, 'person', new.id);
+END;
+CREATE TRIGGER most_person_fts_au AFTER UPDATE OF display_name ON most_person BEGIN
+	DELETE FROM most_fts WHERE rowid = old.id * 2 + 1;
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2 + 1, new.display_name, 'person', new.id);
+END;
+CREATE TRIGGER most_person_fts_ad AFTER DELETE ON most_person BEGIN
+	DELETE FROM most_fts WHERE rowid = old.id * 2 + 1;
+END;
+`,
+}

@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-incognito-mode-ebx7
+statement: The UI tells the user that some networks (Telegram) show "online" and "last seen" from any active session regardless of receipts, and each connector is checked for whether presence can be suppressed.
+entities:
+- ent:ui
+- ent:incognito-mode
+- ent:bridge-connectors
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/incognito-mode
+  quote: |-
+    - The UI tells the user that some networks (Telegram) show "online" and "last seen" from any active
+      session, regardless of receipts. Each connector is checked for whether presence can be suppressed,
+      through bridgev2 presence settings and Telegram's privacy settings.

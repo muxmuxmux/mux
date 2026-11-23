@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-cross-network-jmqj~req:views-hub-list-xrt6
+verdict: consistent
+statements:
+  req:chat-networks-cross-network-jmqj: 1492ba36a8a7726b
+  req:views-hub-list-xrt6: 9d9ba21335758407

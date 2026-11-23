@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-priorities-hx0x
+requirement: req:roadmap-priorities-wjwq
+statement: The MVP and P2 builds offer no Instagram, LINE, X, Google Voice, Google Chat or Teams account, no native SMS read fallback and no NotificationListener fallback on Android.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:roadmap-priorities-wjwq
+    reasoning: P3 absent.

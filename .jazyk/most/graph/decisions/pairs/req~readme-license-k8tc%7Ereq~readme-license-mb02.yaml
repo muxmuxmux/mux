@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:readme-license-k8tc~req:readme-license-mb02
+verdict: consistent
+statements:
+  req:readme-license-k8tc: 40152e3b56ac5cc7
+  req:readme-license-mb02: 0e78f4df0e4abeaa

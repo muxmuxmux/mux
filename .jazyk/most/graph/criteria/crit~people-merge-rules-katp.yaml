@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-katp
+requirement: req:people-merge-rules-8pzk
+statement: A WhatsApp identity and an SMS identity that both carry phone key `+421900111222` show as one person without any user action.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-8pzk
+    reasoning: Strong key auto-merge.

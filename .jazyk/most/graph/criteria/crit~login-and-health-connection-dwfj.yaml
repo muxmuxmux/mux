@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-dwfj
+requirement: req:login-and-health-connection-p774
+statement: A One UI setting found during Phase 0 to drop connections appears as its own check in the connection doctor of the next build.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-p774
+    reasoning: Process obligation observed in the next build.

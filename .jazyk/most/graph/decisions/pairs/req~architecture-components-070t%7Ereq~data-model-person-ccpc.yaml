@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-070t~req:data-model-person-ccpc
+verdict: consistent
+statements:
+  req:architecture-components-070t: 99b7e90008f7d206
+  req:data-model-person-ccpc: 13fb68b8ac02adfd

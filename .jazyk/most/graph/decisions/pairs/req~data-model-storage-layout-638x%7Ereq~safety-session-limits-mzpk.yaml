@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-storage-layout-638x~req:safety-session-limits-mzpk
+verdict: consistent
+statements:
+  req:data-model-storage-layout-638x: d72d3da887295fb9
+  req:safety-session-limits-mzpk: 24ded71569cc3024

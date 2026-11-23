@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-yqd1
+requirement: req:data-model-identity-dv2s
+statement: A Google Calendar event attendee `bob@example.com` produces an identity with an `email` key `bob@example.com`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-dv2s
+    reasoning: Calendar attendee yields email key.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-outbound-tables-p2-y439
+statement: Incognito settings are stored in `privacy_override(conversation_id, incognito)`, where a NULL `conversation_id` holds the global setting.
+entities:
+- ent:store
+- ent:conversation
+sources:
+- doc: data-model.md
+  section: /data-model/outbound-tables-p2
+  quote: '- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.'

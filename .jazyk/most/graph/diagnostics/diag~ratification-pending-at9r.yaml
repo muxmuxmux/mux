@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-at9r
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-person-view-rhax
+message: crit:views-person-view-rhax is derived and no document states it.
+reasoning: Always-included items. (from req:views-person-view-3k5e)
+prompt:
+  question: Should views.md state it? "With the toggle on 1:1 only, Jana's person view still shows her WhatsApp DM, her Telegram DM, her 1:1 email thread and a meeting with only her."
+  options:
+  - label: Insert into views.md /views/person-view
+    edit:
+      doc: views.md
+      section: /views/person-view
+      old_text: ''
+      new_text: With the toggle on 1:1 only, Jana's person view still shows her WhatsApp DM, her Telegram DM, her 1:1 email thread and a meeting with only her.
+  - label: Retract
+    answer: retract
+  freeform: true

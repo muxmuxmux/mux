@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jxdq
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-generic-imap-and-pop3-p2-3mhq
+message: crit:email-generic-imap-and-pop3-p2-3mhq is derived and no document states it.
+reasoning: P2 absent. (from req:email-generic-imap-and-pop3-p2-b5bw)
+lifecycle: resolved
+prompt:
+  question: Should email.md state it? "The MVP build offers no generic IMAP or POP3 account."
+  options:
+  - label: Insert into email.md /email/generic-imap-and-pop3-p2
+    edit:
+      doc: email.md
+      section: /email/generic-imap-and-pop3-p2
+      old_text: ''
+      new_text: The MVP build offers no generic IMAP or POP3 account.
+  - label: Retract
+    answer: retract
+  freeform: true

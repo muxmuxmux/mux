@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-c-abi-5mfd
+requirement: req:core-api-c-abi-x3a0
+statement: Calling `most_init` with a config JSON naming a data directory starts the core, after which `most_call` requests succeed against that directory's store.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-c-abi-x3a0
+    reasoning: Init starts core with config.

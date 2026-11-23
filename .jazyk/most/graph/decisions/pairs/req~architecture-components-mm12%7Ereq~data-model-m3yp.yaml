@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-mm12~req:data-model-m3yp
+verdict: consistent
+statements:
+  req:architecture-components-mm12: b4228f303f5d37a7
+  req:data-model-m3yp: 11308b166437dd37

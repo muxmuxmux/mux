@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-required-queries-pdmt
+statement: The API answers full-text search over items and person names.
+entities:
+- ent:api
+- ent:item
+- ent:person
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events/required-queries
+  quote: '- full-text search over items and person names'

@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-34t2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-hub-list-bk11
+- crit:views-hub-list-tbxn
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A calendar event starting 3 hours from now shows both as a hub row and in the Agenda strip pinned at the top of the hub.: Covers the positive case: an upcoming event inside the 24-hour window appears in the strip.
+
+  A calendar event starting 30 hours from now does not show in the Agenda strip.: Covers the bound: events past the next 24 hours stay out of the strip.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into views.md /views/hub-list
+    edit:
+      doc: views.md
+      section: /views/hub-list
+      old_text: ''
+      new_text: |-
+        A calendar event starting 3 hours from now shows both as a hub row and in the Agenda strip pinned at the top of the hub.
+
+        A calendar event starting 30 hours from now does not show in the Agenda strip.
+  - label: Retract
+    answer: retract
+  freeform: true

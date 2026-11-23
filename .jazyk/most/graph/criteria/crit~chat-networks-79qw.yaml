@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-79qw
+requirement: req:chat-networks-qmve
+statement: The source tree contains the upstream mautrix connector packages unmodified, and only the `localmx` package under `core/` stands in for the Matrix homeserver side.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-qmve
+    reasoning: Only the Matrix side is replaced; connectors are upstream.

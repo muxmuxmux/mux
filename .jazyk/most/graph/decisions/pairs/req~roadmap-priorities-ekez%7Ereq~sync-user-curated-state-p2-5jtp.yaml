@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:roadmap-priorities-ekez~req:sync-user-curated-state-p2-5jtp
+verdict: consistent
+statements:
+  req:roadmap-priorities-ekez: 8b3807597f3e0dbc
+  req:sync-user-curated-state-p2-5jtp: 48361c87b3139d62

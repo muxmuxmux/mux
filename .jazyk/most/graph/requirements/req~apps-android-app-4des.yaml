@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-4des
+statement: The Android app is sideloaded for personal use, so Play Store policy does not constrain it.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: '- The app is sideloaded for personal use; Play Store policy does not apply.'

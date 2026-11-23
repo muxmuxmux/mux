@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-cross-network-gxj3
+requirement: req:chat-networks-cross-network-jmqj
+statement: Merging a WhatsApp group and a Telegram group with the same members shows one hub row spanning both networks.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-cross-network-jmqj
+    reasoning: Manual group merge outcome.

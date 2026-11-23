@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-psw4
+requirement: req:outbound-send-later-fj5x
+statement: In the P2 build on macOS, a local scheduled send fires at its due time with the main app window closed, because the login-item helper's timer triggers it.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-fj5x
+    reasoning: Helper timer.

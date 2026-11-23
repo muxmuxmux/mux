@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-phx5~req:contacts-device-contacts-p2-83x1
+verdict: consistent
+statements:
+  req:chat-networks-phx5: c8a3c1d9d775c208
+  req:contacts-device-contacts-p2-83x1: a737f30aec80c408

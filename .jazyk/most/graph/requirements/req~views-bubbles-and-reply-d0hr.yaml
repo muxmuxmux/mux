@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-bubbles-and-reply-d0hr
+statement: Emails render in the person view as stripped bubbles that expand to the full HTML.
+entities:
+- ent:person-view
+sources:
+- doc: views.md
+  section: /views/person-view/bubbles-and-reply
+  quote: '- Emails render as stripped bubbles that expand to the full HTML.'

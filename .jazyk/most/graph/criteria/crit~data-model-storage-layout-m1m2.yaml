@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-storage-layout-m1m2
+requirement: req:data-model-storage-layout-638x
+statement: After a Telegram login, `most.db` contains bridgev2's `portal`, `ghost`, `message` and `user_login` tables with the schema bridgev2 created, and no most migration alters them.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-storage-layout-638x
+    reasoning: bridgev2 tables untouched.

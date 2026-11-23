@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-zoom-39q1~req:readme-s1tk
+verdict: consistent
+statements:
+  req:calendar-meetings-zoom-39q1: da11958c68b2c4fd
+  req:readme-s1tk: f503c7090d116102

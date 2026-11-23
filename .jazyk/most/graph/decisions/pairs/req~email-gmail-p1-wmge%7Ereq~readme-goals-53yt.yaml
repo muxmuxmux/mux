@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:email-gmail-p1-wmge~req:readme-goals-53yt
+verdict: consistent
+statements:
+  req:email-gmail-p1-wmge: 531637b7b70f8a03
+  req:readme-goals-53yt: 4e7cd57ea708cdfc

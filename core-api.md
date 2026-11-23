@@ -1,0 +1,37 @@
+# Core API
+
+The UI is a thin client over the Go core. They exchange JSON messages through a tiny C ABI, the same
+on Android and macOS.
+
+## C ABI
+
+The core library exports exactly four functions:
+
+- `most_init(config_json)` starts the core with its configuration.
+- `most_call(request_json) → response_json` performs one request and returns its response.
+- `most_set_event_callback(fn)` registers the function that receives events from the core.
+- `most_shutdown()` stops the core and closes every connection.
+
+Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
+
+## Requests and events
+
+- The API is schema-first: requests, responses and events are typed JSON defined by one schema.
+- The Kotlin types the UI uses are generated from that schema.
+- The core pushes changes to the UI as an event stream through the registered callback, so the UI
+  never polls.
+
+### Required queries
+
+The API answers at least these queries:
+
+- the hub list (see [views.md](views.md))
+- a person timeline
+- a channel view of one conversation
+- full-text search over items and person names
+
+## The `ingest` API
+
+Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin
+code) delivers its data through `ingest`. An ingested item enters the store along the same native
+source path as email, so it is grouped into persons and deduplicated like any other item.

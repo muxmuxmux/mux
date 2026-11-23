@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-tcb5
+requirement: req:dedup-match-keys-dx6b
+statement: A Zoom meeting `85512345678` occurring at 10:00:20 and a calendar event whose `conferenceData.conferenceId` is `85512345678` starting at 10:00 both yield the `zoom_id` key `85512345678` at 10:00.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-dx6b
+    reasoning: zoom_id with minute rounding from multiple sources.

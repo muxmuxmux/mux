@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-5bfa
+statement: A `call` item comes from bridge call notices (WhatsApp/Messenger) and is treated like a message.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '| `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |'

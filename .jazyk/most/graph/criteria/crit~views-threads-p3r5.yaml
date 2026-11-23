@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-p3r5
+requirement: req:views-threads-d4hs
+statement: An email thread between the user, Jana and Peter shows as a group row rather than under Jana or Peter.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-d4hs
+    reasoning: Multi-party email.

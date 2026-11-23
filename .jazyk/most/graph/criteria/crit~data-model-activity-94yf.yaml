@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-activity-94yf
+requirement: req:data-model-activity-jry5
+statement: A calendar event, its Zoom meeting and its invitation email share one `activity_id` in the `item` table.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-activity-jry5
+    reasoning: Activity clusters items.

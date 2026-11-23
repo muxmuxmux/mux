@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-required-queries-fxd7
+statement: The API answers a channel view query for one conversation.
+entities:
+- ent:api
+- ent:channel-view
+- ent:conversation
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events/required-queries
+  quote: '- a channel view of one conversation'

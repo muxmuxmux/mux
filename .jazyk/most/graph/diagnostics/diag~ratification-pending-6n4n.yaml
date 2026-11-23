@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6n4n
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-non-goals-48p1
+message: crit:readme-non-goals-48p1 is derived and no document states it.
+reasoning: No backend or relay. (from req:readme-non-goals-tg0k)
+prompt:
+  question: Should README.md state it? "The repository contains no deployable backend or relay service, and with every account connected the app only talks to the networks' own servers."
+  options:
+  - label: Insert into README.md /most/non-goals
+    edit:
+      doc: README.md
+      section: /most/non-goals
+      old_text: ''
+      new_text: The repository contains no deployable backend or relay service, and with every account connected the app only talks to the networks' own servers.
+  - label: Retract
+    answer: retract
+  freeform: true

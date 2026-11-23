@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-push-fallback-2a1j
+statement: If Android background execution fails the Phase 0 exit criteria, the Android app falls back to push through the connectors' FCM hooks plus a tiny relay; otherwise this fallback is out of scope for v1.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/push-fallback
+  quote: |-
+    If Android background execution fails the Phase 0 exit criteria, the fallback is push through the
+    connectors' FCM hooks plus a tiny relay. It is out of scope for v1 otherwise.

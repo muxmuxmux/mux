@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-zoom-39q1~req:roadmap-priorities-ekez
+verdict: consistent
+statements:
+  req:calendar-meetings-zoom-39q1: da11958c68b2c4fd
+  req:roadmap-priorities-ekez: 8b3807597f3e0dbc

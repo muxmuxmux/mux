@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hvjm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-zoom-wgq7
+message: crit:calendar-meetings-zoom-wgq7 is derived and no document states it.
+reasoning: Several accounts. (from req:calendar-meetings-zoom-39q1)
+prompt:
+  question: Should calendar-meetings.md state it? "Connecting two Zoom accounts shows upcoming meetings from both."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/zoom
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/zoom
+      old_text: ''
+      new_text: Connecting two Zoom accounts shows upcoming meetings from both.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-two-ingestion-paths-33b3
+requirement: req:architecture-two-ingestion-paths-39kj
+statement: Every item row in `most.db` was written either by `localmx` or by a native source, and no third writer exists in the code.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-two-ingestion-paths-39kj
+    reasoning: Exactly two writers.

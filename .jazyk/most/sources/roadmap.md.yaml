@@ -1,0 +1,159 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /roadmap:
+    title: Roadmap
+    kind: root
+    order: 0
+    raw: |
+      # Roadmap
+
+      Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP is done.
+    hash: db2ceba96a5412bf
+  /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate:
+    title: 'Phase 0: de-risk spike (1–2 weeks), a go/no-go gate'
+    kind: heading
+    order: 1
+    parent: /roadmap
+    raw: |
+      ## Phase 0: de-risk spike (1–2 weeks), a go/no-go gate
+
+      1. Write a minimal `localmx` that logs every MatrixAPI call and writes rooms and messages to SQLite.
+      2. Build the headless host `cmd/mostd` on macOS. Log in to Telegram, then WhatsApp; receive, send
+         and backfill.
+      3. Package it as an APK running in a `specialUse` foreground service with a battery exemption, on
+         the test phone, for 48 hours. Measure latency after Doze, battery per day, RAM and APK size.
+      4. Add Messenger last, as one new session left alone for days.
+      5. With the user's go-ahead only, run the Google Messages pairing test: pair `mostd` on the Mac and
+         check whether Beeper's session stays active alongside it.
+
+      The measurements are reported to the user before any later phase starts.
+
+      **Exit criteria**, measured on the test phone, a Samsung Galaxy S23 Ultra:
+
+      - Messages arrive within seconds with the screen off for hours.
+      - The three chat networks together cost under about 5% battery per day.
+      - There are no crash loops over 48 hours.
+    hash: 0614267813306dfb
+  /roadmap/phase-1-core-4-5-weeks:
+    title: 'Phase 1: core (4–5 weeks)'
+    kind: heading
+    order: 2
+    parent: /roadmap
+    raw: |
+      ## Phase 1: core (4–5 weeks)
+
+      - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
+      - `localmx` complete, as in [chat-networks.md](chat-networks.md).
+      - The `gmail` and `gcontacts` sources.
+      - The `people` component.
+      - The schema-first API with its event stream and required queries.
+      - Login flows and account health.
+      - `deps.lock` and the bump script.
+    hash: 02d1895a710ff219
+  /roadmap/phase-2-macos-app-3-weeks:
+    title: 'Phase 2: macOS app (3 weeks)'
+    kind: heading
+    order: 3
+    parent: /roadmap
+    raw: |
+      ## Phase 2: macOS app (3 weeks)
+
+      The Compose Desktop UI with every shared screen and notifications, and the core in a login-item
+      helper (see [apps.md](apps.md)).
+    hash: acf9bc42c65c1695
+  /roadmap/phase-3-android-app-3-weeks:
+    title: 'Phase 3: Android app (3 weeks)'
+    kind: heading
+    order: 4
+    parent: /roadmap
+    raw: |
+      ## Phase 3: Android app (3 weeks)
+
+      The same Compose UI with the core in the foreground service, MessagingStyle notifications,
+      battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+    hash: a16111b2bd6fa75d
+  /roadmap/phase-4-p2-wave:
+    title: 'Phase 4: P2 wave'
+    kind: heading
+    order: 5
+    parent: /roadmap
+    raw: |
+      ## Phase 4: P2 wave
+
+      Every P2 item, plus a monthly routine that bumps the pinned upstream release set.
+    hash: abe0909927bb8771
+  /roadmap/phase-5-p3:
+    title: 'Phase 5: P3'
+    kind: heading
+    order: 6
+    parent: /roadmap
+    raw: |-
+      ## Phase 5: P3
+
+      P3 items, only if wanted.
+    hash: 8f1bc3836784357d
+  /roadmap/priorities:
+    title: Priorities
+    kind: heading
+    order: 0
+    parent: /roadmap
+    raw: |
+      ## Priorities
+
+      | Priority | Item | Kind |
+      |---|---|---|
+      | **P1** | Messenger | chat |
+      | **P1** | WhatsApp | chat |
+      | **P1** | Telegram | chat |
+      | **P1** | Gmail, several accounts | email |
+      | **P1** | Google Contacts | contacts |
+      | **P1** | Person grouping and dedup | feature |
+      | **P1** | Google Messages: SMS, MMS and RCS | chat |
+      | **P1** | Hub and person view with the 1:1 / groups toggle | feature |
+      | P2 | Google Calendar, several accounts | calendar |
+      | P2 | Zoom, several accounts | meetings |
+      | P2 | iMessage (macOS only) | chat |
+      | P2 | Generic IMAP and POP3 | email |
+      | P2 | Signal, Discord, LinkedIn, Slack | chat |
+      | P2 | Device contacts on macOS and Android | contacts |
+      | P2 | Cross-device sync of merges, pins and archive | feature |
+      | P2 | Message blasts, incognito mode, send later | feature |
+      | P2 | Cross-network group merging | feature |
+      | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
+      | P3 | Native SMS read fallback (Android) | chat |
+      | P3 | NotificationListener fallback (Android) | chat |
+    hash: a250107eada13a1f
+coverage:
+  /roadmap:
+    state: covered
+    note: Both sentences in "Phases 0–3 are the MVP".
+    claimedBy: g34
+  /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate:
+    state: covered
+    note: One requirement per step, the reporting gate sentence, the exit-criteria lead-in and one per criterion.
+    claimedBy: g34
+  /roadmap/phase-1-core-4-5-weeks:
+    state: covered
+    note: One requirement carries the whole Phase 1 scope list.
+    claimedBy: g35
+  /roadmap/phase-2-macos-app-3-weeks:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g35
+  /roadmap/phase-3-android-app-3-weeks:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g35
+  /roadmap/phase-4-p2-wave:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g36
+  /roadmap/phase-5-p3:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g36
+  /roadmap/priorities:
+    state: covered
+    note: One requirement per priority band (P1, P2, P3 rows).
+    claimedBy: g34

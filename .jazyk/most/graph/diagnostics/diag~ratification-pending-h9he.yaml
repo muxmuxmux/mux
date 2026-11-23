@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-h9he
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-push-fallback-xpnz
+message: crit:apps-push-fallback-xpnz is derived and no document states it.
+reasoning: The conditional's 'otherwise' branch; the fallback branch has no defined observable until Phase 0 fails. (from req:apps-push-fallback-2a1j)
+prompt:
+  question: Should apps.md state it? "When the Phase 0 exit criteria pass on the test phone, the v1 Android app contains no FCM relay and receives messages only through its foreground service."
+  options:
+  - label: Insert into apps.md /apps/push-fallback
+    edit:
+      doc: apps.md
+      section: /apps/push-fallback
+      old_text: ''
+      new_text: When the Phase 0 exit criteria pass on the test phone, the v1 Android app contains no FCM relay and receives messages only through its foreground service.
+  - label: Retract
+    answer: retract
+  freeform: true

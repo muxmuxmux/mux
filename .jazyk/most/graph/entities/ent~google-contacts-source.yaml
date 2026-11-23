@@ -1,0 +1,11 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:google-contacts-source
+name: Google Contacts Source
+aliases:
+- gcontacts
+- Google Contacts
+not_about:
+- req:roadmap-priorities-c5r1
+definition: The native source that reads each Google account's People API connections.
+parent: ent:sources

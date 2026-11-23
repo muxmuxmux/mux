@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-808w
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-shared-ui-4yp4
+message: crit:apps-shared-ui-4yp4 is derived and no document states it.
+reasoning: Structural evidence in the build. (from req:apps-shared-ui-7p78)
+prompt:
+  question: Should apps.md state it? "The `deliverable/app/shared` module holds the screens, and both the Android and the desktop build depend on it."
+  options:
+  - label: Insert into apps.md /apps/shared-ui
+    edit:
+      doc: apps.md
+      section: /apps/shared-ui
+      old_text: ''
+      new_text: The `deliverable/app/shared` module holds the screens, and both the Android and the desktop build depend on it.
+  - label: Retract
+    answer: retract
+  freeform: true

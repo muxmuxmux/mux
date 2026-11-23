@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-gqxz
+requirement: req:login-and-health-connection-rher
+statement: On a Samsung phone with "Remove permissions if app is unused" on for `most`, the connection doctor flags it; with it off, the check passes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-rher
+    reasoning: Both sides of the check.

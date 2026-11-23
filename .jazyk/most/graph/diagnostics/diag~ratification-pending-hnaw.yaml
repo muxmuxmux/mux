@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hnaw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-required-queries-ngfs
+message: crit:core-api-required-queries-ngfs is derived and no document states it.
+reasoning: Channel view query answered. (from req:core-api-required-queries-fxd7)
+prompt:
+  question: Should core-api.md state it? "A channel view request for one conversation id returns only the items of that conversation."
+  options:
+  - label: Insert into core-api.md /core-api/requests-and-events/required-queries
+    edit:
+      doc: core-api.md
+      section: /core-api/requests-and-events/required-queries
+      old_text: ''
+      new_text: A channel view request for one conversation id returns only the items of that conversation.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-two-ingestion-paths-yjv4
+requirement: req:architecture-two-ingestion-paths-20cf
+statement: Gmail mail, Google contacts, calendar events, Zoom meetings and helper-pushed data all appear in `most` without passing through `localmx`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-two-ingestion-paths-20cf
+    reasoning: Native path coverage.

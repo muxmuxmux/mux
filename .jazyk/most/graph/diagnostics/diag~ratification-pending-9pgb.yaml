@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9pgb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-rendering-w132
+message: crit:email-rendering-w132 is derived and no document states it.
+reasoning: Remote images blocked. (from req:email-rendering-kkfq)
+prompt:
+  question: Should email.md state it? "Opening a newsletter email with remote images makes no network request to the image hosts until the user chooses to load images."
+  options:
+  - label: Insert into email.md /email/rendering
+    edit:
+      doc: email.md
+      section: /email/rendering
+      old_text: ''
+      new_text: Opening a newsletter email with remote images makes no network request to the image hosts until the user chooses to load images.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6597
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-macos-app-ghad
+message: crit:apps-macos-app-ghad is derived and no document states it.
+reasoning: Each provided capability is visible. (from req:apps-macos-app-pat8)
+prompt:
+  question: Should apps.md state it? "On macOS, the Swift helper shows a `most` menu bar item, registers as a login item, and supplies iMessage and Contacts data."
+  options:
+  - label: Insert into apps.md /apps/macos-app
+    edit:
+      doc: apps.md
+      section: /apps/macos-app
+      old_text: ''
+      new_text: On macOS, the Swift helper shows a `most` menu bar item, registers as a login item, and supplies iMessage and Contacts data.
+  - label: Retract
+    answer: retract
+  freeform: true

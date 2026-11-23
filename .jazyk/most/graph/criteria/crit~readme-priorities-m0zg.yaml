@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-priorities-m0zg
+requirement: req:readme-priorities-b2vx
+statement: Until the MVP is declared done, the source tree contains no P2 or P3 feature code such as Signal, Google Calendar or blasts.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:readme-priorities-b2vx
+    reasoning: P1 first.

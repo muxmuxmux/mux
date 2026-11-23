@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-ft7r
+statement: The foreground service uses the `specialUse` or `remoteMessaging` type and never `dataSync`, which Android 15 caps at 6 hours a day.
+entities:
+- ent:foreground-service
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: |-
+    - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
+      Android 15 caps at 6 hours a day.

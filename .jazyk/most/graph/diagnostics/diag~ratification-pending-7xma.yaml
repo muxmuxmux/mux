@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7xma
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-vy3p
+message: crit:safety-rules-vy3p is derived and no document states it.
+reasoning: One at a time, days apart. (from req:safety-rules-xt3w)
+prompt:
+  question: Should safety.md state it? "The session log shows at most one new WhatsApp or Messenger session added on any one day, with days between consecutive Meta session additions."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: The session log shows at most one new WhatsApp or Messenger session added on any one day, with days between consecutive Meta session additions.
+  - label: Retract
+    answer: retract
+  freeform: true

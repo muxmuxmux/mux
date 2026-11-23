@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-c-abi-0czs
+statement: Android binds the C ABI functions through JNI, and Compose Desktop on macOS binds them through JNA.
+entities:
+- ent:c-abi
+- ent:android-app
+- ent:macos-app
+edges:
+- a: ent:android-app
+  b: ent:c-abi
+  type: dependency
+- a: ent:macos-app
+  b: ent:c-abi
+  type: dependency
+sources:
+- doc: core-api.md
+  section: /core-api/c-abi
+  quote: Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.

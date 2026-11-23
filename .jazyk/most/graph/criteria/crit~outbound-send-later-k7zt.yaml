@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-k7zt
+requirement: req:outbound-send-later-b4xh
+statement: In the P2 build, an email scheduled for 08:00 is delivered over SMTP at 08:00, and nothing appears in Gmail's Scheduled folder beforehand.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-b4xh
+    reasoning: Plain SMTP at due time.

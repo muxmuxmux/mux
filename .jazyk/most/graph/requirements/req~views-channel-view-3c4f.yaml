@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-channel-view-3c4f
+statement: The channel view opens from a source badge, a group row or a standalone row.
+entities:
+- ent:channel-view
+- ent:person-view
+- ent:hub-list
+sources:
+- doc: views.md
+  section: /views/channel-view
+  quote: It opens from a source badge, a group row or a standalone row.

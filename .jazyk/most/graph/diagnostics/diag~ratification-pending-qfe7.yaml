@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-qfe7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-2w2h
+message: crit:outbound-send-later-2w2h is derived and no document states it.
+reasoning: Auto send late. (from req:outbound-send-later-3van)
+lifecycle: resolved
+prompt:
+  question: Should outbound.md state it? "In the P2 build, with the setting on send automatically, a message due at 09:00 while the Mac was asleep is sent when most next starts and shows a `sent late` marker."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: In the P2 build, with the setting on send automatically, a message due at 09:00 while the Mac was asleep is sent when most next starts and shows a `sent late` marker.
+  - label: Retract
+    answer: retract
+  freeform: true

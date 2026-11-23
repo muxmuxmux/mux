@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-the-merge-op-log-6nd5
+requirement: req:people-the-merge-op-log-g6d4
+statement: Deleting all persons, re-running auto-merge, and replaying the `merge_op` log restores the same person grouping the user had before.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-the-merge-op-log-g6d4
+    reasoning: Replay reproduces grouping.

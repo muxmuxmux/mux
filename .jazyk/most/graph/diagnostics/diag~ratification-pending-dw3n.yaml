@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-dw3n
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-a37f
+message: crit:chat-networks-a37f is derived and no document states it.
+reasoning: Embedded as libraries. (from req:chat-networks-4dtj)
+prompt:
+  question: Should chat-networks.md state it? "`libmost` contains the WhatsApp and Telegram connector code, and no separate bridge executable ships with the app."
+  options:
+  - label: Insert into chat-networks.md /chat-networks
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks
+      old_text: ''
+      new_text: '`libmost` contains the WhatsApp and Telegram connector code, and no separate bridge executable ships with the app.'
+  - label: Retract
+    answer: retract
+  freeform: true

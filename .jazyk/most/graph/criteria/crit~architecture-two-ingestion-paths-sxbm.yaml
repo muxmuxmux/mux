@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-two-ingestion-paths-sxbm
+requirement: req:architecture-two-ingestion-paths-10kk
+statement: A WhatsApp message received by the connector appears as an item in `most.db` and in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-two-ingestion-paths-10kk
+    reasoning: Chat path end to end.

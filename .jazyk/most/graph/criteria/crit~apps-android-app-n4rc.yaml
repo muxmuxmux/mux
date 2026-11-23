@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-n4rc
+requirement: req:apps-android-app-n5qs
+statement: Listing the built APK's contents shows `lib/arm64-v8a/libc++_shared.so`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-n5qs
+    reasoning: A packaging constraint is observed in the build artifact.

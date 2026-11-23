@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-where-gmessages-wsme~req:safety-running-beside-beeper-ff2j
+verdict: consistent
+statements:
+  req:chat-networks-where-gmessages-wsme: 5bb1cbbc0632a7cb
+  req:safety-running-beside-beeper-ff2j: e3cd1aa8598bf225

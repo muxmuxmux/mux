@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-phx5
+statement: For long-tail apps on Android, a `NotificationListenerService` reads incoming notifications and replies through `RemoteInput`.
+entities:
+- ent:android-app
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/notificationlistener-fallback-p3-android
+  quote: |-
+    For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
+    `RemoteInput`.

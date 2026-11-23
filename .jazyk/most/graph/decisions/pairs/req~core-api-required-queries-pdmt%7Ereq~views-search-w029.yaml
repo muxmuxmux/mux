@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-required-queries-pdmt~req:views-search-w029
+verdict: consistent
+statements:
+  req:core-api-required-queries-pdmt: 66c2471595a1e6ca
+  req:views-search-w029: 550a997e4906e430

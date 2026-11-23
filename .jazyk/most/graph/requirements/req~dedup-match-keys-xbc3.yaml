@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-match-keys-xbc3
+statement: The `meet_code` key is extracted from Google Meet `conferenceData`.
+entities:
+- ent:activity-key
+- ent:dedup
+sources:
+- doc: dedup.md
+  section: /deduplication/match-keys
+  quote: '| `meet_code` | Google Meet `conferenceData` |'

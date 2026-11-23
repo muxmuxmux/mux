@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7828
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-network-contact-names-z6jv
+message: crit:contacts-network-contact-names-z6jv is derived and no document states it.
+reasoning: Network names never auto-merge, only suggest. (from req:contacts-network-contact-names-4zcv)
+prompt:
+  question: Should contacts.md state it? "A WhatsApp identity with push name `Jana` and a Telegram contact named `Jana` with no shared phone stay as separate persons, and only a merge suggestion appears."
+  options:
+  - label: Insert into contacts.md /contacts/network-contact-names
+    edit:
+      doc: contacts.md
+      section: /contacts/network-contact-names
+      old_text: ''
+      new_text: A WhatsApp identity with push name `Jana` and a Telegram contact named `Jana` with no shared phone stay as separate persons, and only a merge suggestion appears.
+  - label: Retract
+    answer: retract
+  freeform: true

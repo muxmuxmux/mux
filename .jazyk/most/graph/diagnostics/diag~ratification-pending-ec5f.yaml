@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ec5f
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-storage-layout-904t
+message: crit:data-model-storage-layout-904t is derived and no document states it.
+reasoning: FTS5 index content. (from req:data-model-storage-layout-br3c)
+prompt:
+  question: Should data-model.md state it? "`most.db` contains an FTS5 virtual table, and a MATCH query for a word from an email's stripped body or a person's name returns that row."
+  options:
+  - label: Insert into data-model.md /data-model/storage-layout
+    edit:
+      doc: data-model.md
+      section: /data-model/storage-layout
+      old_text: ''
+      new_text: '`most.db` contains an FTS5 virtual table, and a MATCH query for a word from an email''s stripped body or a person''s name returns that row.'
+  - label: Retract
+    answer: retract
+  freeform: true

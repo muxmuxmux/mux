@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-79v2
+requirement: req:email-gmail-p1-wmge
+statement: A Gmail invitation whose event does not exist in any connected calendar still shows as a hub row.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-wmge
+    reasoning: Condition not met.

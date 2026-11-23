@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-1qd3
+requirement: req:architecture-components-1ghb
+statement: A calendar invitation email and the matching calendar event appear as one activity row, produced by the core's `dedup` package.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-1ghb
+    reasoning: The package's observable effect.

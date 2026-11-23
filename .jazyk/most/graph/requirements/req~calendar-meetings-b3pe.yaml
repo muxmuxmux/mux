@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-b3pe
+statement: Calendar events and Zoom meetings become items that deduplicate into activities.
+entities:
+- ent:item
+- ent:activity
+- ent:google-calendar-source
+- ent:zoom-source
+edges:
+- a: ent:activity
+  b: ent:item
+  type: aggregation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings-p2
+  quote: Calendar events and Zoom meetings become items that deduplicate into activities

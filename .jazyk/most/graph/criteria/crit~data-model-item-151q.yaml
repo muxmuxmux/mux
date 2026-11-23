@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-151q
+requirement: req:data-model-item-xz3r
+statement: A synced Zoom meeting is stored as a `meeting` item holding its meeting id, occurrence id and start, topic, join_url, host and start/duration.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-xz3r
+    reasoning: Meeting item fields.

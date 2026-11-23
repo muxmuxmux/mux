@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ptc1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-outbound-tables-p2-0egs
+- crit:data-model-outbound-tables-p2-a1zv
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  The MVP schema of `most.db` has no `privacy_override` table.: P2 absent in MVP.
+
+  In the P2 build, turning incognito on globally writes a `privacy_override` row with NULL `conversation_id`, and turning it off for one chat writes a row for that chat with `incognito` false.: Global and per-conversation rows.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into data-model.md /data-model/outbound-tables-p2
+    edit:
+      doc: data-model.md
+      section: /data-model/outbound-tables-p2
+      old_text: ''
+      new_text: |-
+        The MVP schema of `most.db` has no `privacy_override` table.
+
+        In the P2 build, turning incognito on globally writes a `privacy_override` row with NULL `conversation_id`, and turning it off for one chat writes a row for that chat with `incognito` false.
+  - label: Retract
+    answer: retract
+  freeform: true

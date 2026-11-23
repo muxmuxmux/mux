@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-vwb6
+requirement: req:dedup-match-keys-ykgs
+statement: An invitation email whose `.ics` attachment has `UID` `abc123` and the Google Calendar event with `iCalUID` `abc123` yield the same `ical_uid` key and join one activity.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-ykgs
+    reasoning: ical_uid from both sources.

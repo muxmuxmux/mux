@@ -1,0 +1,15 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:ingest-api
+name: Ingest API
+aliases:
+- ingest
+definition: The core API through which native platform code delivers data into the store.
+stereotype: interface
+parent: ent:api
+mentions:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store
+  quote: |-
+    platform-native data that the Swift and Kotlin
+       helpers push through the `ingest` API.

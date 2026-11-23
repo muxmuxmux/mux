@@ -1,0 +1,37 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:thread
+name: Thread
+aliases:
+- hub thread
+- person thread
+- group thread
+- standalone thread
+not_about:
+- req:email-gmail-p1-df7d
+- req:views-channel-view-nbr3
+- req:views-hub-list-xrt6
+definition: 'The unit the hub lists: a person thread, a group thread or a standalone thread.'
+parent: ent:hub-list
+attributes:
+- name: thread_kind
+  type: enum(person, group, standalone)
+  provenance:
+    quote:
+      doc: views.md
+      section: /views/threads
+      quote: |-
+        - The thread is computed once per conversation and activity, and stored as `thread_kind` plus
+          `thread_person_id` for person threads.
+- name: thread_person_id
+  provenance:
+    quote:
+      doc: views.md
+      section: /views/threads
+      quote: |-
+        - The thread is computed once per conversation and activity, and stored as `thread_kind` plus
+          `thread_person_id` for person threads.
+mentions:
+- doc: views.md
+  section: /views/threads
+  quote: The hub is a list of **threads**.

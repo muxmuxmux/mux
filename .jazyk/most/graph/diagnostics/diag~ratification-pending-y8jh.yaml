@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-y8jh
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-c5df
+message: crit:chat-networks-c5df is derived and no document states it.
+reasoning: Read and reply outcome. (from req:chat-networks-phx5)
+prompt:
+  question: Should chat-networks.md state it? "With the NotificationListener fallback enabled, a notification from a long-tail chat app appears in `most`, and a reply typed in `most` is delivered through that notification's reply action."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/notificationlistener-fallback-p3-android
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/notificationlistener-fallback-p3-android
+      old_text: ''
+      new_text: With the NotificationListener fallback enabled, a notification from a long-tail chat app appears in `most`, and a reply typed in `most` is delivered through that notification's reply action.
+  - label: Retract
+    answer: retract
+  freeform: true

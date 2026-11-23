@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-apcg
+requirement: req:chat-networks-google-messages-ew0w
+statement: With gmessages running on the phone, an RCS message received on that phone appears in `most` on Android.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-ew0w
+    reasoning: RCS on Android via the relay.

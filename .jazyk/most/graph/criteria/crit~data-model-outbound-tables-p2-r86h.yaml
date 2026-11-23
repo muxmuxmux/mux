@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-outbound-tables-p2-r86h
+requirement: req:data-model-outbound-tables-p2-rqj7
+statement: In the P2 build, a locally scheduled WhatsApp message is a `scheduled_send` row with `mode` `local` and `status` `pending`, which becomes `sent` after the due time passes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-outbound-tables-p2-rqj7
+    reasoning: Scheduled send row lifecycle.

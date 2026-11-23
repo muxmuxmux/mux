@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-r7de~req:architecture-two-ingestion-paths-nr5s
+verdict: consistent
+statements:
+  req:architecture-components-r7de: 5c9b63c825d4ec67
+  req:architecture-two-ingestion-paths-nr5s: 326df54550bd2bd3

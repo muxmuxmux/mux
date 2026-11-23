@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-k04k
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-google-messages-3z9w
+message: crit:chat-networks-google-messages-3z9w is derived and no document states it.
+reasoning: Login steps observed. (from req:chat-networks-google-messages-y8cy)
+prompt:
+  question: Should chat-networks.md state it? "Adding Google Messages opens an embedded Google sign-in webview, then shows an emoji to tap on the phone, and offers no QR code."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1
+      old_text: ''
+      new_text: Adding Google Messages opens an embedded Google sign-in webview, then shows an emoji to tap on the phone, and offers no QR code.
+  - label: Retract
+    answer: retract
+  freeform: true

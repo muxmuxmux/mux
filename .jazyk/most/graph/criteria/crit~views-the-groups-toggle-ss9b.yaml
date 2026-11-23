@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-the-groups-toggle-ss9b
+requirement: req:views-the-groups-toggle-63v1
+statement: Tapping a Fords group message in Jana's person view opens the Fords group's own channel view.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-the-groups-toggle-63v1
+    reasoning: Navigation.

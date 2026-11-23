@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-localmx-9af5
+statement: '`localmx` is most''s own implementation of the bridgev2 `MatrixConnector` and `MatrixAPI` seam, while connectors keep the per-network `NetworkConnector` / `NetworkAPI` seam.'
+entities:
+- ent:localmx
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/localmx
+  quote: |-
+    bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
+    `MatrixConnector` / `MatrixAPI`. `localmx` is `most`'s own implementation of `MatrixConnector` and
+    `MatrixAPI`.

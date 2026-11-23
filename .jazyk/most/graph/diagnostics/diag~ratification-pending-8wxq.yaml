@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-8wxq
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-51pj
+- crit:imessage-602w
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, the Swift helper's package manifest depends on `beeper/platform-imessage`, and an iMessage received on the Mac appears in most.: platform-imessage based.
+
+  The MVP build of the Swift helper contains no iMessage reader or sender.: P2 absent.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: |-
+        In the P2 build, the Swift helper's package manifest depends on `beeper/platform-imessage`, and an iMessage received on the Mac appears in most.
+
+        The MVP build of the Swift helper contains no iMessage reader or sender.
+  - label: Retract
+    answer: retract
+  freeform: true

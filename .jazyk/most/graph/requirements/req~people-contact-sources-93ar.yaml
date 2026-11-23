@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-contact-sources-93ar
+statement: Google Contacts, per Google account, is the primary contact seed at P1, because one contact card holds phones and emails together.
+entities:
+- ent:google-contacts-source
+- ent:contact-card
+- ent:people
+sources:
+- doc: people.md
+  section: /people/contact-sources
+  quote: |-
+    - Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
+      phones and emails together.

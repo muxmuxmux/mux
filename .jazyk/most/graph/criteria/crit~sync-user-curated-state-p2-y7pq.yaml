@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:sync-user-curated-state-p2-y7pq
+requirement: req:sync-user-curated-state-p2-5jtp
+statement: In the P2 build, a merge made on the Mac appears on the phone after both sync through the configured blob store, and the files in that store are encrypted and only ever appended to.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:sync-user-curated-state-p2-5jtp
+    reasoning: Encrypted append-only sync.

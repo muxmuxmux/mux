@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-person-bdmv
+requirement: req:data-model-person-ccpc
+statement: A WhatsApp group chat creates no person row; its conversation lists the member identities as participants.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-person-ccpc
+    reasoning: Groups are not persons.

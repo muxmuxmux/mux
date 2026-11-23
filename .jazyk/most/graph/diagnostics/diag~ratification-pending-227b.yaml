@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-227b
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-person-view-9fsa
+message: crit:views-person-view-9fsa is derived and no document states it.
+reasoning: All identities, collapsed, sorted. (from req:views-person-view-zh1x)
+prompt:
+  question: Should views.md state it? "Tapping Jana opens a timeline ordered by time that contains items from every one of her identities, and a meeting with three sources shows as one entry."
+  options:
+  - label: Insert into views.md /views/person-view
+    edit:
+      doc: views.md
+      section: /views/person-view
+      old_text: ''
+      new_text: Tapping Jana opens a timeline ordered by time that contains items from every one of her identities, and a meeting with three sources shows as one entry.
+  - label: Retract
+    answer: retract
+  freeform: true

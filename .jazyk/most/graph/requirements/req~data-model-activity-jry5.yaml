@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-activity-jry5
+statement: An activity is a cluster of items that are the same real-world thing, such as a calendar event, its Zoom meeting and the invitation email.
+entities:
+- ent:activity
+- ent:item
+edges:
+- a: ent:activity
+  b: ent:item
+  type: aggregation
+  cardinality: 1..*
+sources:
+- doc: data-model.md
+  section: /data-model/activity
+  quote: |-
+    An activity is a cluster of items that are the same real-world thing, such as a calendar event, its
+    Zoom meeting and the invitation email.

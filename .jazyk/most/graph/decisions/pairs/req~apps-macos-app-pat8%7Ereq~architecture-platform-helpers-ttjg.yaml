@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-macos-app-pat8~req:architecture-platform-helpers-ttjg
+verdict: consistent
+statements:
+  req:apps-macos-app-pat8: e4351279d7beaf51
+  req:architecture-platform-helpers-ttjg: 1041390601af53c9

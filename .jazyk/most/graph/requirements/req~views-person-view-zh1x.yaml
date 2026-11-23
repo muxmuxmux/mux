@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-person-view-zh1x
+statement: Clicking a person opens the person view, which shows every item involving any of the person's identities, collapsed by activity and sorted by `ts`.
+entities:
+- ent:person-view
+- ent:person
+- ent:item
+- ent:identity
+- ent:activity
+sources:
+- doc: views.md
+  section: /views/person-view
+  quote: |-
+    Clicking a person opens the person view. It shows every item involving any of the person's
+    identities, collapsed by activity and sorted by `ts`.

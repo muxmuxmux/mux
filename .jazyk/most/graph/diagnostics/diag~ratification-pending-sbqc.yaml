@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-sbqc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-macos-app-tvnw
+message: crit:apps-macos-app-tvnw is derived and no document states it.
+reasoning: Connections survive window close. (from req:apps-macos-app-z4qs)
+prompt:
+  question: Should apps.md state it? "After closing the `most` window on the Mac, a Telegram message received 5 minutes later appears as unread when the window reopens, without a reconnect delay."
+  options:
+  - label: Insert into apps.md /apps/macos-app
+    edit:
+      doc: apps.md
+      section: /apps/macos-app
+      old_text: ''
+      new_text: After closing the `most` window on the Mac, a Telegram message received 5 minutes later appears as unread when the window reopens, without a reconnect delay.
+  - label: Retract
+    answer: retract
+  freeform: true

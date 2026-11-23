@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-storage-layout-904t
+requirement: req:data-model-storage-layout-br3c
+statement: '`most.db` contains an FTS5 virtual table, and a MATCH query for a word from an email''s stripped body or a person''s name returns that row.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-storage-layout-br3c
+    reasoning: FTS5 index content.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-a6hm
+requirement: req:calendar-meetings-google-j29f
+statement: An event created in Google Calendar appears in `most` within one poll interval of a few minutes, and the source registers no `events.watch` channel.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-j29f
+    reasoning: Polling with syncToken, no watch.

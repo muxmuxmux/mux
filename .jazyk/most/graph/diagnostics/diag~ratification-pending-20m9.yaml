@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-20m9
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-ban-safety-p036
+- crit:outbound-ban-safety-sdj7
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, a blast to 25 WhatsApp recipients shows a warning before sending.: Above ~20 threshold.
+
+  In the P2 build, a blast to 5 WhatsApp recipients shows no recipient-count warning.: Well below threshold; 'about 20' is not exact so edge is fuzzy.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts/ban-safety
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts/ban-safety
+      old_text: ''
+      new_text: |-
+        In the P2 build, a blast to 25 WhatsApp recipients shows a warning before sending.
+
+        In the P2 build, a blast to 5 WhatsApp recipients shows no recipient-count warning.
+  - label: Retract
+    answer: retract
+  freeform: true

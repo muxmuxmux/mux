@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-device-contacts-p2-4zmt
+requirement: req:contacts-device-contacts-p2-0acn
+statement: The MVP build of the macOS Swift helper contains no `CNContactStore` reader.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:contacts-device-contacts-p2-0acn
+    reasoning: P2 item absent from MVP.

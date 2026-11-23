@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-activity-fmsr
+statement: An activity's match keys are stored in `activity_key(activity_id, type, value)`.
+entities:
+- ent:activity
+sources:
+- doc: data-model.md
+  section: /data-model/activity
+  quote: |-
+    Its match keys are stored in
+    `activity_key(activity_id, type, value)`.

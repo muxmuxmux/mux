@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-generic-imap-and-pop3-p2-np4z
+requirement: req:email-generic-imap-and-pop3-p2-b5bw
+statement: 'In the P2 build, an IMAP reply with `In-Reply-To` pointing at an earlier message joins its thread, and a reply with no threading headers but subject `Re: Lunch` and the same participants joins the `Lunch` thread.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-generic-imap-and-pop3-p2-b5bw
+    reasoning: Header threading and fallback.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-nb0t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-upstream-bridge-b1tg
+message: crit:architecture-upstream-bridge-b1tg is derived and no document states it.
+reasoning: Build manifest evidence. (from req:architecture-upstream-bridge-jwgx)
+prompt:
+  question: Should architecture.md state it? "The core's `go.mod` contains `replace github.com/imroc/req/v3 => github.com/beeper/req/v3`, and the build with mautrix-meta succeeds."
+  options:
+  - label: Insert into architecture.md /architecture/upstream-bridge-code
+    edit:
+      doc: architecture.md
+      section: /architecture/upstream-bridge-code
+      old_text: ''
+      new_text: The core's `go.mod` contains `replace github.com/imroc/req/v3 => github.com/beeper/req/v3`, and the build with mautrix-meta succeeds.
+  - label: Retract
+    answer: retract
+  freeform: true

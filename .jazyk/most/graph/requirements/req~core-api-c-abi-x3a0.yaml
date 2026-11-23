@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-c-abi-x3a0
+statement: '`most_init(config_json)` starts the core with its configuration.'
+entities:
+- ent:c-abi
+sources:
+- doc: core-api.md
+  section: /core-api/c-abi
+  quote: '- `most_init(config_json)` starts the core with its configuration.'

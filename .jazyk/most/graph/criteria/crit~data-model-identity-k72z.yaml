@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-k72z
+requirement: req:data-model-identity-7xen
+statement: Inserting an `identity_key` row with a `type` other than `phone` or `email` is rejected by the store.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-7xen
+    reasoning: Key type is phone or email.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-c-abi-b006
+statement: '`most_shutdown()` stops the core and closes every connection.'
+entities:
+- ent:c-abi
+sources:
+- doc: core-api.md
+  section: /core-api/c-abi
+  quote: '- `most_shutdown()` stops the core and closes every connection.'

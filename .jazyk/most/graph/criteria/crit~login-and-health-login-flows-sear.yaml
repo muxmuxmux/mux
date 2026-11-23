@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-login-flows-sear
+requirement: req:login-and-health-login-flows-rj16
+statement: The WhatsApp login shows its QR code step and the Telegram login shows its phone-number input step, both rendered from step types defined in `login-step.schema.json`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-login-flows-rj16
+    reasoning: LoginProcess mapping.

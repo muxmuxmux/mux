@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-requests-and-events-8jn8
+statement: The core pushes changes to the UI as an event stream through the registered callback, so the UI never polls.
+entities:
+- ent:core
+- ent:ui
+- ent:api
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events
+  quote: |-
+    - The core pushes changes to the UI as an event stream through the registered callback, so the UI
+      never polls.

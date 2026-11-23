@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-wcb3
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-xe7e
+message: crit:apps-android-app-xe7e is derived and no document states it.
+reasoning: Build-level evidence of the service type. (from req:apps-android-app-ft7r)
+prompt:
+  question: Should apps.md state it? "The merged AndroidManifest declares the core service with `foregroundServiceType` `specialUse` or `remoteMessaging`, and never `dataSync`."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: The merged AndroidManifest declares the core service with `foregroundServiceType` `specialUse` or `remoteMessaging`, and never `dataSync`.
+  - label: Retract
+    answer: retract
+  freeform: true

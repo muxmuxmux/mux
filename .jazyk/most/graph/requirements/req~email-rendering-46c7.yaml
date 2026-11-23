@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-rendering-46c7
+statement: Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote` heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
+entities:
+- ent:email-source
+- ent:ui
+sources:
+- doc: email.md
+  section: /email/rendering
+  quote: |-
+    - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
+      heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).

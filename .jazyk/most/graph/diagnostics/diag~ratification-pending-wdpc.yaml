@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-wdpc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-fggm
+message: crit:architecture-components-fggm is derived and no document states it.
+reasoning: The package's observable effect. (from req:architecture-components-070t)
+prompt:
+  question: Should architecture.md state it? "A WhatsApp identity and an SMS identity with the same phone number appear in `most` as one person, computed by the core's `people` package."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: A WhatsApp identity and an SMS identity with the same phone number appear in `most` as one person, computed by the core's `people` package.
+  - label: Retract
+    answer: retract
+  freeform: true

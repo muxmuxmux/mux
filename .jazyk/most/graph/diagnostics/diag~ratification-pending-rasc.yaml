@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rasc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-pa1z
+message: crit:architecture-pa1z is derived and no document states it.
+reasoning: Code-location evidence. (from req:architecture-0e99)
+prompt:
+  question: Should architecture.md state it? "Network sockets, the SQLite database and grouping logic all live in the Go core; the Kotlin and Swift code opens no network connection to chat or mail servers."
+  options:
+  - label: Insert into architecture.md /architecture
+    edit:
+      doc: architecture.md
+      section: /architecture
+      old_text: ''
+      new_text: Network sockets, the SQLite database and grouping logic all live in the Go core; the Kotlin and Swift code opens no network connection to chat or mail servers.
+  - label: Retract
+    answer: retract
+  freeform: true

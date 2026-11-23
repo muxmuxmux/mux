@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x927
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-generic-imap-and-pop3-p2-wtbx
+message: crit:email-generic-imap-and-pop3-p2-wtbx is derived and no document states it.
+reasoning: Shared code. (from req:email-generic-imap-and-pop3-p2-ewvj)
+prompt:
+  question: Should email.md state it? "In the P2 build, the IMAP and POP3 sources call the same email parsing and storage package under `core/` that the Gmail source uses."
+  options:
+  - label: Insert into email.md /email/generic-imap-and-pop3-p2
+    edit:
+      doc: email.md
+      section: /email/generic-imap-and-pop3-p2
+      old_text: ''
+      new_text: In the P2 build, the IMAP and POP3 sources call the same email parsing and storage package under `core/` that the Gmail source uses.
+  - label: Retract
+    answer: retract
+  freeform: true

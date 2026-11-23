@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-714r
+statement: most supports several Gmail accounts at once, each its own account.
+entities:
+- ent:gmail-source
+- ent:account
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: '`most` supports several Gmail accounts at once, each its own account.'

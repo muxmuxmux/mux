@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-outbound-tables-p2-s1v8
+requirement: req:data-model-outbound-tables-p2-qn82
+statement: The MVP schema of `most.db` has no `pending_receipt` table.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-outbound-tables-p2-qn82
+    reasoning: P2 table absent in MVP.

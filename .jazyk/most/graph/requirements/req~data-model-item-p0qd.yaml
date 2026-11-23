@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-p0qd
+statement: An `event` item comes from Google Calendar and stores iCalUID, recurringEventId and originalStartTime, start/end/tz, attendees with RSVP, location, description and conferenceData.
+entities:
+- ent:item
+- ent:google-calendar-source
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '| `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |'

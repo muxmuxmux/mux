@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xz1z
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-d1t8
+message: crit:outbound-send-later-d1t8 is derived and no document states it.
+reasoning: Native scheduling. (from req:outbound-send-later-kgys)
+lifecycle: resolved
+prompt:
+  question: Should outbound.md state it? "In the P2 build, for a connector confirmed to expose native scheduling, a scheduled message is handed to the network immediately with `mode` `native`, and it is delivered at the due time while the device is off."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: In the P2 build, for a connector confirmed to expose native scheduling, a scheduled message is handed to the network immediately with `mode` `native`, and it is delivered at the due time while the device is off.
+  - label: Retract
+    answer: retract
+  freeform: true

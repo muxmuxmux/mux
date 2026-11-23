@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-participants-pctq~req:data-model-storage-layout-41r6
+verdict: consistent
+statements:
+  req:data-model-participants-pctq: 7390fcb54b1dd0c3
+  req:data-model-storage-layout-41r6: 18762f778e641f52

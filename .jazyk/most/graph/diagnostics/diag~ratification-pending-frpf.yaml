@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-frpf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-merge-rules-2yt3
+- crit:people-merge-rules-wmvn
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A Messenger identity `Jana Novak` and a Telegram identity `Jana Nováková` with no shared key show a merge suggestion, and one tap on accept puts both in one person.: Suggest on name similarity; one tap.
+
+  Until the suggestion is accepted, those two identities remain in separate persons.: Never auto-merge on name.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into people.md /people/merge-rules
+    edit:
+      doc: people.md
+      section: /people/merge-rules
+      old_text: ''
+      new_text: |-
+        A Messenger identity `Jana Novak` and a Telegram identity `Jana Nováková` with no shared key show a merge suggestion, and one tap on accept puts both in one person.
+
+        Until the suggestion is accepted, those two identities remain in separate persons.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-participants-pctq~req:views-search-w029
+verdict: consistent
+statements:
+  req:data-model-participants-pctq: 7390fcb54b1dd0c3
+  req:views-search-w029: 550a997e4906e430

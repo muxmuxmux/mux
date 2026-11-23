@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-send-later-kgys~req:safety-running-beside-beeper-tjya
+verdict: consistent
+statements:
+  req:outbound-send-later-kgys: 143d34f8bed9125d
+  req:safety-running-beside-beeper-tjya: b3ae42ebfa03b93f

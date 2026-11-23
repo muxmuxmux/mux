@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-send-later-fj5x
+statement: On macOS, a timer in the login-item helper fires a local scheduled send.
+entities:
+- ent:scheduled-send
+- ent:login-item-helper
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/send-later
+  quote: '- On macOS, a timer in the login-item helper fires the send.'

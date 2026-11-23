@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-g4hk
+statement: Archiving a Gmail conversation removes its Inbox label.
+entities:
+- ent:gmail-source
+- ent:conversation
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: '- **Archive** removes the Inbox label.'

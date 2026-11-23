@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-zeh4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-4x89
+message: crit:safety-rules-4x89 is derived and no document states it.
+reasoning: Never unlink other sessions. (from req:safety-rules-sm1x)
+prompt:
+  question: Should safety.md state it? "After a Telegram login in most, the Telegram app's active sessions list still shows every session that existed before, including the VocalCord one."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: After a Telegram login in most, the Telegram app's active sessions list still shows every session that existed before, including the VocalCord one.
+  - label: Retract
+    answer: retract
+  freeform: true

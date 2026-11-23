@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-250d
+statement: Google Messages is paired only after the user approves it, because pairing may disconnect another session.
+entities:
+- ent:google-messages-connector
+- ent:user
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: |-
+    - Google Messages is paired only after the user approves it, because pairing may disconnect another
+      session.

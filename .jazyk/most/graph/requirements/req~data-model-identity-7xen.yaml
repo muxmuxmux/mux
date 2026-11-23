@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-7xen
+statement: Each identity can yield normalized keys, stored as `identity_key(identity_id, type, value)` where `type` is `phone` or `email`.
+entities:
+- ent:identity
+- ent:identity-key
+edges:
+- a: ent:identity
+  b: ent:identity-key
+  type: composition
+  cardinality: '*'
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: |-
+    Each identity can yield normalized keys, stored as `identity_key(identity_id, type, value)` where
+    `type` is `phone` or `email`:

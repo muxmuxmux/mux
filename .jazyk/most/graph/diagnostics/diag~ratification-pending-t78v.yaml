@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-t78v
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-contact-sources-yzjm
+message: crit:people-contact-sources-yzjm is derived and no document states it.
+reasoning: No linking without address book. (from req:people-contact-sources-3hxw)
+prompt:
+  question: Should people.md state it? "With no contact source connected, a WhatsApp chat from `+421900111222` and an email from `jana@example.com` show as two separate persons."
+  options:
+  - label: Insert into people.md /people/contact-sources
+    edit:
+      doc: people.md
+      section: /people/contact-sources
+      old_text: ''
+      new_text: With no contact source connected, a WhatsApp chat from `+421900111222` and an email from `jana@example.com` show as two separate persons.
+  - label: Retract
+    answer: retract
+  freeform: true

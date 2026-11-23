@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-gmyy
+requirement: req:chat-networks-3rrz
+statement: A conversation captured through the NotificationListener fallback shows only messages that arrived as notifications after capture began, and image messages show no media.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-3rrz
+    reasoning: Observable absence of history and media.

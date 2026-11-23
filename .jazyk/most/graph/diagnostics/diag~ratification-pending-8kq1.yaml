@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-8kq1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-user-curated-state-p2-v419
+message: crit:sync-user-curated-state-p2-v419 is derived and no document states it.
+reasoning: Agreement via determinism. (from req:sync-user-curated-state-p2-wmhp)
+lifecycle: resolved
+prompt:
+  question: Should sync.md state it? "In the MVP build, with the same Google Contacts on the Mac and the phone, both devices group Jana's WhatsApp and Gmail identities into one person without any sync."
+  options:
+  - label: Insert into sync.md /sync-between-devices/user-curated-state-p2
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/user-curated-state-p2
+      old_text: ''
+      new_text: In the MVP build, with the same Google Contacts on the Mac and the phone, both devices group Jana's WhatsApp and Gmail identities into one person without any sync.
+  - label: Retract
+    answer: retract
+  freeform: true

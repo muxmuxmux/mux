@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-wmvn
+requirement: req:people-merge-rules-1ynk
+statement: Until the suggestion is accepted, those two identities remain in separate persons.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-1ynk
+    reasoning: Never auto-merge on name.

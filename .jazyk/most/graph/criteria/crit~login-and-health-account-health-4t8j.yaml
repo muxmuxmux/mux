@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-account-health-4t8j
+requirement: req:login-and-health-account-health-8scw
+statement: When the WhatsApp connector reports bridge state `BAD_CREDENTIALS`, the WhatsApp account's badge shows an error state, and it returns to healthy on `CONNECTED`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-account-health-8scw
+    reasoning: Badge follows BridgeState.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-p95h
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-p3r5
+message: crit:views-threads-p3r5 is derived and no document states it.
+reasoning: Multi-party email. (from req:views-threads-d4hs)
+prompt:
+  question: Should views.md state it? "An email thread between the user, Jana and Peter shows as a group row rather than under Jana or Peter."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: An email thread between the user, Jana and Peter shows as a group row rather than under Jana or Peter.
+  - label: Retract
+    answer: retract
+  freeform: true

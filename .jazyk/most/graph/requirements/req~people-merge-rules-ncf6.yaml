@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-ncf6
+statement: A contact card with phone P and email E links every identity that carries P or E into one person.
+entities:
+- ent:contact-card
+- ent:identity
+- ent:person
+- ent:people
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: |-
+    2. **Contact cards are glue.** A contact card with phone P and email E links every identity that
+       carries P or E into one person.

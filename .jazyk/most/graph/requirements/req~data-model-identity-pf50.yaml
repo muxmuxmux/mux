@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-pf50
+statement: A Zoom participant or host identity (email or Zoom user id) yields an email key.
+entities:
+- ent:identity
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '| Zoom participant / host | email or Zoom user id | email |'

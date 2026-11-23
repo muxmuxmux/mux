@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-n8rg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-incognito-mode-ga21
+message: crit:outbound-incognito-mode-ga21 is derived and no document states it.
+reasoning: Presence warning. (from req:outbound-incognito-mode-ebx7)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, turning incognito on with a Telegram account connected shows a note that Telegram may still show the user as online or last seen."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/incognito-mode
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/incognito-mode
+      old_text: ''
+      new_text: In the P2 build, turning incognito on with a Telegram account connected shows a note that Telegram may still show the user as online or last seen.
+  - label: Retract
+    answer: retract
+  freeform: true

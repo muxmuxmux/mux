@@ -1,0 +1,11 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:groups-toggle
+name: Groups Toggle
+aliases:
+- 1:1 / groups toggle
+- segmented control
+not_about:
+- req:roadmap-priorities-c5r1
+definition: The person view's segmented control switching between 1:1 only and include groups.
+parent: ent:person-view

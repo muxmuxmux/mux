@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-participants-10mf
+statement: Participant links are stored in `item_identity(item_id, identity_id, role)`, where `role` is one of `from`, `to`, `cc`, `bcc`, `attendee`, `host` or `participant`.
+entities:
+- ent:item
+- ent:identity
+edges:
+- a: ent:item
+  b: ent:identity
+  type: association
+  cardinality: '*'
+sources:
+- doc: data-model.md
+  section: /data-model/item/participants
+  quote: |-
+    Participant links are stored in `item_identity(item_id, identity_id, role)`, where `role` is one of
+    `from`, `to`, `cc`, `bcc`, `attendee`, `host` or `participant`.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-indexes-9bca~req:data-model-participants-pctq
+verdict: consistent
+statements:
+  req:data-model-indexes-9bca: d4c0aafc40f79ee1
+  req:data-model-participants-pctq: 7390fcb54b1dd0c3

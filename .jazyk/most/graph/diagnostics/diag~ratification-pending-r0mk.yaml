@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-r0mk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-nctq
+message: crit:architecture-components-nctq is derived and no document states it.
+reasoning: Ownership observed in code. (from req:architecture-components-mm12)
+prompt:
+  question: Should architecture.md state it? "Only the core's `store` package opens `most.db`; no other package or UI code issues SQL against it."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: Only the core's `store` package opens `most.db`; no other package or UI code issues SQL against it.
+  - label: Retract
+    answer: retract
+  freeform: true

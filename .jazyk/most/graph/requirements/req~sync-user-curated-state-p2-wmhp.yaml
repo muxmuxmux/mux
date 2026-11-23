@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:sync-user-curated-state-p2-wmhp
+statement: In the MVP, user-curated state does not sync between devices; both devices mostly agree because auto-merges are deterministic from the same contacts.
+entities:
+- ent:most
+- ent:people
+sources:
+- doc: sync.md
+  section: /sync-between-devices/user-curated-state-p2
+  quote: |-
+    In the MVP, user-curated state does not sync. Auto-merges are deterministic from the same contacts,
+    so both devices mostly agree without it.

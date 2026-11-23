@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-f6hh
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-hub-list-d540
+message: crit:views-hub-list-d540 is derived and no document states it.
+reasoning: First screen. (from req:views-hub-list-racm)
+prompt:
+  question: Should views.md state it? "Launching the app with at least one account connected opens on the hub list."
+  options:
+  - label: Insert into views.md /views/hub-list
+    edit:
+      doc: views.md
+      section: /views/hub-list
+      old_text: ''
+      new_text: Launching the app with at least one account connected opens on the hub list.
+  - label: Retract
+    answer: retract
+  freeform: true

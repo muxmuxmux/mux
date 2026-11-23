@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-tf3t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-j9pc
+message: crit:login-and-health-connection-j9pc is derived and no document states it.
+reasoning: Both sides of the check. (from req:login-and-health-connection-nef6)
+prompt:
+  question: Should login-and-health.md state it? "On a Samsung phone with battery for `most` set to Optimized, the connection doctor flags it; set to Unrestricted, the check passes."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: On a Samsung phone with battery for `most` set to Optimized, the connection doctor flags it; set to Unrestricted, the check passes.
+  - label: Retract
+    answer: retract
+  freeform: true

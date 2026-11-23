@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-account-9hfx
+requirement: req:data-model-account-8tqa
+statement: Inserting an account with a `kind` other than `chat`, `email`, `calendar` or `meetings` is rejected by the store.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-account-8tqa
+    reasoning: Kind is a closed enum.

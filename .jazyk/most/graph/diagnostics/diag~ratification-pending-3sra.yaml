@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3sra
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-exd0
+message: crit:readme-exd0 is derived and no document states it.
+reasoning: One list grouped by person. (from req:readme-s1tk)
+prompt:
+  question: Should README.md state it? "With WhatsApp, two Gmail accounts and Google Contacts connected, the hub shows one row for Jana that spans her WhatsApp chat and her emails from both accounts."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: With WhatsApp, two Gmail accounts and Google Contacts connected, the hub shows one row for Jana that spans her WhatsApp chat and her emails from both accounts.
+  - label: Retract
+    answer: retract
+  freeform: true

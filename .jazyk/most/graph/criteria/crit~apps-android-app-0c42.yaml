@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-0c42
+requirement: req:apps-android-app-tcqv
+statement: When gmessages runs on the Mac, the Android app offers no Google Messages pairing.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-tcqv
+    reasoning: Negative side of 'only when'.

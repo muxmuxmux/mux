@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9706
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-login-flows-3ryj
+message: crit:login-and-health-login-flows-3ryj is derived and no document states it.
+reasoning: Per-device login. (from req:login-and-health-login-flows-b4k9)
+prompt:
+  question: Should login-and-health.md state it? "Logging in to Telegram on the Mac does not make the Telegram account appear on the Android phone until it is logged in there too."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/login-flows
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/login-flows
+      old_text: ''
+      new_text: Logging in to Telegram on the Mac does not make the Telegram account appear on the Android phone until it is logged in there too.
+  - label: Retract
+    answer: retract
+  freeform: true

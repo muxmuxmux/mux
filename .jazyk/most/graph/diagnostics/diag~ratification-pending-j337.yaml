@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-j337
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-incognito-mode-cj81
+- crit:outbound-incognito-mode-hfex
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, choosing not to send at that prompt leaves those chats unread on the other side.: User chooses unsent.
+
+  In the P2 build, switching incognito off after reading chats asks whether to send the withheld read receipts, and choosing send makes the other side show them as read.: User chooses send.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/incognito-mode
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/incognito-mode
+      old_text: ''
+      new_text: |-
+        In the P2 build, choosing not to send at that prompt leaves those chats unread on the other side.
+
+        In the P2 build, switching incognito off after reading chats asks whether to send the withheld read receipts, and choosing send makes the other side show them as read.
+  - label: Retract
+    answer: retract
+  freeform: true

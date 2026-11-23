@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-cross-network-jmqj
+statement: The same group on two networks can be merged manually into one hub row.
+entities:
+- ent:hub-list
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/cross-network-group-merging-p2
+  quote: |-
+    The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
+    can be merged manually into one hub row.

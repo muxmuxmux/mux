@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-4xyc
+requirement: req:architecture-components-r7de
+statement: With no Matrix homeserver configured or reachable, connected WhatsApp chats still sync into `most`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-r7de
+    reasoning: localmx stands in for the homeserver.

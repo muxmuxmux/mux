@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-gw35
+requirement: req:views-threads-2ps4
+statement: A meeting whose only attendee besides the user is Jana joins Jana's person row instead of forming a group row.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:views-threads-2ps4
+    reasoning: Exactly one other is the edge.

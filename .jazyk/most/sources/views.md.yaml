@@ -1,0 +1,189 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /views:
+    title: Views
+    kind: root
+    order: 0
+    raw: |
+      # Views
+
+      Every view is a query over the store. Nothing is stored twice.
+    hash: fd6b9829d6f35b7d
+  /views/channel-view:
+    title: Channel view
+    kind: heading
+    order: 3
+    parent: /views
+    raw: |
+      ## Channel view
+
+      The channel view shows a single conversation (one network chat, one email thread or one event),
+      exactly like a normal chat app. It opens from a source badge, a group row or a standalone row.
+    hash: d45b2d67d51604b2
+  /views/hub-list:
+    title: Hub list
+    kind: heading
+    order: 1
+    parent: /views
+    raw: |
+      ## Hub list
+
+      The hub list is the first screen.
+
+      - It shows one row per thread, sorted by last activity.
+      - For events and meetings, the sort key is the start time once it is in the past.
+      - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
+        at the top of the hub.
+      - Each row shows the icons of the channels it spans, a preview of its latest item, and an unread
+        count.
+      - The hub can be filtered by source network, account, Gmail label, unread only, and thread kind
+        (people, groups or standalone).
+    hash: a21a1207fd7cd373
+  /views/person-view:
+    title: Person view
+    kind: heading
+    order: 2
+    parent: /views
+    raw: |
+      ## Person view
+
+      Clicking a person opens the person view. It shows every item involving any of the person's
+      identities, collapsed by activity and sorted by `ts`.
+
+      - It always includes the person's 1:1 chats on every network, 1:1 emails, and 1:1 events and
+        meetings.
+      - When the groups toggle is on, it also includes the group chats the person is in, group email
+        threads that include them, and group events and meetings they attend.
+    hash: f1d433d3039496b6
+  /views/person-view/bubbles-and-reply:
+    title: Bubbles and reply
+    kind: heading
+    order: 2
+    parent: /views/person-view
+    raw: |
+      ### Bubbles and reply
+
+      - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
+      - Emails render as stripped bubbles that expand to the full HTML.
+      - Reply defaults to the channel last used 1:1 with this person. The user can switch the channel
+        before sending.
+    hash: 74aaa41a46a8a75c
+  /views/person-view/group-rows:
+    title: Group rows
+    kind: heading
+    order: 1
+    parent: /views/person-view
+    raw: |
+      ### Group rows
+
+      So that busy groups do not drown the person's timeline, each group appears as a single row,
+      "N new in Fords group", that expands inline.
+    hash: e29793871890deba
+  /views/person-view/query:
+    title: Query
+    kind: heading
+    order: 3
+    parent: /views/person-view
+    raw: |
+      ### Query
+
+      The person view is `items JOIN item_identity ON identity_id IN (the person's identities)`, filtered
+      to `thread_kind = 'person'` when the toggle is set to 1:1 only.
+    hash: 6e627b307088e031
+  /views/person-view/the-groups-toggle:
+    title: The groups toggle
+    kind: heading
+    order: 0
+    parent: /views/person-view
+    raw: |
+      ### The groups toggle
+
+      A segmented control at the top of the person view switches between **1:1 only** and
+      **include groups**.
+
+      - **1:1 only** hides every group chat, group email thread and group event. What remains is exactly
+        the items of the person thread.
+      - **Include groups** is the default. Group items appear interleaved in time, each labelled with its
+        group name ("in Fords Adam Nadja Eve").
+      - Tapping a group item opens that group's channel view.
+      - The choice is remembered per person.
+    hash: 1a4ca36ac8188ab7
+  /views/search:
+    title: Search
+    kind: heading
+    order: 4
+    parent: /views
+    raw: |-
+      ## Search
+
+      Full-text search uses the FTS5 index over item summaries, stripped bodies and person names.
+    hash: 288af656ca033d73
+  /views/threads:
+    title: Threads
+    kind: heading
+    order: 0
+    parent: /views
+    raw: |
+      ## Threads
+
+      The hub is a list of **threads**. A thread is the unit the user thinks in: "Nadja", "Fords group
+      chat", "that email thread", "dentist appointment". Every conversation and every activity resolves to
+      exactly one thread:
+
+      | What | Thread | Example |
+      |---|---|---|
+      | A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person | the **person thread** for that person, with all channels merged into one row | "Nadja" (her WhatsApp + Messenger + emails + 1:1 calls and events) |
+      | A group chat with more than one other participant | a **group thread**, one per group | "Fords Adam Nadja Eve" |
+      | An email thread with more than one other participant | a **group thread** | "Re: Christmas plans" (Nadja, Marta, you) |
+      | An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
+      | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
+      | An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
+
+      - "Other participants" are the participant identities resolved to persons, excluding the user's own
+        accounts.
+      - The thread is computed once per conversation and activity, and stored as `thread_kind` plus
+        `thread_person_id` for person threads.
+      - Merging the same group across networks into one thread is P2 (see [roadmap.md](roadmap.md)).
+    hash: b2dac8bcef171532
+coverage:
+  /views:
+    state: covered
+    note: Both sentences carried.
+    claimedBy: g40
+  /views/channel-view:
+    state: covered
+    note: Both sentences carried.
+    claimedBy: g42
+  /views/hub-list:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g40
+  /views/person-view:
+    state: covered
+    note: Opening paragraph and both bullets carried.
+    claimedBy: g41
+  /views/person-view/bubbles-and-reply:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g42
+  /views/person-view/group-rows:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g41
+  /views/person-view/query:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g42
+  /views/person-view/the-groups-toggle:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g41
+  /views/search:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g43
+  /views/threads:
+    state: covered
+    note: Lead-in resolution rule, one requirement per table row, and one per bullet; the opening "The hub is a list of threads" sentence introduces the Thread entity and its examples.
+    claimedBy: g40

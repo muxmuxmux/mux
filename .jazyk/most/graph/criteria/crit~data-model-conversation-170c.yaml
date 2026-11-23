@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-conversation-170c
+requirement: req:data-model-conversation-s768
+statement: The conversation table has columns `account_id`, `native_id`, `kind`, title, avatar, `last_activity_ts`, unread count and mute, archive and pin flags, and `kind` accepts only `dm`, `group`, `email_thread`, `calendar` or `meetings`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-conversation-s768
+    reasoning: Schema columns.

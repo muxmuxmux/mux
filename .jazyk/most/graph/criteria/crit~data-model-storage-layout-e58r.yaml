@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-storage-layout-e58r
+requirement: req:data-model-storage-layout-3r5h
+statement: '`PRAGMA journal_mode` on `most.db` returns `wal`, and the data directory holds that database plus a `blobs/` directory.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-storage-layout-3r5h
+    reasoning: WAL mode plus blob dir.

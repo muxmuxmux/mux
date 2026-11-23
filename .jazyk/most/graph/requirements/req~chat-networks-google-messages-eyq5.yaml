@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-google-messages-eyq5
+statement: Google Messages stays the phone's default SMS app.
+entities:
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1
+  quote: Google Messages stays the phone's default SMS app.

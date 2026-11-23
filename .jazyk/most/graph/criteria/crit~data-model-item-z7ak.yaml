@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-z7ak
+requirement: req:data-model-item-2mhj
+statement: Inserting an item with `kind` `note` is rejected, while `message`, `email`, `event`, `meeting` and `call` are accepted.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-item-2mhj
+    reasoning: Kind enum.

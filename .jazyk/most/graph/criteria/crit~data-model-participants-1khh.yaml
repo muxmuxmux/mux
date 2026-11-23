@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-participants-1khh
+requirement: req:data-model-participants-10mf
+statement: An email from A to B with C in cc produces `item_identity` rows with roles `from` for A, `to` for B and `cc` for C.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-participants-10mf
+    reasoning: Participant roles.

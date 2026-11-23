@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-s0a5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-upstream-bridge-ycyr
+message: crit:architecture-upstream-bridge-ycyr is derived and no document states it.
+reasoning: Absence of modified bridge code. (from req:architecture-upstream-bridge-05wh)
+prompt:
+  question: Should architecture.md state it? "The build contains no `replace` directive pointing a mautrix connector at a local or forked copy."
+  options:
+  - label: Insert into architecture.md /architecture/upstream-bridge-code
+    edit:
+      doc: architecture.md
+      section: /architecture/upstream-bridge-code
+      old_text: ''
+      new_text: The build contains no `replace` directive pointing a mautrix connector at a local or forked copy.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-tcqv
+statement: The Android app pairs Google Messages on the phone only when gmessages runs there.
+entities:
+- ent:android-app
+- ent:google-messages-connector
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: |-
+    - Google Messages pairs on the phone only when gmessages runs there (see
+      [chat-networks.md](chat-networks.md)).

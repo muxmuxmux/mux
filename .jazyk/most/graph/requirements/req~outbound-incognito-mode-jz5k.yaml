@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-incognito-mode-jz5k
+statement: When incognito is switched off, the user chooses whether the withheld read receipts are sent or stay unsent.
+entities:
+- ent:incognito-mode
+- ent:user
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/incognito-mode
+  quote: |-
+    - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
+      stay unsent.

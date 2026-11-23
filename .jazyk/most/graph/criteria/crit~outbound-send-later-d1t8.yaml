@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-d1t8
+requirement: req:outbound-send-later-kgys
+statement: In the P2 build, for a connector confirmed to expose native scheduling, a scheduled message is handed to the network immediately with `mode` `native`, and it is delivered at the due time while the device is off.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-kgys
+    reasoning: Native scheduling.

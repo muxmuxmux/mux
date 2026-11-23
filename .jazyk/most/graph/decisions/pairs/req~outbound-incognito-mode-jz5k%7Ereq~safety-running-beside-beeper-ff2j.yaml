@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-incognito-mode-jz5k~req:safety-running-beside-beeper-ff2j
+verdict: consistent
+statements:
+  req:outbound-incognito-mode-jz5k: afb64bee0f412c29
+  req:safety-running-beside-beeper-ff2j: e3cd1aa8598bf225

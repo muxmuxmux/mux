@@ -1,0 +1,14 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:api
+name: API
+aliases:
+- api/
+not_about:
+- req:architecture-two-ingestion-paths-20cf
+- req:contacts-google-contacts-p1-0yq6
+- req:dedup-match-keys-dx6b
+- req:imessage-stw1
+definition: The core package that routes UI requests, publishes events and exposes the ingest API.
+stereotype: component
+parent: ent:core

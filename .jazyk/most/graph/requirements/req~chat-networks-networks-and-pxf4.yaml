@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-pxf4
+statement: Telegram is a P1 chat network through the Go mautrix-telegram; it is the safest network and the debug target.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |'

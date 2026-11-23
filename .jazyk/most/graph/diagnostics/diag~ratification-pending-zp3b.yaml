@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-zp3b
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-native-sms-read-5qk7
+message: crit:chat-networks-native-sms-read-5qk7 is derived and no document states it.
+reasoning: Read-only and no default-SMS role. (from req:chat-networks-native-sms-read-s6xp)
+prompt:
+  question: Should chat-networks.md state it? "While the native SMS read fallback is active, `most` offers no send button for SMS threads and Android's default SMS app remains Google Messages."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
+      old_text: ''
+      new_text: While the native SMS read fallback is active, `most` offers no send button for SMS threads and Android's default SMS app remains Google Messages.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-q0aw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-localmx-bqyw
+message: crit:chat-networks-localmx-bqyw is derived and no document states it.
+reasoning: Writes observed in the store. (from req:chat-networks-localmx-vx96)
+prompt:
+  question: Should chat-networks.md state it? "After receiving WhatsApp messages, `most.db` contains the conversation, the sender identity and the message items."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/localmx
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/localmx
+      old_text: ''
+      new_text: After receiving WhatsApp messages, `most.db` contains the conversation, the sender identity and the message items.
+  - label: Retract
+    answer: retract
+  freeform: true

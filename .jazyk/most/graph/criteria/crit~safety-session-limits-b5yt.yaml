@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-session-limits-b5yt
+requirement: req:safety-session-limits-mzpk
+statement: Each most install adds exactly one WhatsApp linked device, and a LINE account, if added, is hosted on a single device only.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-session-limits-mzpk
+    reasoning: Session limit adherence.

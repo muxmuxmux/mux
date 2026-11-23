@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-qd2j
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-ban-safety-5wwn
+message: crit:outbound-ban-safety-5wwn is derived and no document states it.
+reasoning: Mandatory safety. (from req:outbound-ban-safety-bkz4)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, the blast settings offer no option to turn off the throttle or the hourly cap."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts/ban-safety
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts/ban-safety
+      old_text: ''
+      new_text: In the P2 build, the blast settings offer no option to turn off the throttle or the hourly cap.
+  - label: Retract
+    answer: retract
+  freeform: true

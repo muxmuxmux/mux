@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-localmx-5gxs
+statement: When a connector calls `CreateRoom`, `localmx` creates a conversation.
+entities:
+- ent:localmx
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/localmx
+  quote: '- It creates a conversation when the connector calls `CreateRoom`.'

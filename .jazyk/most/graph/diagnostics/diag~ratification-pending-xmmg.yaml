@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xmmg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-4gf7
+message: crit:apps-android-app-4gf7 is derived and no document states it.
+reasoning: Service holds the sockets while the UI is gone. (from req:apps-android-app-9hk4)
+prompt:
+  question: Should apps.md state it? "With the app's UI closed, `adb shell dumpsys activity services io.most.app` lists the running foreground service, and new WhatsApp messages and Gmail mail still arrive."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: With the app's UI closed, `adb shell dumpsys activity services io.most.app` lists the running foreground service, and new WhatsApp messages and Gmail mail still arrive.
+  - label: Retract
+    answer: retract
+  freeform: true

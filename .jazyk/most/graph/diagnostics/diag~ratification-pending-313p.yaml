@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-313p
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-cross-network-gxj3
+message: crit:chat-networks-cross-network-gxj3 is derived and no document states it.
+reasoning: Manual group merge outcome. (from req:chat-networks-cross-network-jmqj)
+prompt:
+  question: Should chat-networks.md state it? "Merging a WhatsApp group and a Telegram group with the same members shows one hub row spanning both networks."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/cross-network-group-merging-p2
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/cross-network-group-merging-p2
+      old_text: ''
+      new_text: Merging a WhatsApp group and a Telegram group with the same members shows one hub row spanning both networks.
+  - label: Retract
+    answer: retract
+  freeform: true

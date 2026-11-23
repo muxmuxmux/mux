@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-g7m9
+requirement: req:safety-rules-y8xy
+statement: Every sent item in the store traces to a user tap, a blast the user started, or a `scheduled_send` row the user created.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-rules-y8xy
+    reasoning: Sends traceable to human action.

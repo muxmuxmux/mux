@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9bq4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-oauth-mejs
+message: crit:email-oauth-mejs is derived and no document states it.
+reasoning: One project, separate clients. (from req:email-oauth-8cz9)
+prompt:
+  question: Should email.md state it? "The shipped GCP setup instructions create one project with Gmail, People and Calendar APIs and two OAuth clients, one of type Desktop and one of type Android."
+  options:
+  - label: Insert into email.md /email/gmail-p1/oauth
+    edit:
+      doc: email.md
+      section: /email/gmail-p1/oauth
+      old_text: ''
+      new_text: The shipped GCP setup instructions create one project with Gmail, People and Calendar APIs and two OAuth clients, one of type Desktop and one of type Android.
+  - label: Retract
+    answer: retract
+  freeform: true

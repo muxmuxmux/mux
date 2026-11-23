@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-running-beside-beeper-ff2j
+statement: 'Google Messages stays in Beeper until the user approves the pairing test; if the test shows a single active session, switching is one step: unpair Beeper, then pair most.'
+entities:
+- ent:google-messages-connector
+- ent:user
+sources:
+- doc: safety.md
+  section: /account-safety/running-beside-beeper
+  quote: |-
+    - Google Messages stays in Beeper until the user approves the pairing test. If the test shows a
+      single active session, switching is one step: unpair Beeper, then pair `most`.

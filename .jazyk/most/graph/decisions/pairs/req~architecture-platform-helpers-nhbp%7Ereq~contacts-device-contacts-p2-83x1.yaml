@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-platform-helpers-nhbp~req:contacts-device-contacts-p2-83x1
+verdict: consistent
+statements:
+  req:architecture-platform-helpers-nhbp: ab1f685cdca30573
+  req:contacts-device-contacts-p2-83x1: a737f30aec80c408

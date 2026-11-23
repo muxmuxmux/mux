@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-message-blasts-2qky
+requirement: req:outbound-message-blasts-3h4s
+statement: In the P2 build, a blast body `Hi {first_name}!` sent to Jana Novak resolves to `Hi Jana!`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-message-blasts-3h4s
+    reasoning: Personalization.

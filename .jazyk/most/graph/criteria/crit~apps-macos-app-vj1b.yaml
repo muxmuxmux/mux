@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-macos-app-vj1b
+requirement: req:apps-macos-app-b4sb
+statement: On macOS, the `most` window shows the system title bar and its commands appear in the macOS menu bar.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-macos-app-b4sb
+    reasoning: Observable native chrome.

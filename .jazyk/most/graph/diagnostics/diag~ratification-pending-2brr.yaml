@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2brr
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-priority-fw63
+message: crit:dedup-priority-fw63 is derived and no document states it.
+reasoning: P2 sources absent in MVP. (from req:dedup-priority-qwd6)
+prompt:
+  question: Should dedup.md state it? "The MVP build offers no Google Calendar or Zoom account to add."
+  options:
+  - label: Insert into dedup.md /deduplication/priority
+    edit:
+      doc: dedup.md
+      section: /deduplication/priority
+      old_text: ''
+      new_text: The MVP build offers no Google Calendar or Zoom account to add.
+  - label: Retract
+    answer: retract
+  freeform: true

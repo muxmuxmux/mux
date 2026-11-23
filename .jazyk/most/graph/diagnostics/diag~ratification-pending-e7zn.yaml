@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e7zn
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-bka1
+message: crit:apps-android-app-bka1 is derived and no document states it.
+reasoning: Observable onboarding outcome. (from req:apps-android-app-jm3b)
+prompt:
+  question: Should apps.md state it? "On first launch, onboarding shows the system prompt to exempt `most` from battery optimization and a button that opens the connection doctor."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: On first launch, onboarding shows the system prompt to exempt `most` from battery optimization and a button that opens the connection doctor.
+  - label: Retract
+    answer: retract
+  freeform: true

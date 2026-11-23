@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-nm3f
+statement: most logs in to the user's real personal accounts, including during testing, under rules that protect those accounts.
+entities:
+- ent:most
+- ent:user
+- ent:account
+sources:
+- doc: safety.md
+  section: /account-safety
+  quote: |-
+    `most` logs in to the user's real personal accounts, including during testing. These rules protect
+    those accounts.

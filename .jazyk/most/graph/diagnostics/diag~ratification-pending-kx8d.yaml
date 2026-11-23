@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-kx8d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-go-core-r4zm
+message: crit:architecture-the-go-core-r4zm is derived and no document states it.
+reasoning: Artifact evidence. (from req:architecture-the-go-core-xmre)
+prompt:
+  question: Should architecture.md state it? "The Android build produces `libmost.so` and the macOS build produces `libmost.dylib`, both built with `-buildmode=c-shared`."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core
+      old_text: ''
+      new_text: The Android build produces `libmost.so` and the macOS build produces `libmost.dylib`, both built with `-buildmode=c-shared`.
+  - label: Retract
+    answer: retract
+  freeform: true

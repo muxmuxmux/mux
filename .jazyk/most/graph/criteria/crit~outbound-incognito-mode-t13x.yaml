@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-incognito-mode-t13x
+requirement: req:outbound-incognito-mode-j9ac
+statement: In the P2 build, with incognito on, the option to load remote images in an email is unavailable and no image host is contacted.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-incognito-mode-j9ac
+    reasoning: Email remote images blocked.

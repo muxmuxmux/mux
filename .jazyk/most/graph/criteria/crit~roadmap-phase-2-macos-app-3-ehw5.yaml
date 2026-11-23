@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-2-macos-app-3-ehw5
+requirement: req:roadmap-phase-2-macos-app-3-e7pg
+statement: At the end of Phase 2, the macOS app bundle contains the Compose Desktop UI with every shared screen and notifications, and the core runs in a login-item helper that keeps running after the main window closes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-2-macos-app-3-e7pg
+    reasoning: Phase 2 deliverables.

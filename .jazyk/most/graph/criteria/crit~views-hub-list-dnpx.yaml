@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-dnpx
+requirement: req:views-hub-list-xrt6
+statement: Applying the filters WhatsApp, unread only and groups leaves only WhatsApp group threads with unread items, and a Gmail label filter `Work` leaves only threads carrying that label.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-xrt6
+    reasoning: Filter dimensions.

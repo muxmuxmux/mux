@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9j9k
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-js2y
+message: crit:data-model-item-js2y is derived and no document states it.
+reasoning: Call item treated like message. (from req:data-model-item-5bfa)
+prompt:
+  question: Should data-model.md state it? "A missed WhatsApp call notice is stored as a `call` item and shows in the conversation timeline in order with the messages."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: A missed WhatsApp call notice is stored as a `call` item and shows in the conversation timeline in order with the messages.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vjrd
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-where-gmessages-33f7
+- crit:chat-networks-where-gmessages-3x8w
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  When the Phase 0 report records that the second Google Messages web session disconnected the first, `gmessages` is not enabled on both devices at once.: Negative case for the condition not holding.
+
+  When the Phase 0 report records that two Google Messages web sessions stayed active together, the configuration enables `gmessages` on both the Mac host and the Android app.: Covers the two-session branch.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+      old_text: ''
+      new_text: |-
+        When the Phase 0 report records that the second Google Messages web session disconnected the first, `gmessages` is not enabled on both devices at once.
+
+        When the Phase 0 report records that two Google Messages web sessions stayed active together, the configuration enables `gmessages` on both the Mac host and the Android app.
+  - label: Retract
+    answer: retract
+  freeform: true

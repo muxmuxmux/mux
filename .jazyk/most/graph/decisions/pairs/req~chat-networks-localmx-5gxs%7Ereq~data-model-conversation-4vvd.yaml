@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-localmx-5gxs~req:data-model-conversation-4vvd
+verdict: consistent
+statements:
+  req:chat-networks-localmx-5gxs: 12390eb8422f46cf
+  req:data-model-conversation-4vvd: 4f3494c1493b454f

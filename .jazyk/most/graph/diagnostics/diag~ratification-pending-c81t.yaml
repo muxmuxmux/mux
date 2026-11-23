@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-c81t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-person-bdmv
+message: crit:data-model-person-bdmv is derived and no document states it.
+reasoning: Groups are not persons. (from req:data-model-person-ccpc)
+prompt:
+  question: Should data-model.md state it? "A WhatsApp group chat creates no person row; its conversation lists the member identities as participants."
+  options:
+  - label: Insert into data-model.md /data-model/person
+    edit:
+      doc: data-model.md
+      section: /data-model/person
+      old_text: ''
+      new_text: A WhatsApp group chat creates no person row; its conversation lists the member identities as participants.
+  - label: Retract
+    answer: retract
+  freeform: true

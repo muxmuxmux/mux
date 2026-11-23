@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-m8xw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-bfnw
+message: crit:contacts-bfnw is derived and no document states it.
+reasoning: Address book links identities across networks. (from req:contacts-7z0r)
+prompt:
+  question: Should contacts.md state it? "A WhatsApp chat from `+421900111222` and a Gmail thread from `jana@example.com` appear under one person after a Google contact card listing both is synced."
+  options:
+  - label: Insert into contacts.md /contacts
+    edit:
+      doc: contacts.md
+      section: /contacts
+      old_text: ''
+      new_text: A WhatsApp chat from `+421900111222` and a Gmail thread from `jana@example.com` appear under one person after a Google contact card listing both is synced.
+  - label: Retract
+    answer: retract
+  freeform: true

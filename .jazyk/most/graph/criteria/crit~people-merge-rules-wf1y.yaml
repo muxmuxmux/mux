@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-merge-rules-wf1y
+requirement: req:people-merge-rules-yq6t
+statement: After the user manually merges a Messenger identity into Jana's person, a later contacts sync that would not group them leaves the Messenger identity in Jana's person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-merge-rules-yq6t
+    reasoning: Manual wins.

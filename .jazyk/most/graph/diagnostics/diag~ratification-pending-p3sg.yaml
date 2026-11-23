@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-p3sg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-cks1
+message: crit:imessage-cks1 is derived and no document states it.
+reasoning: macOS only. (from req:imessage-gwh3)
+prompt:
+  question: Should imessage.md state it? "In the P2 build, the macOS app's add-account list includes iMessage while the Android app's list does not."
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: In the P2 build, the macOS app's add-account list includes iMessage while the Android app's list does not.
+  - label: Retract
+    answer: retract
+  freeform: true

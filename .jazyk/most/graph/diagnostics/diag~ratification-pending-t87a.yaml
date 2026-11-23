@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-t87a
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-google-contacts-p1-nqg4
+message: crit:contacts-google-contacts-p1-nqg4 is derived and no document states it.
+reasoning: Shared OAuth grant. (from req:contacts-google-contacts-p1-jvk9)
+prompt:
+  question: Should contacts.md state it? "Adding Google Contacts to an already connected Gmail account does not start a second OAuth login; the existing grant gains the contacts scope."
+  options:
+  - label: Insert into contacts.md /contacts/google-contacts-p1
+    edit:
+      doc: contacts.md
+      section: /contacts/google-contacts-p1
+      old_text: ''
+      new_text: Adding Google Contacts to an already connected Gmail account does not start a second OAuth login; the existing grant gains the contacts scope.
+  - label: Retract
+    answer: retract
+  freeform: true

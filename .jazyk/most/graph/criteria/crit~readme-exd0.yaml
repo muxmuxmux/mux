@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-exd0
+requirement: req:readme-s1tk
+statement: With WhatsApp, two Gmail accounts and Google Contacts connected, the hub shows one row for Jana that spans her WhatsApp chat and her emails from both accounts.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-s1tk
+    reasoning: One list grouped by person.

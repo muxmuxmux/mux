@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vw3n
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-a0bc
+message: crit:roadmap-phase-0-de-risk-spike-1-a0bc is derived and no document states it.
+reasoning: Step 2 evidence. (from req:roadmap-phase-0-de-risk-spike-1-19x0)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 report shows `cmd/mostd` running on macOS with Telegram logged in first and WhatsApp second, each receiving, sending and backfilling messages."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 report shows `cmd/mostd` running on macOS with Telegram logged in first and WhatsApp second, each receiving, sending and backfilling messages.
+  - label: Retract
+    answer: retract
+  freeform: true

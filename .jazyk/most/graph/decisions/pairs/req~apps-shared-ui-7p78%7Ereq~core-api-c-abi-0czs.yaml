@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-shared-ui-7p78~req:core-api-c-abi-0czs
+verdict: consistent
+statements:
+  req:apps-shared-ui-7p78: 483c619adf6d5afd
+  req:core-api-c-abi-0czs: c8f782cb0727b909

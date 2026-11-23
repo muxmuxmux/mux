@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-priorities-wjwq
+statement: The P3 items are Instagram, LINE, X, Google Voice, Google Chat and Teams, the native SMS read fallback on Android, and the NotificationListener fallback on Android.
+entities:
+- ent:most
+sources:
+- doc: roadmap.md
+  section: /roadmap/priorities
+  quote: |-
+    | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
+    | P3 | Native SMS read fallback (Android) | chat |
+    | P3 | NotificationListener fallback (Android) | chat |

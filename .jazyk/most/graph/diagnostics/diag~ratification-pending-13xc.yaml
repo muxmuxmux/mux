@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-13xc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-source-j7qr
+message: crit:architecture-the-source-j7qr is derived and no document states it.
+reasoning: Incremental sync observed. (from req:architecture-the-source-jfvd)
+prompt:
+  question: Should architecture.md state it? "After the device was offline for an hour, the next sync brings in the emails received in that hour and no earlier duplicates."
+  options:
+  - label: Insert into architecture.md /architecture/two-ingestion-paths-into-one-store/the-source-interface
+    edit:
+      doc: architecture.md
+      section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+      old_text: ''
+      new_text: After the device was offline for an hour, the next sync brings in the emails received in that hour and no earlier duplicates.
+  - label: Retract
+    answer: retract
+  freeform: true

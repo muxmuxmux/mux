@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-nmcn
+requirement: req:data-model-item-ffa1
+statement: Reacting to a message with a thumbs-up adds a new item row whose `relates_to` points at the original message, and the original row is unchanged.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-ffa1
+    reasoning: Reactions are separate linked rows.

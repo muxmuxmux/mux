@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-aye7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-0mms
+message: crit:architecture-0mms is derived and no document states it.
+reasoning: Absence of UI-side logic. (from req:architecture-fsgd)
+prompt:
+  question: Should architecture.md state it? "With the core library replaced by a stub that returns an empty hub, the UI shows an empty hub and computes no rows of its own."
+  options:
+  - label: Insert into architecture.md /architecture
+    edit:
+      doc: architecture.md
+      section: /architecture
+      old_text: ''
+      new_text: With the core library replaced by a stub that returns an empty hub, the UI shows an empty hub and computes no rows of its own.
+  - label: Retract
+    answer: retract
+  freeform: true

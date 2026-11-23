@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-send-later-3van
+statement: If the device was off or offline at the due time, most sends on the next start and marks the message "sent late", or asks first, depending on a user setting.
+entities:
+- ent:scheduled-send
+transition:
+  subject: ent:scheduled-send
+  from: pending
+  to: sent_late
+  trigger: next start after a missed due time
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/send-later
+  quote: |-
+    - If the device was off or offline at the due time, `most` sends on the next start and marks the
+      message "sent late", or asks first, depending on a user setting.

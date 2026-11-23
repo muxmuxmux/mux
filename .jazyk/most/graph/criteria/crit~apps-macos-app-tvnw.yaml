@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-macos-app-tvnw
+requirement: req:apps-macos-app-z4qs
+statement: After closing the `most` window on the Mac, a Telegram message received 5 minutes later appears as unread when the window reopens, without a reconnect delay.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-macos-app-z4qs
+    reasoning: Connections survive window close.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e093
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-psw4
+message: crit:outbound-send-later-psw4 is derived and no document states it.
+reasoning: Helper timer. (from req:outbound-send-later-fj5x)
+prompt:
+  question: Should outbound.md state it? "In the P2 build on macOS, a local scheduled send fires at its due time with the main app window closed, because the login-item helper's timer triggers it."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: In the P2 build on macOS, a local scheduled send fires at its due time with the main app window closed, because the login-item helper's timer triggers it.
+  - label: Retract
+    answer: retract
+  freeform: true

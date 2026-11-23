@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-nctq
+requirement: req:architecture-components-mm12
+statement: Only the core's `store` package opens `most.db`; no other package or UI code issues SQL against it.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-mm12
+    reasoning: Ownership observed in code.

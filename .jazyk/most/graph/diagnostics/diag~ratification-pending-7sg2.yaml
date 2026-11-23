@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7sg2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-3-android-app-3-43b1
+message: crit:roadmap-phase-3-android-app-3-43b1 is derived and no document states it.
+reasoning: Deliverable checklist observed in the build. (from req:roadmap-phase-3-android-app-3-qe5g)
+prompt:
+  question: Should roadmap.md state it? "The Phase 3 Android build shows the shared Compose screens, runs the core in its foreground service notification, posts MessagingStyle notifications, and offers battery onboarding and the connection doctor."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-3-android-app-3-weeks
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-3-android-app-3-weeks
+      old_text: ''
+      new_text: The Phase 3 Android build shows the shared Compose screens, runs the core in its foreground service notification, posts MessagingStyle notifications, and offers battery onboarding and the connection doctor.
+  - label: Retract
+    answer: retract
+  freeform: true

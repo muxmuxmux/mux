@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-9qfk
+requirement: req:readme-goals-cpae
+statement: With calendar, Zoom and Gmail connected, a Zoom meeting invited by email and present in the calendar shows as a single row in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-cpae
+    reasoning: No duplicates.

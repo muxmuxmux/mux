@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-network-contact-names-4zcv
+statement: Contact names that networks provide, such as WhatsApp push names and Telegram contacts, are used only for merge suggestions and never for auto-merge.
+entities:
+- ent:people
+sources:
+- doc: contacts.md
+  section: /contacts/network-contact-names
+  quote: |-
+    Contact names that networks provide, such as WhatsApp push names and Telegram contacts, are used
+    only for merge suggestions, never for auto-merge.
+- doc: people.md
+  section: /people/contact-sources
+  quote: |-
+    - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
+      used only for suggestions.

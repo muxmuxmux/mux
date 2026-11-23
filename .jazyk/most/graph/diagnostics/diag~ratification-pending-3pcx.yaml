@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3pcx
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-two-ingestion-paths-a45w
+message: crit:architecture-two-ingestion-paths-a45w is derived and no document states it.
+reasoning: Unchanged upstream plus homeserver replacement. (from req:architecture-two-ingestion-paths-nr5s)
+prompt:
+  question: Should architecture.md state it? "`go.sum` hashes for the mautrix connectors match the upstream module proxy, and the app runs with no homeserver."
+  options:
+  - label: Insert into architecture.md /architecture/two-ingestion-paths-into-one-store
+    edit:
+      doc: architecture.md
+      section: /architecture/two-ingestion-paths-into-one-store
+      old_text: ''
+      new_text: '`go.sum` hashes for the mautrix connectors match the upstream module proxy, and the app runs with no homeserver.'
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-generic-imap-and-pop3-p2-6krn
+requirement: req:email-generic-imap-and-pop3-p2-z0rt
+statement: In the P2 build, marking a POP3 email read in most keeps it read after restart without any change on the mail server, and new POP3 mail appears after the next poll.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-generic-imap-and-pop3-p2-z0rt
+    reasoning: Polling and local read state.

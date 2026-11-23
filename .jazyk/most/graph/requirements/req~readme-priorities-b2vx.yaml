@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-priorities-b2vx
+statement: P1 features are the MVP and are built before any P2 or P3 feature.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/priorities
+  quote: '- **P1** is the MVP and is built first.'

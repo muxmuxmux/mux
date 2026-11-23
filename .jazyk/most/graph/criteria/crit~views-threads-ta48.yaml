@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-ta48
+requirement: req:views-threads-2ps4
+statement: A meeting with Jana and Peter as attendees besides the user appears as its own group row in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-2ps4
+    reasoning: Two others.

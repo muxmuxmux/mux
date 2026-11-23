@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:dedup-rules-3et9~req:dedup-rules-xne3
+verdict: consistent
+statements:
+  req:dedup-rules-3et9: d4c5392213a40e07
+  req:dedup-rules-xne3: e17b40d2b58c771c

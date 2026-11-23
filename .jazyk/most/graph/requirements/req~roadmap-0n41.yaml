@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-0n41
+statement: Phases 0–3 are the MVP and ship every P1 item, and only P1 is built until the MVP is done.
+entities:
+- ent:most
+sources:
+- doc: roadmap.md
+  section: /roadmap
+  quote: Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP is done.

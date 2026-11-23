@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-source-j7qr
+requirement: req:architecture-the-source-jfvd
+statement: After the device was offline for an hour, the next sync brings in the emails received in that hour and no earlier duplicates.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-source-jfvd
+    reasoning: Incremental sync observed.

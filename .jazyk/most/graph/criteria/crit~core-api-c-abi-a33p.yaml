@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-c-abi-a33p
+requirement: req:core-api-c-abi-b006
+statement: After `most_shutdown()` returns, the process holds no open bridge, IMAP or database connections from the core.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-c-abi-b006
+    reasoning: Shutdown closes connections.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-gb73
+requirement: req:views-threads-02sx
+statement: A newsletter from `news@shop.example` with no matching contact appears in the hub as a standalone row, not under any person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-02sx
+    reasoning: Unknown counterpart is standalone.

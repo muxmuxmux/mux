@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-upstream-bridge-b1tg
+requirement: req:architecture-upstream-bridge-jwgx
+statement: The core's `go.mod` contains `replace github.com/imroc/req/v3 => github.com/beeper/req/v3`, and the build with mautrix-meta succeeds.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-upstream-bridge-jwgx
+    reasoning: Build manifest evidence.

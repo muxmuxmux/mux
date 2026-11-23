@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-93ms
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-nqvh
+message: crit:data-model-nqvh is derived and no document states it.
+reasoning: Same SQLite store per device. (from req:data-model-m3yp)
+prompt:
+  question: Should data-model.md state it? "The Android and macOS apps each create one `most.db` from the same schema migrations shipped in the core."
+  options:
+  - label: Insert into data-model.md /data-model
+    edit:
+      doc: data-model.md
+      section: /data-model
+      old_text: ''
+      new_text: The Android and macOS apps each create one `most.db` from the same schema migrations shipped in the core.
+  - label: Retract
+    answer: retract
+  freeform: true

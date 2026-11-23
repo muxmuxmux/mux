@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-fe45
+requirement: req:views-hub-list-3j56
+statement: A meeting that started 1 hour ago sorts in the hub as if its last activity were its start time.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-3j56
+    reasoning: Past start used as sort key.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:safety-running-beside-beeper-tjya~req:safety-session-limits-mzpk
+verdict: consistent
+statements:
+  req:safety-running-beside-beeper-tjya: b3ae42ebfa03b93f
+  req:safety-session-limits-mzpk: 24ded71569cc3024

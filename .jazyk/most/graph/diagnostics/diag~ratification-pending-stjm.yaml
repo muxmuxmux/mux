@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-stjm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-goals-nrqx
+message: crit:readme-goals-nrqx is derived and no document states it.
+reasoning: Same model behavior on both. (from req:readme-goals-h671)
+prompt:
+  question: Should README.md state it? "Given the same accounts and contacts, the Android and macOS apps group the same identities into the same persons and show the same hub threads."
+  options:
+  - label: Insert into README.md /most/goals
+    edit:
+      doc: README.md
+      section: /most/goals
+      old_text: ''
+      new_text: Given the same accounts and contacts, the Android and macOS apps group the same identities into the same persons and show the same hub threads.
+  - label: Retract
+    answer: retract
+  freeform: true

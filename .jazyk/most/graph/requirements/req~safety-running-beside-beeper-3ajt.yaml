@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-running-beside-beeper-3ajt
+statement: Beeper keeps running in parallel until the user decides to switch.
+entities:
+- ent:most
+- ent:user
+sources:
+- doc: safety.md
+  section: /account-safety/running-beside-beeper
+  quote: Beeper keeps running in parallel until the user decides to switch.

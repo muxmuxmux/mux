@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-mfcb
+requirement: req:chat-networks-networks-and-t3m5
+statement: After linking WhatsApp in `most`, WhatsApp's Linked devices list shows one more device.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-t3m5
+    reasoning: One slot per install.

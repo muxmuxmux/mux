@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-t0ad
+statement: Build tags can drop individual connectors from the core binary to reduce its size.
+entities:
+- ent:core
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: '- Build tags can drop individual connectors from the binary to reduce its size.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-14pa
+requirement: req:views-threads-2pyg
+statement: In the MVP build, the same family group on WhatsApp and Messenger shows as two separate group rows.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:views-threads-2pyg
+    reasoning: P2 absent.

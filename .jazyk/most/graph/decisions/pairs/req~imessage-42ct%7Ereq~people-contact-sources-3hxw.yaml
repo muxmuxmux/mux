@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:imessage-42ct~req:people-contact-sources-3hxw
+verdict: consistent
+statements:
+  req:imessage-42ct: cbb578cec2d3e396
+  req:people-contact-sources-3hxw: 25aebaa921cd5df9

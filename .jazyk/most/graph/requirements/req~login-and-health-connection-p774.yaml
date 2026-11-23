@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-connection-p774
+statement: Any further setting One UI is found to need is added to the connection doctor.
+entities:
+- ent:connection-doctor
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/connection-doctor-android
+  quote: Anything else One UI is found to need is added to the connection doctor.

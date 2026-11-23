@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-zbvt
+requirement: req:chat-networks-google-messages-x0gp
+statement: SMS from +421 900 123 456 and WhatsApp from the same number appear under one person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-x0gp
+    reasoning: Auto-merge on the shared number.

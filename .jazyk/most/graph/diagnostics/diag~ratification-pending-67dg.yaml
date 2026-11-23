@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-67dg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-zfyj
+message: crit:login-and-health-connection-zfyj is derived and no document states it.
+reasoning: Both sides of the check. (from req:login-and-health-connection-kyfh)
+prompt:
+  question: Should login-and-health.md state it? "On a Samsung phone with "Put unused apps to sleep" on and `most` not exempt, the connection doctor flags the setting; with it off or `most` exempt, the check passes."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: On a Samsung phone with "Put unused apps to sleep" on and `most` not exempt, the connection doctor flags the setting; with it off or `most` exempt, the check passes.
+  - label: Retract
+    answer: retract
+  freeform: true

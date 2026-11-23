@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:login-and-health-connection-kyfh~req:login-and-health-connection-rher
+verdict: consistent
+statements:
+  req:login-and-health-connection-kyfh: 8da8ce141956d3e2
+  req:login-and-health-connection-rher: bd9f3b851d346bcf

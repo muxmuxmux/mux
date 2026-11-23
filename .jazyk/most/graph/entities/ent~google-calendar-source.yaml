@@ -1,0 +1,14 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:google-calendar-source
+name: Google Calendar Source
+aliases:
+- gcal
+- gcal source
+- Google Calendar
+not_about:
+- req:data-model-identity-dv2s
+- req:dedup-match-keys-ykgs
+- req:roadmap-priorities-ekez
+definition: The native source that syncs Google Calendar events.
+parent: ent:sources

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-h20w
+requirement: req:login-and-health-connection-0tdx
+statement: With every required setting already correct, the connection doctor shows all checks as passing.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-0tdx
+    reasoning: Negative case.

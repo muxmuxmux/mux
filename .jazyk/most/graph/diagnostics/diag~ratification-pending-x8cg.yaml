@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x8cg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-message-blasts-k7k0
+message: crit:outbound-message-blasts-k7k0 is derived and no document states it.
+reasoning: Individual emails. (from req:outbound-message-blasts-g8sf)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, an email blast to three recipients produces three separate sent emails, each with exactly one address in To and an empty BCC."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts
+      old_text: ''
+      new_text: In the P2 build, an email blast to three recipients produces three separate sent emails, each with exactly one address in To and an empty BCC.
+  - label: Retract
+    answer: retract
+  freeform: true

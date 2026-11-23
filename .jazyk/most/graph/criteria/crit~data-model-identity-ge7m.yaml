@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-ge7m
+requirement: req:data-model-identity-3k76
+statement: An email sender `Jana@Example.com` produces an `identity_key` row of type `email` with value `jana@example.com`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-3k76
+    reasoning: Email address yields email key.

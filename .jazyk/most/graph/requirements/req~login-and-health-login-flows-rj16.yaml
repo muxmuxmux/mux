@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-login-flows-rj16
+statement: bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps defined by bridgev2's `login-step.schema.json`.
+entities:
+- ent:login-ui
+- ent:bridge-connectors
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/login-flows
+  quote: |-
+    - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
+      defined by bridgev2's `login-step.schema.json`.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-goals-cpae
+statement: 'most shows no duplicates across sources: a calendar event, its Zoom meeting and the invitation email are one item.'
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/goals
+  quote: |-
+    - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
+      item.

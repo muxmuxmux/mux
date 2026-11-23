@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-em1p
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-megn
+message: crit:data-model-identity-megn is derived and no document states it.
+reasoning: Phone key only when phone known. (from req:data-model-identity-f1bx)
+prompt:
+  question: Should data-model.md state it? "A WhatsApp contact with JID `421900111222@s.whatsapp.net` gets a `phone` key `+421900111222`, and a LID-only contact with unknown phone gets no key."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: A WhatsApp contact with JID `421900111222@s.whatsapp.net` gets a `phone` key `+421900111222`, and a LID-only contact with unknown phone gets no key.
+  - label: Retract
+    answer: retract
+  freeform: true

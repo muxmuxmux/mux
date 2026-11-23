@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-contact-sources-05s0
+statement: The macOS and Android device address books are added as contact sources at P2.
+entities:
+- ent:people
+- ent:contact-card
+sources:
+- doc: people.md
+  section: /people/contact-sources
+  quote: '- The macOS and Android device address books are added at P2.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-priorities-y9tk
+requirement: req:roadmap-priorities-ekez
+statement: The MVP build offers none of Google Calendar, Zoom, iMessage, generic IMAP, POP3, Signal, Discord, LinkedIn, Slack, device contacts, cross-device sync, blasts, incognito, send later or cross-network group merging.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:roadmap-priorities-ekez
+    reasoning: P2 items absent from MVP.

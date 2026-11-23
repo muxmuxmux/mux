@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-shared-ui-4yp4
+requirement: req:apps-shared-ui-7p78
+statement: The `deliverable/app/shared` module holds the screens, and both the Android and the desktop build depend on it.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-shared-ui-7p78
+    reasoning: Structural evidence in the build.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:dedup-rules-msyd~req:views-hub-list-cn7h
+verdict: consistent
+statements:
+  req:dedup-rules-msyd: 716b0304497cffed
+  req:views-hub-list-cn7h: e43e76f33874cd4f

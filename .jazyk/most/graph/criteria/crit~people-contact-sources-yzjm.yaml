@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-contact-sources-yzjm
+requirement: req:people-contact-sources-3hxw
+statement: With no contact source connected, a WhatsApp chat from `+421900111222` and an email from `jana@example.com` show as two separate persons.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:people-contact-sources-3hxw
+    reasoning: No linking without address book.

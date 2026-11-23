@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:email-generic-imap-and-pop3-p2-b5bw~req:email-generic-imap-and-pop3-p2-ewvj
+verdict: consistent
+statements:
+  req:email-generic-imap-and-pop3-p2-b5bw: 4e8da5721455722a
+  req:email-generic-imap-and-pop3-p2-ewvj: 7825042bcda5cbc0

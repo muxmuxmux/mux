@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-r7de
+statement: '`localmx/` implements the Matrix side of mautrix bridgev2 on top of the store.'
+entities:
+- ent:localmx
+- ent:store
+edges:
+- a: ent:localmx
+  b: ent:store
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: |-
+    - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
+      [chat-networks.md](chat-networks.md).

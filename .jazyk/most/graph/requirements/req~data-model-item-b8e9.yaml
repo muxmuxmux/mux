@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-b8e9
+statement: An `email` item comes from Gmail, IMAP or POP3 and stores Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text and a `blob_ref` to the raw MIME.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '| `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |'

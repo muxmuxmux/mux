@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:safety-rules-xt3w~req:safety-session-limits-mzpk
+verdict: consistent
+statements:
+  req:safety-rules-xt3w: 9e3a83c958151615
+  req:safety-session-limits-mzpk: 24ded71569cc3024

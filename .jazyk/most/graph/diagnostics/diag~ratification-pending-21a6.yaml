@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-21a6
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-4xyc
+message: crit:architecture-components-4xyc is derived and no document states it.
+reasoning: localmx stands in for the homeserver. (from req:architecture-components-r7de)
+prompt:
+  question: Should architecture.md state it? "With no Matrix homeserver configured or reachable, connected WhatsApp chats still sync into `most`."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: With no Matrix homeserver configured or reachable, connected WhatsApp chats still sync into `most`.
+  - label: Retract
+    answer: retract
+  freeform: true

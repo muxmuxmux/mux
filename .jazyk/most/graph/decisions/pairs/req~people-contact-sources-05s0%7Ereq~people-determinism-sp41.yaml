@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-contact-sources-05s0~req:people-determinism-sp41
+verdict: consistent
+statements:
+  req:people-contact-sources-05s0: fd7abfac667fa47f
+  req:people-determinism-sp41: fc8e5fdd4f0e5c7a

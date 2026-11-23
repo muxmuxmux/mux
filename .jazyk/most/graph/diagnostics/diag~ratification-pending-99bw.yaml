@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-99bw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-match-keys-vwb6
+message: crit:dedup-match-keys-vwb6 is derived and no document states it.
+reasoning: ical_uid from both sources. (from req:dedup-match-keys-ykgs)
+lifecycle: resolved
+prompt:
+  question: Should dedup.md state it? "An invitation email whose `.ics` attachment has `UID` `abc123` and the Google Calendar event with `iCalUID` `abc123` yield the same `ical_uid` key and join one activity."
+  options:
+  - label: Insert into dedup.md /deduplication/match-keys
+    edit:
+      doc: dedup.md
+      section: /deduplication/match-keys
+      old_text: ''
+      new_text: An invitation email whose `.ics` attachment has `UID` `abc123` and the Google Calendar event with `iCalUID` `abc123` yield the same `ical_uid` key and join one activity.
+  - label: Retract
+    answer: retract
+  freeform: true

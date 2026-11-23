@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-yh4t
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-rules-tjxa
+message: crit:dedup-rules-tjxa is derived and no document states it.
+reasoning: Key match attaches item. (from req:dedup-rules-3et9)
+lifecycle: resolved
+prompt:
+  question: Should dedup.md state it? "A Zoom meeting arriving after its calendar event, with a matching `zoom_id` key, gets the calendar event's `activity_id` instead of a new activity."
+  options:
+  - label: Insert into dedup.md /deduplication/rules
+    edit:
+      doc: dedup.md
+      section: /deduplication/rules
+      old_text: ''
+      new_text: A Zoom meeting arriving after its calendar event, with a matching `zoom_id` key, gets the calendar event's `activity_id` instead of a new activity.
+  - label: Retract
+    answer: retract
+  freeform: true

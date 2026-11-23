@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-message-blasts-k7k0
+requirement: req:outbound-message-blasts-g8sf
+statement: In the P2 build, an email blast to three recipients produces three separate sent emails, each with exactly one address in To and an empty BCC.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-message-blasts-g8sf
+    reasoning: Individual emails.

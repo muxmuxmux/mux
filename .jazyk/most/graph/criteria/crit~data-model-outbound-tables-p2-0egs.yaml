@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-outbound-tables-p2-0egs
+requirement: req:data-model-outbound-tables-p2-y439
+statement: The MVP schema of `most.db` has no `privacy_override` table.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-outbound-tables-p2-y439
+    reasoning: P2 absent in MVP.

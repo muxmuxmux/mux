@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7kx5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-read-state-assv
+message: crit:sync-read-state-assv is derived and no document states it.
+reasoning: Read state via network. (from req:sync-read-state-yjh6)
+prompt:
+  question: Should sync.md state it? "Reading a Gmail thread on the Mac clears its unread count on the Android phone after the phone syncs IMAP `\Seen`, with no most-to-most sync involved."
+  options:
+  - label: Insert into sync.md /sync-between-devices/read-state
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/read-state
+      old_text: ''
+      new_text: Reading a Gmail thread on the Mac clears its unread count on the Android phone after the phone syncs IMAP `\Seen`, with no most-to-most sync involved.
+  - label: Retract
+    answer: retract
+  freeform: true

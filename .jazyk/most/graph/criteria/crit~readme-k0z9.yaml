@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-k0z9
+requirement: req:readme-vymg
+statement: Every network connection the app opens goes from the device directly to a network's or provider's own servers, as seen in a traffic capture.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-vymg
+    reasoning: Connections on device.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-zmsc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-bubbles-and-reply-z80b
+message: crit:views-bubbles-and-reply-z80b is derived and no document states it.
+reasoning: Source badges. (from req:views-bubbles-and-reply-b6a1)
+prompt:
+  question: Should views.md state it? "In Jana's person view, a WhatsApp bubble carries a WhatsApp badge and an email bubble carries a badge naming the Gmail account it arrived on, such as `me@gmail.com`."
+  options:
+  - label: Insert into views.md /views/person-view/bubbles-and-reply
+    edit:
+      doc: views.md
+      section: /views/person-view/bubbles-and-reply
+      old_text: ''
+      new_text: In Jana's person view, a WhatsApp bubble carries a WhatsApp badge and an email bubble carries a badge naming the Gmail account it arrived on, such as `me@gmail.com`.
+  - label: Retract
+    answer: retract
+  freeform: true

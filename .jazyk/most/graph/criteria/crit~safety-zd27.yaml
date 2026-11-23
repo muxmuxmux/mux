@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-zd27
+requirement: req:safety-nm3f
+statement: The test plan names the user's real accounts as the test accounts and links the safety rules that apply to each.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-nm3f
+    reasoning: Policy; evidence in test plan.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-macos-app-ekcb
+requirement: req:apps-macos-app-kzfs
+statement: An incoming Telegram message on the Mac shows a macOS Notification Center banner posted by the Swift helper process.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-macos-app-kzfs
+    reasoning: Notification source observed.

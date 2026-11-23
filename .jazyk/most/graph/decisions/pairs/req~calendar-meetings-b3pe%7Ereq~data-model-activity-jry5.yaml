@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-b3pe~req:data-model-activity-jry5
+verdict: consistent
+statements:
+  req:calendar-meetings-b3pe: 8f58f79eb5163f74
+  req:data-model-activity-jry5: ed65a58f5e05eca4

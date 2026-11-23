@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-ban-safety-jq8f
+statement: A warning appears when a blast has more than about 20 recipients on Meta networks.
+entities:
+- ent:blast
+- ent:ui
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts/ban-safety
+  quote: '- A warning appears when a blast has more than about 20 recipients on Meta networks.'

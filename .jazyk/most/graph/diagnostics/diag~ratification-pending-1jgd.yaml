@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-1jgd
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-generic-imap-and-pop3-p2-3mhq
+- crit:email-generic-imap-and-pop3-p2-np4z
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  The MVP build offers no generic IMAP or POP3 account.: P2 absent.
+
+  In the P2 build, an IMAP reply with `In-Reply-To` pointing at an earlier message joins its thread, and a reply with no threading headers but subject `Re: Lunch` and the same participants joins the `Lunch` thread.: Header threading and fallback.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into email.md /email/generic-imap-and-pop3-p2
+    edit:
+      doc: email.md
+      section: /email/generic-imap-and-pop3-p2
+      old_text: ''
+      new_text: |-
+        The MVP build offers no generic IMAP or POP3 account.
+
+        In the P2 build, an IMAP reply with `In-Reply-To` pointing at an earlier message joins its thread, and a reply with no threading headers but subject `Re: Lunch` and the same participants joins the `Lunch` thread.
+  - label: Retract
+    answer: retract
+  freeform: true

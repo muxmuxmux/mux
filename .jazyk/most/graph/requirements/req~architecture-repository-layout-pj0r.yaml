@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-repository-layout-pj0r
+statement: No most code is written inside `plan/`.
+entities:
+- ent:most
+sources:
+- doc: architecture.md
+  section: /architecture/repository-layout
+  quote: '- Code is never written inside `plan/`.'

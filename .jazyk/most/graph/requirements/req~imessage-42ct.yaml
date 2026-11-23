@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:imessage-42ct
+statement: iMessage handles are phone numbers or emails, so iMessage identities auto-merge with other identities that share them.
+entities:
+- ent:imessage-source
+- ent:identity
+- ent:people
+sources:
+- doc: imessage.md
+  section: /imessage-p2-macos-only
+  quote: |-
+    - iMessage handles are phone numbers or emails, so iMessage identities auto-merge with other
+      identities that share them.

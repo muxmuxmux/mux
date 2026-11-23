@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:email-oauth-a25b~req:safety-rules-6j6c
+verdict: consistent
+statements:
+  req:email-oauth-a25b: 6bbe608c82cac866
+  req:safety-rules-6j6c: 91dad9e178db2d1d

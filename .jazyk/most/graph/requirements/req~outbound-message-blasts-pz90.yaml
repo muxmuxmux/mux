@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-pz90
+statement: Before a blast is sent, a preview lists each recipient's channel and resolved text.
+entities:
+- ent:blast
+- ent:ui
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: '- Before sending, a preview lists each recipient''s channel and resolved text.'

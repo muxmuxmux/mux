@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-risks-a9dg
+statement: 'most mitigates its known risks: human-like use, no automated sends, 2FA and slow session additions against Meta bans; a foreground service with exemption and an FCM-hook relay plan B against Android killing the service; one pinned monthly release set and a small `localmx` against bridgev2 churn; per-network device hosting against session limits; an own GCP project and app-password fallback against Google OAuth policy; one Zoom app per account or Server-to-Server OAuth; exact keys, easy split and never re-merging splits against wrong auto-merges; Zoom id plus occurrence start against PMI dedup false positives; mandatory throttle, cap, existing conversations only and warnings against blasts looking like spam; native scheduling, exact alarms and a "sent late" marker against late sends; stripping, build tags and measurement against binary size; AGPL licensing; and keeping connectors upstream to bound maintenance.'
+entities:
+- ent:most
+sources:
+- doc: safety.md
+  section: /account-safety/risks
+  quote: |-
+    | Meta account flags or bans | Losing an account | Human-like use, no automated sends, 2FA on, sessions added slowly |
+    | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
+    | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
+    | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
+    | Google OAuth policy | Email, contacts or calendar login breaks | Own GCP project in production; app-password fallback for mail |
+    | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
+    | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
+    | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
+    | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
+    | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
+    | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
+    | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
+    | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

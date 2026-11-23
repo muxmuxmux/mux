@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rzt2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-running-beside-beeper-mp14
+message: crit:safety-running-beside-beeper-mp14 is derived and no document states it.
+reasoning: Stays in Beeper until approval. (from req:safety-running-beside-beeper-ff2j)
+lifecycle: resolved
+prompt:
+  question: Should safety.md state it? "Before the user approves the pairing test, Beeper remains the only Google Messages web session."
+  options:
+  - label: Insert into safety.md /account-safety/running-beside-beeper
+    edit:
+      doc: safety.md
+      section: /account-safety/running-beside-beeper
+      old_text: ''
+      new_text: Before the user approves the pairing test, Beeper remains the only Google Messages web session.
+  - label: Retract
+    answer: retract
+  freeform: true

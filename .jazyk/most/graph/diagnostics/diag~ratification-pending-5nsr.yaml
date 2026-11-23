@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-5nsr
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-priorities-y9tk
+message: crit:roadmap-priorities-y9tk is derived and no document states it.
+reasoning: P2 items absent from MVP. (from req:roadmap-priorities-ekez)
+prompt:
+  question: Should roadmap.md state it? "The MVP build offers none of Google Calendar, Zoom, iMessage, generic IMAP, POP3, Signal, Discord, LinkedIn, Slack, device contacts, cross-device sync, blasts, incognito, send later or cross-network group merging."
+  options:
+  - label: Insert into roadmap.md /roadmap/priorities
+    edit:
+      doc: roadmap.md
+      section: /roadmap/priorities
+      old_text: ''
+      new_text: The MVP build offers none of Google Calendar, Zoom, iMessage, generic IMAP, POP3, Signal, Discord, LinkedIn, Slack, device contacts, cross-device sync, blasts, incognito, send later or cross-network group merging.
+  - label: Retract
+    answer: retract
+  freeform: true

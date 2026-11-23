@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-account-health-8scw
+statement: A bridge account's health badge reflects its bridgev2 `BridgeState`.
+entities:
+- ent:health-badge
+- ent:bridge-connectors
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/account-health
+  quote: '- A bridge account''s badge reflects its bridgev2 `BridgeState`.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-activity-z2je
+requirement: req:data-model-activity-fmsr
+statement: A calendar event with iCalUID `abc123` yields an `activity_key` row with type `ical_uid` linked to its activity id.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-activity-fmsr
+    reasoning: Match keys in activity_key.

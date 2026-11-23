@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-4-p2-wave-y7qb
+requirement: req:roadmap-phase-4-p2-wave-4q5x
+statement: At the end of Phase 4, every roadmap P2 item is present in the build, and a monthly scheduled routine exists that bumps the release set in `deps.lock`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-4-p2-wave-4q5x
+    reasoning: P2 wave plus monthly bump.

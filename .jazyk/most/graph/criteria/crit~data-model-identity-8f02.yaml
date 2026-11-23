@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-8f02
+requirement: req:data-model-identity-egec
+statement: Identities `jana.novak+news@gmail.com` and `JanaNovak@gmail.com` match on their email key, while each identity still displays its original stored address.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-egec
+    reasoning: Lowercase and Gmail folding for matching, no rewrite.

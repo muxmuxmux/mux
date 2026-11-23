@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-vy3p
+requirement: req:safety-rules-xt3w
+statement: The session log shows at most one new WhatsApp or Messenger session added on any one day, with days between consecutive Meta session additions.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:safety-rules-xt3w
+    reasoning: One at a time, days apart.

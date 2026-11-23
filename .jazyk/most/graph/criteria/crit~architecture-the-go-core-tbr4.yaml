@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-go-core-tbr4
+requirement: req:architecture-the-go-core-5vqm
+statement: The `libmost` library exports exactly `most_init`, `most_call`, `most_set_event_callback` and `most_shutdown`, and the UI code calls no other core symbol.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-go-core-5vqm
+    reasoning: Symbol table evidence.

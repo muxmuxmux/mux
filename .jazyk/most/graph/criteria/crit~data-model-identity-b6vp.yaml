@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-b6vp
+requirement: req:data-model-identity-pf50
+statement: A Zoom meeting host `host@example.com` produces an identity with an `email` key `host@example.com`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-pf50
+    reasoning: Zoom identity yields email key.

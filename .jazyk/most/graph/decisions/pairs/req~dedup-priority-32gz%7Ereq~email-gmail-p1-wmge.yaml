@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:dedup-priority-32gz~req:email-gmail-p1-wmge
+verdict: consistent
+statements:
+  req:dedup-priority-32gz: 6ae62d6d4c185f1f
+  req:email-gmail-p1-wmge: 531637b7b70f8a03

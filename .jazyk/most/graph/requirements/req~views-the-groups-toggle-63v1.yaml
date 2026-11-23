@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-the-groups-toggle-63v1
+statement: Tapping a group item in the person view opens that group's channel view.
+entities:
+- ent:person-view
+- ent:channel-view
+edges:
+- a: ent:person-view
+  b: ent:channel-view
+  type: association
+sources:
+- doc: views.md
+  section: /views/person-view/the-groups-toggle
+  quote: '- Tapping a group item opens that group''s channel view.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-r607
+requirement: req:chat-networks-google-messages-1es3
+statement: After pairing through Messages for Web, an SMS, an MMS photo and an RCS message received on the phone all appear in `most`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-1es3
+    reasoning: All texting kinds.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-person-view-3k5e
+statement: The person view always includes the person's 1:1 chats on every network, 1:1 emails, and 1:1 events and meetings.
+entities:
+- ent:person-view
+sources:
+- doc: views.md
+  section: /views/person-view
+  quote: |-
+    - It always includes the person's 1:1 chats on every network, 1:1 emails, and 1:1 events and
+      meetings.

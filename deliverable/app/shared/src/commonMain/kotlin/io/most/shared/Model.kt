@@ -1,0 +1,152 @@
+package io.most.shared
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNamingStrategy
+
+// Kotlin mirrors of the core API's JSON types (deliverable/core/api, store). Field names follow the
+// core's snake_case through the naming strategy below.
+
+@OptIn(ExperimentalSerializationApi::class)
+val MostJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    coerceInputValues = true
+    namingStrategy = JsonNamingStrategy.SnakeCase
+}
+
+@Serializable
+data class Conversation(
+    val id: Long,
+    val accountId: String = "",
+    val network: String = "",
+    val nativeId: String = "",
+    val kind: String = "group",
+    val title: String = "",
+    val avatar: String = "",
+    val lastActivityTs: Long = 0,
+    val unreadCount: Int = 0,
+    val muted: Boolean = false,
+    val archived: Boolean = false,
+    val pinned: Boolean = false,
+    val threadKind: String = "",
+    val preview: String = "",
+    val previewFromMe: Boolean = false,
+    val previewSender: String = "",
+)
+
+@Serializable
+data class Reaction(val key: String, val count: Int = 1, val fromMe: Boolean = false)
+
+@Serializable
+data class Item(
+    val id: Long,
+    val accountId: String = "",
+    val conversationId: Long = 0,
+    val kind: String = "message",
+    val nativeId: String = "",
+    val eventType: String = "",
+    val senderName: String = "",
+    val fromMe: Boolean = false,
+    val ts: Long = 0,
+    val summary: String = "",
+    val payload: JsonElement? = null,
+    val blobRef: String = "",
+    val sendStatus: String = "",
+    val sendError: String = "",
+    val edited: Boolean = false,
+    val redacted: Boolean = false,
+    val reactions: List<Reaction> = emptyList(),
+)
+
+@Serializable
+data class Account(
+    val id: String,
+    val kind: String = "chat",
+    val network: String = "",
+    val remoteName: String = "",
+    val state: String = "",
+    val stateError: String = "",
+    val stateMessage: String = "",
+)
+
+@Serializable
+data class LoginFlow(val id: String, val name: String = "", val description: String = "")
+
+@Serializable
+data class NetworkInfo(
+    val id: String,
+    val displayName: String = "",
+    val running: Boolean = false,
+    val needsConfig: String = "",
+    val startError: String = "",
+    val state: String = "",
+    val flows: List<LoginFlow> = emptyList(),
+)
+
+// bridgev2 login steps (login-step.schema.json).
+
+@Serializable
+data class DisplayAndWait(val type: String = "nothing", val data: String = "", val imageUrl: String = "", val canCancel: Boolean = false)
+
+@Serializable
+data class InputField(
+    val type: String = "",
+    val id: String,
+    val name: String = "",
+    val description: String = "",
+    val defaultValue: String = "",
+    val optional: Boolean = false,
+    val pattern: String = "",
+    val options: List<String> = emptyList(),
+)
+
+@Serializable
+data class UserInputParams(val fields: List<InputField> = emptyList())
+
+@Serializable
+data class CookieSource(val type: String = "", val name: String = "", val cookieDomain: String = "", val requestUrlRegex: String = "")
+
+@Serializable
+data class CookieField(val id: String, val required: Boolean = false, val sources: List<CookieSource> = emptyList())
+
+@Serializable
+data class CookiesParams(
+    val url: String = "",
+    val userAgent: String = "",
+    val fields: List<CookieField> = emptyList(),
+    val extractJs: String = "",
+    val waitForUrlPattern: String = "",
+)
+
+@Serializable
+data class LoginStep(
+    val type: String,
+    val stepId: String = "",
+    val instructions: String = "",
+    val displayAndWait: DisplayAndWait? = null,
+    val userInput: UserInputParams? = null,
+    val cookies: CookiesParams? = null,
+)
+
+@Serializable
+data class LoginStepResponse(
+    val loginId: String = "",
+    val network: String = "",
+    val step: LoginStep? = null,
+    val qrPng: String = "",
+    val done: Boolean = false,
+)
+
+@Serializable
+data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
+
+fun networkLabel(network: String): String = when (network) {
+    "whatsapp" -> "WhatsApp"
+    "telegram" -> "Telegram"
+    "messenger" -> "Messenger"
+    "gmessages" -> "Messages"
+    else -> network
+}

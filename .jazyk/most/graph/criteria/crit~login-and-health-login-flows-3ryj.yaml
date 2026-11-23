@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-login-flows-3ryj
+requirement: req:login-and-health-login-flows-b4k9
+statement: Logging in to Telegram on the Mac does not make the Telegram account appear on the Android phone until it is logged in there too.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-login-flows-b4k9
+    reasoning: Per-device login.

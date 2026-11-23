@@ -1,0 +1,20 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:item
+name: Item
+not_about:
+- req:apps-macos-app-pat8
+- req:apps-macos-app-z4qs
+- req:architecture-platform-helpers-ttjg
+- req:architecture-the-source-jwss
+- req:dedup-rules-xne3
+- req:outbound-send-later-fj5x
+- req:readme-goals-cpae
+- req:roadmap-0n41
+- req:roadmap-phase-2-macos-app-3-e7pg
+- req:roadmap-phase-4-p2-wave-4q5x
+- req:views-hub-list-18eh
+- req:views-the-groups-toggle-63v1
+definition: 'One thing that happened: a message, email, event, meeting or call.'
+parent: ent:conversation
+reasoning: A stored record; unrelated to the Login-item Helper.

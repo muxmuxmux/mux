@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-yqrn
+requirement: req:roadmap-phase-0-de-risk-spike-1-jba9
+statement: The Phase 0 log shows the Messenger login dated after the Telegram and WhatsApp logins, followed by days with no new Messenger session.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-jba9
+    reasoning: Step 4 ordering.

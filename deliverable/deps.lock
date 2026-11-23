@@ -1,0 +1,24 @@
+# most deps.lock: the pinned upstream mautrix release set (architecture.md).
+#
+# Every bridge connector in one build shares one mautrix-go version, so all connectors are pinned to
+# the same monthly release (tag v0.2611.0, released 2026-11-16). Connectors are used unmodified from
+# the Go module proxy; core/go.sum holds their content hashes.
+#
+# release_set: v0.2611.0
+# format: <module> <version> <git commit> <repository>
+
+go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
+go.mau.fi/mautrix-telegram   v0.2611.0  8d85e547208fcdeae47b08f57bca0a7c8cf910af  https://github.com/mautrix/telegram
+go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540  https://github.com/mautrix/meta
+go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
+
+# Shared libraries resolved by that release set:
+maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
+go.mau.fi/whatsmeow          v0.0.0-20261116172437-19d61352436f  19d61352436f3aeb21ad2cf93c2e3599ac409415  https://github.com/tulir/whatsmeow
+go.mau.fi/util               v0.11.1                             c30d50a1b7f2d91b7b770bf45ccd80a2d67ed4b6  https://github.com/mautrix/go-util
+github.com/mattn/go-sqlite3  v1.14.53                            93c7e0a2ec6762a38ab371755d49a2b3f4a12e67  https://github.com/mattn/go-sqlite3
+
+# Replace directive required by mautrix-meta (replace directives in dependencies do not propagate):
+github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56  b49593750e568c42d33e2cec1de78f31efcca804  https://github.com/beeper/req
+
+# Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.

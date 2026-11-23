@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-ban-safety-5wwn
+requirement: req:outbound-ban-safety-bkz4
+statement: In the P2 build, the blast settings offer no option to turn off the throttle or the hourly cap.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:outbound-ban-safety-bkz4
+    reasoning: Mandatory safety.

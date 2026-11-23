@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-zbxy
+statement: An item's `ts` is its send or receive time, except for events and meetings, whose `ts` is the start time.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: |-
+    - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
+      into the timeline where they happen.

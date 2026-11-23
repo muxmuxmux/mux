@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-c-abi-3wf0
+requirement: req:core-api-c-abi-1gte
+statement: Passing a hub list request JSON to `most_call` returns a JSON string holding the hub list response for that request.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-c-abi-1gte
+    reasoning: One request, one response.

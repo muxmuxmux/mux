@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-item-2t54
+statement: A `message` item comes from bridges or iMessage and stores the Matrix event content (JSON) as emitted by bridgev2.
+entities:
+- ent:item
+sources:
+- doc: data-model.md
+  section: /data-model/item
+  quote: '| `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |'

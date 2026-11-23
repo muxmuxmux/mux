@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-required-queries-7j15
+requirement: req:core-api-required-queries-pdmt
+statement: A search request for `invoice` returns items whose text contains `invoice`, and a search for a person's name returns that person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-required-queries-pdmt
+    reasoning: Search over items and names.

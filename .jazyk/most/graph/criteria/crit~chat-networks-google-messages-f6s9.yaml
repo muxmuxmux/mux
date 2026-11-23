@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-google-messages-f6s9
+requirement: req:chat-networks-google-messages-s4q4
+statement: With the phone in airplane mode, `most` on the Mac receives no new SMS and shows the Google Messages account as disconnected.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-google-messages-s4q4
+    reasoning: Phone must be online.

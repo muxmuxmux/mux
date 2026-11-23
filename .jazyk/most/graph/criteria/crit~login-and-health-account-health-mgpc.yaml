@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-account-health-mgpc
+requirement: req:login-and-health-account-health-t6e2
+statement: When a Gmail account's IMAP login fails with an authentication error, its badge shows an error, and it returns to healthy after the next successful sync.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-account-health-t6e2
+    reasoning: Native source badge.

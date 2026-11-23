@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e03d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-channel-view-2zfs
+message: crit:views-channel-view-2zfs is derived and no document states it.
+reasoning: The three entry points. (from req:views-channel-view-3c4f)
+prompt:
+  question: Should views.md state it? "Tapping the WhatsApp source badge on a person-view bubble opens that WhatsApp chat in the channel view; tapping a group row or a standalone row in the hub opens that conversation's channel view."
+  options:
+  - label: Insert into views.md /views/channel-view
+    edit:
+      doc: views.md
+      section: /views/channel-view
+      old_text: ''
+      new_text: Tapping the WhatsApp source badge on a person-view bubble opens that WhatsApp chat in the channel view; tapping a group row or a standalone row in the hub opens that conversation's channel view.
+  - label: Retract
+    answer: retract
+  freeform: true

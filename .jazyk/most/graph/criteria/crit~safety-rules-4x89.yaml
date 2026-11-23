@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-4x89
+requirement: req:safety-rules-sm1x
+statement: After a Telegram login in most, the Telegram app's active sessions list still shows every session that existed before, including the VocalCord one.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:safety-rules-sm1x
+    reasoning: Never unlink other sessions.

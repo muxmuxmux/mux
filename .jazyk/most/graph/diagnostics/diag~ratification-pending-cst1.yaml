@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-cst1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-person-header-jfxk
+message: crit:people-person-header-jfxk is derived and no document states it.
+reasoning: Header content and actions. (from req:people-person-header-f7w9)
+prompt:
+  question: Should people.md state it? "Opening Jana's person view shows a header listing her phone `+421900111222`, her email and her Telegram handle, with merge and split buttons."
+  options:
+  - label: Insert into people.md /people/person-header
+    edit:
+      doc: people.md
+      section: /people/person-header
+      old_text: ''
+      new_text: Opening Jana's person view shows a header listing her phone `+421900111222`, her email and her Telegram handle, with merge and split buttons.
+  - label: Retract
+    answer: retract
+  freeform: true

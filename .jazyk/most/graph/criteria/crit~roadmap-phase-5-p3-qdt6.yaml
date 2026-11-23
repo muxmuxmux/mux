@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-5-p3-qdt6
+requirement: req:roadmap-phase-5-p3-hsjy
+statement: No Phase 5 work item exists for a P3 feature the user has not asked for.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-5-p3-hsjy
+    reasoning: P3 only if wanted.

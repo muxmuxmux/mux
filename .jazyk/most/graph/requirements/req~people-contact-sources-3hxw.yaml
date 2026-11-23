@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-contact-sources-3hxw
+statement: Linking one person's identities across networks requires an address book, because a WhatsApp identity carries only a phone number and an email only an address.
+entities:
+- ent:people
+- ent:contact-card
+- ent:identity
+sources:
+- doc: people.md
+  section: /people/contact-sources
+  quote: |-
+    Contact sources are essential. A WhatsApp identity carries only a phone number and an email carries
+    only an address, so linking one person's WhatsApp to the same person's Gmail needs something that
+    knows both: an address book.

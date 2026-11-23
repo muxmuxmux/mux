@@ -1,0 +1,16 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:zoom-source
+name: Zoom Source
+aliases:
+- zoom
+- zoom source
+not_about:
+- req:architecture-two-ingestion-paths-20cf
+- req:data-model-activity-jry5
+- req:data-model-identity-pf50
+- req:dedup-match-keys-dx6b
+- req:dedup-match-keys-w2sn
+- req:dedup-rules-3anr
+definition: The native source that polls a Zoom account's upcoming meetings.
+parent: ent:sources

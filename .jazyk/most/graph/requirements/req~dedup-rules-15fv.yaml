@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-rules-15fv
+statement: A `zoom_id` key always includes the occurrence start time, so Personal Meeting IDs and recurring meetings that reuse one id never merge unrelated meetings.
+entities:
+- ent:dedup
+- ent:activity-key
+sources:
+- doc: dedup.md
+  section: /deduplication/rules
+  quote: |-
+    - A `zoom_id` key always includes the occurrence start time. Personal Meeting IDs and recurring
+      meetings reuse one id for many meetings, so matching on the id alone would merge unrelated
+      meetings.

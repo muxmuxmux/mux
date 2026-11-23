@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-mm73
+requirement: req:architecture-components-08ze
+statement: The core source tree has a `sources/` package with `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom` subpackages.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-08ze
+    reasoning: Structural evidence.

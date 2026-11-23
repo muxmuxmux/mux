@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-query-y32w
+requirement: req:views-query-e6j8
+statement: The person view query in the core joins `item_identity` on the person's identity ids and adds the condition `thread_kind = 'person'` only when 1:1 only is selected.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-query-e6j8
+    reasoning: Query shape.

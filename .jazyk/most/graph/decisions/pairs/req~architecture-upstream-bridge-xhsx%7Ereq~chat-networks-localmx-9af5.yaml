@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-upstream-bridge-xhsx~req:chat-networks-localmx-9af5
+verdict: consistent
+statements:
+  req:architecture-upstream-bridge-xhsx: 76f1e250e3efffd8
+  req:chat-networks-localmx-9af5: fea311c0d2d9c12f

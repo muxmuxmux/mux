@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-24aw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-5-p3-qdt6
+message: crit:roadmap-phase-5-p3-qdt6 is derived and no document states it.
+reasoning: P3 only if wanted. (from req:roadmap-phase-5-p3-hsjy)
+prompt:
+  question: Should roadmap.md state it? "No Phase 5 work item exists for a P3 feature the user has not asked for."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-5-p3
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-5-p3
+      old_text: ''
+      new_text: No Phase 5 work item exists for a P3 feature the user has not asked for.
+  - label: Retract
+    answer: retract
+  freeform: true

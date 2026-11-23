@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-localmx-bqyw
+requirement: req:chat-networks-localmx-vx96
+statement: After receiving WhatsApp messages, `most.db` contains the conversation, the sender identity and the message items.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-localmx-vx96
+    reasoning: Writes observed in the store.

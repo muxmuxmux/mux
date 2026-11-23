@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:sync-user-curated-state-p2-v419
+requirement: req:sync-user-curated-state-p2-wmhp
+statement: In the MVP build, with the same Google Contacts on the Mac and the phone, both devices group Jana's WhatsApp and Gmail identities into one person without any sync.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:sync-user-curated-state-p2-wmhp
+    reasoning: Agreement via determinism.

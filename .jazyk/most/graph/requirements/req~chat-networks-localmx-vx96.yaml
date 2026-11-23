@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-localmx-vx96
+statement: '`localmx` writes rooms, ghosts and events into the local store instead of a homeserver.'
+entities:
+- ent:localmx
+- ent:store
+edges:
+- a: ent:localmx
+  b: ent:store
+  type: dependency
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/localmx
+  quote: '- `localmx` writes rooms, ghosts and events into the local store instead of a homeserver.'

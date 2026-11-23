@@ -1,0 +1,16 @@
+*
+!/jazyk.toml
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/*/
+/local/
+/*/*
+!/*/store.yaml
+!/*/graph/
+!/*/graph/**
+!/*/sources/
+!/*/sources/**
+!/*/gen/
+!/*/gen/**
+.*.tmp

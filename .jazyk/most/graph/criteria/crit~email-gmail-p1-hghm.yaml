@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-hghm
+requirement: req:email-gmail-p1-df7d
+statement: A reply sent from most to a Gmail thread carries `In-Reply-To` and `References` headers naming the replied message, and it appears in the same thread in the Gmail web UI.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-df7d
+    reasoning: Threading headers on send.

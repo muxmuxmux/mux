@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-incognito-mode-j9ac
+statement: For email, incognito also blocks remote images.
+entities:
+- ent:incognito-mode
+- ent:email-source
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/incognito-mode
+  quote: '- For email, incognito also blocks remote images, which are blocked by default anyway.'

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x2gf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-h20w
+message: crit:login-and-health-connection-h20w is derived and no document states it.
+reasoning: Negative case. (from req:login-and-health-connection-0tdx)
+lifecycle: resolved
+prompt:
+  question: Should login-and-health.md state it? "With every required setting already correct, the connection doctor shows all checks as passing."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: With every required setting already correct, the connection doctor shows all checks as passing.
+  - label: Retract
+    answer: retract
+  freeform: true

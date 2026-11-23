@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-repository-layout-41ma
+requirement: req:architecture-repository-layout-8g30
+statement: The repository's `deliverable/` directory holds `core/`, `app/`, `mac/` and `deps.lock`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-repository-layout-8g30
+    reasoning: Layout evidence.

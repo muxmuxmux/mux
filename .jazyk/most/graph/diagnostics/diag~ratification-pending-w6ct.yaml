@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-w6ct
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-required-queries-qbcp
+message: crit:core-api-required-queries-qbcp is derived and no document states it.
+reasoning: Person timeline query answered. (from req:core-api-required-queries-ayap)
+prompt:
+  question: Should core-api.md state it? "A person timeline request for a person id returns that person's items across their identities."
+  options:
+  - label: Insert into core-api.md /core-api/requests-and-events/required-queries
+    edit:
+      doc: core-api.md
+      section: /core-api/requests-and-events/required-queries
+      old_text: ''
+      new_text: A person timeline request for a person id returns that person's items across their identities.
+  - label: Retract
+    answer: retract
+  freeform: true

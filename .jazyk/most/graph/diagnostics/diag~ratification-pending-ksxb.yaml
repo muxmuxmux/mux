@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ksxb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-match-keys-aw3v
+message: crit:dedup-match-keys-aw3v is derived and no document states it.
+reasoning: Zero or more keys. (from req:dedup-match-keys-ha9z)
+prompt:
+  question: Should dedup.md state it? "A plain WhatsApp text message produces no `activity_key` row, while a calendar event with a Zoom link produces both an `ical_uid` and a `zoom_id` row."
+  options:
+  - label: Insert into dedup.md /deduplication/match-keys
+    edit:
+      doc: dedup.md
+      section: /deduplication/match-keys
+      old_text: ''
+      new_text: A plain WhatsApp text message produces no `activity_key` row, while a calendar event with a Zoom link produces both an `ical_uid` and a `zoom_id` row.
+  - label: Retract
+    answer: retract
+  freeform: true

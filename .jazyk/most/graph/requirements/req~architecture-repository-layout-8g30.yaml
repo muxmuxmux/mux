@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-repository-layout-8g30
+statement: 'The deliverable lives under `deliverable/`: `core/` (the Go module with api/, store/, people/, dedup/, localmx/, sources/ and cmd/mostd), `app/` (Compose Multiplatform shared/, android/, desktop/), `mac/` (the Swift helper) and `deps.lock` (the pinned mautrix release set).'
+entities:
+- ent:most
+- ent:core
+- ent:ui
+- ent:swift-helper
+sources:
+- doc: architecture.md
+  section: /architecture/repository-layout
+  quote: 'The deliverable lives under `deliverable/`:'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-6kpz
+requirement: req:calendar-meetings-google-9vrm
+statement: An event tomorrow with attendee Ana appears in Ana's person timeline and in the Agenda strip; the same event last week appears only in her timeline.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-9vrm
+    reasoning: Timeline always, strip only when upcoming.

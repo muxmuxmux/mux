@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-680j
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-bubbles-and-reply-k2jz
+message: crit:views-bubbles-and-reply-k2jz is derived and no document states it.
+reasoning: Stripped bubble expands. (from req:views-bubbles-and-reply-d0hr)
+prompt:
+  question: Should views.md state it? "An email in the person view shows as a bubble with only the stripped reply text, and tapping it opens the full HTML message."
+  options:
+  - label: Insert into views.md /views/person-view/bubbles-and-reply
+    edit:
+      doc: views.md
+      section: /views/person-view/bubbles-and-reply
+      old_text: ''
+      new_text: An email in the person view shows as a bubble with only the stripped reply text, and tapping it opens the full HTML message.
+  - label: Retract
+    answer: retract
+  freeform: true

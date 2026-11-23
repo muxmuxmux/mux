@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-ban-safety-xp0p
+requirement: req:outbound-ban-safety-60ze
+statement: In the P2 build, a blast recipient whose only identity has no existing conversation is shown as not sendable and gets no message.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:outbound-ban-safety-60ze
+    reasoning: No cold sends.

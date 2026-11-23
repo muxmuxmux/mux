@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-csc9
+requirement: req:roadmap-phase-0-de-risk-spike-1-epfq
+statement: The Phase 0 report gives, for a 48-hour run of the APK in a `specialUse` foreground service with a battery exemption, the latency after Doze, battery use per day, RAM and APK size.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-epfq
+    reasoning: Step 3 measurements.

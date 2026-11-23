@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-google-messages-x0gp~req:data-model-identity-v8sr
+verdict: consistent
+statements:
+  req:chat-networks-google-messages-x0gp: 33c03547798542f2
+  req:data-model-identity-v8sr: 87eb7e998a9d2ea7

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-23xh
+statement: Phone keys are normalized to E.164.
+entities:
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '- Phone keys are normalized to E.164.'

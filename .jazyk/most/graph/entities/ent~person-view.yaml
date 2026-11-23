@@ -1,0 +1,14 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:person-view
+name: Person View
+aliases:
+- person timeline
+not_about:
+- req:roadmap-priorities-c5r1
+definition: The timeline of everything involving one person across every network.
+parent: ent:ui
+mentions:
+- doc: README.md
+  section: /most/goals
+  quote: 'A person-centric view: one person''s WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,'

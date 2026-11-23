@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-shared-ui-7p78~req:roadmap-phase-2-macos-app-3-e7pg
+verdict: consistent
+statements:
+  req:apps-shared-ui-7p78: 483c619adf6d5afd
+  req:roadmap-phase-2-macos-app-3-e7pg: 0d79897ae6f3aec2

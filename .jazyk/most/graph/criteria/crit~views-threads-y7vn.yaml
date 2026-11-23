@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-y7vn
+requirement: req:views-threads-qrtq
+statement: An email from the user's work Gmail to the user's personal Gmail and Jana, all connected accounts except Jana, resolves to Jana's person thread.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-qrtq
+    reasoning: Own accounts excluded from count.

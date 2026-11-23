@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-priorities-ekez
+statement: The P2 items are Google Calendar and Zoom with several accounts, iMessage on macOS, generic IMAP and POP3, Signal, Discord, LinkedIn and Slack, device contacts on macOS and Android, cross-device sync of merges, pins and archive, message blasts, incognito mode and send later, and cross-network group merging.
+entities:
+- ent:most
+sources:
+- doc: roadmap.md
+  section: /roadmap/priorities
+  quote: |-
+    | P2 | Google Calendar, several accounts | calendar |
+    | P2 | Zoom, several accounts | meetings |
+    | P2 | iMessage (macOS only) | chat |
+    | P2 | Generic IMAP and POP3 | email |
+    | P2 | Signal, Discord, LinkedIn, Slack | chat |
+    | P2 | Device contacts on macOS and Android | contacts |
+    | P2 | Cross-device sync of merges, pins and archive | feature |
+    | P2 | Message blasts, incognito mode, send later | feature |
+    | P2 | Cross-network group merging | feature |

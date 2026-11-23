@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-two-ingestion-paths-20cf~req:core-api-the-ingest-api-vqrq
+verdict: consistent
+statements:
+  req:architecture-two-ingestion-paths-20cf: 8edf27bd524d3520
+  req:core-api-the-ingest-api-vqrq: f009a618ae8a7663

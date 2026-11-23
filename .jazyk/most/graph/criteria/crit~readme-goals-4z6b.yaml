@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-4z6b
+requirement: req:readme-goals-53yt
+statement: In the MVP build, a WhatsApp chat and a Gmail thread appear as rows of the same hub list, interleaved by recency.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-53yt
+    reasoning: One mixed list.

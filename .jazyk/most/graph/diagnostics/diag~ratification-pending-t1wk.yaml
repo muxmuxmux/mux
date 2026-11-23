@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-t1wk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-4-p2-wave-y7qb
+message: crit:roadmap-phase-4-p2-wave-y7qb is derived and no document states it.
+reasoning: P2 wave plus monthly bump. (from req:roadmap-phase-4-p2-wave-4q5x)
+prompt:
+  question: Should roadmap.md state it? "At the end of Phase 4, every roadmap P2 item is present in the build, and a monthly scheduled routine exists that bumps the release set in `deps.lock`."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-4-p2-wave
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-4-p2-wave
+      old_text: ''
+      new_text: At the end of Phase 4, every roadmap P2 item is present in the build, and a monthly scheduled routine exists that bumps the release set in `deps.lock`.
+  - label: Retract
+    answer: retract
+  freeform: true

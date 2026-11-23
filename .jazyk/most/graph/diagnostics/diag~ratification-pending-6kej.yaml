@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6kej
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-gw35
+- crit:views-threads-ta48
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A meeting whose only attendee besides the user is Jana joins Jana's person row instead of forming a group row.: Exactly one other is the edge.
+
+  A meeting with Jana and Peter as attendees besides the user appears as its own group row in the hub.: Two others.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: |-
+        A meeting whose only attendee besides the user is Jana joins Jana's person row instead of forming a group row.
+
+        A meeting with Jana and Peter as attendees besides the user appears as its own group row in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

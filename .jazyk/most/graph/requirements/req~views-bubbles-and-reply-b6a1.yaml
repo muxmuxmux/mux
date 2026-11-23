@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-bubbles-and-reply-b6a1
+statement: 'Every person-view bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.'
+entities:
+- ent:person-view
+sources:
+- doc: views.md
+  section: /views/person-view/bubbles-and-reply
+  quote: '- Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.'

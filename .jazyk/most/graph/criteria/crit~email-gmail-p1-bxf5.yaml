@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-bxf5
+requirement: req:email-gmail-p1-gdjr
+statement: With two Gmail accounts connected on Android, the foreground service that hosts the bridges holds exactly two IMAP IDLE connections, and a new email appears without a manual refresh.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-gdjr
+    reasoning: IDLE per account in foreground service.

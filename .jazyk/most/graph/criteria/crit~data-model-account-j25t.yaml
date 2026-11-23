@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-account-j25t
+requirement: req:data-model-account-k1by
+statement: A WhatsApp login stores `network` `whatsapp`, a Gmail account stores `gmail`, and a Zoom account stores `zoom`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-account-k1by
+    reasoning: Network values.

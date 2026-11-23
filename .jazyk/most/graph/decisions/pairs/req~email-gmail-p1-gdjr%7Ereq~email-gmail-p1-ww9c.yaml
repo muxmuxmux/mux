@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:email-gmail-p1-gdjr~req:email-gmail-p1-ww9c
+verdict: consistent
+statements:
+  req:email-gmail-p1-gdjr: a888f205dd7cb36d
+  req:email-gmail-p1-ww9c: 34dd528e4f11469c

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-qk0g
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-fm91
+message: crit:outbound-send-later-fm91 is derived and no document states it.
+reasoning: Pending bubble actions. (from req:outbound-send-later-yh1n)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, a scheduled message shows in its conversation as a pending bubble with edit, send now and cancel actions, and cancel removes it without sending."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: In the P2 build, a scheduled message shows in its conversation as a pending bubble with edit, send now and cancel actions, and cancel removes it without sending.
+  - label: Retract
+    answer: retract
+  freeform: true

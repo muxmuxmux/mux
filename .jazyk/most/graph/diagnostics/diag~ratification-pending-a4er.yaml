@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-a4er
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-zoom-j59a
+message: crit:calendar-meetings-zoom-j59a is derived and no document states it.
+reasoning: Absence check. (from req:calendar-meetings-zoom-trrt)
+prompt:
+  question: Should calendar-meetings.md state it? "Searching the Zoom App Marketplace finds no `most` listing."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/zoom
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/zoom
+      old_text: ''
+      new_text: Searching the Zoom App Marketplace finds no `most` listing.
+  - label: Retract
+    answer: retract
+  freeform: true

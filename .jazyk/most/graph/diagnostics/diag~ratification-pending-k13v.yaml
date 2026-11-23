@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-k13v
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-dwat
+message: crit:roadmap-phase-0-de-risk-spike-1-dwat is derived and no document states it.
+reasoning: Step 5 with approval. (from req:roadmap-phase-0-de-risk-spike-1-z3e9)
+prompt:
+  question: Should roadmap.md state it? "The Phase 0 report records the user's go-ahead for the Google Messages pairing test before the pairing, and states whether Beeper's session stayed active after `mostd` paired on the Mac."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: The Phase 0 report records the user's go-ahead for the Google Messages pairing test before the pairing, and states whether Beeper's session stayed active after `mostd` paired on the Mac.
+  - label: Retract
+    answer: retract
+  freeform: true

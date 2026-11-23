@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-jegp
+statement: A Messenger, Instagram, Discord, LinkedIn, Slack or X identity (user id) usually yields no key, except Slack, which can yield a work email key.
+entities:
+- ent:identity
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |'

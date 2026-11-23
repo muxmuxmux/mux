@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-0e99
+statement: The core holds every connection, the local store and all logic.
+entities:
+- ent:core
+- ent:store
+edges:
+- a: ent:core
+  b: ent:store
+  type: composition
+sources:
+- doc: architecture.md
+  section: /architecture
+  quote: |-
+    The core holds every
+    connection, the local store and all logic.

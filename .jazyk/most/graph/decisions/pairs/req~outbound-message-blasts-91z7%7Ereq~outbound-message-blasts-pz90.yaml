@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:outbound-message-blasts-91z7~req:outbound-message-blasts-pz90
+verdict: consistent
+statements:
+  req:outbound-message-blasts-91z7: 2245ad28e93656bd
+  req:outbound-message-blasts-pz90: 6ea19c5f7ea7dad3

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-4gem
+requirement: req:dedup-rules-txdg
+statement: After the organizer cancels a calendar event, its row shows as cancelled and remains visible in the person view history.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-txdg
+    reasoning: Cancelled stays in history.

@@ -1,0 +1,92 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /apps:
+    title: Apps
+    kind: root
+    order: 0
+    raw: |
+      # Apps
+    hash: 0f1a850332c7797c
+  /apps/android-app:
+    title: Android app
+    kind: heading
+    order: 2
+    parent: /apps
+    raw: |
+      ## Android app
+
+      - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
+      - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
+        Android 15 caps at 6 hours a day.
+      - The app asks for a battery-optimization exemption during onboarding and offers the connection
+        doctor (see [login-and-health.md](login-and-health.md)).
+      - Notifications use MessagingStyle, with inline reply and one notification channel per source.
+      - The app is sideloaded for personal use; Play Store policy does not apply.
+      - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+      - Google Messages pairs on the phone only when gmessages runs there (see
+        [chat-networks.md](chat-networks.md)).
+    hash: 0a675ca3814b3521
+  /apps/macos-app:
+    title: macOS app
+    kind: heading
+    order: 1
+    parent: /apps
+    raw: |
+      ## macOS app
+
+      - The Go core runs in a login-item helper, so connections survive closing the window.
+      - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
+      - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
+      - Notifications go through the Swift helper.
+    hash: 835084c6b6bf3dbe
+  /apps/push-fallback:
+    title: Push fallback
+    kind: heading
+    order: 3
+    parent: /apps
+    raw: |-
+      ## Push fallback
+
+      If Android background execution fails the Phase 0 exit criteria, the fallback is push through the
+      connectors' FCM hooks plus a tiny relay. It is out of scope for v1 otherwise.
+    hash: 653abf356063cd7b
+  /apps/shared-ui:
+    title: Shared UI
+    kind: heading
+    order: 0
+    parent: /apps
+    raw: |
+      ## Shared UI
+
+      The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
+      macOS. Every screen is built once:
+
+      - the hub list, with the Agenda strip
+      - the person timeline
+      - the channel view
+      - compose
+      - filters
+      - login screens
+      - the merge and split UI
+
+      The UI renders what the core returns over the C ABI and forwards user actions to it (see
+      [core-api.md](core-api.md)).
+    hash: c165fb158eb161f2
+coverage:
+  /apps/android-app:
+    state: covered
+    note: 'One requirement per bullet: foreground service, service type, battery exemption and connection doctor, MessagingStyle, sideloaded, libc++_shared.so, Google Messages pairing.'
+    claimedBy: g6
+  /apps/macos-app:
+    state: covered
+    note: 'One requirement per bullet: login-item helper, Swift helper, native menus, notifications.'
+    claimedBy: g6
+  /apps/push-fallback:
+    state: covered
+    note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".
+    claimedBy: g7
+  /apps/shared-ui:
+    state: covered
+    note: '"The UI is one Kotlin Compose Multiplatform codebase", "Every screen is built once" (with all seven list items as values), "The UI renders what the core returns".'
+    claimedBy: g6

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3ewn
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-account-j25t
+message: crit:data-model-account-j25t is derived and no document states it.
+reasoning: Network values. (from req:data-model-account-k1by)
+prompt:
+  question: Should data-model.md state it? "A WhatsApp login stores `network` `whatsapp`, a Gmail account stores `gmail`, and a Zoom account stores `zoom`."
+  options:
+  - label: Insert into data-model.md /data-model/account
+    edit:
+      doc: data-model.md
+      section: /data-model/account
+      old_text: ''
+      new_text: A WhatsApp login stores `network` `whatsapp`, a Gmail account stores `gmail`, and a Zoom account stores `zoom`.
+  - label: Retract
+    answer: retract
+  freeform: true

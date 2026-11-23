@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-the-groups-toggle-t5yq
+requirement: req:views-the-groups-toggle-25a7
+statement: With 1:1 only selected, the set of items in Jana's person view equals the set of items in Jana's person thread in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-the-groups-toggle-25a7
+    reasoning: Exactly the person thread items.

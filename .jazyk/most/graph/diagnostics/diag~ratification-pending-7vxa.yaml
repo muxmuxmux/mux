@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-7vxa
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-ye8c
+message: crit:roadmap-phase-0-de-risk-spike-1-ye8c is derived and no document states it.
+reasoning: '''Within seconds'' after hours off, with a concrete probe. (from req:roadmap-phase-0-de-risk-spike-1-3d1e)'
+prompt:
+  question: Should roadmap.md state it? "After the screen has been off for 3 hours, a Telegram message sent to the user shows a notification on the phone within 10 seconds."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: After the screen has been off for 3 hours, a Telegram message sent to the user shows a notification on the phone within 10 seconds.
+  - label: Retract
+    answer: retract
+  freeform: true

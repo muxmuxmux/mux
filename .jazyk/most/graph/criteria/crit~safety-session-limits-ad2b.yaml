@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-session-limits-ad2b
+requirement: req:safety-session-limits-jzsh
+statement: The configuration names a hosting device for each network, and logging in on one device never logs out the session on the other.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-session-limits-jzsh
+    reasoning: Per-network hosting.

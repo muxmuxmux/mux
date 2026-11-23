@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-h391
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-match-keys-aayv
+message: crit:dedup-match-keys-aayv is derived and no document states it.
+reasoning: meet_code extraction. (from req:dedup-match-keys-xbc3)
+prompt:
+  question: Should dedup.md state it? "A calendar event whose `conferenceData` holds the Meet code `abc-defg-hij` yields a `meet_code` key `abc-defg-hij`."
+  options:
+  - label: Insert into dedup.md /deduplication/match-keys
+    edit:
+      doc: dedup.md
+      section: /deduplication/match-keys
+      old_text: ''
+      new_text: A calendar event whose `conferenceData` holds the Meet code `abc-defg-hij` yields a `meet_code` key `abc-defg-hij`.
+  - label: Retract
+    answer: retract
+  freeform: true

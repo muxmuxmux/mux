@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-9az7
+requirement: req:views-threads-8z2s
+statement: Two WhatsApp groups with three members each show as two separate group rows in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-8z2s
+    reasoning: One thread per group.

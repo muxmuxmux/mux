@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-m3yp
+statement: One SQLite database per device holds the store, and it is the same on Android and macOS.
+entities:
+- ent:store
+sources:
+- doc: data-model.md
+  section: /data-model
+  quote: |-
+    One SQLite
+    database per device holds it, and it is the same on Android and macOS.

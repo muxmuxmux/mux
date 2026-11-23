@@ -1,0 +1,12 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-ye8c
+requirement: req:roadmap-phase-0-de-risk-spike-1-3d1e
+statement: After the screen has been off for 3 hours, a Telegram message sent to the user shows a notification on the phone within 10 seconds.
+kind: quality
+measure: seconds from send to notification
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-3d1e
+    reasoning: '''Within seconds'' after hours off, with a concrete probe.'

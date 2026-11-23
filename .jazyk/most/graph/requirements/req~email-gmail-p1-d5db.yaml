@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-d5db
+statement: The Gmail source uses IMAP and SMTP with XOAUTH2 and Gmail's IMAP extensions `X-GM-THRID`, `X-GM-MSGID` and `X-GM-LABELS`, fetched as raw fetch items.
+entities:
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: |-
+    - **Protocol:** IMAP and SMTP with XOAUTH2, using Gmail's IMAP extensions: `X-GM-THRID` (thread id),
+      `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels). These fields need raw fetch items.

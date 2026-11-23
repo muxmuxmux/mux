@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0yjg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-google-ajzj
+message: crit:calendar-meetings-google-ajzj is derived and no document states it.
+reasoning: Shared grant observed. (from req:calendar-meetings-google-fcfd)
+prompt:
+  question: Should calendar-meetings.md state it? "Adding Google Calendar for a Google account already connected for Gmail asks only for the added calendar scope under the same OAuth client."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/google-calendar
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/google-calendar
+      old_text: ''
+      new_text: Adding Google Calendar for a Google account already connected for Gmail asks only for the added calendar scope under the same OAuth client.
+  - label: Retract
+    answer: retract
+  freeform: true

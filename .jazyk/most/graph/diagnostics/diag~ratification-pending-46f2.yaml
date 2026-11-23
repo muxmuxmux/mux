@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-46f2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-ban-safety-ddne
+message: crit:outbound-ban-safety-ddne is derived and no document states it.
+reasoning: Throttle and cap. (from req:outbound-ban-safety-2mj2)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, consecutive WhatsApp sends of one blast are spaced by random delays of tens of seconds, and sends beyond the hourly cap wait for the next hour."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts/ban-safety
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts/ban-safety
+      old_text: ''
+      new_text: In the P2 build, consecutive WhatsApp sends of one blast are spaced by random delays of tens of seconds, and sends beyond the hourly cap wait for the next hour.
+  - label: Retract
+    answer: retract
+  freeform: true

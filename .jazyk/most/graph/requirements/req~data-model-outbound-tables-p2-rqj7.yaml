@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-outbound-tables-p2-rqj7
+statement: A scheduled send is stored as `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, with `mode` `native` or `local` and `status` `pending`, `sent`, `sent_late`, `cancelled` or `failed`.
+entities:
+- ent:scheduled-send
+- ent:conversation
+- ent:blast
+sources:
+- doc: data-model.md
+  section: /data-model/outbound-tables-p2
+  quote: |-
+    - `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, where
+      `mode` is `native` or `local` and `status` is `pending`, `sent`, `sent_late`, `cancelled` or
+      `failed`.

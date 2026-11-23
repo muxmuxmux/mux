@@ -1,0 +1,4 @@
+# Jazyk redirect: an id merged into another. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/redirect.json
+id: req:people-k3t5
+to: req:architecture-components-070t

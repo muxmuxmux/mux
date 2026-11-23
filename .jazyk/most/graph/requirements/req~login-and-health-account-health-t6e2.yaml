@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-account-health-t6e2
+statement: A native source's health badge reflects its connection and sync errors.
+entities:
+- ent:health-badge
+- ent:sources
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/account-health
+  quote: '- A native source''s badge reflects its connection and sync errors.'

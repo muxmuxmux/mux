@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-7f5c
+requirement: req:chat-networks-networks-and-zz0h
+statement: The MVP build offers no Slack account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-zz0h
+    reasoning: P2 absent from MVP.

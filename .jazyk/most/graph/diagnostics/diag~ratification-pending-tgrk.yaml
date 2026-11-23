@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-tgrk
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-8bmf
+message: crit:architecture-components-8bmf is derived and no document states it.
+reasoning: Each of the api package's roles observed. (from req:architecture-components-vq16)
+prompt:
+  question: Should architecture.md state it? "A hub request sent through `most_call` returns the hub list, a new message emits an event to the registered callback, and an `ingest` call adds an item."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: A hub request sent through `most_call` returns the hub list, a new message emits an event to the registered callback, and an `ingest` call adds an item.
+  - label: Retract
+    answer: retract
+  freeform: true

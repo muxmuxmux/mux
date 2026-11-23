@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-the-ingest-api-s2x2
+requirement: req:core-api-the-ingest-api-vqrq
+statement: The Swift helper and Android Kotlin sources write data to the core only through `ingest` requests and never open `most.db` directly.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-the-ingest-api-vqrq
+    reasoning: Native code uses ingest.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-z33g
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-indexes-ahqh
+message: crit:data-model-indexes-ahqh is derived and no document states it.
+reasoning: Indexes present in schema. (from req:data-model-indexes-9bca)
+prompt:
+  question: Should data-model.md state it? "The schema of a freshly created `most.db` contains indexes on `item(conversation_id, ts)`, `item_identity(identity_id, item_id)`, `item(activity_id)`, `identity_key(type, value)` and `person_identity(identity_id)`."
+  options:
+  - label: Insert into data-model.md /data-model/storage-layout/indexes
+    edit:
+      doc: data-model.md
+      section: /data-model/storage-layout/indexes
+      old_text: ''
+      new_text: The schema of a freshly created `most.db` contains indexes on `item(conversation_id, ts)`, `item_identity(identity_id, item_id)`, `item(activity_id)`, `identity_key(type, value)` and `person_identity(identity_id)`.
+  - label: Retract
+    answer: retract
+  freeform: true

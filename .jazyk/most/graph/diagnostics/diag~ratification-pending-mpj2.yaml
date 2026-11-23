@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mpj2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-n4rc
+message: crit:apps-android-app-n4rc is derived and no document states it.
+reasoning: A packaging constraint is observed in the build artifact. (from req:apps-android-app-n5qs)
+prompt:
+  question: Should apps.md state it? "Listing the built APK's contents shows `lib/arm64-v8a/libc++_shared.so`."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: Listing the built APK's contents shows `lib/arm64-v8a/libc++_shared.so`.
+  - label: Retract
+    answer: retract
+  freeform: true

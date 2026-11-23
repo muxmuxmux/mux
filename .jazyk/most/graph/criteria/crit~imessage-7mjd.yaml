@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-7mjd
+requirement: req:imessage-cab1
+statement: The Android app offers no iMessage account, and the source tree contains no iMessage relay or cloud route.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:imessage-cab1
+    reasoning: No routes without a Mac.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-8y4e
+requirement: req:apps-android-app-4des
+statement: The `most` APK installs on the test phone with `adb install` and runs without being distributed through the Play Store.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-4des
+    reasoning: Sideloading is observed by installing the APK directly.

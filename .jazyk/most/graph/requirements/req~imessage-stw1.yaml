@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:imessage-stw1
+statement: iMessage is not a bridgev2 connector; the Swift helper pushes its items into the core through the `ingest` API.
+entities:
+- ent:imessage-source
+- ent:swift-helper
+- ent:ingest-api
+edges:
+- a: ent:swift-helper
+  b: ent:ingest-api
+  type: dependency
+sources:
+- doc: imessage.md
+  section: /imessage-p2-macos-only
+  quote: '- It is not a bridgev2 connector. The helper pushes items into the core through the `ingest` API.'

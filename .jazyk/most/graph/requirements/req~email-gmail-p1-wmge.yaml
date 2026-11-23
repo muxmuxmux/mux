@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-wmge
+statement: The Gmail source indexes `text/calendar` parts as activity keys, and once the matching event exists, the invitation email is hidden from the hub.
+entities:
+- ent:gmail-source
+- ent:activity-key
+- ent:hub-list
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: |-
+    - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
+      [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.

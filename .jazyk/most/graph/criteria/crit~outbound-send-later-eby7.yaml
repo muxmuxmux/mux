@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-send-later-eby7
+requirement: req:outbound-send-later-phby
+statement: In the P2 build, the Android manifest declares `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM`, and a local scheduled send fires on time while the phone is in Doze.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-send-later-phby
+    reasoning: Exact alarm wakes service.

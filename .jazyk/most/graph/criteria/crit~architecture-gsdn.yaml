@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-gsdn
+requirement: req:architecture-gq3m
+statement: The Android APK contains `libmost.so`, and the macOS app bundle contains `libmost.dylib`, both built from the same Go module.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-gq3m
+    reasoning: Build artifact evidence.

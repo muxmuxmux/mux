@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-threads-02sx
+statement: An email thread whose counterpart is not a known person resolves to a standalone thread.
+entities:
+- ent:thread
+- ent:conversation
+sources:
+- doc: views.md
+  section: /views/threads
+  quote: '| An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |'

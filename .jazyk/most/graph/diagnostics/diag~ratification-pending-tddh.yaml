@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-tddh
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-the-source-kzmr
+message: crit:architecture-the-source-kzmr is derived and no document states it.
+reasoning: Sending source and non-sending source. (from req:architecture-the-source-jwss)
+prompt:
+  question: Should architecture.md state it? "A reply composed in a Gmail thread in `most` arrives in the recipient's inbox; a Google Contacts source offers no send action."
+  options:
+  - label: Insert into architecture.md /architecture/two-ingestion-paths-into-one-store/the-source-interface
+    edit:
+      doc: architecture.md
+      section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+      old_text: ''
+      new_text: A reply composed in a Gmail thread in `most` arrives in the recipient's inbox; a Google Contacts source offers no send action.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-shared-ui-v89t
+statement: 'Every screen is built once in the shared UI: the hub list with the Agenda strip, the person timeline, the channel view, compose, filters, login screens, and the merge and split UI.'
+entities:
+- ent:ui
+- ent:hub-list
+- ent:person-view
+- ent:channel-view
+edges:
+- a: ent:ui
+  b: ent:hub-list
+  type: composition
+- a: ent:ui
+  b: ent:person-view
+  type: composition
+- a: ent:ui
+  b: ent:channel-view
+  type: composition
+sources:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: 'Every screen is built once:'

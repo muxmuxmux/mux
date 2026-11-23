@@ -1,0 +1,422 @@
+package localmx
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+type intentKind int
+
+const (
+	intentGhost intentKind = iota
+	intentBot
+	intentOwner
+)
+
+// Intent is one Matrix user acting in rooms: a remote contact (ghost), the bridge bot, or the owner.
+type Intent struct {
+	c     *Connector
+	mxid  id.UserID
+	ghost networkid.UserID
+	kind  intentKind
+}
+
+var _ bridgev2.MatrixAPI = (*Intent)(nil)
+
+var errEncryptedMedia = errors.New("encrypted media is not used by localmx")
+
+func (i *Intent) GetMXID() id.UserID   { return i.mxid }
+func (i *Intent) IsDoublePuppet() bool { return i.kind == intentOwner }
+
+func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType event.Type, content *event.Content, extra *bridgev2.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
+	if roomID == "" {
+		return nil, errors.New("no room ID")
+	}
+	evt := &event.Event{RoomID: roomID, Sender: i.mxid, Type: evtType, Content: *content, Timestamp: time.Now().UnixMilli()}
+	if extra != nil && !extra.Timestamp.IsZero() {
+		evt.Timestamp = extra.Timestamp.UnixMilli()
+	}
+	if extra != nil && extra.MessageMeta != nil && evtType != event.EventReaction {
+		_, key, _ := ParseRoomID(roomID)
+		evt.ID = DeterministicEventID(roomID, key, extra.MessageMeta.ID, extra.MessageMeta.PartID)
+	} else {
+		evt.ID = RandomEventID()
+	}
+	if redaction, ok := content.Parsed.(*event.RedactionEventContent); ok {
+		evt.Redacts = redaction.Redacts
+	}
+	notify := i.kind == intentGhost && time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
+	if _, err := i.c.saveEvent(ctx, evt, notify, true); err != nil {
+		return nil, err
+	}
+	return &mautrix.RespSendEvent{EventID: evt.ID}, nil
+}
+
+func (i *Intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.Type, stateKey string, content *event.Content, ts time.Time) (*mautrix.RespSendEvent, error) {
+	var millis int64
+	if !ts.IsZero() {
+		millis = ts.UnixMilli()
+	}
+	if err := i.c.saveState(ctx, roomID, i.mxid, evtType, stateKey, content, millis); err != nil {
+		return nil, err
+	}
+	return &mautrix.RespSendEvent{EventID: RandomEventID()}, nil
+}
+
+// MarkRead from the owner means the chat was read on another device.
+func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID, ts time.Time) error {
+	if i.kind != intentOwner {
+		return nil
+	}
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	if err = i.c.Store.MarkConversationRead(ctx, convID); err != nil {
+		return err
+	}
+	i.c.Sink.ConversationChanged(ctx, convID)
+	return nil
+}
+
+func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) error {
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	if err = i.c.Store.SetConversationUnread(ctx, convID, unread); err != nil {
+		return err
+	}
+	i.c.Sink.ConversationChanged(ctx, convID)
+	return nil
+}
+
+// MarkTyping is not stored; typing lasts seconds.
+func (i *Intent) MarkTyping(ctx context.Context, roomID id.RoomID, typingType bridgev2.TypingType, timeout time.Duration) error {
+	return nil
+}
+
+func (i *Intent) DownloadMedia(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error) {
+	if file != nil {
+		return nil, errEncryptedMedia
+	}
+	p, err := i.c.Blobs.PathFor(uri)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+}
+
+func (i *Intent) DownloadMediaToFile(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo, writable bool, callback func(*os.File) error) error {
+	if file != nil {
+		return errEncryptedMedia
+	}
+	p, err := i.c.Blobs.PathFor(uri)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if !writable {
+		return callback(f)
+	}
+	// The callback may change the file, so it gets a copy of the stored original.
+	tmp, err := i.c.Blobs.TempFile()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err = io.Copy(tmp, f); err != nil {
+		return err
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return callback(tmp)
+}
+
+func (i *Intent) UploadMedia(ctx context.Context, roomID id.RoomID, data []byte, fileName, mimeType string) (id.ContentURIString, *event.EncryptedFileInfo, error) {
+	hash, err := i.c.Blobs.Put(data)
+	if err != nil {
+		return "", nil, err
+	}
+	return i.c.Blobs.URI(hash), nil, nil
+}
+
+func (i *Intent) UploadMediaStream(ctx context.Context, roomID id.RoomID, size int64, requireFile bool, cb bridgev2.FileStreamCallback) (id.ContentURIString, *event.EncryptedFileInfo, error) {
+	tmp, err := i.c.Blobs.TempFile()
+	if err != nil {
+		return "", nil, err
+	}
+	res, err := cb(tmp)
+	_ = tmp.Close()
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", nil, bridgev2.CallbackError{Type: "write", Wrapped: err}
+	}
+	path := tmp.Name()
+	if res != nil && res.ReplacementFile != "" {
+		_ = os.Remove(tmp.Name())
+		path = res.ReplacementFile
+	}
+	hash, err := i.c.Blobs.PutFile(path)
+	if err != nil {
+		return "", nil, err
+	}
+	return i.c.Blobs.URI(hash), nil, nil
+}
+
+func (i *Intent) SetDisplayName(ctx context.Context, name string) error {
+	if i.kind != intentGhost {
+		return nil
+	}
+	identityID, err := i.c.ensureIdentity(ctx, i.ghost)
+	if err != nil {
+		return err
+	}
+	if err = i.c.Store.SetIdentityName(ctx, identityID, name); err != nil {
+		return err
+	}
+	return people.RefreshName(ctx, i.c.Store, identityID, name)
+}
+
+func (i *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString) error {
+	if i.kind != intentGhost {
+		return nil
+	}
+	identityID, err := i.c.ensureIdentity(ctx, i.ghost)
+	if err != nil {
+		return err
+	}
+	return i.c.Store.SetIdentityAvatar(ctx, identityID, string(avatarURL))
+}
+
+// SetExtraProfileMeta carries the ghost's contact identifiers (tel:, mailto:), which become identity keys.
+func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
+	if i.kind != intentGhost || data == nil {
+		return nil
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		Identifiers []string `json:"com.beeper.bridge.identifiers"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || len(meta.Identifiers) == 0 {
+		return nil
+	}
+	identityID, err := i.c.ensureIdentity(ctx, i.ghost)
+	if err != nil {
+		return err
+	}
+	for _, ident := range meta.Identifiers {
+		switch {
+		case strings.HasPrefix(ident, "tel:"):
+			if phone := people.NormalizePhone(strings.TrimPrefix(ident, "tel:")); phone != "" {
+				_ = i.c.Store.AddIdentityKey(ctx, identityID, "phone", phone)
+			}
+		case strings.HasPrefix(ident, "mailto:"):
+			if email := people.NormalizeEmail(strings.TrimPrefix(ident, "mailto:")); email != "" {
+				_ = i.c.Store.AddIdentityKey(ctx, identityID, "email", email)
+			}
+		}
+	}
+	return nil
+}
+
+func (i *Intent) SetProfile(ctx context.Context, data any) error { return nil }
+
+// CreateRoom creates the conversation of a portal and saves its initial state and members.
+func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
+	roomID := req.BeeperLocalRoomID
+	if roomID == "" {
+		roomID = id.RoomID("!" + hashID(string(RandomEventID())) + ":" + ServerName)
+	}
+	isSpace := req.CreationContent != nil && req.CreationContent["type"] == string(event.RoomTypeSpace)
+	if !isSpace {
+		kind := "group"
+		if req.IsDirect {
+			kind = "dm"
+		}
+		convID, _, err := i.c.conversationFor(ctx, roomID, kind)
+		if err != nil {
+			return "", err
+		}
+		if convID != 0 {
+			if err = i.c.Store.SetConversationKind(ctx, convID, kind); err != nil {
+				return "", err
+			}
+		}
+	}
+	creation := req.CreationContent
+	if creation == nil {
+		creation = map[string]any{}
+	}
+	state := []*event.Event{{Type: event.StateCreate, Content: event.Content{Raw: creation}}}
+	if req.PowerLevelOverride != nil {
+		state = append(state, &event.Event{Type: event.StatePowerLevels, Content: event.Content{Parsed: req.PowerLevelOverride}})
+	}
+	if req.Name != "" {
+		state = append(state, &event.Event{Type: event.StateRoomName, Content: event.Content{Parsed: &event.RoomNameEventContent{Name: req.Name}}})
+	}
+	if req.Topic != "" {
+		state = append(state, &event.Event{Type: event.StateTopic, Content: event.Content{Parsed: &event.TopicEventContent{Topic: req.Topic}}})
+	}
+	state = append(state, req.InitialState...)
+	for _, evt := range state {
+		key := ""
+		if evt.StateKey != nil {
+			key = *evt.StateKey
+		}
+		if err := i.c.saveState(ctx, roomID, i.mxid, evt.Type, key, &evt.Content, 0); err != nil {
+			return "", err
+		}
+	}
+	members := req.BeeperInitialMembers
+	if members == nil {
+		members = req.Invite
+	}
+	members = append([]id.UserID{i.mxid}, members...)
+	for _, member := range members {
+		if err := i.join(ctx, roomID, member); err != nil {
+			return "", err
+		}
+	}
+	if convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
+		i.c.Sink.ConversationChanged(ctx, convID)
+	}
+	i.c.Log.Debug().Stringer("room_id", roomID).Str("name", req.Name).Int("members", len(members)).Msg("Created room")
+	return roomID, nil
+}
+
+// join saves a join member event unless the user is already joined.
+func (i *Intent) join(ctx context.Context, roomID id.RoomID, userID id.UserID) error {
+	existing, err := i.c.Store.GetState(ctx, string(roomID), event.StateMember.Type, userID.String())
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		var m event.MemberEventContent
+		if json.Unmarshal(existing.Content, &m) == nil && m.Membership == event.MembershipJoin {
+			return nil
+		}
+	}
+	member := &event.MemberEventContent{Membership: event.MembershipJoin}
+	if ghost, ok := i.c.ParseGhostMXID(userID); ok {
+		identityID, err := i.c.ensureIdentity(ctx, ghost)
+		if err != nil {
+			return err
+		}
+		if ident, _ := i.c.Store.GetIdentity(ctx, identityID); ident != nil {
+			member.Displayname = ident.DisplayName
+			member.AvatarURL = id.ContentURIString(ident.Avatar)
+		}
+	}
+	return i.c.saveState(ctx, roomID, userID, event.StateMember, userID.String(), &event.Content{Parsed: member}, 0)
+}
+
+// DeleteRoom archives the conversation; its history stays on the device.
+func (i *Intent) DeleteRoom(ctx context.Context, roomID id.RoomID, puppetsOnly bool) error {
+	if puppetsOnly {
+		return nil
+	}
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	if err = i.c.Store.SetConversationArchived(ctx, convID, true); err != nil {
+		return err
+	}
+	i.c.Sink.ConversationChanged(ctx, convID)
+	return nil
+}
+
+func (i *Intent) EnsureJoined(ctx context.Context, roomID id.RoomID, params ...bridgev2.EnsureJoinedParams) error {
+	return i.join(ctx, roomID, i.mxid)
+}
+
+// Rooms here are joined automatically, so invites are joins.
+func (i *Intent) EnsureInvited(ctx context.Context, roomID id.RoomID, userID id.UserID) error {
+	return i.join(ctx, roomID, userID)
+}
+
+func (i *Intent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
+	if tag != event.RoomTagFavourite {
+		return nil
+	}
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	if err = i.c.Store.SetConversationPinned(ctx, convID, isTagged); err != nil {
+		return err
+	}
+	i.c.Sink.ConversationChanged(ctx, convID)
+	return nil
+}
+
+func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time) error {
+	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	muted := !until.IsZero() && until.After(time.Now())
+	if err = i.c.Store.SetConversationMuted(ctx, convID, muted); err != nil {
+		return err
+	}
+	i.c.Sink.ConversationChanged(ctx, convID)
+	return nil
+}
+
+func (i *Intent) GetEvent(ctx context.Context, roomID id.RoomID, eventID id.EventID) (*event.Event, error) {
+	it, err := i.c.Store.ItemByNativeID(ctx, string(eventID))
+	if err != nil {
+		return nil, err
+	}
+	if it == nil {
+		return nil, mautrix.MNotFound.WithMessage("event %s not found", eventID)
+	}
+	return ItemToEvent(it, roomID, i.c.BridgeID)
+}
+
+// ItemToEvent rebuilds the Matrix event an item was stored from.
+func ItemToEvent(it *store.Item, roomID id.RoomID, bridgeID string) (*event.Event, error) {
+	sender := BotMXID(bridgeID)
+	if it.FromMe {
+		sender = OwnerMXID
+	} else if it.SenderMXID != "" {
+		sender = id.UserID(it.SenderMXID)
+	}
+	evt := &event.Event{
+		ID: id.EventID(it.NativeID), RoomID: roomID, Sender: sender, Timestamp: it.TS,
+		Type:    event.Type{Type: it.EventType, Class: event.MessageEventType},
+		Content: event.Content{VeryRaw: json.RawMessage(it.Payload)},
+	}
+	if it.RelationType == "redaction" {
+		evt.Redacts = id.EventID(it.RelatesTo)
+	}
+	if err := evt.Content.ParseRaw(evt.Type); err != nil && !strings.Contains(err.Error(), "unsupported") {
+		return nil, fmt.Errorf("parse stored event: %w", err)
+	}
+	return evt, nil
+}

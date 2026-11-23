@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-dp7s
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-contact-sources-c09x
+message: crit:people-contact-sources-c09x is derived and no document states it.
+reasoning: P2 absent in MVP. (from req:people-contact-sources-05s0)
+prompt:
+  question: Should people.md state it? "The MVP build lists Google Contacts as the only contact source and offers no device address book source on Android or macOS."
+  options:
+  - label: Insert into people.md /people/contact-sources
+    edit:
+      doc: people.md
+      section: /people/contact-sources
+      old_text: ''
+      new_text: The MVP build lists Google Contacts as the only contact source and offers no device address book source on Android or macOS.
+  - label: Retract
+    answer: retract
+  freeform: true

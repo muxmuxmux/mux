@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-4dtj
+statement: Chat networks run through the open mautrix bridgev2 network connectors, embedded as libraries in the Go core.
+entities:
+- ent:bridge-connectors
+- ent:core
+edges:
+- a: ent:core
+  b: ent:bridge-connectors
+  type: composition
+sources:
+- doc: chat-networks.md
+  section: /chat-networks
+  quote: |-
+    Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
+    the Go core.

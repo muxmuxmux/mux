@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-bka1
+requirement: req:apps-android-app-jm3b
+statement: On first launch, onboarding shows the system prompt to exempt `most` from battery optimization and a button that opens the connection doctor.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-jm3b
+    reasoning: Observable onboarding outcome.

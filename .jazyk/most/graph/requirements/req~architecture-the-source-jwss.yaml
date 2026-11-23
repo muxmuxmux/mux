@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-source-jwss
+statement: The `Source` operation `send` delivers an outgoing item, for sources that can send.
+entities:
+- ent:source-interface
+sources:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store/the-source-interface
+  quote: '- `send` delivers an outgoing item, for sources that can send.'

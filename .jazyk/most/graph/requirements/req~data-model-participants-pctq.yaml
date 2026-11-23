@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-participants-pctq
+statement: The `item_identity` table makes "everything with one person" a single indexed query.
+entities:
+- ent:store
+- ent:person
+sources:
+- doc: data-model.md
+  section: /data-model/item/participants
+  quote: |-
+    This table makes "everything with
+    one person" a single indexed query.

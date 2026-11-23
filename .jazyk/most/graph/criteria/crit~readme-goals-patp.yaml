@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-patp
+requirement: req:readme-goals-shm7
+statement: For a set of contacts that Beeper merges into one chat per person, most also shows one person per contact.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-shm7
+    reasoning: Beeper parity.

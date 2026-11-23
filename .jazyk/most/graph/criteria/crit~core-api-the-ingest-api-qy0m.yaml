@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-the-ingest-api-qy0m
+requirement: req:core-api-the-ingest-api-0wjh
+statement: An item pushed through `ingest` from a phone handle that matches an existing person's WhatsApp phone key appears in that person's timeline, and ingesting it twice stores it once.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-the-ingest-api-0wjh
+    reasoning: Ingested items grouped and deduplicated.

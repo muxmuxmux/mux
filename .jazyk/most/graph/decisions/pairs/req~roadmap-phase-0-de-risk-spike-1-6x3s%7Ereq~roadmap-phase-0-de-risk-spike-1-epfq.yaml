@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:roadmap-phase-0-de-risk-spike-1-6x3s~req:roadmap-phase-0-de-risk-spike-1-epfq
+verdict: consistent
+statements:
+  req:roadmap-phase-0-de-risk-spike-1-6x3s: e14e5867056a550b
+  req:roadmap-phase-0-de-risk-spike-1-epfq: 654573d1581acb5a

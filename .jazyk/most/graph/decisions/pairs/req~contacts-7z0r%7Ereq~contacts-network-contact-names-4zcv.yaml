@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:contacts-7z0r~req:contacts-network-contact-names-4zcv
+verdict: consistent
+statements:
+  req:contacts-7z0r: 298855423d83c257
+  req:contacts-network-contact-names-4zcv: 2ba6b06b1303316a

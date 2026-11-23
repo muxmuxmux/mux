@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-zfyj
+requirement: req:login-and-health-connection-kyfh
+statement: On a Samsung phone with "Put unused apps to sleep" on and `most` not exempt, the connection doctor flags the setting; with it off or `most` exempt, the check passes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-kyfh
+    reasoning: Both sides of the check.

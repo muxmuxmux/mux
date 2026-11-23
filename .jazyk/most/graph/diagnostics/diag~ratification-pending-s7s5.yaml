@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-s7s5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-group-rows-xr8h
+message: crit:views-group-rows-xr8h is derived and no document states it.
+reasoning: Collapsed group row. (from req:views-group-rows-b792)
+prompt:
+  question: Should views.md state it? "With 12 new messages in the Fords group, Jana's person view shows one row `12 new in Fords group`, and tapping it expands those messages inline."
+  options:
+  - label: Insert into views.md /views/person-view/group-rows
+    edit:
+      doc: views.md
+      section: /views/person-view/group-rows
+      old_text: ''
+      new_text: With 12 new messages in the Fords group, Jana's person view shows one row `12 new in Fords group`, and tapping it expands those messages inline.
+  - label: Retract
+    answer: retract
+  freeform: true

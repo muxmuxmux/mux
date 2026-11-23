@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-components-f5sr
+requirement: req:architecture-components-rsjj
+statement: The core module's top-level directories are `api/`, `store/`, `people/`, `dedup/`, `localmx/` and `sources/`, and `go.mod` lists the bridgev2 connectors.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-components-rsjj
+    reasoning: Structural evidence.

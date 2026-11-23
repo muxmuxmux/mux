@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ytbm
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-secrets-9nr3
+message: crit:data-model-secrets-9nr3 is derived and no document states it.
+reasoning: Secrets encrypted with wrapped key. (from req:data-model-secrets-5e6a)
+prompt:
+  question: Should data-model.md state it? "Reading `most.db` directly shows a Gmail OAuth refresh token only as ciphertext, and decrypting it requires the key held in the Android Keystore or the macOS Keychain."
+  options:
+  - label: Insert into data-model.md /data-model/secrets
+    edit:
+      doc: data-model.md
+      section: /data-model/secrets
+      old_text: ''
+      new_text: Reading `most.db` directly shows a Gmail OAuth refresh token only as ciphertext, and decrypting it requires the key held in the Android Keystore or the macOS Keychain.
+  - label: Retract
+    answer: retract
+  freeform: true

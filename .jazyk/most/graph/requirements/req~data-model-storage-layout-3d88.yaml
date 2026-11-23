@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-storage-layout-3d88
+statement: '`blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable; local MIME is only a cache because raw email stays on the server.'
+entities:
+- ent:store
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout
+  quote: |-
+    - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
+      Raw email stays on the server, so local MIME is only a cache.

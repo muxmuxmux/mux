@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-account-health-n8wd
+requirement: req:login-and-health-account-health-gz8c
+statement: The accounts screen shows a health badge next to every connected account, chat and email alike.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-account-health-gz8c
+    reasoning: Every account has a badge.

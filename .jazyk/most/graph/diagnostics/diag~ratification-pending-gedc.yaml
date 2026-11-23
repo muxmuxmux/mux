@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-gedc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-the-groups-toggle-ss9b
+message: crit:views-the-groups-toggle-ss9b is derived and no document states it.
+reasoning: Navigation. (from req:views-the-groups-toggle-63v1)
+prompt:
+  question: Should views.md state it? "Tapping a Fords group message in Jana's person view opens the Fords group's own channel view."
+  options:
+  - label: Insert into views.md /views/person-view/the-groups-toggle
+    edit:
+      doc: views.md
+      section: /views/person-view/the-groups-toggle
+      old_text: ''
+      new_text: Tapping a Fords group message in Jana's person view opens the Fords group's own channel view.
+  - label: Retract
+    answer: retract
+  freeform: true

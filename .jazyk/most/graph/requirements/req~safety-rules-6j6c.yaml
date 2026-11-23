@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-6j6c
+statement: most never creates cloud resources such as GCP projects, OAuth clients or Zoom apps; it ships step-by-step instructions and the user creates them.
+entities:
+- ent:most
+- ent:user
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: |-
+    - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
+      step-by-step instructions, and the user creates them.

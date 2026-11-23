@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-c-abi-1ty8
+requirement: req:core-api-c-abi-0czs
+statement: The Android app source calls the core through JNI bindings and the Compose Desktop macOS app source calls it through JNA bindings.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-c-abi-0czs
+    reasoning: Binding mechanism per platform.

@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-device-contacts-p2-0acn
+statement: On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through `ingest`.
+entities:
+- ent:swift-helper
+- ent:ingest-api
+edges:
+- a: ent:swift-helper
+  b: ent:ingest-api
+  type: dependency
+sources:
+- doc: contacts.md
+  section: /contacts/device-contacts-p2
+  quote: |-
+    - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
+      `ingest`.

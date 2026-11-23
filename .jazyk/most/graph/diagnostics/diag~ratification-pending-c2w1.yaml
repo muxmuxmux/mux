@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-c2w1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-gmail-p1-hym3
+message: crit:email-gmail-p1-hym3 is derived and no document states it.
+reasoning: Hidden once event exists. (from req:email-gmail-p1-wmge)
+lifecycle: resolved
+prompt:
+  question: Should email.md state it? "Once the matching calendar event exists, a Gmail invitation with a `text/calendar` part no longer shows as its own hub row."
+  options:
+  - label: Insert into email.md /email/gmail-p1
+    edit:
+      doc: email.md
+      section: /email/gmail-p1
+      old_text: ''
+      new_text: Once the matching calendar event exists, a Gmail invitation with a `text/calendar` part no longer shows as its own hub row.
+  - label: Retract
+    answer: retract
+  freeform: true

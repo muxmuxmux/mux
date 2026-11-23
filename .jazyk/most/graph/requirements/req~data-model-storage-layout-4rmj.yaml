@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-storage-layout-4rmj
+statement: '`most.db` holds the `most_*` tables for the data model.'
+entities:
+- ent:store
+sources:
+- doc: data-model.md
+  section: /data-model/storage-layout
+  quote: '- the `most_*` tables for the model above'

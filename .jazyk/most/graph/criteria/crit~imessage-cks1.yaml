@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:imessage-cks1
+requirement: req:imessage-gwh3
+statement: In the P2 build, the macOS app's add-account list includes iMessage while the Android app's list does not.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:imessage-gwh3
+    reasoning: macOS only.

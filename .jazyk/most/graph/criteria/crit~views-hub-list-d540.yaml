@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-d540
+requirement: req:views-hub-list-racm
+statement: Launching the app with at least one account connected opens on the hub list.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-racm
+    reasoning: First screen.

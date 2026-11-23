@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-k2kb
+requirement: req:views-threads-3va6
+statement: Jana's WhatsApp DM, her Telegram DM, a 1:1 email thread with her and a meeting with only her all show in one hub row for Jana.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-3va6
+    reasoning: Merged person thread.

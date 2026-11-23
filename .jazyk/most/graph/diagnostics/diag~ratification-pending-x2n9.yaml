@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x2n9
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-match-keys-whab
+message: crit:dedup-match-keys-whab is derived and no document states it.
+reasoning: Pattern fallback. (from req:dedup-match-keys-w2sn)
+lifecycle: resolved
+prompt:
+  question: Should dedup.md state it? "A calendar event with no conferenceData whose location reads `https://acme.zoom.us/j/85512345678` yields a `zoom_id` key `85512345678`."
+  options:
+  - label: Insert into dedup.md /deduplication/match-keys
+    edit:
+      doc: dedup.md
+      section: /deduplication/match-keys
+      old_text: ''
+      new_text: A calendar event with no conferenceData whose location reads `https://acme.zoom.us/j/85512345678` yields a `zoom_id` key `85512345678`.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-891r
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-c-abi-1ty8
+message: crit:core-api-c-abi-1ty8 is derived and no document states it.
+reasoning: Binding mechanism per platform. (from req:core-api-c-abi-0czs)
+prompt:
+  question: Should core-api.md state it? "The Android app source calls the core through JNI bindings and the Compose Desktop macOS app source calls it through JNA bindings."
+  options:
+  - label: Insert into core-api.md /core-api/c-abi
+    edit:
+      doc: core-api.md
+      section: /core-api/c-abi
+      old_text: ''
+      new_text: The Android app source calls the core through JNI bindings and the Compose Desktop macOS app source calls it through JNA bindings.
+  - label: Retract
+    answer: retract
+  freeform: true

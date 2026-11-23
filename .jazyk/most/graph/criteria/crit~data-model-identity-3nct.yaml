@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-3nct
+requirement: req:data-model-identity-dv5g
+statement: A Telegram user whose phone is hidden gets no `identity_key` row.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-dv5g
+    reasoning: No key when phone not shared.

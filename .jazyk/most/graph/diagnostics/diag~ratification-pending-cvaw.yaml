@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-cvaw
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-ryf1
+message: crit:data-model-item-ryf1 is derived and no document states it.
+reasoning: Summary shown in list rows. (from req:data-model-item-n46e)
+prompt:
+  question: Should data-model.md state it? "The hub row preview text for a conversation equals the `summary` column of its latest item."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: The hub row preview text for a conversation equals the `summary` column of its latest item.
+  - label: Retract
+    answer: retract
+  freeform: true

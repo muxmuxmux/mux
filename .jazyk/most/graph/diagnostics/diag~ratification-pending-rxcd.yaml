@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rxcd
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-jr7p
+message: crit:readme-jr7p is derived and no document states it.
+reasoning: Each device fetches itself. (from req:readme-wy1q)
+prompt:
+  question: Should README.md state it? "With the Mac app closed, the Android app still receives new Gmail and WhatsApp messages by itself."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: With the Mac app closed, the Android app still receives new Gmail and WhatsApp messages by itself.
+  - label: Retract
+    answer: retract
+  freeform: true

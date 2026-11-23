@@ -1,0 +1,21 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-goals-p97b
+statement: The person view shows one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages, events and meetings in one timeline, with each per-channel conversation still reachable.
+entities:
+- ent:person-view
+- ent:person
+- ent:most
+edges:
+- a: ent:most
+  b: ent:person-view
+  type: composition
+- a: ent:person-view
+  b: ent:person
+  type: association
+sources:
+- doc: README.md
+  section: /most/goals
+  quote: |-
+    - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
+      events and meetings in one timeline, with each per-channel conversation still reachable.

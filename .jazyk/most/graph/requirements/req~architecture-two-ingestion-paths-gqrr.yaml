@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-two-ingestion-paths-gqrr
+statement: Email, calendar and meeting data keep their own shapes in the store and are never converted into Matrix event shapes.
+entities:
+- ent:store
+sources:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store
+  quote: |-
+    Email, calendar and meeting data keep their own shapes in the store. They are never converted into
+    Matrix event shapes.

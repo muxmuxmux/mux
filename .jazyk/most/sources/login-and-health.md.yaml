@@ -1,0 +1,69 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /login-and-health:
+    title: Login and health
+    kind: root
+    order: 0
+    raw: |
+      # Login and health
+    hash: 364749034f3c60ce
+  /login-and-health/account-health:
+    title: Account health
+    kind: heading
+    order: 1
+    parent: /login-and-health
+    raw: |
+      ## Account health
+
+      - Every account shows a health badge.
+      - A bridge account's badge reflects its bridgev2 `BridgeState`.
+      - A native source's badge reflects its connection and sync errors.
+    hash: cc3b4fcf67c84e70
+  /login-and-health/connection-doctor-android:
+    title: Connection doctor (Android)
+    kind: heading
+    order: 2
+    parent: /login-and-health
+    raw: |-
+      ## Connection doctor (Android)
+
+      The Android app has a "connection doctor" screen that checks the battery and background settings the
+      core needs to stay connected, and links to the settings that fix them. On Samsung One UI it checks:
+
+      - Battery for `most` is set to **Unrestricted**.
+      - `most` is in **Never sleeping apps** (Battery → Background usage limits).
+      - "Put unused apps to sleep" is off, or `most` is exempt.
+      - "Remove permissions if app is unused" is off.
+
+      Anything else One UI is found to need is added to the connection doctor.
+    hash: 04c23cb008855b07
+  /login-and-health/login-flows:
+    title: Login flows
+    kind: heading
+    order: 0
+    parent: /login-and-health
+    raw: |
+      ## Login flows
+
+      Every account logs in through one generic, step-based login UI.
+
+      - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
+        defined by bridgev2's `login-step.schema.json`.
+      - OAuth flows for Google and Zoom map onto the same generic steps.
+      - Steps that collect cookies run in an embedded webview.
+      - Each device logs in to each account on its own.
+    hash: 46296c8affedccb9
+coverage:
+  /login-and-health/account-health:
+    state: covered
+    note: One requirement per bullet.
+    claimedBy: g29
+  /login-and-health/connection-doctor-android:
+    state: covered
+    note: Opening sentence; the "On Samsung One UI it checks:" lead-in is carried by the four check requirements; closing sentence.
+    claimedBy: g29
+  /login-and-health/login-flows:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g29

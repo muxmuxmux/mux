@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-egec
+statement: Email keys are lowercased, and for Gmail addresses dots and `+tags` are folded when matching, while the stored address itself is never rewritten.
+entities:
+- ent:identity-key
+- ent:identity
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: |-
+    - Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
+      stored address itself is never rewritten.

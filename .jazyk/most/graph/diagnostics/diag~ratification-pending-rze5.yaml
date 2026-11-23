@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rze5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-non-goals-gswv
+message: crit:readme-non-goals-gswv is derived and no document states it.
+reasoning: No automated sends. (from req:readme-non-goals-kjz6)
+prompt:
+  question: Should README.md state it? "The source tree contains no code path that sends a message without a user tap, apart from the throttled blast sender and user-created scheduled sends."
+  options:
+  - label: Insert into README.md /most/non-goals
+    edit:
+      doc: README.md
+      section: /most/non-goals
+      old_text: ''
+      new_text: The source tree contains no code path that sends a message without a user tap, apart from the throttled blast sender and user-created scheduled sends.
+  - label: Retract
+    answer: retract
+  freeform: true

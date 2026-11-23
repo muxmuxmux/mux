@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-identity-dv5g
+statement: A Signal or Telegram identity (UUID / user id) yields a phone key if the phone is shared.
+entities:
+- ent:identity
+- ent:identity-key
+sources:
+- doc: data-model.md
+  section: /data-model/identity
+  quote: '| Signal / Telegram | UUID / user id | phone if shared |'

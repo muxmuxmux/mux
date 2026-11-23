@@ -1,0 +1,11 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:channel-view
+name: Channel View
+definition: The view of a single conversation, like a normal chat app.
+parent: ent:ui
+mentions:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: '- the channel view'
+reasoning: A single-conversation view, distinct from the Person View which spans all of one person's conversations.

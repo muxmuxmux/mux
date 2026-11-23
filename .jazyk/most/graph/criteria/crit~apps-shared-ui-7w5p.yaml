@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-shared-ui-7w5p
+requirement: req:apps-shared-ui-v89t
+statement: The hub, person timeline, channel view, compose, filters, login and merge/split screens each exist once in `shared/` and render on both Android and macOS.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-shared-ui-v89t
+    reasoning: Screen list located in shared code.

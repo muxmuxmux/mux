@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-rendering-dv2x
+requirement: req:email-rendering-46c7
+statement: A Gmail reply containing a `div.gmail_quote` block and a `-- ` signature shows in its bubble with only the new text.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-rendering-46c7
+    reasoning: Quote and signature stripping.

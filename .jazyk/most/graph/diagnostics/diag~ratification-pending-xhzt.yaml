@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xhzt
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-1aam
+message: crit:calendar-meetings-1aam is derived and no document states it.
+reasoning: Items deduplicate into one activity. (from req:calendar-meetings-b3pe)
+prompt:
+  question: Should calendar-meetings.md state it? "A Google Calendar event with a Zoom link and the matching Zoom meeting show as one activity row with two source chips."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2
+      old_text: ''
+      new_text: A Google Calendar event with a Zoom link and the matching Zoom meeting show as one activity row with two source chips.
+  - label: Retract
+    answer: retract
+  freeform: true

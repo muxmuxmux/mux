@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-z3e9
+statement: 'Phase 0 step 5 runs the Google Messages pairing test only with the user''s go-ahead: pair `mostd` on the Mac and check whether Beeper''s session stays active alongside it.'
+entities:
+- ent:google-messages-connector
+- ent:mostd
+- ent:user
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: |-
+    5. With the user's go-ahead only, run the Google Messages pairing test: pair `mostd` on the Mac and
+       check whether Beeper's session stays active alongside it.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-identity-v8sr~req:people-merge-rules-ncf6
+verdict: consistent
+statements:
+  req:data-model-identity-v8sr: 87eb7e998a9d2ea7
+  req:people-merge-rules-ncf6: c8f3c6042017d799

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-c5df
+requirement: req:chat-networks-phx5
+statement: With the NotificationListener fallback enabled, a notification from a long-tail chat app appears in `most`, and a reply typed in `most` is delivered through that notification's reply action.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-phx5
+    reasoning: Read and reply outcome.

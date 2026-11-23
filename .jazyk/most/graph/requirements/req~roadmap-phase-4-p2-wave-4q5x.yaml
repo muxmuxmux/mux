@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-4-p2-wave-4q5x
+statement: Phase 4 delivers every P2 item, plus a monthly routine that bumps the pinned upstream release set.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-4-p2-wave
+  quote: Every P2 item, plus a monthly routine that bumps the pinned upstream release set.

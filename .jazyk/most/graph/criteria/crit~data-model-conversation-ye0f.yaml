@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-conversation-ye0f
+requirement: req:data-model-conversation-rxm3
+statement: Two Gmail messages with the same `X-GM-THRID` land in one conversation, and two with different `X-GM-THRID` values land in two conversations of the same account.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-conversation-rxm3
+    reasoning: Conversation container semantics for email thread.

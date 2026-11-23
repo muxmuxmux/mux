@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-android-app-jhg3~req:roadmap-phase-3-android-app-3-qe5g
+verdict: consistent
+statements:
+  req:apps-android-app-jhg3: cc4dd69c8b2a72be
+  req:roadmap-phase-3-android-app-3-qe5g: 5cae4ce9e347ce19

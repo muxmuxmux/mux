@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-rules-3et9
+statement: When an item arrives, `dedup` computes its keys, and a key that matches an existing activity attaches the item to that activity.
+entities:
+- ent:dedup
+- ent:item
+- ent:activity
+sources:
+- doc: dedup.md
+  section: /deduplication/rules
+  quote: |-
+    - When an item arrives, `dedup` computes its keys. A key that matches an existing activity attaches
+      the item to that activity.

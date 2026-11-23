@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-account-57kj
+statement: Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
+entities:
+- ent:account
+- ent:google-calendar-source
+sources:
+- doc: data-model.md
+  section: /data-model/account
+  quote: '- Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.'

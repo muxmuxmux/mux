@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-google-v1me
+statement: most supports several Google Calendar accounts.
+entities:
+- ent:google-calendar-source
+- ent:most
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings-p2/google-calendar
+  quote: '`most` supports several Google Calendar accounts.'

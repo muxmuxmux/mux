@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-01tv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-google-0wq9
+message: crit:calendar-meetings-google-0wq9 is derived and no document states it.
+reasoning: Several accounts at once. (from req:calendar-meetings-google-v1me)
+prompt:
+  question: Should calendar-meetings.md state it? "Adding a personal and a work Google Calendar account shows events from both in the hub."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2/google-calendar
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2/google-calendar
+      old_text: ''
+      new_text: Adding a personal and a work Google Calendar account shows events from both in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

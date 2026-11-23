@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-4dtj~req:chat-networks-networks-and-y3ed
+verdict: consistent
+statements:
+  req:chat-networks-4dtj: ddf7a2378f2d68c9
+  req:chat-networks-networks-and-y3ed: c42cfea548a32ddc

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-5vqm~req:core-api-requests-and-events-8jn8
+verdict: consistent
+statements:
+  req:architecture-the-go-core-5vqm: 354ab30c98c2fcaf
+  req:core-api-requests-and-events-8jn8: 40fa877f24d8e12e

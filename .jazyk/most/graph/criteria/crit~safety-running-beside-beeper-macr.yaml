@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-running-beside-beeper-macr
+requirement: req:safety-running-beside-beeper-ff2j
+statement: 'If the approved pairing test shows a single active Google Messages session, the documented switch procedure has exactly two steps: unpair Beeper, then pair most.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-running-beside-beeper-ff2j
+    reasoning: One-step switch.

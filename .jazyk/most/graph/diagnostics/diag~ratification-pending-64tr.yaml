@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-64tr
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-t8nc
+message: crit:data-model-identity-t8nc is derived and no document states it.
+reasoning: No key usually; Slack exception. (from req:data-model-identity-jegp)
+prompt:
+  question: Should data-model.md state it? "A Messenger user id identity has no `identity_key` row, while a Slack identity with work email `jana@acme.com` has an `email` key with that value."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: A Messenger user id identity has no `identity_key` row, while a Slack identity with work email `jana@acme.com` has an `email` key with that value.
+  - label: Retract
+    answer: retract
+  freeform: true

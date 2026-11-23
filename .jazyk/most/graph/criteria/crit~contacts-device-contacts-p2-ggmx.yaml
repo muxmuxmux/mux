@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-device-contacts-p2-ggmx
+requirement: req:contacts-device-contacts-p2-0acn
+statement: In the P2 build, a contact added in macOS Contacts arrives in the core as an `ingest` call from the Swift helper and shows as a contact card in most.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:contacts-device-contacts-p2-0acn
+    reasoning: P2 behavior via ingest.

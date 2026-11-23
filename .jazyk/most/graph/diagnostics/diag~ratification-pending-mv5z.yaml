@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mv5z
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-rules-1pt8
+message: crit:dedup-rules-1pt8 is derived and no document states it.
+reasoning: Canonical display. (from req:dedup-rules-3anr)
+prompt:
+  question: Should dedup.md state it? "An activity made of a calendar event and its Zoom meeting displays the calendar event's title and time together with the Zoom join URL and host."
+  options:
+  - label: Insert into dedup.md /deduplication/rules
+    edit:
+      doc: dedup.md
+      section: /deduplication/rules
+      old_text: ''
+      new_text: An activity made of a calendar event and its Zoom meeting displays the calendar event's title and time together with the Zoom join URL and host.
+  - label: Retract
+    answer: retract
+  freeform: true

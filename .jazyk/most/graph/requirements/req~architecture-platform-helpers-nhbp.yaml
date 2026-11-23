@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-platform-helpers-nhbp
+statement: On Android, Kotlin code feeds the core through `ingest` with device contacts (`ContactsContract`) and, at P3, the SMS read fallback and the NotificationListener fallback.
+entities:
+- ent:android-app
+- ent:ingest-api
+edges:
+- a: ent:android-app
+  b: ent:ingest-api
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/platform-helpers
+  quote: |-
+    - On Android, Kotlin code feeds the core through `ingest` with device contacts (`ContactsContract`)
+      and, at P3, the SMS read fallback and the NotificationListener fallback.

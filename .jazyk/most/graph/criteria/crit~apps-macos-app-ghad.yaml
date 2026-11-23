@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-macos-app-ghad
+requirement: req:apps-macos-app-pat8
+statement: On macOS, the Swift helper shows a `most` menu bar item, registers as a login item, and supplies iMessage and Contacts data.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-macos-app-pat8
+    reasoning: Each provided capability is visible.

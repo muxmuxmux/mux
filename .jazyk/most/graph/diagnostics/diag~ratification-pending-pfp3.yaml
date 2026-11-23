@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pfp3
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-t065
+message: crit:imessage-t065 is derived and no document states it.
+reasoning: iMessage handles auto-merge. (from req:imessage-42ct)
+prompt:
+  question: Should imessage.md state it? "In the P2 build, an iMessage from `+421900111222` lands in the same person as the WhatsApp chat with that number."
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: In the P2 build, an iMessage from `+421900111222` lands in the same person as the WhatsApp chat with that number.
+  - label: Retract
+    answer: retract
+  freeform: true

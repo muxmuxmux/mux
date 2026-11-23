@@ -1,0 +1,382 @@
+// Package api is the request router and event bus between the UI and the core (core-api.md).
+//
+// Requests are JSON objects {"method": "...", "params": {...}}. Responses are {"ok": true, "result": …}
+// or {"ok": false, "error": "…"}. Events pushed through the callback are JSON objects with a "type".
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
+	_ "go.mau.fi/util/dbutil/litestream" // registers the sqlite3-fk-wal drivers
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/localmx"
+	"most/core/networks"
+	"most/core/store"
+)
+
+// Version of the core API.
+const Version = "0.1.0"
+
+// Config is the JSON passed to most_init.
+type Config struct {
+	DataDir  string `json:"data_dir"`
+	CacheDir string `json:"cache_dir,omitempty"`
+	// Networks to run; empty means every linked network.
+	Networks   []string `json:"networks,omitempty"`
+	LogLevel   string   `json:"log_level,omitempty"`
+	LogStderr  bool     `json:"log_stderr,omitempty"`
+	DeviceName string   `json:"device_name,omitempty"`
+	// SendReadReceipts forwards "read" to the networks when a conversation is opened (default true).
+	SendReadReceipts *bool `json:"send_read_receipts,omitempty"`
+}
+
+type bridgeHandle struct {
+	net      *networks.Network
+	br       *bridgev2.Bridge
+	mx       *localmx.Connector
+	running  bool
+	startErr string
+	state    string
+}
+
+// Core is one running instance of the most core.
+type Core struct {
+	cfg     Config
+	log     zerolog.Logger
+	logFile   *os.File
+	baseLevel zerolog.Level
+	db      *dbutil.Database
+	Store   *store.Store
+	blobs   *localmx.Blobs
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu       sync.Mutex
+	settings networks.Settings
+	bridges  map[string]*bridgeHandle
+	logins   map[string]*loginSession
+	ready    bool
+	startWG  sync.WaitGroup
+
+	emit atomic.Pointer[func([]byte)]
+}
+
+// New opens the store and starts every configured network in the background.
+func New(cfg Config) (*Core, error) {
+	if cfg.DataDir == "" {
+		return nil, errors.New("data_dir is required")
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	if cfg.CacheDir == "" {
+		cfg.CacheDir = filepath.Join(cfg.DataDir, "cache")
+	}
+	if err := os.MkdirAll(cfg.CacheDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create cache dir: %w", err)
+	}
+	// Connectors create temp files with os.CreateTemp(""); Android has no writable /tmp and no HOME.
+	_ = os.Setenv("TMPDIR", cfg.CacheDir)
+	if os.Getenv("HOME") == "" {
+		_ = os.Setenv("HOME", cfg.DataDir)
+	}
+
+	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}}
+	if err := c.openLog(); err != nil {
+		return nil, err
+	}
+	c.ctx, c.cancel = context.WithCancel(c.log.WithContext(context.Background()))
+	if err := c.loadSettings(); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to read settings; using defaults")
+	}
+	if cfg.DeviceName != "" && c.settings.DeviceName == "" {
+		c.settings.DeviceName = cfg.DeviceName
+	}
+
+	var err error
+	c.db, err = dbutil.NewFromConfig("most", dbutil.Config{
+		PoolConfig: dbutil.PoolConfig{
+			// FULL sync: this file holds the networks' session keys, which must never be lost.
+			Type:         "sqlite3-fk-wal-fullsync",
+			URI:          "file:" + filepath.Join(cfg.DataDir, "most.db") + "?_txlock=immediate",
+			MaxOpenConns: 5,
+			MaxIdleConns: 2,
+		},
+	}, dbutil.ZeroLogger(c.log.With().Str("component", "db").Logger()))
+	if err != nil {
+		c.closeLog()
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	c.Store = store.New(c.db.RawDB)
+	if err = c.Store.Upgrade(c.ctx); err != nil {
+		_ = c.db.Close()
+		c.closeLog()
+		return nil, fmt.Errorf("upgrade store: %w", err)
+	}
+	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
+		_ = c.db.Close()
+		c.closeLog()
+		return nil, err
+	}
+
+	want := cfg.Networks
+	if len(want) == 0 {
+		want = networks.IDs()
+	}
+	for _, id := range want {
+		n, err := networks.Get(id)
+		if err != nil {
+			c.log.Warn().Err(err).Msg("Skipping network")
+			continue
+		}
+		c.bridges[id] = &bridgeHandle{net: n}
+	}
+	c.startWG.Add(1)
+	go func() {
+		defer c.startWG.Done()
+		c.startAll()
+	}()
+	return c, nil
+}
+
+func (c *Core) openLog() error {
+	dir := filepath.Join(c.cfg.DataDir, "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "most.log")
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 20<<20 {
+		_ = os.Rename(path, path+".1")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	c.logFile = f
+	var w io.Writer = f
+	if c.cfg.LogStderr {
+		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
+	}
+	level, err := zerolog.ParseLevel(c.cfg.LogLevel)
+	if err != nil || c.cfg.LogLevel == "" {
+		level = zerolog.InfoLevel
+	}
+	// The logger itself passes debug; the global level filters, so the Logs screen's debug switch
+	// reaches every bridge logger derived from it.
+	c.baseLevel = level
+	zerolog.SetGlobalLevel(level)
+	c.log = zerolog.New(w).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	return nil
+}
+
+func (c *Core) closeLog() {
+	if c.logFile != nil {
+		_ = c.logFile.Close()
+	}
+}
+
+func (c *Core) settingsPath() string { return filepath.Join(c.cfg.DataDir, "settings.json") }
+
+func (c *Core) loadSettings() error {
+	data, err := os.ReadFile(c.settingsPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &c.settings)
+}
+
+func (c *Core) saveSettings() error {
+	data, err := json.MarshalIndent(&c.settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := c.settingsPath() + ".tmp"
+	if err = os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, c.settingsPath())
+}
+
+// SetEventHandler registers the function that receives every event as JSON.
+func (c *Core) SetEventHandler(fn func([]byte)) {
+	if fn == nil {
+		c.emit.Store(nil)
+		return
+	}
+	c.emit.Store(&fn)
+}
+
+func (c *Core) publish(evt map[string]any) {
+	fn := c.emit.Load()
+	if fn == nil {
+		return
+	}
+	data, err := json.Marshal(evt)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to marshal event")
+		return
+	}
+	(*fn)(data)
+}
+
+// startAll starts the configured networks one by one; they share one database, so not concurrently.
+func (c *Core) startAll() {
+	c.mu.Lock()
+	ids := make([]string, 0, len(c.bridges))
+	for _, id := range networks.IDs() {
+		if _, ok := c.bridges[id]; ok {
+			ids = append(ids, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		if c.ctx.Err() != nil {
+			return
+		}
+		if err := c.startBridge(id); err != nil {
+			c.log.Err(err).Str("network", id).Msg("Network did not start")
+		}
+	}
+	c.mu.Lock()
+	c.ready = true
+	c.mu.Unlock()
+	c.publish(map[string]any{"type": "core.ready"})
+}
+
+func (c *Core) startBridge(networkID string) error {
+	c.mu.Lock()
+	h := c.bridges[networkID]
+	if h == nil {
+		c.mu.Unlock()
+		return fmt.Errorf("network %s is not enabled", networkID)
+	}
+	if h.running {
+		c.mu.Unlock()
+		return nil
+	}
+	settings := c.settings
+	c.mu.Unlock()
+
+	if need := h.net.NeedsConfig(&settings); need != "" {
+		c.setStartErr(h, "")
+		c.publishNetwork(networkID)
+		return nil
+	}
+	connector, err := h.net.New(&settings)
+	if err != nil {
+		c.setStartErr(h, err.Error())
+		return err
+	}
+	log := c.log.With().Str("network", networkID).Logger()
+	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
+	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
+	if err = br.Start(c.ctx); err != nil {
+		c.setStartErr(h, err.Error())
+		c.publishNetwork(networkID)
+		return err
+	}
+	c.mu.Lock()
+	h.br, h.mx, h.running, h.startErr = br, mx, true, ""
+	c.mu.Unlock()
+	c.syncAccounts(networkID, br)
+	c.publishNetwork(networkID)
+	return nil
+}
+
+func (c *Core) setStartErr(h *bridgeHandle, msg string) {
+	c.mu.Lock()
+	h.startErr = msg
+	c.mu.Unlock()
+}
+
+// syncAccounts makes sure every existing bridgev2 login has its most_account row.
+func (c *Core) syncAccounts(networkID string, br *bridgev2.Bridge) {
+	user, err := br.GetUserByMXID(c.ctx, localmx.OwnerMXID)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to load owner")
+		return
+	}
+	for _, login := range user.GetUserLogins() {
+		c.upsertLoginAccount(networkID, login.ID, login.RemoteName)
+	}
+}
+
+func (c *Core) upsertLoginAccount(networkID string, loginID networkid.UserLoginID, remoteName string) {
+	acc := &store.Account{
+		ID: localmx.AccountID(networkID, loginID), Kind: "chat", Network: networkID,
+		BridgeID: networkID, LoginID: string(loginID), RemoteName: remoteName,
+	}
+	if err := c.Store.UpsertAccount(c.ctx, acc); err != nil {
+		c.log.Err(err).Msg("Failed to save account")
+		return
+	}
+	c.publishAccount(acc.ID)
+}
+
+func (c *Core) publishAccount(accountID string) {
+	acc, err := c.Store.GetAccount(c.ctx, accountID)
+	if err == nil && acc != nil {
+		c.publish(map[string]any{"type": "account.changed", "account": acc})
+	}
+}
+
+func (c *Core) publishNetwork(networkID string) {
+	c.publish(map[string]any{"type": "network.changed", "network": c.networkInfo(networkID)})
+}
+
+func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.bridges[networkID]
+	if h == nil {
+		return nil, fmt.Errorf("network %s is not enabled", networkID)
+	}
+	if !h.running {
+		if h.startErr != "" {
+			return nil, fmt.Errorf("network %s failed to start: %s", networkID, h.startErr)
+		}
+		return nil, fmt.Errorf("network %s is not running yet", networkID)
+	}
+	return h, nil
+}
+
+// Shutdown stops every bridge and closes the database.
+func (c *Core) Shutdown() {
+	c.cancel()
+	c.startWG.Wait()
+	c.mu.Lock()
+	var running []*bridgev2.Bridge
+	for _, h := range c.bridges {
+		if h.running {
+			running = append(running, h.br)
+			h.running = false
+		}
+	}
+	for _, s := range c.logins {
+		s.cancel()
+	}
+	c.mu.Unlock()
+	for _, br := range running {
+		br.StopWithTimeout(5 * time.Second)
+	}
+	_ = c.db.Close()
+	c.log.Info().Msg("Core stopped")
+	c.closeLog()
+}

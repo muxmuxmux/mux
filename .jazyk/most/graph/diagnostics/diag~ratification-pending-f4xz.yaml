@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-f4xz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-running-beside-beeper-abeh
+message: crit:safety-running-beside-beeper-abeh is derived and no document states it.
+reasoning: Parallel operation. (from req:safety-running-beside-beeper-3ajt)
+prompt:
+  question: Should safety.md state it? "During testing, Beeper's WhatsApp and Telegram sessions remain logged in and receiving alongside most."
+  options:
+  - label: Insert into safety.md /account-safety/running-beside-beeper
+    edit:
+      doc: safety.md
+      section: /account-safety/running-beside-beeper
+      old_text: ''
+      new_text: During testing, Beeper's WhatsApp and Telegram sessions remain logged in and receiving alongside most.
+  - label: Retract
+    answer: retract
+  freeform: true

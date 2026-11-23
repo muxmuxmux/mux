@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-rules-xne3
+statement: When one item's keys match two different activities, the two activities merge into one.
+entities:
+- ent:dedup
+- ent:activity
+sources:
+- doc: dedup.md
+  section: /deduplication/rules
+  quote: '- When one item''s keys match two different activities, the two activities merge into one.'

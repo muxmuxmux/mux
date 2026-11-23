@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fcqc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-0c42
+- crit:apps-android-app-4hz2
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  When gmessages runs on the Mac, the Android app offers no Google Messages pairing.: Negative side of 'only when'.
+
+  When gmessages is configured to run on the phone, the Android app's Add account screen offers Google Messages pairing.: Positive side of the condition.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: |-
+        When gmessages runs on the Mac, the Android app offers no Google Messages pairing.
+
+        When gmessages is configured to run on the phone, the Android app's Add account screen offers Google Messages pairing.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-4erj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-151q
+message: crit:data-model-item-151q is derived and no document states it.
+reasoning: Meeting item fields. (from req:data-model-item-xz3r)
+prompt:
+  question: Should data-model.md state it? "A synced Zoom meeting is stored as a `meeting` item holding its meeting id, occurrence id and start, topic, join_url, host and start/duration."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: A synced Zoom meeting is stored as a `meeting` item holding its meeting id, occurrence id and start, topic, join_url, host and start/duration.
+  - label: Retract
+    answer: retract
+  freeform: true

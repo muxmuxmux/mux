@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-n23d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-ka9s
+message: crit:views-threads-ka9s is derived and no document states it.
+reasoning: Zero others. (from req:views-threads-njgw)
+prompt:
+  question: Should views.md state it? "A calendar block with no attendees besides the user shows as a standalone row in the hub."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: A calendar block with no attendees besides the user shows as a standalone row in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

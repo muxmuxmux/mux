@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-requests-and-events-myaa
+requirement: req:core-api-requests-and-events-khk9
+statement: The source tree contains one API schema file that defines every request, response and event type, and the core rejects a request whose JSON does not match it.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-requests-and-events-khk9
+    reasoning: Schema-first typed JSON.

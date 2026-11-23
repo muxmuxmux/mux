@@ -1,0 +1,16 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:core
+name: Core
+aliases:
+- Go core
+- libmost
+not_about:
+- req:architecture-platform-helpers-nhbp
+- req:core-api-c-abi-b006
+- req:core-api-c-abi-tnb9
+- req:core-api-c-abi-x3a0
+- req:core-api-the-ingest-api-vqrq
+- req:imessage-stw1
+definition: The Go library holding every connection, the local store and all logic.
+parent: ent:most

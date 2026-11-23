@@ -1,0 +1,34 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:account
+name: Account
+not_about:
+- req:calendar-meetings-google-fcfd
+- req:calendar-meetings-zoom-4b9p
+- req:chat-networks-google-messages-y8cy
+- req:contacts-google-contacts-p1-0yq6
+- req:contacts-google-contacts-p1-jvk9
+- req:email-gmail-p1-gdjr
+definition: One login to a network or service.
+parent: ent:store
+attributes:
+- name: kind
+  type: enum(chat, email, calendar, meetings)
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/account
+      quote: '- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.'
+- name: network
+  type: enum
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/account
+      quote: |-
+        - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
+          `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+mentions:
+- doc: data-model.md
+  section: /data-model/account
+  quote: An account is one login.

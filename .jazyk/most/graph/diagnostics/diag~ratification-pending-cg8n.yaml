@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-cg8n
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-item-7899
+message: crit:data-model-item-7899 is derived and no document states it.
+reasoning: Message payload is Matrix content. (from req:data-model-item-2t54)
+prompt:
+  question: Should data-model.md state it? "A WhatsApp text message is stored as a `message` item whose `payload` is the Matrix event content JSON exactly as bridgev2 sent it to `localmx`."
+  options:
+  - label: Insert into data-model.md /data-model/item
+    edit:
+      doc: data-model.md
+      section: /data-model/item
+      old_text: ''
+      new_text: A WhatsApp text message is stored as a `message` item whose `payload` is the Matrix event content JSON exactly as bridgev2 sent it to `localmx`.
+  - label: Retract
+    answer: retract
+  freeform: true

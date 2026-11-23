@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-zoom-5afp
+requirement: req:calendar-meetings-zoom-y65v
+statement: A Zoom meeting scheduled on zoom.us appears in `most` with its join URL within a few minutes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-zoom-y65v
+    reasoning: Polling observed.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-license-k8tc
+statement: Every library most links (mautrix-go and whatsmeow under MPL-2.0, beeper/platform-imessage under MIT) has a license compatible with AGPL-3.0.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/license
+  quote: mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.

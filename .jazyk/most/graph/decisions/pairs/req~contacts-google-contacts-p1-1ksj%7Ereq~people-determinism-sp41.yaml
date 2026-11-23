@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:contacts-google-contacts-p1-1ksj~req:people-determinism-sp41
+verdict: consistent
+statements:
+  req:contacts-google-contacts-p1-1ksj: c8c525b43d0907b4
+  req:people-determinism-sp41: fc8e5fdd4f0e5c7a

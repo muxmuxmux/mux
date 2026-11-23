@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-rve4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-rules-adj3
+- crit:dedup-rules-tjxa
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  An item whose keys match no existing activity starts a new activity of its own.: No match case.
+
+  A Zoom meeting arriving after its calendar event, with a matching `zoom_id` key, gets the calendar event's `activity_id` instead of a new activity.: Key match attaches item.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into dedup.md /deduplication/rules
+    edit:
+      doc: dedup.md
+      section: /deduplication/rules
+      old_text: ''
+      new_text: |-
+        An item whose keys match no existing activity starts a new activity of its own.
+
+        A Zoom meeting arriving after its calendar event, with a matching `zoom_id` key, gets the calendar event's `activity_id` instead of a new activity.
+  - label: Retract
+    answer: retract
+  freeform: true

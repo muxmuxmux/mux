@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-vqbk
+statement: Auto-merge uses exact normalized keys only, never fuzzy matching.
+entities:
+- ent:people
+- ent:identity-key
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: Auto-merge uses exact normalized keys only, never fuzzy matching.

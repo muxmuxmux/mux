@@ -1,0 +1,75 @@
+# Roadmap
+
+Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP is done.
+
+## Priorities
+
+| Priority | Item | Kind |
+|---|---|---|
+| **P1** | Messenger | chat |
+| **P1** | WhatsApp | chat |
+| **P1** | Telegram | chat |
+| **P1** | Gmail, several accounts | email |
+| **P1** | Google Contacts | contacts |
+| **P1** | Person grouping and dedup | feature |
+| **P1** | Google Messages: SMS, MMS and RCS | chat |
+| **P1** | Hub and person view with the 1:1 / groups toggle | feature |
+| P2 | Google Calendar, several accounts | calendar |
+| P2 | Zoom, several accounts | meetings |
+| P2 | iMessage (macOS only) | chat |
+| P2 | Generic IMAP and POP3 | email |
+| P2 | Signal, Discord, LinkedIn, Slack | chat |
+| P2 | Device contacts on macOS and Android | contacts |
+| P2 | Cross-device sync of merges, pins and archive | feature |
+| P2 | Message blasts, incognito mode, send later | feature |
+| P2 | Cross-network group merging | feature |
+| P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
+| P3 | Native SMS read fallback (Android) | chat |
+| P3 | NotificationListener fallback (Android) | chat |
+
+## Phase 0: de-risk spike (1–2 weeks), a go/no-go gate
+
+1. Write a minimal `localmx` that logs every MatrixAPI call and writes rooms and messages to SQLite.
+2. Build the headless host `cmd/mostd` on macOS. Log in to Telegram, then WhatsApp; receive, send
+   and backfill.
+3. Package it as an APK running in a `specialUse` foreground service with a battery exemption, on
+   the test phone, for 48 hours. Measure latency after Doze, battery per day, RAM and APK size.
+4. Add Messenger last, as one new session left alone for days.
+5. With the user's go-ahead only, run the Google Messages pairing test: pair `mostd` on the Mac and
+   check whether Beeper's session stays active alongside it.
+
+The measurements are reported to the user before any later phase starts.
+
+**Exit criteria**, measured on the test phone, a Samsung Galaxy S23 Ultra:
+
+- Messages arrive within seconds with the screen off for hours.
+- The three chat networks together cost under about 5% battery per day.
+- There are no crash loops over 48 hours.
+
+## Phase 1: core (4–5 weeks)
+
+- The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
+- `localmx` complete, as in [chat-networks.md](chat-networks.md).
+- The `gmail` and `gcontacts` sources.
+- The `people` component.
+- The schema-first API with its event stream and required queries.
+- Login flows and account health.
+- `deps.lock` and the bump script.
+
+## Phase 2: macOS app (3 weeks)
+
+The Compose Desktop UI with every shared screen and notifications, and the core in a login-item
+helper (see [apps.md](apps.md)).
+
+## Phase 3: Android app (3 weeks)
+
+The same Compose UI with the core in the foreground service, MessagingStyle notifications,
+battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+
+## Phase 4: P2 wave
+
+Every P2 item, plus a monthly routine that bumps the pinned upstream release set.
+
+## Phase 5: P3
+
+P3 items, only if wanted.

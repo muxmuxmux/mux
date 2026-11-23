@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-oauth-ck3d
+statement: The OAuth app's publishing status is "In production" and unverified, for under 100 users, so users see a one-time warning screen and refresh tokens do not expire after 7 days.
+entities:
+- ent:gmail-source
+- ent:most
+sources:
+- doc: email.md
+  section: /email/gmail-p1/oauth
+  quote: |-
+    - The app's publishing status is "In production" and unverified, for under 100 users: users see a
+      one-time warning screen, and refresh tokens do not expire after 7 days as they would in Testing
+      mode.

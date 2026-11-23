@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-rendering-he1g
+requirement: req:email-rendering-46c7
+statement: '`core/go.mod` lists the `Teamwork/mailstrip` module or the core contains a port of it used for email stripping.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-rendering-46c7
+    reasoning: Named library.

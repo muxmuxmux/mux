@@ -1,0 +1,21 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-outbound-tables-p2-54d7
+statement: A blast is stored as `blast(id, body_template, created_ts)` plus `blast_recipient(blast_id, person_id, channel_identity_id, item_id, status, error)`, where `item_id` is NULL until sent and `status` is `queued`, `sent`, `delivered`, `read` or `failed`.
+entities:
+- ent:blast
+- ent:person
+- ent:identity
+- ent:item
+edges:
+- a: ent:blast
+  b: ent:person
+  type: association
+  cardinality: 1..*
+sources:
+- doc: data-model.md
+  section: /data-model/outbound-tables-p2
+  quote: |-
+    - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
+      channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
+      `sent`, `delivered`, `read` or `failed`.

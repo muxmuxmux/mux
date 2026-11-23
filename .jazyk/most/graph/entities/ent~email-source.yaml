@@ -1,0 +1,20 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:email-source
+name: Email Source
+aliases:
+- email
+- email code
+not_about:
+- req:architecture-two-ingestion-paths-20cf
+- req:architecture-two-ingestion-paths-gqrr
+- req:core-api-the-ingest-api-0wjh
+- req:data-model-activity-jry5
+- req:data-model-identity-3k76
+- req:data-model-identity-dv2s
+definition: 'The native email source family: Gmail, generic IMAP and POP3.'
+parent: ent:sources
+mentions:
+- doc: email.md
+  section: /email
+  quote: Email is a native source, not a bridge.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-ban-safety-p036
+requirement: req:outbound-ban-safety-jq8f
+statement: In the P2 build, a blast to 25 WhatsApp recipients shows a warning before sending.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:outbound-ban-safety-jq8f
+    reasoning: Above ~20 threshold.

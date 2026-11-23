@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:swift-helper
+name: Swift Helper
+definition: The small native macOS helper providing iMessage, Contacts.framework, the menu bar, the login item and notifications.
+parent: ent:macos-app

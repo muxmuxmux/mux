@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-qce4
+requirement: req:data-model-identity-y3bc
+statement: Inserting a second identity with the same `(network, native_id)` pair is rejected or resolves to the existing identity row.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-y3bc
+    reasoning: Identity is unique on (network, native_id).

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-nqvh
+requirement: req:data-model-m3yp
+statement: The Android and macOS apps each create one `most.db` from the same schema migrations shipped in the core.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-m3yp
+    reasoning: Same SQLite store per device.

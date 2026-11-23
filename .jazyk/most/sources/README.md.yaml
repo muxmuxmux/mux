@@ -1,0 +1,128 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /most:
+    title: most
+    kind: root
+    order: 0
+    raw: |
+      # most
+
+      *most* (Slovak for "bridge") is a personal unified inbox for Android and macOS. Chats, several email
+      accounts, address books, calendars and Zoom meetings appear in one list, grouped by **person**, like
+      the BlackBerry Hub. Clicking a person shows everything that involves them, across every network, in
+      one timeline.
+
+      Every connection runs on the device. There is no `most` server and no Matrix homeserver. Each device
+      fetches from every source itself, the way Beeper's on-device mode does.
+    hash: 2d3682a21d3c9103
+  /most/documents:
+    title: Documents
+    kind: heading
+    order: 2
+    parent: /most
+    raw: |
+      ## Documents
+
+      - [architecture.md](architecture.md): the Go core, the two ingestion paths, components and
+        repository layout.
+      - [core-api.md](core-api.md): the C ABI and the JSON request/event API between the UI and the core.
+      - [data-model.md](data-model.md): the local store: accounts, identities, persons, conversations,
+        items, activities, storage and secrets.
+      - [people.md](people.md): grouping identities into persons: auto-merge, suggestions, manual
+        merge and split.
+      - [dedup.md](dedup.md): activities, the cross-source deduplication of events, meetings and invites.
+      - [views.md](views.md): threads, the hub list, the person view and the channel view.
+      - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
+        including Google Messages.
+      - [email.md](email.md): Gmail, and later generic IMAP and POP3.
+      - [contacts.md](contacts.md): Google Contacts and device address books.
+      - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
+      - [imessage.md](imessage.md): iMessage on macOS.
+      - [login-and-health.md](login-and-health.md): login flows and per-account health.
+      - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
+      - [outbound.md](outbound.md): message blasts, incognito mode and send later.
+      - [sync.md](sync.md): syncing user-curated state between devices.
+      - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+      - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
+    hash: dfe66518fdba6805
+  /most/goals:
+    title: Goals
+    kind: heading
+    order: 0
+    parent: /most
+    raw: |
+      ## Goals
+
+      - One hub list that mixes chats, email threads and, later, calendar events and meetings.
+      - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
+        events and meetings in one timeline, with each per-channel conversation still reachable.
+      - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
+        item.
+      - Everything is stored locally on each device, and the model behaves the same on Android and macOS.
+      - `most` at least matches Beeper's cross-network merging of one person's chats.
+    hash: ce5cbb0a18d1b7cb
+  /most/license:
+    title: License
+    kind: heading
+    order: 4
+    parent: /most
+    raw: |-
+      ## License
+
+      `most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
+      mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
+    hash: d41ef04e59c7e598
+  /most/non-goals:
+    title: Non-goals
+    kind: heading
+    order: 1
+    parent: /most
+    raw: |
+      ## Non-goals
+
+      - No hosted backend and no relay in v1.
+      - `most` never becomes Android's default SMS app.
+      - No automated or bulk sending outside the throttled, user-initiated blast feature.
+    hash: 4fd13c6075b58095
+  /most/priorities:
+    title: Priorities
+    kind: heading
+    order: 3
+    parent: /most
+    raw: |
+      ## Priorities
+
+      Every feature carries a priority:
+
+      - **P1** is the MVP and is built first.
+      - **P2** is the second wave.
+      - **P3** is built only if wanted.
+
+      [roadmap.md](roadmap.md) lists every source and feature with its priority.
+    hash: ce40a3bc7d5f03ce
+coverage:
+  /most:
+    state: covered
+    note: readme-4rth, readme-s1tk, readme-1dec, readme-vymg, readme-2wmj, readme-wy1q.
+    claimedBy: g3
+  /most/documents:
+    state: non-normative
+    note: 'Navigation only: each bullet links a document and says what it describes; the linked documents own every fact.'
+    claimedBy: g4
+  /most/goals:
+    state: covered
+    note: readme-goals-53yt, -p97b, -cpae, -mysn, -h671, -shm7.
+    claimedBy: g3
+  /most/license:
+    state: covered
+    note: 'Both sentences: "most is licensed under AGPL-3.0" and "Every library most links".'
+    claimedBy: g4
+  /most/non-goals:
+    state: covered
+    note: readme-non-goals-tg0k, -w104, -kjz6.
+    claimedBy: g3
+  /most/priorities:
+    state: covered
+    note: 'Lead-in and bullets: "Every most feature carries a priority", "P1 features are the MVP", "P3 features are built only if wanted" (P2 value carried in the lead-in requirement). The roadmap.md link line is navigation.'
+    claimedBy: g4

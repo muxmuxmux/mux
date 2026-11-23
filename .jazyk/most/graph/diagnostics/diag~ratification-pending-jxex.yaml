@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jxex
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-conversation-m8zr
+message: crit:data-model-conversation-m8zr is derived and no document states it.
+reasoning: 1:1 portal mapping via CreateRoom. (from req:data-model-conversation-4vvd)
+prompt:
+  question: Should data-model.md state it? "When a connector calls `CreateRoom` for a new WhatsApp chat, `localmx` creates exactly one conversation row tied to that portal."
+  options:
+  - label: Insert into data-model.md /data-model/conversation
+    edit:
+      doc: data-model.md
+      section: /data-model/conversation
+      old_text: ''
+      new_text: When a connector calls `CreateRoom` for a new WhatsApp chat, `localmx` creates exactly one conversation row tied to that portal.
+  - label: Retract
+    answer: retract
+  freeform: true

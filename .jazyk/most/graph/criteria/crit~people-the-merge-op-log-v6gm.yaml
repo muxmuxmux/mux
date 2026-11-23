@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-the-merge-op-log-v6gm
+requirement: req:people-the-merge-op-log-6a5k
+statement: Renaming a person, then splitting off an identity, appends two `merge_op` rows with `kind` `rename` and `split`, and earlier rows are never updated or deleted.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-the-merge-op-log-6a5k
+    reasoning: Append-only log.

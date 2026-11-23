@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-apth
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-required-queries-7j15
+message: crit:core-api-required-queries-7j15 is derived and no document states it.
+reasoning: Search over items and names. (from req:core-api-required-queries-pdmt)
+prompt:
+  question: Should core-api.md state it? "A search request for `invoice` returns items whose text contains `invoice`, and a search for a person's name returns that person."
+  options:
+  - label: Insert into core-api.md /core-api/requests-and-events/required-queries
+    edit:
+      doc: core-api.md
+      section: /core-api/requests-and-events/required-queries
+      old_text: ''
+      new_text: A search request for `invoice` returns items whose text contains `invoice`, and a search for a person's name returns that person.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-70gs
+statement: Each blast recipient gets an individual 1:1 message on that person's reply channel (the channel last used, or one chosen per recipient), and a blast never creates a group.
+entities:
+- ent:blast
+- ent:person
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: |-
+    - Each recipient gets an individual 1:1 message on that person's reply channel: the channel last
+      used, or one chosen per recipient. A blast never creates a group.

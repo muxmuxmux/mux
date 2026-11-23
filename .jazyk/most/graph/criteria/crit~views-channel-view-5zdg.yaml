@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-channel-view-5zdg
+requirement: req:views-channel-view-nbr3
+statement: Opening one email thread in the channel view shows only that thread's messages in time order with a reply box, and no items from other channels.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-channel-view-nbr3
+    reasoning: Single conversation, chat-app layout.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-indexes-ahqh
+requirement: req:data-model-indexes-9bca
+statement: The schema of a freshly created `most.db` contains indexes on `item(conversation_id, ts)`, `item_identity(identity_id, item_id)`, `item(activity_id)`, `identity_key(type, value)` and `person_identity(identity_id)`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-indexes-9bca
+    reasoning: Indexes present in schema.

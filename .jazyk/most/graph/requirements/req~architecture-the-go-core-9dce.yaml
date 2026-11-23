@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-9dce
+statement: '`deps.lock` pins one upstream monthly release set of the bridges, and a bump script rebuilds every connector together against it.'
+entities:
+- ent:bridge-connectors
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: |-
+    `deps.lock` pins one upstream
+      monthly release set of the bridges, and a bump script rebuilds every connector together against it.

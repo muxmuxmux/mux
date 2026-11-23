@@ -1,0 +1,111 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /account-safety:
+    title: Account safety
+    kind: root
+    order: 0
+    raw: |
+      # Account safety
+
+      `most` logs in to the user's real personal accounts, including during testing. These rules protect
+      those accounts.
+    hash: a704787118a9d304
+  /account-safety/risks:
+    title: Risks
+    kind: heading
+    order: 3
+    parent: /account-safety
+    raw: |-
+      ## Risks
+
+      | Risk | Impact | Mitigation |
+      |---|---|---|
+      | Meta account flags or bans | Losing an account | Human-like use, no automated sends, 2FA on, sessions added slowly |
+      | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
+      | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
+      | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
+      | Google OAuth policy | Email, contacts or calendar login breaks | Own GCP project in production; app-password fallback for mail |
+      | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
+      | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
+      | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
+      | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
+      | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
+      | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
+      | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
+      | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |
+    hash: 6bfe44e67fe6bd7a
+  /account-safety/rules:
+    title: Rules
+    kind: heading
+    order: 0
+    parent: /account-safety
+    raw: |
+      ## Rules
+
+      - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
+        scheduled sends the user created (see [outbound.md](outbound.md)).
+      - New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new
+        session raises checkpoint risk.
+      - 2FA stays on for Meta accounts, and usage stays human-like.
+      - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
+        user's VocalCord notifications.
+      - Google Messages is paired only after the user approves it, because pairing may disconnect another
+        session.
+      - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
+        step-by-step instructions, and the user creates them.
+    hash: 12945f14ee6cce1c
+  /account-safety/running-beside-beeper:
+    title: Running beside Beeper
+    kind: heading
+    order: 2
+    parent: /account-safety
+    raw: |
+      ## Running beside Beeper
+
+      Beeper keeps running in parallel until the user decides to switch.
+
+      - WhatsApp: Beeper, `most` on the Mac and `most` on the phone use 3 of the 4 linked-device slots.
+      - Google Messages stays in Beeper until the user approves the pairing test. If the test shows a
+        single active session, switching is one step: unpair Beeper, then pair `most`.
+    hash: 5d4e842543a0e488
+  /account-safety/session-limits:
+    title: Session limits
+    kind: heading
+    order: 1
+    parent: /account-safety
+    raw: |
+      ## Session limits
+
+      | Network | Limit and handling |
+      |---|---|
+      | Telegram, Signal | Generous limits; Signal allows 5 linked devices |
+      | WhatsApp | 4 linked-device slots; each `most` install takes one |
+      | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
+      | Google Messages | Likely a single active web pairing **[unverified]** |
+      | LINE | A single session |
+      | LinkedIn | Probably several sessions |
+
+      Each network's hosting device is decided per network, so logins never kick each other out.
+    hash: 395e37cd27bcd57c
+coverage:
+  /account-safety:
+    state: covered
+    note: Both intro sentences carried.
+    claimedBy: g37
+  /account-safety/risks:
+    state: covered
+    note: The risk table's mitigations are carried in one requirement; each mitigation restates rules owned elsewhere.
+    claimedBy: g38
+  /account-safety/rules:
+    state: covered
+    note: One requirement per rule bullet.
+    claimedBy: g37
+  /account-safety/running-beside-beeper:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g38
+  /account-safety/session-limits:
+    state: covered
+    note: Table rows in one requirement; closing sentence in another.
+    claimedBy: g37

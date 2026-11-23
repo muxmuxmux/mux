@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ek06
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-networks-and-vj0d
+message: crit:chat-networks-networks-and-vj0d is derived and no document states it.
+reasoning: P3 absent from MVP. (from req:chat-networks-networks-and-s436)
+prompt:
+  question: Should chat-networks.md state it? "The MVP build offers no X account."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/networks-and-priorities
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/networks-and-priorities
+      old_text: ''
+      new_text: The MVP build offers no X account.
+  - label: Retract
+    answer: retract
+  freeform: true

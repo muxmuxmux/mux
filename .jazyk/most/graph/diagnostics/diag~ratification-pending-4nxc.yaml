@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-4nxc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-license-t8p5
+message: crit:readme-license-t8p5 is derived and no document states it.
+reasoning: AGPL license file. (from req:readme-license-mb02)
+prompt:
+  question: Should README.md state it? "The repository root contains a `LICENSE` file with the AGPL-3.0 text."
+  options:
+  - label: Insert into README.md /most/license
+    edit:
+      doc: README.md
+      section: /most/license
+      old_text: ''
+      new_text: The repository root contains a `LICENSE` file with the AGPL-3.0 text.
+  - label: Retract
+    answer: retract
+  freeform: true

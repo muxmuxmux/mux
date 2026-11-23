@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-dktj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-google-contacts-p1-x51m
+message: crit:contacts-google-contacts-p1-x51m is derived and no document states it.
+reasoning: Per-account read with readonly scope. (from req:contacts-google-contacts-p1-0yq6)
+prompt:
+  question: Should contacts.md state it? "With two Google accounts connected, the `gcontacts` source fetches People API connections for each account and requests only the `contacts.readonly` scope for them."
+  options:
+  - label: Insert into contacts.md /contacts/google-contacts-p1
+    edit:
+      doc: contacts.md
+      section: /contacts/google-contacts-p1
+      old_text: ''
+      new_text: With two Google accounts connected, the `gcontacts` source fetches People API connections for each account and requests only the `contacts.readonly` scope for them.
+  - label: Retract
+    answer: retract
+  freeform: true

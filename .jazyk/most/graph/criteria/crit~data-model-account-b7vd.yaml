@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-account-b7vd
+requirement: req:data-model-account-74vx
+statement: Logging in to Telegram once creates exactly one account row and one bridgev2 `user_login` row that refer to each other.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-account-74vx
+    reasoning: 1:1 account to UserLogin.

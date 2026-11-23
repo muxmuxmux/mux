@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-platform-helpers-3mnj
+requirement: req:architecture-platform-helpers-nhbp
+statement: A contact added to the Android device address book appears in `most` as a contact card after the Kotlin code pushes it through `ingest`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-platform-helpers-nhbp
+    reasoning: Device contacts path, the part not deferred to P3.

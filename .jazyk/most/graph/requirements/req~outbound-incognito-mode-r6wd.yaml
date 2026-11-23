@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-incognito-mode-r6wd
+statement: Incognito mode is a global toggle with per-conversation overrides.
+entities:
+- ent:incognito-mode
+- ent:conversation
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/incognito-mode
+  quote: Incognito mode is a global toggle with per-conversation overrides.

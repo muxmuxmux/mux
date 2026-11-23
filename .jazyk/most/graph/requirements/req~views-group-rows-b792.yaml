@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-group-rows-b792
+statement: In the person view, each group appears as a single row ("N new in Fords group") that expands inline, so busy groups do not drown the person's timeline.
+entities:
+- ent:person-view
+sources:
+- doc: views.md
+  section: /views/person-view/group-rows
+  quote: |-
+    So that busy groups do not drown the person's timeline, each group appears as a single row,
+    "N new in Fords group", that expands inline.

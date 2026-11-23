@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-account-health-gz8c
+statement: Every account shows a health badge.
+entities:
+- ent:health-badge
+- ent:account
+edges:
+- a: ent:account
+  b: ent:health-badge
+  type: association
+  cardinality: '1'
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/account-health
+  quote: '- Every account shows a health badge.'

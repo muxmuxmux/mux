@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-connection-t7pd
+statement: On Samsung One UI, the connection doctor checks that most is in Never sleeping apps (Battery → Background usage limits).
+entities:
+- ent:connection-doctor
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/connection-doctor-android
+  quote: '- `most` is in **Never sleeping apps** (Battery → Background usage limits).'

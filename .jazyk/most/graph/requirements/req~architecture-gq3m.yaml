@@ -1,0 +1,22 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-gq3m
+statement: most is one Go core linked as a library into a thin UI on each platform.
+entities:
+- ent:most
+- ent:core
+- ent:ui
+edges:
+- a: ent:most
+  b: ent:core
+  type: composition
+- a: ent:most
+  b: ent:ui
+  type: composition
+- a: ent:ui
+  b: ent:core
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture
+  quote: '`most` is one Go core, linked as a library into a thin UI on each platform.'

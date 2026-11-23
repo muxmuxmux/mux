@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-two-ingestion-paths-dhq5
+statement: Every non-chat source implements the native `Source` interface and writes into the store directly.
+entities:
+- ent:sources
+- ent:source-interface
+- ent:store
+edges:
+- a: ent:sources
+  b: ent:source-interface
+  type: realization
+- a: ent:sources
+  b: ent:store
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store
+  quote: 2. **Everything else** implements a native `Source` interface that writes into the store directly.

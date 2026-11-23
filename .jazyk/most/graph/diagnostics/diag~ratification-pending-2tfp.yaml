@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2tfp
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-cyam
+message: crit:core-api-cyam is derived and no document states it.
+reasoning: Thin client over a shared C ABI. (from req:core-api-knca)
+prompt:
+  question: Should core-api.md state it? "The Android and macOS UI code contain no store or network logic of their own and reach all data through JSON passed over the same C ABI functions."
+  options:
+  - label: Insert into core-api.md /core-api
+    edit:
+      doc: core-api.md
+      section: /core-api
+      old_text: ''
+      new_text: The Android and macOS UI code contain no store or network logic of their own and reach all data through JSON passed over the same C ABI functions.
+  - label: Retract
+    answer: retract
+  freeform: true

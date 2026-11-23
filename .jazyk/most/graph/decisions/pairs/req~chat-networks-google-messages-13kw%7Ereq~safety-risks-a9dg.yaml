@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-google-messages-13kw~req:safety-risks-a9dg
+verdict: consistent
+statements:
+  req:chat-networks-google-messages-13kw: a4c675187c098c35
+  req:safety-risks-a9dg: b0fcf126b0822a68

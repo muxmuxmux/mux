@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-device-contacts-p2-dsbs
+requirement: req:contacts-device-contacts-p2-83x1
+statement: A phone number saved in an Android contact links that contact's WhatsApp identity into one person in `most`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:contacts-device-contacts-p2-83x1
+    reasoning: Observable effect of pushing device contacts.

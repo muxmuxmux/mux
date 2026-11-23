@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-account-h9sd
+requirement: req:data-model-account-57kj
+statement: Connecting Gmail and Google Calendar for `me@gmail.com` yields two account rows, one `email` and one `calendar`, that reference the same OAuth grant.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-account-57kj
+    reasoning: Two accounts, one grant.

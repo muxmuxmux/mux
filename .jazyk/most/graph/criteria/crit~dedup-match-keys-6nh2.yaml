@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-6nh2
+requirement: req:dedup-match-keys-ykgs
+statement: Two instances of one weekly recurring event with `iCalUID` `abc123` on different days yield different `ical_uid` keys and stay separate activities.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-ykgs
+    reasoning: Instance start is part of key.

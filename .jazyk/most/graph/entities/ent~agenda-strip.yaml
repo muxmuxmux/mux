@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:agenda-strip
+name: Agenda Strip
+definition: The pinned strip at the top of the hub showing upcoming events and meetings for today and the next 24 hours.
+parent: ent:hub-list

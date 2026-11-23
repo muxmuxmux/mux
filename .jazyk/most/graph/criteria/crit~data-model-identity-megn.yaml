@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-identity-megn
+requirement: req:data-model-identity-f1bx
+statement: A WhatsApp contact with JID `421900111222@s.whatsapp.net` gets a `phone` key `+421900111222`, and a LID-only contact with unknown phone gets no key.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-identity-f1bx
+    reasoning: Phone key only when phone known.

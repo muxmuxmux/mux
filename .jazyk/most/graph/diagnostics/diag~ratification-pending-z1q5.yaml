@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-z1q5
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-f5sr
+message: crit:architecture-components-f5sr is derived and no document states it.
+reasoning: Structural evidence. (from req:architecture-components-rsjj)
+prompt:
+  question: Should architecture.md state it? "The core module's top-level directories are `api/`, `store/`, `people/`, `dedup/`, `localmx/` and `sources/`, and `go.mod` lists the bridgev2 connectors."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: The core module's top-level directories are `api/`, `store/`, `people/`, `dedup/`, `localmx/` and `sources/`, and `go.mod` lists the bridgev2 connectors.
+  - label: Retract
+    answer: retract
+  freeform: true

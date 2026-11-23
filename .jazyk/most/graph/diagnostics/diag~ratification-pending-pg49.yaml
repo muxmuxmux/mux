@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pg49
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-the-merge-op-log-6nd5
+message: crit:people-the-merge-op-log-6nd5 is derived and no document states it.
+reasoning: Replay reproduces grouping. (from req:people-the-merge-op-log-g6d4)
+prompt:
+  question: Should people.md state it? "Deleting all persons, re-running auto-merge, and replaying the `merge_op` log restores the same person grouping the user had before."
+  options:
+  - label: Insert into people.md /people/the-merge-op-log
+    edit:
+      doc: people.md
+      section: /people/the-merge-op-log
+      old_text: ''
+      new_text: Deleting all persons, re-running auto-merge, and replaying the `merge_op` log restores the same person grouping the user had before.
+  - label: Retract
+    answer: retract
+  freeform: true

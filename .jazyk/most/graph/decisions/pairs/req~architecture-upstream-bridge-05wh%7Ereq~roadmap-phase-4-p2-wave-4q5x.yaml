@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-upstream-bridge-05wh~req:roadmap-phase-4-p2-wave-4q5x
+verdict: consistent
+statements:
+  req:architecture-upstream-bridge-05wh: 22795ef528461714
+  req:roadmap-phase-4-p2-wave-4q5x: a2b165141a3b3430

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:roadmap-phase-0-de-risk-spike-1-dwat
+requirement: req:roadmap-phase-0-de-risk-spike-1-z3e9
+statement: The Phase 0 report records the user's go-ahead for the Google Messages pairing test before the pairing, and states whether Beeper's session stayed active after `mostd` paired on the Mac.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:roadmap-phase-0-de-risk-spike-1-z3e9
+    reasoning: Step 5 with approval.

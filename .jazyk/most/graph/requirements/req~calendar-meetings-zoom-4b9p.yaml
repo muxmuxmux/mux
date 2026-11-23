@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-zoom-4b9p
+statement: Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, or a Server-to-Server OAuth app for an account the user owns or administers.
+entities:
+- ent:zoom-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings-p2/zoom
+  quote: |-
+    - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
+      Zoom only lets an unpublished app be authorized inside the developer's own account. For an account
+      the user owns or administers, a Server-to-Server OAuth app works instead.

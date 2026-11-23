@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-zrfy
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-shared-ui-7w5p
+message: crit:apps-shared-ui-7w5p is derived and no document states it.
+reasoning: Screen list located in shared code. (from req:apps-shared-ui-v89t)
+prompt:
+  question: Should apps.md state it? "The hub, person timeline, channel view, compose, filters, login and merge/split screens each exist once in `shared/` and render on both Android and macOS."
+  options:
+  - label: Insert into apps.md /apps/shared-ui
+    edit:
+      doc: apps.md
+      section: /apps/shared-ui
+      old_text: ''
+      new_text: The hub, person timeline, channel view, compose, filters, login and merge/split screens each exist once in `shared/` and render on both Android and macOS.
+  - label: Retract
+    answer: retract
+  freeform: true

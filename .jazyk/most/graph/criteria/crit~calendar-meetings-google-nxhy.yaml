@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-nxhy
+requirement: req:calendar-meetings-google-f0d8
+statement: The Google consent screen shown when adding a calendar account requests only `calendar.readonly`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-f0d8
+    reasoning: Scope observed at consent.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ssbf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-gb73
+message: crit:views-threads-gb73 is derived and no document states it.
+reasoning: Unknown counterpart is standalone. (from req:views-threads-02sx)
+prompt:
+  question: Should views.md state it? "A newsletter from `news@shop.example` with no matching contact appears in the hub as a standalone row, not under any person."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: A newsletter from `news@shop.example` with no matching contact appears in the hub as a standalone row, not under any person.
+  - label: Retract
+    answer: retract
+  freeform: true

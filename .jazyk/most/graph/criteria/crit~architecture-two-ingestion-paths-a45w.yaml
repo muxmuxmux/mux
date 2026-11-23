@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-two-ingestion-paths-a45w
+requirement: req:architecture-two-ingestion-paths-nr5s
+statement: '`go.sum` hashes for the mautrix connectors match the upstream module proxy, and the app runs with no homeserver.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-two-ingestion-paths-nr5s
+    reasoning: Unchanged upstream plus homeserver replacement.

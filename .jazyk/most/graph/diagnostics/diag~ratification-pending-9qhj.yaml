@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9qhj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-google-messages-82p1
+message: crit:chat-networks-google-messages-82p1 is derived and no document states it.
+reasoning: Default app observed. (from req:chat-networks-google-messages-eyq5)
+prompt:
+  question: Should chat-networks.md state it? "Android Settings → Default apps → SMS app shows Google Messages while `most` is installed and paired."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1
+      old_text: ''
+      new_text: Android Settings → Default apps → SMS app shows Google Messages while `most` is installed and paired.
+  - label: Retract
+    answer: retract
+  freeform: true

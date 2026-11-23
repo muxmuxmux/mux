@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-nw9f
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-1-core-4-5-weeks-3p6b
+message: crit:roadmap-phase-1-core-4-5-weeks-3p6b is derived and no document states it.
+reasoning: Phase 1 deliverables. (from req:roadmap-phase-1-core-4-5-weeks-bff8)
+prompt:
+  question: Should roadmap.md state it? "At the end of Phase 1, the core contains the store with FTS5 and blobs, a complete `localmx`, the `gmail`, `gcontacts` and `people` packages, the schema-first API with events and required queries, login flows with account health, and `deps.lock` with its bump script."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-1-core-4-5-weeks
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-1-core-4-5-weeks
+      old_text: ''
+      new_text: At the end of Phase 1, the core contains the store with FTS5 and blobs, a complete `localmx`, the `gmail`, `gcontacts` and `people` packages, the schema-first API with events and required queries, login flows with account health, and `deps.lock` with its bump script.
+  - label: Retract
+    answer: retract
+  freeform: true

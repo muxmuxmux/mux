@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-3h4s
+statement: A blast body supports `{first_name}` personalization.
+entities:
+- ent:blast
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: '- The body supports `{first_name}` personalization.'

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-login-flows-ta53
+requirement: req:login-and-health-login-flows-b2qg
+statement: Adding a Gmail account walks through the same login screen used for chat networks, showing the Google consent step as one of its steps.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-login-flows-b2qg
+    reasoning: OAuth uses generic steps.

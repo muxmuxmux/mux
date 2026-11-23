@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9fzv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-0-de-risk-spike-1-25hv
+message: crit:roadmap-phase-0-de-risk-spike-1-25hv is derived and no document states it.
+reasoning: Measured over the stated window. (from req:roadmap-phase-0-de-risk-spike-1-6x3s)
+prompt:
+  question: Should roadmap.md state it? "Over a 48-hour run, the Android crash log shows no repeated restarts of the `most` process."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+      old_text: ''
+      new_text: Over a 48-hour run, the Android crash log shows no repeated restarts of the `most` process.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-license-mb02
+statement: most is licensed under AGPL-3.0 because it links the AGPL-licensed mautrix bridges.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/license
+  quote: '`most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.'

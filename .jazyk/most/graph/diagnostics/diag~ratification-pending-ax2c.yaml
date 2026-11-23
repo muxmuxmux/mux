@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-ax2c
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-wbkd
+message: crit:data-model-wbkd is derived and no document states it.
+reasoning: Person-centric chain. (from req:data-model-ep6s)
+prompt:
+  question: Should data-model.md state it? "From a person id, the store reaches that person's identities, their conversations, the items in them and the items' activities through foreign keys."
+  options:
+  - label: Insert into data-model.md /data-model
+    edit:
+      doc: data-model.md
+      section: /data-model
+      old_text: ''
+      new_text: From a person id, the store reaches that person's identities, their conversations, the items in them and the items' activities through foreign keys.
+  - label: Retract
+    answer: retract
+  freeform: true

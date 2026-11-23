@@ -1,0 +1,159 @@
+# Data model
+
+The store is person-centric: person → identities → conversations → items → activities. One SQLite
+database per device holds it, and it is the same on Android and macOS. How identities become persons
+is in [people.md](people.md); how items become activities is in [dedup.md](dedup.md); the views over
+this model are in [views.md](views.md).
+
+```
+                ┌──────────────┐
+                │   person     │  user-facing contact ("Nadja")
+                └──────┬───────┘
+                       │ 1..n
+                ┌──────▼───────┐
+                │   identity   │  one handle on one network (WA JID, email address, Zoom user…)
+                └──────┬───────┘
+                       │ participates in
+┌──────────┐    ┌──────▼───────┐     ┌────────────┐
+│ account  │───►│ conversation │◄────│ item       │  message | email | event | meeting | call
+└──────────┘    └──────────────┘     └─────┬──────┘
+                                           │ n..1
+                                     ┌─────▼──────┐
+                                     │ activity   │  dedup cluster: event + zoom + invite email
+                                     └────────────┘
+```
+
+## Account
+
+An account is one login.
+
+- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.
+- Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
+  `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+- For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
+- Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
+
+## Identity
+
+An identity is one handle on one network, keyed by `(network, native_id)`, with a display name and
+an avatar.
+
+Each identity can yield normalized keys, stored as `identity_key(identity_id, type, value)` where
+`type` is `phone` or `email`:
+
+| Network | native_id | Normalized keys it can yield |
+|---|---|---|
+| WhatsApp | JID / LID | phone (E.164) when known |
+| Signal / Telegram | UUID / user id | phone if shared |
+| iMessage / SMS / RCS | handle | phone **or** email |
+| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |
+| Email | address | email |
+| Google Calendar attendee | email | email |
+| Zoom participant / host | email or Zoom user id | email |
+
+- Phone keys are normalized to E.164.
+- Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
+  stored address itself is never rewritten.
+
+## Person
+
+A person is a user-facing contact. Identities belong to persons through
+`person_identity(person_id, identity_id, source, confidence)`, where `source` is `auto`,
+`contacts` or `manual`.
+
+Groups are not persons. A group conversation lists its participant identities instead.
+
+## Conversation
+
+A conversation is a container for items, always within one account. It is one of:
+
+- a chat room, 1:1 or group
+- an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
+- a calendar, one per subscribed calendar
+- a Zoom account's meeting list
+
+Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
+or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+
+For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
+connector calls `CreateRoom`.
+
+## Item
+
+An item is one thing that happened. Items are polymorphic by `kind`:
+
+| kind | Source | Key fields |
+|---|---|---|
+| `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |
+| `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
+| `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
+| `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
+| `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
+
+- Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+- Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
+  `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
+- `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
+  into the timeline where they happen.
+- `summary` is the one-line text shown in list rows.
+
+### Participants
+
+Participant links are stored in `item_identity(item_id, identity_id, role)`, where `role` is one of
+`from`, `to`, `cc`, `bcc`, `attendee`, `host` or `participant`. This table makes "everything with
+one person" a single indexed query.
+
+## Activity
+
+An activity is a cluster of items that are the same real-world thing, such as a calendar event, its
+Zoom meeting and the invitation email. Its match keys are stored in
+`activity_key(activity_id, type, value)`. [dedup.md](dedup.md) defines the keys and rules.
+
+## Thread classification
+
+Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
+for person threads, `thread_person_id`. [views.md](views.md) defines how they are computed.
+
+## Outbound tables (P2)
+
+- `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
+  channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
+  `sent`, `delivered`, `read` or `failed`.
+- `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, where
+  `mode` is `native` or `local` and `status` is `pending`, `sent`, `sent_late`, `cancelled` or
+  `failed`.
+- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.
+- `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
+
+[outbound.md](outbound.md) describes these features.
+
+## Storage layout
+
+Each device has one SQLite database in WAL mode, plus a blob directory:
+
+- `most.db` holds:
+  - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+  - the `most_*` tables for the model above
+  - an FTS5 index over item summaries, stripped bodies and person names
+- `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
+  Raw email stays on the server, so local MIME is only a cache.
+
+Every view is a query over these tables. Nothing is stored twice.
+
+### Indexes
+
+The store has at least these indexes:
+
+- `item(conversation_id, ts)`
+- `item_identity(identity_id, item_id)`
+- `item(activity_id)`
+- `identity_key(type, value)`
+- `person_identity(identity_id)`
+
+## Secrets
+
+- OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
+  Keystore or the macOS Keychain.
+- bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
+  operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
+  decided during Phase 1.

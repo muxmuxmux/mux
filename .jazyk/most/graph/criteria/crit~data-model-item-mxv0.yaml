@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-mxv0
+requirement: req:data-model-item-p0qd
+statement: A synced Google Calendar event is stored as an `event` item holding its iCalUID, recurringEventId, originalStartTime, start/end/tz, attendees with RSVP, location, description and conferenceData.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-p0qd
+    reasoning: Event item fields.

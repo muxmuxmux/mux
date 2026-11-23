@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-a2m6
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-gmyy
+message: crit:chat-networks-gmyy is derived and no document states it.
+reasoning: Observable absence of history and media. (from req:chat-networks-3rrz)
+prompt:
+  question: Should chat-networks.md state it? "A conversation captured through the NotificationListener fallback shows only messages that arrived as notifications after capture began, and image messages show no media."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/notificationlistener-fallback-p3-android
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/notificationlistener-fallback-p3-android
+      old_text: ''
+      new_text: A conversation captured through the NotificationListener fallback shows only messages that arrived as notifications after capture began, and image messages show no media.
+  - label: Retract
+    answer: retract
+  freeform: true

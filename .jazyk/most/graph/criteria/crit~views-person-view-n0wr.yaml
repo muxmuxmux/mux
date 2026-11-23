@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-person-view-n0wr
+requirement: req:views-person-view-v3fn
+statement: With 1:1 only selected, the Fords group messages and the group email thread do not appear in Jana's person view.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:views-person-view-v3fn
+    reasoning: Toggle off.

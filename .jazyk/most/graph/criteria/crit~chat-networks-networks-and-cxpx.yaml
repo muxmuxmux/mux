@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-cxpx
+requirement: req:chat-networks-networks-and-c2h5
+statement: The MVP build offers Messenger in Add account through mautrix-meta.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-c2h5
+    reasoning: P1 presence.

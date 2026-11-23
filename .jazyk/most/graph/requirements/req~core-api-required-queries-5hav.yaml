@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-required-queries-5hav
+statement: The API answers a hub list query.
+entities:
+- ent:api
+- ent:hub-list
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events/required-queries
+  quote: '- the hub list (see [views.md](views.md))'

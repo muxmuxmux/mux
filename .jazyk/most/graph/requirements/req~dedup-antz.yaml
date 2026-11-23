@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-antz
+statement: The `dedup` component clusters items from different sources that are the same real-world thing into one activity.
+entities:
+- ent:dedup
+- ent:item
+- ent:activity
+sources:
+- doc: dedup.md
+  section: /deduplication
+  quote: |-
+    The `dedup` component clusters items from different sources that are the same real-world thing into
+    one **activity**.

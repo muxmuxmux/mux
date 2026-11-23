@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-bqq8
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-6fyg
+message: crit:safety-rules-6fyg is derived and no document states it.
+reasoning: No resource creation. (from req:safety-rules-6j6c)
+prompt:
+  question: Should safety.md state it? "The source tree contains no code that calls GCP or Zoom APIs to create projects, OAuth clients or apps, and the repository ships setup instructions for the user to create them."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: The source tree contains no code that calls GCP or Zoom APIs to create projects, OAuth clients or apps, and the repository ships setup instructions for the user to create them.
+  - label: Retract
+    answer: retract
+  freeform: true

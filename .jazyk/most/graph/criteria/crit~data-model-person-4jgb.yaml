@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-person-4jgb
+requirement: req:data-model-person-k56j
+statement: Merging two persons by hand records a `person_identity` row with `source` `manual`, and an identity grouped through a Google contact card has `source` `contacts`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-person-k56j
+    reasoning: Source values.

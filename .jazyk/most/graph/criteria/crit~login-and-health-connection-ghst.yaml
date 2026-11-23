@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-ghst
+requirement: req:login-and-health-connection-t7pd
+statement: On a Samsung phone where `most` is not in Never sleeping apps, the connection doctor flags it; once added, the check passes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-t7pd
+    reasoning: Both sides of the check.

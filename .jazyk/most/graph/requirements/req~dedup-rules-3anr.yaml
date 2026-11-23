@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:dedup-rules-3anr
+statement: The canonical display of an activity prefers the calendar event, enriched with the Zoom join URL and host.
+entities:
+- ent:activity
+- ent:dedup
+sources:
+- doc: dedup.md
+  section: /deduplication/rules
+  quote: |-
+    - The canonical display of an activity prefers the calendar event, because it has attendees and
+      RSVP, enriched with the Zoom join URL and host.

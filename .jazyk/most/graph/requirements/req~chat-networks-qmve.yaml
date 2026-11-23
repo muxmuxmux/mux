@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-qmve
+statement: most replaces only the Matrix side of the bridges.
+entities:
+- ent:most
+- ent:localmx
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks
+  quote: '`most` replaces only the Matrix side of the bridges.'

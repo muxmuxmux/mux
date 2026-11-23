@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:contacts-network-contact-names-z6jv
+requirement: req:contacts-network-contact-names-4zcv
+statement: A WhatsApp identity with push name `Jana` and a Telegram contact named `Jana` with no shared phone stay as separate persons, and only a merge suggestion appears.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:contacts-network-contact-names-4zcv
+    reasoning: Network names never auto-merge, only suggest.

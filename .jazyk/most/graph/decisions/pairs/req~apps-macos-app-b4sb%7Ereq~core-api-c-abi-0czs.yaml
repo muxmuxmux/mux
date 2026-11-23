@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-macos-app-b4sb~req:core-api-c-abi-0czs
+verdict: consistent
+statements:
+  req:apps-macos-app-b4sb: cdfc87061801c3ac
+  req:core-api-c-abi-0czs: c8f782cb0727b909

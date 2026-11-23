@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-4gf7
+requirement: req:apps-android-app-9hk4
+statement: With the app's UI closed, `adb shell dumpsys activity services io.most.app` lists the running foreground service, and new WhatsApp messages and Gmail mail still arrive.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-9hk4
+    reasoning: Service holds the sockets while the UI is gone.

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-person-view-v3fn
+statement: When the groups toggle is on, the person view also includes the group chats the person is in, group email threads that include them, and group events and meetings they attend.
+entities:
+- ent:person-view
+- ent:groups-toggle
+sources:
+- doc: views.md
+  section: /views/person-view
+  quote: |-
+    - When the groups toggle is on, it also includes the group chats the person is in, group email
+      threads that include them, and group events and meetings they attend.

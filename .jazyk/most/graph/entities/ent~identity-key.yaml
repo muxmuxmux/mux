@@ -1,0 +1,29 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:identity-key
+name: Identity Key
+aliases:
+- identity_key
+- normalized key
+definition: A normalized phone or email value an identity yields, used for grouping.
+parent: ent:identity
+attributes:
+- name: type
+  type: enum(phone, email)
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        Each identity can yield normalized keys, stored as `identity_key(identity_id, type, value)` where
+        `type` is `phone` or `email`:
+- name: value
+  type: string
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        Each identity can yield normalized keys, stored as `identity_key(identity_id, type, value)` where
+        `type` is `phone` or `email`:
+reasoning: A key belonging to an Identity, not the Identity itself.

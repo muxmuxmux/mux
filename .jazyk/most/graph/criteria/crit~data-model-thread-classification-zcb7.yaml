@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-thread-classification-zcb7
+requirement: req:data-model-thread-classification-jxmz
+statement: A 1:1 WhatsApp chat with Jana has `thread_kind` `person` and `thread_person_id` equal to Jana's person id, while a group chat has `thread_kind` `group` and NULL `thread_person_id`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-thread-classification-jxmz
+    reasoning: Stored classification columns.

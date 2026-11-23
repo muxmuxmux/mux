@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-the-ingest-api-0wjh~req:dedup-antz
+verdict: consistent
+statements:
+  req:core-api-the-ingest-api-0wjh: aeb99419e3b07057
+  req:dedup-antz: 0d6708aa64807355

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-ka9s
+requirement: req:views-threads-njgw
+statement: A calendar block with no attendees besides the user shows as a standalone row in the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-njgw
+    reasoning: Zero others.

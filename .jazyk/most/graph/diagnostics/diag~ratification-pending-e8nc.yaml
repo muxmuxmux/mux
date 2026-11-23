@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-e8nc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-message-blasts-8wj2
+message: crit:outbound-message-blasts-8wj2 is derived and no document states it.
+reasoning: Status and retry. (from req:outbound-message-blasts-91z7)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, the blast status screen lists each recipient as sent, delivered, read or failed, and a failed recipient offers a retry that resends only to them."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/message-blasts
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/message-blasts
+      old_text: ''
+      new_text: In the P2 build, the blast status screen lists each recipient as sent, delivered, read or failed, and a failed recipient offers a retry that resends only to them.
+  - label: Retract
+    answer: retract
+  freeform: true

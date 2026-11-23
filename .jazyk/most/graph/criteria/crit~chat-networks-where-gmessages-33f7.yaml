@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-where-gmessages-33f7
+requirement: req:chat-networks-where-gmessages-dyks
+statement: When the Phase 0 report records that the second Google Messages web session disconnected the first, `gmessages` is not enabled on both devices at once.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-where-gmessages-dyks
+    reasoning: Negative case for the condition not holding.

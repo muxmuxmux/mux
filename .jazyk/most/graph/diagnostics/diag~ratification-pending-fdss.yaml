@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fdss
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-h20w
+- crit:login-and-health-connection-jw2r
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  With every required setting already correct, the connection doctor shows all checks as passing.: Negative case.
+
+  With battery optimization enabled for `most`, the connection doctor shows that check as failing with a button that opens the matching system settings screen.: Failing check with its fix link.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: |-
+        With every required setting already correct, the connection doctor shows all checks as passing.
+
+        With battery optimization enabled for `most`, the connection doctor shows that check as failing with a button that opens the matching system settings screen.
+  - label: Retract
+    answer: retract
+  freeform: true

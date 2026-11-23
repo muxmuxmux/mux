@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-repository-layout-8g30~req:architecture-the-go-core-9dce
+verdict: consistent
+statements:
+  req:architecture-repository-layout-8g30: c86c9ba5466b7a7f
+  req:architecture-the-go-core-9dce: 20b18f36d81ae944

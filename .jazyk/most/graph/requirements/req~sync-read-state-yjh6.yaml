@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:sync-read-state-yjh6
+statement: Read state syncs through the networks themselves, for example IMAP `\Seen` for email.
+entities:
+- ent:most
+- ent:email-source
+sources:
+- doc: sync.md
+  section: /sync-between-devices/read-state
+  quote: Read state syncs through the networks themselves, for example IMAP `\Seen` for email.

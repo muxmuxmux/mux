@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-outbound-tables-p2-cvhp
+requirement: req:data-model-outbound-tables-p2-rqj7
+statement: The MVP schema of `most.db` has no `scheduled_send` table.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:data-model-outbound-tables-p2-rqj7
+    reasoning: P2 table absent in MVP.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-generic-imap-and-pop3-p2-3mhq
+requirement: req:email-generic-imap-and-pop3-p2-b5bw
+statement: The MVP build offers no generic IMAP or POP3 account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:email-generic-imap-and-pop3-p2-b5bw
+    reasoning: P2 absent.

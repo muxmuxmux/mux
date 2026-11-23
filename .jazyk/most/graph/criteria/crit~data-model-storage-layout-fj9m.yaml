@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-storage-layout-fj9m
+requirement: req:data-model-storage-layout-4rmj
+statement: Listing the tables of `most.db` shows the data-model tables with the `most_` prefix, such as `most_item` and `most_person`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-storage-layout-4rmj
+    reasoning: most_* tables in most.db.

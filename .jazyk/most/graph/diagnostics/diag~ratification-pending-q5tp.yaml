@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-q5tp
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-person-4jgb
+message: crit:data-model-person-4jgb is derived and no document states it.
+reasoning: Source values. (from req:data-model-person-k56j)
+prompt:
+  question: Should data-model.md state it? "Merging two persons by hand records a `person_identity` row with `source` `manual`, and an identity grouped through a Google contact card has `source` `contacts`."
+  options:
+  - label: Insert into data-model.md /data-model/person
+    edit:
+      doc: data-model.md
+      section: /data-model/person
+      old_text: ''
+      new_text: Merging two persons by hand records a `person_identity` row with `source` `manual`, and an identity grouped through a Google contact card has `source` `contacts`.
+  - label: Retract
+    answer: retract
+  freeform: true

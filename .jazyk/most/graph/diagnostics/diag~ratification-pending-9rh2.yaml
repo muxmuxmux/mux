@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9rh2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-license-4pr9
+message: crit:readme-license-4pr9 is derived and no document states it.
+reasoning: License compatibility check. (from req:readme-license-k8tc)
+prompt:
+  question: Should README.md state it? "The license report of the built dependencies lists mautrix-go and whatsmeow as MPL-2.0 and beeper/platform-imessage as MIT, and lists no license incompatible with AGPL-3.0."
+  options:
+  - label: Insert into README.md /most/license
+    edit:
+      doc: README.md
+      section: /most/license
+      old_text: ''
+      new_text: The license report of the built dependencies lists mautrix-go and whatsmeow as MPL-2.0 and beeper/platform-imessage as MIT, and lists no license incompatible with AGPL-3.0.
+  - label: Retract
+    answer: retract
+  freeform: true

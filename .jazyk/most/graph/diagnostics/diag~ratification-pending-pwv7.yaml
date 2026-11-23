@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pwv7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-cx2y
+message: crit:views-threads-cx2y is derived and no document states it.
+reasoning: Exactly one thread each. (from req:views-threads-mz9z)
+prompt:
+  question: Should views.md state it? "Summing the conversations and activities under every hub row counts each of them exactly once, with none missing and none repeated."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: Summing the conversations and activities under every hub row counts each of them exactly once, with none missing and none repeated.
+  - label: Retract
+    answer: retract
+  freeform: true

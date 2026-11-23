@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-gmail-p1-yxtj
+statement: Each Gmail `X-GM-THRID` is one conversation.
+entities:
+- ent:gmail-source
+- ent:conversation
+sources:
+- doc: email.md
+  section: /email/gmail-p1
+  quote: '- **Threads:** each `X-GM-THRID` is one conversation.'

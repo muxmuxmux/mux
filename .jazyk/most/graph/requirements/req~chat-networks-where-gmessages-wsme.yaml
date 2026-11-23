@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-where-gmessages-wsme
+statement: If only one Google Messages web session stays active, gmessages runs on one device only, by default the Mac, and the Android app shows a deep link into Google Messages for those threads.
+entities:
+- ent:google-messages-connector
+- ent:macos-app
+- ent:android-app
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+  quote: |-
+    - If only one session stays active, gmessages runs on one device only, by default the Mac. The
+      Android app then shows a deep link into Google Messages for those threads.

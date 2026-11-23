@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-running-beside-beeper-abeh
+requirement: req:safety-running-beside-beeper-3ajt
+statement: During testing, Beeper's WhatsApp and Telegram sessions remain logged in and receiving alongside most.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:safety-running-beside-beeper-3ajt
+    reasoning: Parallel operation.

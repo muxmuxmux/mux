@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:broken-link-ehhw
+rule: broken-link
+severity: warning
+subjects:
+- README.md
+- imessage.md
+message: README.md:43:3 links to imessage.md which does not exist. Create the document or fix the link.

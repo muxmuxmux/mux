@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-te2d
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-c-abi-a33p
+message: crit:core-api-c-abi-a33p is derived and no document states it.
+reasoning: Shutdown closes connections. (from req:core-api-c-abi-b006)
+prompt:
+  question: Should core-api.md state it? "After `most_shutdown()` returns, the process holds no open bridge, IMAP or database connections from the core."
+  options:
+  - label: Insert into core-api.md /core-api/c-abi
+    edit:
+      doc: core-api.md
+      section: /core-api/c-abi
+      old_text: ''
+      new_text: After `most_shutdown()` returns, the process holds no open bridge, IMAP or database connections from the core.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-building-eny4
+statement: Bridges build with the `goolm` tag, so no libolm is needed.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/building-connectors
+  quote: '- Bridges build with the `goolm` tag, so no libolm is needed.'

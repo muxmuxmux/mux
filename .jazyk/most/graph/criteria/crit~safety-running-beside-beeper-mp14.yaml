@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-running-beside-beeper-mp14
+requirement: req:safety-running-beside-beeper-ff2j
+statement: Before the user approves the pairing test, Beeper remains the only Google Messages web session.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:safety-running-beside-beeper-ff2j
+    reasoning: Stays in Beeper until approval.

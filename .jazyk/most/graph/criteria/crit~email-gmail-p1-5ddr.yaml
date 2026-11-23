@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-5ddr
+requirement: req:email-gmail-p1-g4hk
+statement: Archiving a Gmail thread in most removes it from the Inbox in Gmail web while it stays in All Mail.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-g4hk
+    reasoning: Archive removes Inbox label.

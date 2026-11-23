@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-khfg
+requirement: req:views-hub-list-18eh
+statement: Jana's hub row shows WhatsApp and Gmail icons, the text of her latest message, and the badge `3` when three of her items are unread.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-18eh
+    reasoning: Row content.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-merge-rules-ncf6~req:people-the-merge-op-log-fxwk
+verdict: consistent
+statements:
+  req:people-merge-rules-ncf6: c8f3c6042017d799
+  req:people-the-merge-op-log-fxwk: 30fbc44df88c472f

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-search-2827
+requirement: req:views-search-w029
+statement: Searching `invoice` returns an email whose stripped body contains `invoice` but whose quoted part alone does not, and searching `Novák` returns Jana's person.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-search-w029
+    reasoning: FTS over summaries, stripped bodies, names.

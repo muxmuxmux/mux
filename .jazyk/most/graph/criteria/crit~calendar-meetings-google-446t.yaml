@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-446t
+requirement: req:calendar-meetings-google-k3e3
+statement: Subscribing to two calendars shows two calendar conversations, and each event is an item in its calendar's conversation.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-k3e3
+    reasoning: Mapping observed.

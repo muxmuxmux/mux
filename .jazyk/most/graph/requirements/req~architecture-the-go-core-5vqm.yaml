@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-5vqm
+statement: The UI talks to the core only through the C ABI.
+entities:
+- ent:ui
+- ent:core
+- ent:c-abi
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: '- The UI talks to it only through the C ABI described in [core-api.md](core-api.md).'

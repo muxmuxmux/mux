@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-outbound-tables-p2-rqj7~req:outbound-send-later-b4xh
+verdict: consistent
+statements:
+  req:data-model-outbound-tables-p2-rqj7: 392e3899148f43fc
+  req:outbound-send-later-b4xh: a0f9aaa166e37c14

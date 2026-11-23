@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9kq6
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-k0z9
+message: crit:readme-k0z9 is derived and no document states it.
+reasoning: Connections on device. (from req:readme-vymg)
+prompt:
+  question: Should README.md state it? "Every network connection the app opens goes from the device directly to a network's or provider's own servers, as seen in a traffic capture."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: Every network connection the app opens goes from the device directly to a network's or provider's own servers, as seen in a traffic capture.
+  - label: Retract
+    answer: retract
+  freeform: true

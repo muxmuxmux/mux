@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6sa7
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-k2kb
+message: crit:views-threads-k2kb is derived and no document states it.
+reasoning: Merged person thread. (from req:views-threads-3va6)
+prompt:
+  question: Should views.md state it? "Jana's WhatsApp DM, her Telegram DM, a 1:1 email thread with her and a meeting with only her all show in one hub row for Jana."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: Jana's WhatsApp DM, her Telegram DM, a 1:1 email thread with her and a meeting with only her all show in one hub row for Jana.
+  - label: Retract
+    answer: retract
+  freeform: true

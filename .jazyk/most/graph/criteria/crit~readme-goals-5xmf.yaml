@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-5xmf
+requirement: req:readme-goals-mysn
+statement: With the network turned off, the app still shows previously synced chats and emails from its local `most.db`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-mysn
+    reasoning: Local storage.

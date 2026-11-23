@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-yq6t
+statement: Manual merges and splits always win over automatic grouping.
+entities:
+- ent:people
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: 4. **Manual merges and splits always win** over automatic grouping.

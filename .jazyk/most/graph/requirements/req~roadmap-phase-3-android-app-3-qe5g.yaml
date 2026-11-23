@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-3-android-app-3-qe5g
+statement: 'Phase 3 (3 weeks) delivers the Android app: the same Compose UI with the core in the foreground service, MessagingStyle notifications, battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.'
+entities:
+- ent:android-app
+- ent:ui
+- ent:foreground-service
+- ent:connection-doctor
+- ent:google-messages-connector
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-3-android-app-3-weeks
+  quote: |-
+    The same Compose UI with the core in the foreground service, MessagingStyle notifications,
+    battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.

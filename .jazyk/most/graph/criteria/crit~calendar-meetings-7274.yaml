@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-7274
+requirement: req:calendar-meetings-1htg
+statement: The MVP build offers no Google Calendar or Zoom account in Add account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-1htg
+    reasoning: P2 items absent from MVP.

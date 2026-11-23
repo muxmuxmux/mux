@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-threads-cx2y
+requirement: req:views-threads-mz9z
+statement: Summing the conversations and activities under every hub row counts each of them exactly once, with none missing and none repeated.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-threads-mz9z
+    reasoning: Exactly one thread each.

@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-5ddj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-device-contacts-p2-4zmt
+- crit:contacts-device-contacts-p2-ggmx
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  The MVP build of the macOS Swift helper contains no `CNContactStore` reader.: P2 item absent from MVP.
+
+  In the P2 build, a contact added in macOS Contacts arrives in the core as an `ingest` call from the Swift helper and shows as a contact card in most.: P2 behavior via ingest.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into contacts.md /contacts/device-contacts-p2
+    edit:
+      doc: contacts.md
+      section: /contacts/device-contacts-p2
+      old_text: ''
+      new_text: |-
+        The MVP build of the macOS Swift helper contains no `CNContactStore` reader.
+
+        In the P2 build, a contact added in macOS Contacts arrives in the core as an `ingest` call from the Swift helper and shows as a contact card in most.
+  - label: Retract
+    answer: retract
+  freeform: true

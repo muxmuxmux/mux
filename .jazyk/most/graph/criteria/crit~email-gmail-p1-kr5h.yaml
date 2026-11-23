@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-kr5h
+requirement: req:email-gmail-p1-a3d0
+statement: '`core/go.mod` lists `github.com/emersion/go-imap/v2`, `github.com/emersion/go-message` and `github.com/emersion/go-sasl`.'
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-a3d0
+    reasoning: Build dependencies.

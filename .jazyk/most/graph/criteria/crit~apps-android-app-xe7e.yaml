@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-android-app-xe7e
+requirement: req:apps-android-app-ft7r
+statement: The merged AndroidManifest declares the core service with `foregroundServiceType` `specialUse` or `remoteMessaging`, and never `dataSync`.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:apps-android-app-ft7r
+    reasoning: Build-level evidence of the service type.

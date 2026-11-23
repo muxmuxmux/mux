@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-building-n2mf
+requirement: req:chat-networks-building-9qa4
+statement: An APK built with the Signal connector contains `lib/arm64-v8a/libc++_shared.so`, and Signal loads without a missing-library error.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-building-9qa4
+    reasoning: Packaging and load evidence.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-native-sms-read-j2n2
+requirement: req:chat-networks-native-sms-read-cpzz
+statement: With gmessages connected, the native SMS read fallback adds no duplicate copy of an incoming SMS.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-native-sms-read-cpzz
+    reasoning: Negative of the 'when disconnected' condition.

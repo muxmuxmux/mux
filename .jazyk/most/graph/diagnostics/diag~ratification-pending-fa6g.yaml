@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fa6g
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-bjwf
+message: crit:safety-rules-bjwf is derived and no document states it.
+reasoning: Policy evidence. (from req:safety-rules-th7s)
+prompt:
+  question: Should safety.md state it? "The test log shows 2FA enabled on the WhatsApp and Messenger accounts during testing, and no scripted burst of messages or logins."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: The test log shows 2FA enabled on the WhatsApp and Messenger accounts during testing, and no scripted burst of messages or logins.
+  - label: Retract
+    answer: retract
+  freeform: true

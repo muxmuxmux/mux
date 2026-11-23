@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-license-4pr9
+requirement: req:readme-license-k8tc
+statement: The license report of the built dependencies lists mautrix-go and whatsmeow as MPL-2.0 and beeper/platform-imessage as MIT, and lists no license incompatible with AGPL-3.0.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-license-k8tc
+    reasoning: License compatibility check.

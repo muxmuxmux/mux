@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-localmx-ft8v
+requirement: req:chat-networks-localmx-exs5
+statement: A WhatsApp chat with Ana appears as one conversation whose messages are items sent by Ana's WhatsApp identity.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:chat-networks-localmx-exs5
+    reasoning: Mapping observed.

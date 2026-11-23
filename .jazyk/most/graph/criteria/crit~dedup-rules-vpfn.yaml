@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-vpfn
+requirement: req:dedup-rules-15fv
+statement: Two meetings on the same Personal Meeting ID `5551234567`, one Monday 09:00 and one Tuesday 14:00, stay two separate activities.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-15fv
+    reasoning: Occurrence start prevents PMI merges.

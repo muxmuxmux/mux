@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-conversation-4vvd
+statement: For a bridge network, a conversation maps 1:1 to a bridgev2 portal, created by `localmx` when the connector calls `CreateRoom`.
+entities:
+- ent:conversation
+- ent:localmx
+sources:
+- doc: data-model.md
+  section: /data-model/conversation
+  quote: |-
+    For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
+    connector calls `CreateRoom`.

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-send-later-b4xh
+statement: Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is not available over IMAP and SMTP.
+entities:
+- ent:scheduled-send
+- ent:email-source
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/send-later
+  quote: |-
+    - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
+      not available over IMAP and SMTP.

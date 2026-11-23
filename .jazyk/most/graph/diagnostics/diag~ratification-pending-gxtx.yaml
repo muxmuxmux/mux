@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-gxtx
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-79qw
+message: crit:chat-networks-79qw is derived and no document states it.
+reasoning: Only the Matrix side is replaced; connectors are upstream. (from req:chat-networks-qmve)
+prompt:
+  question: Should chat-networks.md state it? "The source tree contains the upstream mautrix connector packages unmodified, and only the `localmx` package under `core/` stands in for the Matrix homeserver side."
+  options:
+  - label: Insert into chat-networks.md /chat-networks
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks
+      old_text: ''
+      new_text: The source tree contains the upstream mautrix connector packages unmodified, and only the `localmx` package under `core/` stands in for the Matrix homeserver side.
+  - label: Retract
+    answer: retract
+  freeform: true

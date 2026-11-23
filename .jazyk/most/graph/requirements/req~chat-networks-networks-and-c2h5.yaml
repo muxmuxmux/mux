@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-c2h5
+statement: Messenger is a P1 chat network through mautrix-meta; it is the busiest network, with the highest checkpoint risk.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Messenger | mautrix-meta | The busiest network, with the highest checkpoint risk |'

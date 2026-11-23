@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-vymg
+statement: Every connection of most runs on the device.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most
+  quote: Every connection runs on the device.

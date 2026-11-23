@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-pat8
+statement: The Swift helper provides iMessage, Contacts.framework, the menu bar and the login item on macOS.
+entities:
+- ent:swift-helper
+- ent:macos-app
+edges:
+- a: ent:macos-app
+  b: ent:swift-helper
+  type: composition
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: '- A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.'

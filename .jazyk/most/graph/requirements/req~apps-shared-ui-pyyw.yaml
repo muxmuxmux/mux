@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-shared-ui-pyyw
+statement: The UI renders what the core returns over the C ABI and forwards user actions to the core.
+entities:
+- ent:ui
+- ent:core
+- ent:c-abi
+edges:
+- a: ent:ui
+  b: ent:core
+  type: dependency
+sources:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: The UI renders what the core returns over the C ABI and forwards user actions to it

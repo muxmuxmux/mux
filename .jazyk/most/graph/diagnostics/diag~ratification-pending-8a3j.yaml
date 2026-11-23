@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-8a3j
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-qce4
+message: crit:data-model-identity-qce4 is derived and no document states it.
+reasoning: Identity is unique on (network, native_id). (from req:data-model-identity-y3bc)
+prompt:
+  question: Should data-model.md state it? "Inserting a second identity with the same `(network, native_id)` pair is rejected or resolves to the existing identity row."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: Inserting a second identity with the same `(network, native_id)` pair is rejected or resolves to the existing identity row.
+  - label: Retract
+    answer: retract
+  freeform: true

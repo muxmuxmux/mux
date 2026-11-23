@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-match-keys-aw3v
+requirement: req:dedup-match-keys-ha9z
+statement: A plain WhatsApp text message produces no `activity_key` row, while a calendar event with a Zoom link produces both an `ical_uid` and a `zoom_id` row.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-match-keys-ha9z
+    reasoning: Zero or more keys.

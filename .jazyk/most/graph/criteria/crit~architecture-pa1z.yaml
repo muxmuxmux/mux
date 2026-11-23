@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-pa1z
+requirement: req:architecture-0e99
+statement: Network sockets, the SQLite database and grouping logic all live in the Go core; the Kotlin and Swift code opens no network connection to chat or mail servers.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-0e99
+    reasoning: Code-location evidence.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-0mms
+requirement: req:architecture-fsgd
+statement: With the core library replaced by a stub that returns an empty hub, the UI shows an empty hub and computes no rows of its own.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:architecture-fsgd
+    reasoning: Absence of UI-side logic.

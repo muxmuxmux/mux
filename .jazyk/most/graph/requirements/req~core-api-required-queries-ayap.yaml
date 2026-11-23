@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:core-api-required-queries-ayap
+statement: The API answers a person timeline query.
+entities:
+- ent:api
+- ent:person-view
+sources:
+- doc: core-api.md
+  section: /core-api/requests-and-events/required-queries
+  quote: '- a person timeline'

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-gwgg
+rule: ratification-pending
+severity: info
+subjects:
+- crit:contacts-device-contacts-p2-4zmt
+message: crit:contacts-device-contacts-p2-4zmt is derived and no document states it.
+reasoning: P2 item absent from MVP. (from req:contacts-device-contacts-p2-0acn)
+lifecycle: resolved
+prompt:
+  question: Should contacts.md state it? "The MVP build of the macOS Swift helper contains no `CNContactStore` reader."
+  options:
+  - label: Insert into contacts.md /contacts/device-contacts-p2
+    edit:
+      doc: contacts.md
+      section: /contacts/device-contacts-p2
+      old_text: ''
+      new_text: The MVP build of the macOS Swift helper contains no `CNContactStore` reader.
+  - label: Retract
+    answer: retract
+  freeform: true

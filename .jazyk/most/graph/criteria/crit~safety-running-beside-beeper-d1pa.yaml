@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-running-beside-beeper-d1pa
+requirement: req:safety-running-beside-beeper-tjya
+statement: With Beeper, most on the Mac and most on the phone linked, WhatsApp's linked devices list shows 3 devices with one slot still free.
+kind: boundary
+provenance:
+  derived:
+    from:
+    - req:safety-running-beside-beeper-tjya
+    reasoning: 3 of 4 slots.

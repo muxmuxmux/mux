@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:login-and-health-connection-rher
+statement: On Samsung One UI, the connection doctor checks that "Remove permissions if app is unused" is off.
+entities:
+- ent:connection-doctor
+sources:
+- doc: login-and-health.md
+  section: /login-and-health/connection-doctor-android
+  quote: '- "Remove permissions if app is unused" is off.'

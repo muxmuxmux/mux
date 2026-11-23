@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-where-gmessages-dyks
+statement: If two Google Messages web sessions stay active together, gmessages runs on both the Mac and the phone.
+entities:
+- ent:google-messages-connector
+- ent:macos-app
+- ent:android-app
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs
+  quote: |-
+    - If two sessions stay active together, gmessages runs on both the Mac and the phone, like the other
+      networks.

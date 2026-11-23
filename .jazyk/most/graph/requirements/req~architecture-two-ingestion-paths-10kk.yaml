@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-two-ingestion-paths-10kk
+statement: Chat network data flows from the bridgev2 connectors through `localmx` into the store.
+entities:
+- ent:bridge-connectors
+- ent:localmx
+- ent:store
+edges:
+- a: ent:bridge-connectors
+  b: ent:localmx
+  type: dependency
+- a: ent:localmx
+  b: ent:store
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/two-ingestion-paths-into-one-store
+  quote: 1. **Chat networks** come through bridgev2 → `localmx` → store.

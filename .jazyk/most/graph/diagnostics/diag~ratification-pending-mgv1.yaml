@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-mgv1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-priorities-5sqa
+message: crit:readme-priorities-5sqa is derived and no document states it.
+reasoning: P3 only if wanted. (from req:readme-priorities-cj6t)
+prompt:
+  question: Should README.md state it? "No P3 feature such as Instagram or LINE appears in a build unless the user has asked for it."
+  options:
+  - label: Insert into README.md /most/priorities
+    edit:
+      doc: README.md
+      section: /most/priorities
+      old_text: ''
+      new_text: No P3 feature such as Instagram or LINE appears in a build unless the user has asked for it.
+  - label: Retract
+    answer: retract
+  freeform: true

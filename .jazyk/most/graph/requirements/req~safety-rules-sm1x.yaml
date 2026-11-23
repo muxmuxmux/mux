@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-sm1x
+statement: most never logs out or unlinks other sessions, especially on Telegram, which also carries the user's VocalCord notifications.
+entities:
+- ent:most
+- ent:account
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: |-
+    - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
+      user's VocalCord notifications.

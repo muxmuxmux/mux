@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-go-core-gw2h~req:architecture-upstream-bridge-jwgx
+verdict: consistent
+statements:
+  req:architecture-the-go-core-gw2h: 7b8a23dbbc72fcdc
+  req:architecture-upstream-bridge-jwgx: 2ec0f07b3db159e9

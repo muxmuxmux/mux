@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-message-blasts-91z7
+statement: The UI shows each blast recipient's delivery and read status, and can retry failed sends.
+entities:
+- ent:blast
+- ent:ui
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/message-blasts
+  quote: '- The UI shows each recipient''s delivery and read status, and can retry failed sends.'

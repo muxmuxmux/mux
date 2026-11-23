@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-networks-and-r4pq
+requirement: req:chat-networks-networks-and-arvq
+statement: The Android build offers no Google Voice account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-networks-and-arvq
+    reasoning: Electron need excludes Android.

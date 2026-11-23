@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:chat-networks-where-gmessages-w3nf
+requirement: req:chat-networks-where-gmessages-wsme
+statement: With a single active Google Messages web session, the Android app does not run its own `gmessages` login for that account.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:chat-networks-where-gmessages-wsme
+    reasoning: Only one device runs gmessages.

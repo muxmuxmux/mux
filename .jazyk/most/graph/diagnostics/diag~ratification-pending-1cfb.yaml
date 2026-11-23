@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-1cfb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:sync-user-curated-state-p2-q562
+- crit:sync-user-curated-state-p2-v419
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the MVP build, pinning a conversation on the Mac leaves it unpinned on the Android phone.: No curated-state sync in MVP.
+
+  In the MVP build, with the same Google Contacts on the Mac and the phone, both devices group Jana's WhatsApp and Gmail identities into one person without any sync.: Agreement via determinism.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into sync.md /sync-between-devices/user-curated-state-p2
+    edit:
+      doc: sync.md
+      section: /sync-between-devices/user-curated-state-p2
+      old_text: ''
+      new_text: |-
+        In the MVP build, pinning a conversation on the Mac leaves it unpinned on the Android phone.
+
+        In the MVP build, with the same Google Contacts on the Mac and the phone, both devices group Jana's WhatsApp and Gmail identities into one person without any sync.
+  - label: Retract
+    answer: retract
+  freeform: true

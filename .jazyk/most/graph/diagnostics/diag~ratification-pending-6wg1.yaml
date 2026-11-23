@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-6wg1
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-x0w1
+message: crit:safety-rules-x0w1 is derived and no document states it.
+reasoning: Pair only after approval. (from req:safety-rules-250d)
+prompt:
+  question: Should safety.md state it? "Without a recorded user approval, the build and test scripts never start a Google Messages pairing."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: Without a recorded user approval, the build and test scripts never start a Google Messages pairing.
+  - label: Retract
+    answer: retract
+  freeform: true

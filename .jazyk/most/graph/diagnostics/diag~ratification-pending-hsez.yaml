@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-hsez
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-goals-9qfk
+message: crit:readme-goals-9qfk is derived and no document states it.
+reasoning: No duplicates. (from req:readme-goals-cpae)
+prompt:
+  question: Should README.md state it? "With calendar, Zoom and Gmail connected, a Zoom meeting invited by email and present in the calendar shows as a single row in the hub."
+  options:
+  - label: Insert into README.md /most/goals
+    edit:
+      doc: README.md
+      section: /most/goals
+      old_text: ''
+      new_text: With calendar, Zoom and Gmail connected, a Zoom meeting invited by email and present in the calendar shows as a single row in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

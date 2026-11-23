@@ -1,0 +1,182 @@
+# most: research findings (2026-11-22)
+
+What we know about building an on-device, Beeper-style unified inbox (chat networks plus several
+Gmail accounts) for Android and macOS. Items marked **[unverified]** come from secondary sources
+or memory and were not checked directly.
+
+## 1. Beeper already does what we want, but the glue is closed source
+
+- **Beeper went on-device in its July 2025 relaunch.** The app connects straight to each network.
+  Beeper Cloud is being phased out, and multiple accounts per network only work on-device.
+  - On-device networks: WhatsApp, Instagram, Messenger, LinkedIn, Signal, Telegram, X, Google Voice, Tumblr, WeChat.
+  - Every device logs in on its own. Only chat state (archive, pins, reminders) syncs through Beeper, zero-access encrypted.
+  - The app needs unrestricted battery access.
+  - Sources: https://blog.beeper.com/2025/07/16/the-new-beeper/ · https://help.beeper.com/using-on-device-chat-network-connections-in-beeper
+- **The bridges are embedded in the client; there is no local homeserver.** mautrix-go bridgev2 has
+  "two Matrix connectors: one inside the Beeper app for local bridges, and another… as an
+  appservice". The in-app one is not public. https://mau.fi/blog/2024-h1-mautrix-updates/ ·
+  https://blog.beeper.com/2024/04/09/how-beeper-android-works/
+- **The Beeper Desktop, Android and iOS clients are closed source.** The open bridges live under
+  github.com/mautrix (plus a few under github.com/beeper).
+- **The license exception is Beeper's alone.** Each bridge ships `LICENSE.exceptions` granting
+  *Beeper only* the right to embed the bridge in its clients without AGPL applying to the whole app.
+  Verified in `mautrix-whatsapp/LICENSE.exceptions`.
+
+## 2. bridgev2 makes the Matrix side swappable (verified in source)
+
+`maunium.net/go/mautrix/bridgev2` has two plug-in seams:
+
+- **`NetworkConnector` / `NetworkAPI`** (`bridgev2/networkinterface.go`): the per-network code
+  (WhatsApp, Signal, …). It covers login flows, connect, chat info, sending and receiving, backfill.
+  It also has hooks written for a wrapper app: `PushableNetworkAPI`,
+  `BackgroundSyncingNetworkAPI.ConnectBackground`, `PushParsingNetwork`.
+- **`MatrixConnector`** (`bridgev2/matrixinterface.go`): about 20 methods (GhostIntent→MatrixAPI,
+  BatchSend, GenerateContentURI, GenerateDeterministicRoomID/EventID, SendMessageStatus, ServerName…).
+  The only in-tree implementation is `bridgev2/matrix` (the appservice). **We write our own that
+  writes into a local store instead of a homeserver.** That is exactly what Beeper's closed in-app
+  connector does.
+
+Public prior art that implements a custom MatrixConnector:
+
+- **whyyor/tuimessenger** (AGPL, ~105★): a TUI that runs the WhatsApp, Telegram, Meta and Slack
+  connectors through a `matrixconn.Connector`, "our stand-in for a Matrix homeserver". This is the
+  best reference to read first. https://github.com/whyyor/tuimessenger
+- **itsrhotaudevvy/chirper** (1★, v0.1.0): Tauri + Go core with a `localmx` connector. It claims
+  Android, iOS and macOS builds. **[unverified]**
+- **d99kris/nchat** (2k★): vendors whatsmeow and signalmeow directly without bridgev2.
+
+## 3. Runnability on Android (verified here)
+
+Cross-compiled on this Mac: Go 1.27.4, NDK 27.1, `GOOS=android GOARCH=arm64 CGO_ENABLED=1 -tags goolm`.
+Each bridge was run on the `Medium_Phone_API_35` arm64 emulator (`--version`, then generating an
+example config). Script: `spikes/build-android.sh`.
+
+| Bridge | Builds | Runs on emulator | Notes |
+|---|---|---|---|
+| mautrix-whatsapp | ✅ 50 MB | ✅ | Pure Go, plus cgo sqlite |
+| mautrix-gmessages | ✅ 38 MB | ✅ | Same |
+| mautrix-meta (Messenger) | ✅ 61 MB | ✅ | Needs the `beeper/req` replace directive when imported as a library |
+| mautrix-telegram (Go, bridgev2 since v26.04) | ✅ 87 MB | ✅ | Same |
+| mautrix-signal | ✅ 108 MB | ✅ with `libc++_shared.so` | Rust `libsignal-ffi` cross-compiled for `aarch64-linux-android` |
+
+Sizes are unstripped. Things that tripped the Signal build:
+
+- libsignal pins its Rust toolchain. Homebrew's `cargo` ignores that pin, so use rustup's.
+- `boring-sys` needs `ANDROID_NDK_HOME` set.
+- The binary links `libc++_shared.so`, which an APK ships in `jniLibs`.
+
+**One binary holding four connectors** (WhatsApp, Telegram, Meta, Google Messages) also builds:
+107 MB on darwin, 79 MB stripped on Android, and it runs on the emulator. Four separate binaries
+total 235 MB. See `spikes/combo/`. The constraint is that all connectors must share one mautrix-go
+version. Upstream ships every bridge on the 16th of each month, so pin to one monthly release set.
+
+Not yet tested: a real login and message round trip from inside an APK under a foreground service.
+That is Phase 0 of the plan.
+
+Not runnable on-device as-is:
+
+- **mautrix-gvoice** shells out to an `electron` binary to compute request signatures
+  (`pkg/connector/electron.go`). On Android it would need a WebView or a JS-engine port.
+- **mautrix-discord** `main` is still pre-bridgev2 (v0.7.7). The bridgev2 port is on the
+  `megadiscord` branch.
+
+Android background execution:
+
+- A persistent foreground service holds all sockets, IMAP IDLE included, plus a battery-optimization
+  exemption. This is what Beeper (which says "unrestricted battery"), Thunderbird for Android/K-9
+  and FairEmail all do.
+- Android 14+ requires a foreground-service type. Avoid `dataSync`, which is capped at 6 h/day on
+  Android 15. Use `specialUse` or `remoteMessaging`; for a sideloaded personal app, Play policy
+  doesn't matter.
+- The bridges also expose FCM push hooks (Signal's uses Signal-Android's FCM sender ID). Using them
+  would need our own push relay, so it is out of scope for v1.
+
+## 4. Per-network reliability scorecard
+
+"Phone online?" means whether the primary phone must stay online. On-device means Android.
+
+| Network | Implementation | Login | Phone online? | Ban / ToS risk | Breakage | On-device |
+|---|---|---|---|---|---|---|
+| WhatsApp | mautrix-whatsapp (whatsmeow, MPL lib) | QR / pair code, linked device (max 4) | No | **Med-High**: "unauthorized tools" warnings and some bans (whatsmeow #810) | Frequent, patched fast | ✅ verified |
+| Signal | mautrix-signal (signalmeow + libsignal Rust) | Linked-device QR | No | Low | libsignal bumps monthly, exact version pin | ✅ verified (needs Rust) |
+| Telegram | mautrix-telegram (Go) or **TDLib (official)** | Phone + code / QR | No | Low, third-party clients allowed | Stable | ✅ verified. TDLib is an official Android/macOS alternative |
+| Messenger | mautrix-meta | Cookies / login flows | No | **Med**: checkpoints and blocks ("suspicious activity") | High, frequent hotfixes | ✅ verified |
+| Instagram | mautrix-instagram (split out of meta in v26.07) | Cookies / login | No | **Med-High** | High | Pure Go, should work; not built here |
+| Google Messages (RCS/SMS) | mautrix-gmessages (libgm) | Google account + emoji confirm on phone (**QR login removed**) | **Yes**, everything relays through the phone | Low | Medium | ✅ verified. Pointless on the phone itself, use on Mac |
+| SMS on Android | Telephony provider + SmsManager | Default-SMS role | n/a | None | None | Native |
+| Discord | mautrix-discord (legacy, `megadiscord` WIP) | Token / QR | No | **Med**: self-bots violate ToS | Low-Med | Pure Go; bridgev2 port unfinished |
+| Slack | mautrix-slack | Token/cookie | No | Low-Med (admins can see it) | Low | Pure Go |
+| LinkedIn | mautrix-linkedin (Go) | Cookies / password | No | Med **[unverified]** | Medium | Pure Go |
+| X DMs | mautrix-twitter (XChat E2EE supported) | Cookies / password | No | Med | Medium | Pure Go |
+| iMessage | macOS: **beeper/platform-imessage** (Swift, **MIT**, chat.db + Accessibility) or BlueBubbles | Your Mac | n/a | Low on your own Mac | Medium | **Mac only.** No-Mac routes (rustpush/OpenBubbles, SSPL) are fragile and risky |
+| Google Voice | mautrix-gvoice | Cookies | No | Low-Med | Medium | ❌ needs Electron |
+| Google Chat | mautrix-googlechat (Python, stale) | Cookies | No | Low | Unknown | ❌ for now |
+| Teams | beeper/teams (personal accounts only) | Device code | No | Low | Unknown | Pure Go |
+| LINE | beeper/line (MIT) | Email/QR, **single session** | No | Med **[unverified]** | New | Go |
+
+Overall:
+
+- Telegram and Signal are the safest.
+- Meta (WhatsApp, Messenger, Instagram) is the main ban risk. Lower it by keeping volume human and
+  never automating sends.
+- Google Messages depends on the phone staying online, and Google can remove its login at will;
+  it already killed QR login.
+
+Universal fallback on Android: a `NotificationListenerService` reads incoming notifications from any
+app and replies through `RemoteInput`. There is zero ban risk, but you get no history and no media.
+It suits long-tail apps.
+
+Sources for this section:
+- Release notes: https://github.com/mautrix/whatsapp/releases · https://github.com/mautrix/meta/releases · https://github.com/mautrix/gmessages/releases · https://github.com/mautrix/signal/releases · https://github.com/mautrix/telegram/releases
+- Ban and ToS: https://github.com/tulir/whatsmeow/issues/810 · https://docs.mau.fi/bridges/go/meta/authentication.html · https://docs.mau.fi/bridges/go/gmessages/authentication.html · https://support.discord.com/hc/articles/115002192352
+- iMessage: https://github.com/beeper/platform-imessage
+
+## 5. Non-mautrix alternatives (rejected as the base)
+
+- **matterbridge**: stalled since ~2023 and built for relaying group channels, not personal DMs.
+- **libpurple plugins**: mostly stale C code.
+- **Ferdium/Rambox**: webview wrappers, desktop only, so no Android story.
+- **slidge** (XMPP gateways, Python): server-side.
+- **signal-cli** (Java): usable, but it is a second stack to maintain.
+- **Texts.com platform-sdk**: archived and deprecated.
+- **Beeper Desktop API** (local REST + MCP): a good way to *prototype the UI* against real data
+  today, but it requires running Beeper, which defeats the goal.
+
+## 6. Email (Gmail, multiple accounts)
+
+- **Beeper has no email support**, so this part is new ground.
+  https://beeper.helpjuice.com/en_US/troubleshooting/does-beeper-support-gmail-or-email-accounts
+- **Protocol: IMAP + SMTP with XOAUTH2, using Gmail's IMAP extensions.**
+  - `X-GM-THRID` is Gmail's threadId, `X-GM-MSGID` is a stable message id, and `X-GM-LABELS` gives labels.
+  - The Gmail API has no policy advantage: every useful scope is "restricted" either way, and its
+    push needs Cloud Pub/Sub.
+  - https://developers.google.com/workspace/gmail/imap/imap-extensions
+- **OAuth: create your own GCP project.** Publishing status should be **"In production" but unverified**.
+  - Under 100 users, the cost is a one-time "unverified app" warning.
+  - Testing mode is worse: refresh tokens expire after 7 days.
+  - CASA assessment only applies when data passes through a third-party server, which isn't our case.
+  - Fallback: app passwords (need 2FA; Google might remove them).
+  - https://support.google.com/cloud/answer/13464323
+- **Push: IMAP IDLE**, one connection per account on INBOX, or All Mail to see everything.
+  - Android: keep it in the same foreground service as the bridges.
+  - macOS: trivial.
+- **Chat model:** pick per account between *chat per Gmail thread* (closest to how Gmail works) and
+  *chat per correspondent* (BlackBerry Hub / Spike style).
+  - Strip quoted text and signatures: Gmail's `div.gmail_quote` heuristic plus an
+    email_reply_parser port (Go: `Teamwork/mailstrip`).
+  - Full HTML opens in a sandboxed WebView/WKWebView, with JS off and remote images blocked by default.
+- **Libraries for a Go core:**
+  - `emersion/go-imap` v2 (still beta, widely used), `go-message`, `go-sasl`.
+  - X-GM-* fields need raw fetch items.
+  - Alternative engine: Delta Chat's chatmail core (Rust, MPL) already does email-as-chat, but its
+    model is per-contact and messaging-first, a poor fit for Gmail labels and threads.
+- **Prior art to borrow from:** BlackBerry Hub's UX (one list, filter by account), Spike (emails
+  grouped as conversations), Shortwave (collapses quotes).
+
+## 7. Licensing
+
+- The bridges are **AGPL-3.0**. **mautrix-go and whatsmeow are MPL-2.0.**
+  - For personal use without distribution, AGPL obligations don't really trigger.
+  - If the app is ever distributed, the whole app must be AGPL-compatible and published.
+    Recommendation: make `most` AGPL from day one.
+- Permissive exceptions: beeper/platform-imessage (MIT), beeper/line (MIT).

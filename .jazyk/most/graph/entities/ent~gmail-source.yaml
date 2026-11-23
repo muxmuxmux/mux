@@ -1,0 +1,17 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:gmail-source
+name: Gmail Source
+aliases:
+- gmail
+- gmail source
+- Gmail
+not_about:
+- req:calendar-meetings-google-fcfd
+- req:contacts-google-contacts-p1-jvk9
+- req:data-model-account-57kj
+- req:data-model-identity-egec
+- req:data-model-item-b8e9
+- req:email-rendering-46c7
+definition: The native email source for Gmail accounts over IMAP and SMTP with XOAUTH2.
+parent: ent:email-source

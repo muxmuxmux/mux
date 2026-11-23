@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:macos-app
+name: macOS App
+definition: 'The most app on macOS: Compose Desktop UI, login-item helper and Swift helper.'
+parent: ent:most

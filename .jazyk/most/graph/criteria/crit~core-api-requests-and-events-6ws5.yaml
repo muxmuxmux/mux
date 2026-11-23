@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-requests-and-events-6ws5
+requirement: req:core-api-requests-and-events-x29d
+statement: The app build runs a code generation step over the API schema, and the Kotlin request and event classes the UI uses are its output rather than hand-written files.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-requests-and-events-x29d
+    reasoning: Kotlin types generated.

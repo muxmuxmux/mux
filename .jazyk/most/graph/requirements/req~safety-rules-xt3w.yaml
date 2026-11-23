@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:safety-rules-xt3w
+statement: New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new session raises checkpoint risk.
+entities:
+- ent:bridge-connectors
+- ent:account
+sources:
+- doc: safety.md
+  section: /account-safety/rules
+  quote: |-
+    - New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new
+      session raises checkpoint risk.

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-oauth-d9qr
+requirement: req:email-oauth-amkd
+statement: The Gmail login screen offers an app-password option, and entering a valid Gmail app password connects the account when OAuth login fails.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-oauth-amkd
+    reasoning: App password fallback.

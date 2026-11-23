@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-r60c
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-hub-list-fe45
+message: crit:views-hub-list-fe45 is derived and no document states it.
+reasoning: Past start used as sort key. (from req:views-hub-list-3j56)
+lifecycle: resolved
+prompt:
+  question: Should views.md state it? "A meeting that started 1 hour ago sorts in the hub as if its last activity were its start time."
+  options:
+  - label: Insert into views.md /views/hub-list
+    edit:
+      doc: views.md
+      section: /views/hub-list
+      old_text: ''
+      new_text: A meeting that started 1 hour ago sorts in the hub as if its last activity were its start time.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vbvf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:imessage-at1g
+message: crit:imessage-at1g is derived and no document states it.
+reasoning: Ingest, not bridgev2. (from req:imessage-stw1)
+prompt:
+  question: Should imessage.md state it? "In the P2 build, iMessage items reach the core as `ingest` requests from the Swift helper, and no bridgev2 connector for iMessage is linked into the core."
+  options:
+  - label: Insert into imessage.md /imessage-p2-macos-only
+    edit:
+      doc: imessage.md
+      section: /imessage-p2-macos-only
+      old_text: ''
+      new_text: In the P2 build, iMessage items reach the core as `ingest` requests from the Swift helper, and no bridgev2 connector for iMessage is linked into the core.
+  - label: Retract
+    answer: retract
+  freeform: true

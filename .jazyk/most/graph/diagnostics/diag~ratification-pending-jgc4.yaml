@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jgc4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:calendar-meetings-7274
+message: crit:calendar-meetings-7274 is derived and no document states it.
+reasoning: P2 items absent from MVP. (from req:calendar-meetings-1htg)
+prompt:
+  question: Should calendar-meetings.md state it? "The MVP build offers no Google Calendar or Zoom account in Add account."
+  options:
+  - label: Insert into calendar-meetings.md /calendar-and-meetings-p2
+    edit:
+      doc: calendar-meetings.md
+      section: /calendar-and-meetings-p2
+      old_text: ''
+      new_text: The MVP build offers no Google Calendar or Zoom account in Add account.
+  - label: Retract
+    answer: retract
+  freeform: true

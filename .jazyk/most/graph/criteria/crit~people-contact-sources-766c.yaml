@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:people-contact-sources-766c
+requirement: req:people-contact-sources-93ar
+statement: In the MVP build, connecting a Google account imports its contacts, and a contact card with a phone and an email groups the WhatsApp and Gmail identities carrying them.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:people-contact-sources-93ar
+    reasoning: Google Contacts as P1 seed.

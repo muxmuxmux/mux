@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-j9pc
+requirement: req:login-and-health-connection-nef6
+statement: On a Samsung phone with battery for `most` set to Optimized, the connection doctor flags it; set to Unrestricted, the check passes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-nef6
+    reasoning: Both sides of the check.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:email-rendering-kkfq~req:outbound-incognito-mode-j9ac
+verdict: consistent
+statements:
+  req:email-rendering-kkfq: e7f4de88e08d8c14
+  req:outbound-incognito-mode-j9ac: 729d8ec3751bf3ea

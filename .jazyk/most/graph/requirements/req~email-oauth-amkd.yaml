@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-oauth-amkd
+statement: App passwords are the fallback when Gmail OAuth login breaks.
+entities:
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/gmail-p1/oauth
+  quote: '- App passwords are the fallback when OAuth login breaks.'

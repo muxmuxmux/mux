@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-15yv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-hub-list-khfg
+message: crit:views-hub-list-khfg is derived and no document states it.
+reasoning: Row content. (from req:views-hub-list-18eh)
+prompt:
+  question: Should views.md state it? "Jana's hub row shows WhatsApp and Gmail icons, the text of her latest message, and the badge `3` when three of her items are unread."
+  options:
+  - label: Insert into views.md /views/hub-list
+    edit:
+      doc: views.md
+      section: /views/hub-list
+      old_text: ''
+      new_text: Jana's hub row shows WhatsApp and Gmail icons, the text of her latest message, and the badge `3` when three of her items are unread.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-x0am
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-rendering-dv2x
+message: crit:email-rendering-dv2x is derived and no document states it.
+reasoning: Quote and signature stripping. (from req:email-rendering-46c7)
+lifecycle: resolved
+prompt:
+  question: Should email.md state it? "A Gmail reply containing a `div.gmail_quote` block and a `-- ` signature shows in its bubble with only the new text."
+  options:
+  - label: Insert into email.md /email/rendering
+    edit:
+      doc: email.md
+      section: /email/rendering
+      old_text: ''
+      new_text: A Gmail reply containing a `div.gmail_quote` block and a `-- ` signature shows in its bubble with only the new text.
+  - label: Retract
+    answer: retract
+  freeform: true

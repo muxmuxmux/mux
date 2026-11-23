@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-pfew
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-the-ingest-api-s2x2
+message: crit:core-api-the-ingest-api-s2x2 is derived and no document states it.
+reasoning: Native code uses ingest. (from req:core-api-the-ingest-api-vqrq)
+prompt:
+  question: Should core-api.md state it? "The Swift helper and Android Kotlin sources write data to the core only through `ingest` requests and never open `most.db` directly."
+  options:
+  - label: Insert into core-api.md /core-api/the-ingest-api
+    edit:
+      doc: core-api.md
+      section: /core-api/the-ingest-api
+      old_text: ''
+      new_text: The Swift helper and Android Kotlin sources write data to the core only through `ingest` requests and never open `most.db` directly.
+  - label: Retract
+    answer: retract
+  freeform: true

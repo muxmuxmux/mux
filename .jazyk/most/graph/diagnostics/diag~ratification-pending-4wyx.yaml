@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-4wyx
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-building-1w80
+message: crit:chat-networks-building-1w80 is derived and no document states it.
+reasoning: Build evidence. (from req:chat-networks-building-eny4)
+prompt:
+  question: Should chat-networks.md state it? "The core builds with `-tags goolm` on a machine without libolm installed."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/building-connectors
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/building-connectors
+      old_text: ''
+      new_text: The core builds with `-tags goolm` on a machine without libolm installed.
+  - label: Retract
+    answer: retract
+  freeform: true

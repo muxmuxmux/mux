@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jqw0
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-account-health-mgpc
+message: crit:login-and-health-account-health-mgpc is derived and no document states it.
+reasoning: Native source badge. (from req:login-and-health-account-health-t6e2)
+prompt:
+  question: Should login-and-health.md state it? "When a Gmail account's IMAP login fails with an authentication error, its badge shows an error, and it returns to healthy after the next successful sync."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/account-health
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/account-health
+      old_text: ''
+      new_text: When a Gmail account's IMAP login fails with an authentication error, its badge shows an error, and it returns to healthy after the next successful sync.
+  - label: Retract
+    answer: retract
+  freeform: true

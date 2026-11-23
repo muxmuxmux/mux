@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-vq16
+statement: '`api/` routes requests from the UI, publishes events, and exposes the `ingest` API for native sources.'
+entities:
+- ent:api
+- ent:ui
+edges:
+- a: ent:ui
+  b: ent:api
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: |-
+    - `api/` routes requests from the UI, publishes events, and exposes the `ingest` API for native
+      sources.

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-1dec
+statement: Clicking a person shows everything that involves them, across every network, in one timeline.
+entities:
+- ent:most
+- ent:person
+- ent:person-view
+sources:
+- doc: README.md
+  section: /most
+  quote: |-
+    Clicking a person shows everything that involves them, across every network, in
+    one timeline.

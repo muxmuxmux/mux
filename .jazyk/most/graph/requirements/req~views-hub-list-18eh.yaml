@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-hub-list-18eh
+statement: Each hub row shows the icons of the channels it spans, a preview of its latest item, and an unread count.
+entities:
+- ent:hub-list
+- ent:thread
+sources:
+- doc: views.md
+  section: /views/hub-list
+  quote: |-
+    - Each row shows the icons of the channels it spans, a preview of its latest item, and an unread
+      count.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3x38
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-account-b7vd
+message: crit:data-model-account-b7vd is derived and no document states it.
+reasoning: 1:1 account to UserLogin. (from req:data-model-account-74vx)
+prompt:
+  question: Should data-model.md state it? "Logging in to Telegram once creates exactly one account row and one bridgev2 `user_login` row that refer to each other."
+  options:
+  - label: Insert into data-model.md /data-model/account
+    edit:
+      doc: data-model.md
+      section: /data-model/account
+      old_text: ''
+      new_text: Logging in to Telegram once creates exactly one account row and one bridgev2 `user_login` row that refer to each other.
+  - label: Retract
+    answer: retract
+  freeform: true

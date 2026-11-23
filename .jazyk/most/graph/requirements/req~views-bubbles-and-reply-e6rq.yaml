@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-bubbles-and-reply-e6rq
+statement: Reply in the person view defaults to the channel last used 1:1 with this person, and the user can switch the channel before sending.
+entities:
+- ent:person-view
+- ent:person
+- ent:user
+sources:
+- doc: views.md
+  section: /views/person-view/bubbles-and-reply
+  quote: |-
+    - Reply defaults to the channel last used 1:1 with this person. The user can switch the channel
+      before sending.

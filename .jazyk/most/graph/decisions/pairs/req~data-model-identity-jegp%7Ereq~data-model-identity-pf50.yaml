@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-identity-jegp~req:data-model-identity-pf50
+verdict: consistent
+statements:
+  req:data-model-identity-jegp: c9326b728c29def9
+  req:data-model-identity-pf50: 90d1917916cb7c27

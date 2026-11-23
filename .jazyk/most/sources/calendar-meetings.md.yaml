@@ -1,0 +1,64 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /calendar-and-meetings-p2:
+    title: Calendar and meetings (P2)
+    kind: root
+    order: 0
+    raw: |
+      # Calendar and meetings (P2)
+
+      Calendar events and Zoom meetings become items that deduplicate into activities (see
+      [dedup.md](dedup.md)). Both sources are P2.
+    hash: ae9905c19e34a52e
+  /calendar-and-meetings-p2/google-calendar:
+    title: Google Calendar
+    kind: heading
+    order: 0
+    parent: /calendar-and-meetings-p2
+    raw: |
+      ## Google Calendar
+
+      `most` supports several Google Calendar accounts.
+
+      - The `gcal` source reuses the Gmail Google Cloud project and the same Google account's grant.
+      - It uses the `calendar.readonly` scope, and later `calendar.events` for RSVP. Both are sensitive,
+        not restricted, scopes.
+      - It syncs with `events.list` plus a `syncToken`, polling every few minutes. It does not use
+        `events.watch`, which needs a public HTTPS webhook.
+      - It expands recurring events within the window from 30 days ago to 90 days ahead.
+      - Each subscribed calendar is a conversation, and each event is an item.
+      - Events appear in their attendees' person timelines and, when upcoming, in the hub's Agenda strip.
+    hash: e994e52239558470
+  /calendar-and-meetings-p2/zoom:
+    title: Zoom
+    kind: heading
+    order: 1
+    parent: /calendar-and-meetings-p2
+    raw: |-
+      ## Zoom
+
+      `most` supports several Zoom accounts.
+
+      - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
+        Zoom only lets an unpublished app be authorized inside the developer's own account. For an account
+        the user owns or administers, a Server-to-Server OAuth app works instead.
+      - `most` is not published to the Zoom Marketplace.
+      - The `zoom` source polls `GET /users/me/meetings?type=upcoming` every few minutes, plus meeting
+        details for occurrences and `join_url`.
+      - Past meetings and participant lists may need a paid Zoom plan **[unverified]**.
+      - Meetings deduplicate against calendar events on the meeting id plus the occurrence start.
+    hash: c1e4725c64f4174c
+coverage:
+  /calendar-and-meetings-p2:
+    state: covered
+    note: 'Both sentences: "Calendar events and Zoom meetings become items" and "The Google Calendar and Zoom sources are P2".'
+    claimedBy: g11
+  /calendar-and-meetings-p2/google-calendar:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g11
+  /calendar-and-meetings-p2/zoom:
+    state: covered
+    note: Opening sentence plus one requirement per bullet.
+    claimedBy: g11

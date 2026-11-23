@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-google-contacts-p1-jvk9
+statement: The `gcontacts` source rides the same OAuth grant as Gmail for that Google account.
+entities:
+- ent:google-contacts-source
+sources:
+- doc: contacts.md
+  section: /contacts/google-contacts-p1
+  quote: '- It rides the same OAuth grant as Gmail for that Google account.'

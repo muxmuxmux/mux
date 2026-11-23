@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-generic-imap-and-pop3-p2-ewvj
+statement: Generic IMAP and POP3 reuse the same email code as Gmail.
+entities:
+- ent:email-source
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/generic-imap-and-pop3-p2
+  quote: '- Generic IMAP and POP3 reuse the same email code as Gmail.'

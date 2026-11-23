@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-m4q4
+rule: ratification-pending
+severity: info
+subjects:
+- crit:people-merge-rules-wf1y
+message: crit:people-merge-rules-wf1y is derived and no document states it.
+reasoning: Manual wins. (from req:people-merge-rules-yq6t)
+prompt:
+  question: Should people.md state it? "After the user manually merges a Messenger identity into Jana's person, a later contacts sync that would not group them leaves the Messenger identity in Jana's person."
+  options:
+  - label: Insert into people.md /people/merge-rules
+    edit:
+      doc: people.md
+      section: /people/merge-rules
+      old_text: ''
+      new_text: After the user manually merges a Messenger identity into Jana's person, a later contacts sync that would not group them leaves the Messenger identity in Jana's person.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-yx2v
+requirement: req:views-hub-list-cn7h
+statement: A chat with a message from 2 minutes ago appears above an email thread whose latest email is from yesterday, and each thread has exactly one row.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-cn7h
+    reasoning: One row per thread, sorted.

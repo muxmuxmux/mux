@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-9zyb
+rule: ratification-pending
+severity: info
+subjects:
+- crit:roadmap-phase-2-macos-app-3-ehw5
+message: crit:roadmap-phase-2-macos-app-3-ehw5 is derived and no document states it.
+reasoning: Phase 2 deliverables. (from req:roadmap-phase-2-macos-app-3-e7pg)
+prompt:
+  question: Should roadmap.md state it? "At the end of Phase 2, the macOS app bundle contains the Compose Desktop UI with every shared screen and notifications, and the core runs in a login-item helper that keeps running after the main window closes."
+  options:
+  - label: Insert into roadmap.md /roadmap/phase-2-macos-app-3-weeks
+    edit:
+      doc: roadmap.md
+      section: /roadmap/phase-2-macos-app-3-weeks
+      old_text: ''
+      new_text: At the end of Phase 2, the macOS app bundle contains the Compose Desktop UI with every shared screen and notifications, and the core runs in a login-item helper that keeps running after the main window closes.
+  - label: Retract
+    answer: retract
+  freeform: true

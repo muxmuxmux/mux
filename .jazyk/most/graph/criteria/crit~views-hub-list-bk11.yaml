@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-hub-list-bk11
+requirement: req:views-hub-list-kstx
+statement: A calendar event starting 3 hours from now shows both as a hub row and in the Agenda strip pinned at the top of the hub.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-hub-list-kstx
+    reasoning: 'Covers the positive case: an upcoming event inside the 24-hour window appears in the strip.'

@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-byxn
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-android-app-bq7k
+message: crit:apps-android-app-bq7k is derived and no document states it.
+reasoning: Covers one channel per source as a distinct outcome. (from req:apps-android-app-jhg3)
+lifecycle: resolved
+prompt:
+  question: Should apps.md state it? "Android notification settings for `most` list a separate notification channel for each connected source, such as `WhatsApp` and `Telegram`."
+  options:
+  - label: Insert into apps.md /apps/android-app
+    edit:
+      doc: apps.md
+      section: /apps/android-app
+      old_text: ''
+      new_text: Android notification settings for `most` list a separate notification channel for each connected source, such as `WhatsApp` and `Telegram`.
+  - label: Retract
+    answer: retract
+  freeform: true

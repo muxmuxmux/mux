@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-gxbs
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-09q9
+message: crit:data-model-identity-09q9 is derived and no document states it.
+reasoning: E.164 normalization. (from req:data-model-identity-23xh)
+prompt:
+  question: Should data-model.md state it? "A phone `0900 111 222` seen with region `SK` is stored as key value `+421900111222`."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: A phone `0900 111 222` seen with region `SK` is stored as key value `+421900111222`.
+  - label: Retract
+    answer: retract
+  freeform: true

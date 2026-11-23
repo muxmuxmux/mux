@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-gmail-p1-hgz3
+requirement: req:email-gmail-p1-714r
+statement: Adding a second Gmail account creates a second account row, and the hub can be filtered to either account's threads.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-gmail-p1-714r
+    reasoning: Multiple Gmail accounts.

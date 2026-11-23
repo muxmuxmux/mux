@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-b4sb
+statement: The macOS app uses native menus through Compose Desktop's MenuBar and a native window title bar.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: '- The app uses native menus through Compose Desktop''s MenuBar and a native window title bar.'

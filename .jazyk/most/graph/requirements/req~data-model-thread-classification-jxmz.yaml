@@ -1,0 +1,20 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:data-model-thread-classification-jxmz
+statement: Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and, for person threads, `thread_person_id`.
+entities:
+- ent:conversation
+- ent:activity
+- ent:person
+- ent:thread
+sources:
+- doc: data-model.md
+  section: /data-model/thread-classification
+  quote: |-
+    Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
+    for person threads, `thread_person_id`.
+- doc: views.md
+  section: /views/threads
+  quote: |-
+    - The thread is computed once per conversation and activity, and stored as `thread_kind` plus
+      `thread_person_id` for person threads.

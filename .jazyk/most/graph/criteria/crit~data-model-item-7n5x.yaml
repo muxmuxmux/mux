@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-7n5x
+requirement: req:data-model-item-zbxy
+statement: A calendar event created on Monday for Friday 10:00 has `ts` equal to Friday 10:00, while a message received on Monday has `ts` equal to its receive time.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-zbxy
+    reasoning: ts semantics with event exception.

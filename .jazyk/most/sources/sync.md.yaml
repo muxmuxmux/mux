@@ -1,0 +1,56 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /sync-between-devices:
+    title: Sync between devices
+    kind: root
+    order: 0
+    raw: |
+      # Sync between devices
+
+      Each device fetches every source itself, so items are never synced between devices.
+    hash: f9080d14b0f167cd
+  /sync-between-devices/read-state:
+    title: Read state
+    kind: heading
+    order: 0
+    parent: /sync-between-devices
+    raw: |
+      ## Read state
+
+      Read state syncs through the networks themselves, for example IMAP `\Seen` for email.
+    hash: b66ce8d8996a3f7c
+  /sync-between-devices/user-curated-state-p2:
+    title: User-curated state (P2)
+    kind: heading
+    order: 1
+    parent: /sync-between-devices
+    raw: |-
+      ## User-curated state (P2)
+
+      What should match across the Mac and the phone is the state the user curates:
+
+      - manual person merges and splits (the `merge_op` log)
+      - pins, archive and mute
+      - drafts, later
+
+      In the MVP, user-curated state does not sync. Auto-merges are deterministic from the same contacts,
+      so both devices mostly agree without it.
+
+      At P2, `most` syncs these op logs as encrypted, append-only files through any blob store: iCloud
+      Drive, a Google Drive app folder, or a self-hosted WebDAV server. Conflicts resolve last-writer-wins
+      per key.
+    hash: bfd69f93bc446034
+coverage:
+  /sync-between-devices:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g39
+  /sync-between-devices/read-state:
+    state: covered
+    note: The single sentence carried.
+    claimedBy: g39
+  /sync-between-devices/user-curated-state-p2:
+    state: covered
+    note: Lead-in with the three bullet values, the MVP paragraph and the P2 paragraph.
+    claimedBy: g39

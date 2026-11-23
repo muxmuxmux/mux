@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-epfq
+statement: Phase 0 step 3 packages the core as an APK running in a `specialUse` foreground service with a battery exemption on the test phone for 48 hours, measuring latency after Doze, battery per day, RAM and APK size.
+entities:
+- ent:foreground-service
+- ent:android-app
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: |-
+    3. Package it as an APK running in a `specialUse` foreground service with a battery exemption, on
+       the test phone, for 48 hours. Measure latency after Doze, battery per day, RAM and APK size.

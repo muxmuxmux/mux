@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fbw8
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-hub-list-cwkw
+- crit:views-hub-list-fe45
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A meeting starting tomorrow does not sort above a chat that received a message 5 minutes ago because of its future start time.: Start time not used while still in the future.
+
+  A meeting that started 1 hour ago sorts in the hub as if its last activity were its start time.: Past start used as sort key.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into views.md /views/hub-list
+    edit:
+      doc: views.md
+      section: /views/hub-list
+      old_text: ''
+      new_text: |-
+        A meeting starting tomorrow does not sort above a chat that received a message 5 minutes ago because of its future start time.
+
+        A meeting that started 1 hour ago sorts in the hub as if its last activity were its start time.
+  - label: Retract
+    answer: retract
+  freeform: true

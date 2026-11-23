@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-threads-njgw
+statement: An event or meeting with no other attendees resolves to a standalone thread.
+entities:
+- ent:thread
+- ent:activity
+sources:
+- doc: views.md
+  section: /views/threads
+  quote: '| An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |'

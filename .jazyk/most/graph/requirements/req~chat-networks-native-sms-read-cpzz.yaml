@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-native-sms-read-cpzz
+statement: When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and `Telephony.Mms` using `READ_SMS` and a `ContentObserver`.
+entities:
+- ent:android-app
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
+  quote: |-
+    When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and
+    `Telephony.Mms` (with `READ_SMS` and a `ContentObserver`).

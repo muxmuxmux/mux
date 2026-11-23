@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-txxf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:chat-networks-google-messages-r607
+message: crit:chat-networks-google-messages-r607 is derived and no document states it.
+reasoning: All texting kinds. (from req:chat-networks-google-messages-1es3)
+prompt:
+  question: Should chat-networks.md state it? "After pairing through Messages for Web, an SMS, an MMS photo and an RCS message received on the phone all appear in `most`."
+  options:
+  - label: Insert into chat-networks.md /chat-networks/google-messages-sms-mms-and-rcs-p1
+    edit:
+      doc: chat-networks.md
+      section: /chat-networks/google-messages-sms-mms-and-rcs-p1
+      old_text: ''
+      new_text: After pairing through Messages for Web, an SMS, an MMS photo and an RCS message received on the phone all appear in `most`.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-non-goals-gswv
+requirement: req:readme-non-goals-kjz6
+statement: The source tree contains no code path that sends a message without a user tap, apart from the throttled blast sender and user-created scheduled sends.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:readme-non-goals-kjz6
+    reasoning: No automated sends.

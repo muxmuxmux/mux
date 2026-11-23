@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-repository-layout-kthx
+requirement: req:architecture-repository-layout-xyjb
+statement: Running `go run ./cmd/mostd` on macOS starts the core headless and prints a WhatsApp login QR code in the terminal.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-repository-layout-xyjb
+    reasoning: Headless host observed.

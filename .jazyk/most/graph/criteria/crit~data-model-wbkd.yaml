@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-wbkd
+requirement: req:data-model-ep6s
+statement: From a person id, the store reaches that person's identities, their conversations, the items in them and the items' activities through foreign keys.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-ep6s
+    reasoning: Person-centric chain.

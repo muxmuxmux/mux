@@ -1,0 +1,211 @@
+package io.most.shared
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/**
+ * Renders bridgev2 login steps generically (login-and-health.md): user input fields, a QR code,
+ * pairing code or emoji to show while waiting, and cookie collection in a web view.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit) {
+    var current by remember { mutableStateOf<LoginStepResponse?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var ended by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(network, flowId) {
+        try {
+            current = api.loginStart(network, flowId)
+        } catch (e: Exception) {
+            error = e.message; ended = true
+        }
+        busy = false
+    }
+
+    // A display-and-wait step (QR, pairing code) waits in the background until the network moves on.
+    val waitingStep = current?.takeIf { it.step?.type == "display_and_wait" && !it.done }
+    LaunchedEffect(waitingStep?.loginId, waitingStep?.step?.stepId, waitingStep?.step?.displayAndWait?.data) {
+        val w = waitingStep ?: return@LaunchedEffect
+        try {
+            current = api.loginWait(w.loginId, w.step!!.stepId)
+        } catch (e: Exception) {
+            error = e.message; ended = true
+        }
+    }
+
+    fun cancelAndLeave() {
+        val id = current?.loginId
+        scope.launch {
+            if (id != null && current?.done != true) runCatching { api.loginCancel(id) }
+            onDone()
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("${networkLabel(network)}: $flowName") },
+            navigationIcon = { TextButton(onClick = { cancelAndLeave() }) { Text("Cancel") } })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            val resp = current
+            val step = resp?.step
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
+            }
+            when {
+                ended -> OutlinedButton(onClick = onDone) { Text("Back") }
+                busy && resp == null -> CircularProgressIndicator()
+                resp?.done == true -> {
+                    Text("Logged in.", style = MaterialTheme.typography.titleMedium)
+                    Text("Your chats will appear in the hub as they sync. The first sync can take a few minutes.")
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onDone) { Text("Done") }
+                }
+                step == null -> {}
+                else -> {
+                    if (step.instructions.isNotBlank()) {
+                        Text(step.instructions)
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    when (step.type) {
+                        "user_input" -> UserInputStep(step, busy) { values ->
+                            busy = true
+                            scope.launch {
+                                try {
+                                    current = api.loginSubmit(resp.loginId, step.stepId, values); error = null
+                                } catch (e: Exception) {
+                                    error = e.message
+                                }
+                                busy = false
+                            }
+                        }
+                        "display_and_wait" -> DisplayStep(step.displayAndWait ?: DisplayAndWait(), resp.qrPng)
+                        "cookies" -> CookieLoginView(step.cookies ?: CookiesParams(), onCookies = { cookies ->
+                            busy = true
+                            scope.launch {
+                                try {
+                                    current = api.loginSubmit(resp.loginId, step.stepId, cookies); error = null
+                                } catch (e: Exception) {
+                                    error = e.message
+                                }
+                                busy = false
+                            }
+                        }, onCancel = { cancelAndLeave() })
+                        else -> Text("This login step (${step.type}) is not supported in this app yet.")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserInputStep(step: LoginStep, busy: Boolean, onSubmit: (Map<String, String>) -> Unit) {
+    val fields = step.userInput?.fields.orEmpty()
+    val values = remember(step.stepId) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.id, it.defaultValue) } } }
+    for (f in fields) {
+        val keyboard = when (f.type) {
+            "phone_number" -> KeyboardType.Phone
+            "2fa_code" -> KeyboardType.Number
+            "email" -> KeyboardType.Email
+            "password" -> KeyboardType.Password
+            else -> KeyboardType.Text
+        }
+        OutlinedTextField(
+            value = values[f.id].orEmpty(), onValueChange = { values[f.id] = it },
+            label = { Text(f.name + if (f.optional) " (optional)" else "") },
+            supportingText = if (f.description.isNotBlank()) ({ Text(f.description) }) else null,
+            placeholder = if (f.type == "phone_number") ({ Text("+421 900 000 000") }) else null,
+            singleLine = true,
+            visualTransformation = if (f.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        if (f.options.isNotEmpty()) Text("Options: " + f.options.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+    }
+    Spacer(Modifier.height(8.dp))
+    Button(enabled = !busy, onClick = { onSubmit(values.toMap()) }) { Text(if (busy) "Working…" else "Continue") }
+}
+
+@OptIn(ExperimentalEncodingApi::class)
+@Composable
+private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
+    val clipboard = LocalClipboardManager.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        when (d.type) {
+            "qr" -> {
+                val bitmap = remember(qrPng) { if (qrPng.isBlank()) null else runCatching { decodeImage(Base64.decode(qrPng)) }.getOrNull() }
+                if (bitmap != null) {
+                    Image(bitmap, contentDescription = "QR code", modifier = Modifier.size(280.dp).background(Color.White).padding(8.dp))
+                } else {
+                    Text(d.data, fontFamily = FontFamily.Monospace)
+                }
+                Text("Scan it with the network's app on another device. The code refreshes by itself.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                // Telegram's QR is a tg://login link, which its app on this same device can open.
+                if (d.data.startsWith("tg://")) {
+                    val uriHandler = LocalUriHandler.current
+                    Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Open in Telegram on this device")
+                    }
+                }
+            }
+            "code" -> {
+                Text(d.data, fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                TextButton(onClick = { clipboard.setText(AnnotatedString(d.data)) }) { Text("Copy code") }
+            }
+            "emoji" -> Text(d.data, fontSize = 64.sp)
+            else -> {}
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Waiting…", style = MaterialTheme.typography.bodySmall)
+        CircularProgressIndicator(Modifier.padding(8.dp))
+    }
+}

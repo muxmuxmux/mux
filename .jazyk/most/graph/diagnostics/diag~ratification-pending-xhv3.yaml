@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xhv3
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-shared-ui-s464
+message: crit:apps-shared-ui-s464 is derived and no document states it.
+reasoning: UI forwards actions and renders core output. (from req:apps-shared-ui-pyyw)
+prompt:
+  question: Should apps.md state it? "Tapping Send in the channel view issues a `most_call` request to the core, and the sent message appears only after the core's event reports it."
+  options:
+  - label: Insert into apps.md /apps/shared-ui
+    edit:
+      doc: apps.md
+      section: /apps/shared-ui
+      old_text: ''
+      new_text: Tapping Send in the channel view issues a `most_call` request to the core, and the sent message appears only after the core's event reports it.
+  - label: Retract
+    answer: retract
+  freeform: true

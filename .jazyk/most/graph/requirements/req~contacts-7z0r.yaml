@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-7z0r
+statement: Address books link identities on different networks into one person.
+entities:
+- ent:identity
+- ent:person
+- ent:people
+edges:
+- a: ent:person
+  b: ent:identity
+  type: aggregation
+  cardinality: 1..*
+sources:
+- doc: contacts.md
+  section: /contacts
+  quote: Address books link identities on different networks into one person

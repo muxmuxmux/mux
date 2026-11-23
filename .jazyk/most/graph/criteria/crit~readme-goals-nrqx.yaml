@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:readme-goals-nrqx
+requirement: req:readme-goals-h671
+statement: Given the same accounts and contacts, the Android and macOS apps group the same identities into the same persons and show the same hub threads.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:readme-goals-h671
+    reasoning: Same model behavior on both.

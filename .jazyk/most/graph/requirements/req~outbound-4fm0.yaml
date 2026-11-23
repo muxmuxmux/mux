@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-4fm0
+statement: Message blasts, incognito mode and send later are P2 features.
+entities:
+- ent:blast
+- ent:scheduled-send
+- ent:most
+- ent:incognito-mode
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2
+  quote: Message blasts, incognito mode and send later are P2.

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:core-api-requests-and-events-khk9~req:core-api-requests-and-events-x29d
+verdict: consistent
+statements:
+  req:core-api-requests-and-events-khk9: 17f7eb6012c12650
+  req:core-api-requests-and-events-x29d: 8f7de94e39f9d9b5

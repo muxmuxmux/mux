@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-sp9s
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-platform-helpers-xaj8
+message: crit:architecture-platform-helpers-xaj8 is derived and no document states it.
+reasoning: Ingest path observed. (from req:architecture-platform-helpers-ttjg)
+prompt:
+  question: Should architecture.md state it? "An iMessage received on the Mac appears in `most` after the Swift helper pushes it through `ingest`."
+  options:
+  - label: Insert into architecture.md /architecture/platform-helpers
+    edit:
+      doc: architecture.md
+      section: /architecture/platform-helpers
+      old_text: ''
+      new_text: An iMessage received on the Mac appears in `most` after the Swift helper pushes it through `ingest`.
+  - label: Retract
+    answer: retract
+  freeform: true

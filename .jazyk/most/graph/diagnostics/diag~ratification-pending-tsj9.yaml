@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-tsj9
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-1qd3
+message: crit:architecture-components-1qd3 is derived and no document states it.
+reasoning: The package's observable effect. (from req:architecture-components-1ghb)
+prompt:
+  question: Should architecture.md state it? "A calendar invitation email and the matching calendar event appear as one activity row, produced by the core's `dedup` package."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: A calendar invitation email and the matching calendar event appear as one activity row, produced by the core's `dedup` package.
+  - label: Retract
+    answer: retract
+  freeform: true

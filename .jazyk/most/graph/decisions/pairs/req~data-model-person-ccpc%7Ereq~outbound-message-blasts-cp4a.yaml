@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:data-model-person-ccpc~req:outbound-message-blasts-cp4a
+verdict: consistent
+statements:
+  req:data-model-person-ccpc: 13fb68b8ac02adfd
+  req:outbound-message-blasts-cp4a: 7ac3b1e7d511104f

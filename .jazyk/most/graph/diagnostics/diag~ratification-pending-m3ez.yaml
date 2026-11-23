@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-m3ez
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-send-later-24pm
+- crit:outbound-send-later-2w2h
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  In the P2 build, with the setting on ask first, a missed scheduled message prompts the user on next start and is not sent until confirmed.: Ask-first branch.
+
+  In the P2 build, with the setting on send automatically, a message due at 09:00 while the Mac was asleep is sent when most next starts and shows a `sent late` marker.: Auto send late.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/send-later
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/send-later
+      old_text: ''
+      new_text: |-
+        In the P2 build, with the setting on ask first, a missed scheduled message prompts the user on next start and is not sent until confirmed.
+
+        In the P2 build, with the setting on send automatically, a message due at 09:00 while the Mac was asleep is sent when most next starts and shows a `sent late` marker.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:core-api-required-queries-qbcp
+requirement: req:core-api-required-queries-ayap
+statement: A person timeline request for a person id returns that person's items across their identities.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:core-api-required-queries-ayap
+    reasoning: Person timeline query answered.

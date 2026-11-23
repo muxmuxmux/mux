@@ -1,0 +1,21 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-shared-ui-7p78
+statement: The UI is one Kotlin Compose Multiplatform codebase serving Android and Compose Desktop on macOS.
+entities:
+- ent:ui
+- ent:android-app
+- ent:macos-app
+edges:
+- a: ent:android-app
+  b: ent:ui
+  type: aggregation
+- a: ent:macos-app
+  b: ent:ui
+  type: aggregation
+sources:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: |-
+    The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
+    macOS.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-80ck
+rule: ratification-pending
+severity: info
+subjects:
+- crit:core-api-c-abi-5mfd
+message: crit:core-api-c-abi-5mfd is derived and no document states it.
+reasoning: Init starts core with config. (from req:core-api-c-abi-x3a0)
+prompt:
+  question: Should core-api.md state it? "Calling `most_init` with a config JSON naming a data directory starts the core, after which `most_call` requests succeed against that directory's store."
+  options:
+  - label: Insert into core-api.md /core-api/c-abi
+    edit:
+      doc: core-api.md
+      section: /core-api/c-abi
+      old_text: ''
+      new_text: Calling `most_init` with a config JSON naming a data directory starts the core, after which `most_call` requests succeed against that directory's store.
+  - label: Retract
+    answer: retract
+  freeform: true

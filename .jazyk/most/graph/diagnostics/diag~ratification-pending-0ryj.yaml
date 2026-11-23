@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0ryj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-rules-g7m9
+message: crit:safety-rules-g7m9 is derived and no document states it.
+reasoning: Sends traceable to human action. (from req:safety-rules-y8xy)
+prompt:
+  question: Should safety.md state it? "Every sent item in the store traces to a user tap, a blast the user started, or a `scheduled_send` row the user created."
+  options:
+  - label: Insert into safety.md /account-safety/rules
+    edit:
+      doc: safety.md
+      section: /account-safety/rules
+      old_text: ''
+      new_text: Every sent item in the store traces to a user tap, a blast the user started, or a `scheduled_send` row the user created.
+  - label: Retract
+    answer: retract
+  freeform: true

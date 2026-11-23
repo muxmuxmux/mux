@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-send-later-kgys
+statement: Where the network supports scheduling natively, most uses it so the send happens even when the device is off; whether bridgev2 exposes Telegram's server-side scheduling is unverified and checked per connector.
+entities:
+- ent:scheduled-send
+- ent:bridge-connectors
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/send-later
+  quote: |-
+    - Where the network supports scheduling natively, `most` uses it, so the send happens even when the
+      device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
+      **[unverified]** and is checked per connector.

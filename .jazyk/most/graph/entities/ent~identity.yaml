@@ -1,0 +1,39 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:identity
+name: Identity
+definition: One handle on one network, keyed by network and native id.
+parent: ent:store
+attributes:
+- name: network
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        An identity is one handle on one network, keyed by `(network, native_id)`, with a display name and
+        an avatar.
+- name: native_id
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        An identity is one handle on one network, keyed by `(network, native_id)`, with a display name and
+        an avatar.
+- name: display name
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        An identity is one handle on one network, keyed by `(network, native_id)`, with a display name and
+        an avatar.
+- name: avatar
+  provenance:
+    quote:
+      doc: data-model.md
+      section: /data-model/identity
+      quote: |-
+        An identity is one handle on one network, keyed by `(network, native_id)`, with a display name and
+        an avatar.

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-g1xz
+statement: Email is a native source, not a bridge, and keeps email shapes in the store without converting them into Matrix events.
+entities:
+- ent:email-source
+- ent:store
+sources:
+- doc: email.md
+  section: /email
+  quote: |-
+    Email is a native source, not a bridge. It keeps email shapes in the store and is never converted
+    into Matrix events.

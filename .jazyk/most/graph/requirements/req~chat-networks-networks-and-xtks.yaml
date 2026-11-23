@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-xtks
+statement: Google Messages (SMS, MMS, RCS) is a P1 chat network through mautrix-gmessages.
+entities:
+- ent:bridge-connectors
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |'

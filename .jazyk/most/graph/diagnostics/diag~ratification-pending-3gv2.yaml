@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3gv2
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-priorities-cftj
+message: crit:readme-priorities-cftj is derived and no document states it.
+reasoning: Every feature carries a priority. (from req:readme-priorities-tpjs)
+prompt:
+  question: Should README.md state it? "Every feature section in the product docs is labelled with one of `P1`, `P2` or `P3`."
+  options:
+  - label: Insert into README.md /most/priorities
+    edit:
+      doc: README.md
+      section: /most/priorities
+      old_text: ''
+      new_text: Every feature section in the product docs is labelled with one of `P1`, `P2` or `P3`.
+  - label: Retract
+    answer: retract
+  freeform: true

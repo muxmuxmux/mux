@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:views-threads-3va6
+statement: A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person resolves to the person thread for that person, with all channels merged into one row.
+entities:
+- ent:thread
+- ent:person
+sources:
+- doc: views.md
+  section: /views/threads
+  quote: '| A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person | the **person thread** for that person, with all channels merged into one row | "Nadja" (her WhatsApp + Messenger + emails + 1:1 calls and events) |'

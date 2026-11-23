@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:dedup-match-keys-dx6b~req:dedup-match-keys-xbc3
+verdict: consistent
+statements:
+  req:dedup-match-keys-dx6b: e0a8edb2ef7095a2
+  req:dedup-match-keys-xbc3: ad234d8744ae09f8

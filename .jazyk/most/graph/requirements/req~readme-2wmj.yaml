@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-2wmj
+statement: most uses no most server and no Matrix homeserver.
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most
+  quote: There is no `most` server and no Matrix homeserver.

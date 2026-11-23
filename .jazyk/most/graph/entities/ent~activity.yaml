@@ -1,0 +1,9 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:activity
+name: Activity
+not_about:
+- req:email-gmail-p1-wmge
+- req:views-hub-list-cn7h
+definition: A cluster of items from different sources that are the same real-world thing.
+parent: ent:store

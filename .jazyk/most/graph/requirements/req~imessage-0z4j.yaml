@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:imessage-0z4j
+statement: The Swift helper runs beeper/platform-imessage, which reads `~/Library/Messages/chat.db` and sends through Accessibility and AppleScript.
+entities:
+- ent:imessage-source
+- ent:swift-helper
+edges:
+- a: ent:swift-helper
+  b: ent:imessage-source
+  type: composition
+sources:
+- doc: imessage.md
+  section: /imessage-p2-macos-only
+  quote: |-
+    - The Swift helper runs beeper/platform-imessage (Swift, MIT). It reads
+      `~/Library/Messages/chat.db` and sends through Accessibility and AppleScript.

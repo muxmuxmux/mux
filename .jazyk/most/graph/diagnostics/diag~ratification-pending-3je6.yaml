@@ -1,0 +1,28 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-3je6
+rule: ratification-pending
+severity: info
+subjects:
+- crit:email-gmail-p1-79v2
+- crit:email-gmail-p1-hym3
+message: Document 2 proposed acceptance criteria for one requirement.
+reasoning: |-
+  A Gmail invitation whose event does not exist in any connected calendar still shows as a hub row.: Condition not met.
+
+  Once the matching calendar event exists, a Gmail invitation with a `text/calendar` part no longer shows as its own hub row.: Hidden once event exists.
+prompt:
+  question: Add these acceptance criteria to the document? Review the proposed text before accepting.
+  options:
+  - label: Insert into email.md /email/gmail-p1
+    edit:
+      doc: email.md
+      section: /email/gmail-p1
+      old_text: ''
+      new_text: |-
+        A Gmail invitation whose event does not exist in any connected calendar still shows as a hub row.
+
+        Once the matching calendar event exists, a Gmail invitation with a `text/calendar` part no longer shows as its own hub row.
+  - label: Retract
+    answer: retract
+  freeform: true

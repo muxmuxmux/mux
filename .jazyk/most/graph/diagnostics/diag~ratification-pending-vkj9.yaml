@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-vkj9
+rule: ratification-pending
+severity: info
+subjects:
+- crit:login-and-health-connection-dwfj
+message: crit:login-and-health-connection-dwfj is derived and no document states it.
+reasoning: Process obligation observed in the next build. (from req:login-and-health-connection-p774)
+prompt:
+  question: Should login-and-health.md state it? "A One UI setting found during Phase 0 to drop connections appears as its own check in the connection doctor of the next build."
+  options:
+  - label: Insert into login-and-health.md /login-and-health/connection-doctor-android
+    edit:
+      doc: login-and-health.md
+      section: /login-and-health/connection-doctor-android
+      old_text: ''
+      new_text: A One UI setting found during Phase 0 to drop connections appears as its own check in the connection doctor of the next build.
+  - label: Retract
+    answer: retract
+  freeform: true

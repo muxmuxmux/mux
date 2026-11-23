@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-merge-rules-1ynk
+statement: When identities on different networks share no key but have similar display names, most suggests merging them and never auto-merges; one tap accepts a suggestion.
+entities:
+- ent:people
+- ent:identity
+sources:
+- doc: people.md
+  section: /people/merge-rules
+  quote: |-
+    3. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
+       shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
+       suggests merging them. One tap accepts a suggestion.

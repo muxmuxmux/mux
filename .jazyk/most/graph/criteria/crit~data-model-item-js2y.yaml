@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:data-model-item-js2y
+requirement: req:data-model-item-5bfa
+statement: A missed WhatsApp call notice is stored as a `call` item and shows in the conversation timeline in order with the messages.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:data-model-item-5bfa
+    reasoning: Call item treated like message.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-0b79
+rule: ratification-pending
+severity: info
+subjects:
+- crit:safety-running-beside-beeper-d1pa
+message: crit:safety-running-beside-beeper-d1pa is derived and no document states it.
+reasoning: 3 of 4 slots. (from req:safety-running-beside-beeper-tjya)
+prompt:
+  question: Should safety.md state it? "With Beeper, most on the Mac and most on the phone linked, WhatsApp's linked devices list shows 3 devices with one slot still free."
+  options:
+  - label: Insert into safety.md /account-safety/running-beside-beeper
+    edit:
+      doc: safety.md
+      section: /account-safety/running-beside-beeper
+      old_text: ''
+      new_text: With Beeper, most on the Mac and most on the phone linked, WhatsApp's linked devices list shows 3 devices with one slot still free.
+  - label: Retract
+    answer: retract
+  freeform: true

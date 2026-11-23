@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:dedup-rules-tjxa
+requirement: req:dedup-rules-3et9
+statement: A Zoom meeting arriving after its calendar event, with a matching `zoom_id` key, gets the calendar event's `activity_id` instead of a new activity.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:dedup-rules-3et9
+    reasoning: Key match attaches item.

@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-sk0e
+rule: ratification-pending
+severity: info
+subjects:
+- crit:readme-fwdm
+message: crit:readme-fwdm is derived and no document states it.
+reasoning: Cross-network person timeline. (from req:readme-1dec)
+prompt:
+  question: Should README.md state it? "Tapping Jana in the hub opens a timeline that holds her WhatsApp messages, Telegram messages and emails together."
+  options:
+  - label: Insert into README.md /most
+    edit:
+      doc: README.md
+      section: /most
+      old_text: ''
+      new_text: Tapping Jana in the hub opens a timeline that holds her WhatsApp messages, Telegram messages and emails together.
+  - label: Retract
+    answer: retract
+  freeform: true

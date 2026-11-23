@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-xydf
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-the-groups-toggle-n32y
+message: crit:views-the-groups-toggle-n32y is derived and no document states it.
+reasoning: Default and labelling. (from req:views-the-groups-toggle-w5ps)
+prompt:
+  question: Should views.md state it? "Opening a person view for the first time shows include groups selected, with group messages placed between 1:1 messages by time and each labelled with its group name, such as `Fords`."
+  options:
+  - label: Insert into views.md /views/person-view/the-groups-toggle
+    edit:
+      doc: views.md
+      section: /views/person-view/the-groups-toggle
+      old_text: ''
+      new_text: Opening a person view for the first time shows include groups selected, with group messages placed between 1:1 messages by time and each labelled with its group name, such as `Fords`.
+  - label: Retract
+    answer: retract
+  freeform: true

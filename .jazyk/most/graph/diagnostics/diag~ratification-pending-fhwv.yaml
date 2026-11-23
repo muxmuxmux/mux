@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-fhwv
+rule: ratification-pending
+severity: info
+subjects:
+- crit:architecture-components-mm73
+message: crit:architecture-components-mm73 is derived and no document states it.
+reasoning: Structural evidence. (from req:architecture-components-08ze)
+prompt:
+  question: Should architecture.md state it? "The core source tree has a `sources/` package with `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom` subpackages."
+  options:
+  - label: Insert into architecture.md /architecture/the-go-core/components
+    edit:
+      doc: architecture.md
+      section: /architecture/the-go-core/components
+      old_text: ''
+      new_text: The core source tree has a `sources/` package with `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom` subpackages.
+  - label: Retract
+    answer: retract
+  freeform: true

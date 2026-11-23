@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-qhz8
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-activity-94yf
+message: crit:data-model-activity-94yf is derived and no document states it.
+reasoning: Activity clusters items. (from req:data-model-activity-jry5)
+prompt:
+  question: Should data-model.md state it? "A calendar event, its Zoom meeting and its invitation email share one `activity_id` in the `item` table."
+  options:
+  - label: Insert into data-model.md /data-model/activity
+    edit:
+      doc: data-model.md
+      section: /data-model/activity
+      old_text: ''
+      new_text: A calendar event, its Zoom meeting and its invitation email share one `activity_id` in the `item` table.
+  - label: Retract
+    answer: retract
+  freeform: true

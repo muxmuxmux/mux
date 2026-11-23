@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:outbound-incognito-mode-0e6t
+statement: The UI tells the user that sending a reply implicitly marks the chat read on most networks (WhatsApp, Messenger).
+entities:
+- ent:ui
+- ent:incognito-mode
+sources:
+- doc: outbound.md
+  section: /outbound-features-p2/incognito-mode
+  quote: |-
+    - The UI tells the user that sending a reply implicitly marks the chat read on most networks
+      (WhatsApp, Messenger).

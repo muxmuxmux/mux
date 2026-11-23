@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-jbbc
+rule: ratification-pending
+severity: info
+subjects:
+- crit:outbound-incognito-mode-24sj
+message: crit:outbound-incognito-mode-24sj is derived and no document states it.
+reasoning: UI notice. (from req:outbound-incognito-mode-0e6t)
+prompt:
+  question: Should outbound.md state it? "In the P2 build, with incognito on, the WhatsApp composer shows a note that replying will mark the chat read."
+  options:
+  - label: Insert into outbound.md /outbound-features-p2/incognito-mode
+    edit:
+      doc: outbound.md
+      section: /outbound-features-p2/incognito-mode
+      old_text: ''
+      new_text: In the P2 build, with incognito on, the WhatsApp composer shows a note that replying will mark the chat read.
+  - label: Retract
+    answer: retract
+  freeform: true

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:roadmap-phase-0-de-risk-spike-1-19x0
+statement: Phase 0 step 2 builds the headless host `cmd/mostd` on macOS and logs in to Telegram, then WhatsApp, to receive, send and backfill.
+entities:
+- ent:mostd
+sources:
+- doc: roadmap.md
+  section: /roadmap/phase-0-de-risk-spike-1-2-weeks-a-go-no-go-gate
+  quote: |-
+    2. Build the headless host `cmd/mostd` on macOS. Log in to Telegram, then WhatsApp; receive, send
+       and backfill.

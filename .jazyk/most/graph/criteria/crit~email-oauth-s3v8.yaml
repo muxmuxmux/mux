@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:email-oauth-s3v8
+requirement: req:email-oauth-a25b
+statement: The repository ships step-by-step instructions for creating the GCP project and OAuth clients, and the app asks the user to enter the client ids they created.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:email-oauth-a25b
+    reasoning: User creates; instructions ship.

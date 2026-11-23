@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:views-person-view-rhax
+requirement: req:views-person-view-3k5e
+statement: With the toggle on 1:1 only, Jana's person view still shows her WhatsApp DM, her Telegram DM, her 1:1 email thread and a meeting with only her.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:views-person-view-3k5e
+    reasoning: Always-included items.

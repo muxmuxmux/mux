@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:login-and-health-connection-jw2r
+requirement: req:login-and-health-connection-0tdx
+statement: With battery optimization enabled for `most`, the connection doctor shows that check as failing with a button that opens the matching system settings screen.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:login-and-health-connection-0tdx
+    reasoning: Failing check with its fix link.

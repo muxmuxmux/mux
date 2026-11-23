@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:outbound-ban-safety-ddne
+requirement: req:outbound-ban-safety-2mj2
+statement: In the P2 build, consecutive WhatsApp sends of one blast are spaced by random delays of tens of seconds, and sends beyond the hourly cap wait for the next hour.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:outbound-ban-safety-2mj2
+    reasoning: Throttle and cap.

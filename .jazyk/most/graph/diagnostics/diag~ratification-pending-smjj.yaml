@@ -1,0 +1,22 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-smjj
+rule: ratification-pending
+severity: info
+subjects:
+- crit:views-threads-ta48
+message: crit:views-threads-ta48 is derived and no document states it.
+reasoning: Two others. (from req:views-threads-2ps4)
+lifecycle: resolved
+prompt:
+  question: Should views.md state it? "A meeting with Jana and Peter as attendees besides the user appears as its own group row in the hub."
+  options:
+  - label: Insert into views.md /views/threads
+    edit:
+      doc: views.md
+      section: /views/threads
+      old_text: ''
+      new_text: A meeting with Jana and Peter as attendees besides the user appears as its own group row in the hub.
+  - label: Retract
+    answer: retract
+  freeform: true

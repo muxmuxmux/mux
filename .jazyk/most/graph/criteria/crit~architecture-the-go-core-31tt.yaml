@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-go-core-31tt
+requirement: req:architecture-the-go-core-b9r2
+statement: With WhatsApp and Telegram connected on Android, `ps` shows one `most` process and no separate bridge processes.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-go-core-b9r2
+    reasoning: Single-process evidence.

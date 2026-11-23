@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-whyz
+rule: ratification-pending
+severity: info
+subjects:
+- crit:dedup-rules-vpfn
+message: crit:dedup-rules-vpfn is derived and no document states it.
+reasoning: Occurrence start prevents PMI merges. (from req:dedup-rules-15fv)
+prompt:
+  question: Should dedup.md state it? "Two meetings on the same Personal Meeting ID `5551234567`, one Monday 09:00 and one Tuesday 14:00, stay two separate activities."
+  options:
+  - label: Insert into dedup.md /deduplication/rules
+    edit:
+      doc: dedup.md
+      section: /deduplication/rules
+      old_text: ''
+      new_text: Two meetings on the same Personal Meeting ID `5551234567`, one Monday 09:00 and one Tuesday 14:00, stay two separate activities.
+  - label: Retract
+    answer: retract
+  freeform: true

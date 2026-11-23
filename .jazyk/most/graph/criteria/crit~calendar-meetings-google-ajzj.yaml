@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:calendar-meetings-google-ajzj
+requirement: req:calendar-meetings-google-fcfd
+statement: Adding Google Calendar for a Google account already connected for Gmail asks only for the added calendar scope under the same OAuth client.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:calendar-meetings-google-fcfd
+    reasoning: Shared grant observed.

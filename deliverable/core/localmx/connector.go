@@ -1,0 +1,489 @@
+// Package localmx is most's implementation of bridgev2's Matrix side (MatrixConnector + MatrixAPI).
+//
+// There is no homeserver: portals become conversations, ghosts become identities and message events
+// become items in the local store. User actions go back to a connector through
+// Bridge.QueueMatrixEvent (see the api package).
+//
+// Rule: never call back into bridgev2 from these methods; bridgev2 may hold its own locks while
+// calling us.
+package localmx
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/status"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+// Sink receives store changes so the api package can push events to the UI.
+type Sink interface {
+	ItemAdded(ctx context.Context, it *store.Item, notify bool)
+	ItemChanged(ctx context.Context, conversationID int64, nativeID string)
+	ConversationChanged(ctx context.Context, conversationID int64)
+	BridgeState(ctx context.Context, bridgeID string, state *status.BridgeState)
+}
+
+// NopSink ignores every change.
+type NopSink struct{}
+
+func (NopSink) ItemAdded(context.Context, *store.Item, bool)             {}
+func (NopSink) ItemChanged(context.Context, int64, string)               {}
+func (NopSink) ConversationChanged(context.Context, int64)               {}
+func (NopSink) BridgeState(context.Context, string, *status.BridgeState) {}
+
+// notifyWindow: live messages older than this (offline catch-up of long ago) don't raise notifications.
+const notifyWindow = time.Hour
+
+// Connector is one bridge's view of "the Matrix server".
+type Connector struct {
+	Bridge   *bridgev2.Bridge
+	BridgeID string
+	Network  string
+	Store    *store.Store
+	Blobs    *Blobs
+	Sink     Sink
+	Log      zerolog.Logger
+
+	bot *Intent
+}
+
+var (
+	_ bridgev2.MatrixConnector                       = (*Connector)(nil)
+	_ bridgev2.MatrixConnectorWithArbitraryRoomState = (*Connector)(nil)
+)
+
+// New creates the connector for one bridge. network is the most_account network name.
+func New(bridgeID, network string, st *store.Store, blobs *Blobs, sink Sink, log zerolog.Logger) *Connector {
+	if sink == nil {
+		sink = NopSink{}
+	}
+	c := &Connector{BridgeID: bridgeID, Network: network, Store: st, Blobs: blobs, Sink: sink,
+		Log: log.With().Str("component", "localmx").Logger()}
+	c.bot = &Intent{c: c, mxid: BotMXID(bridgeID), kind: intentBot}
+	return c
+}
+
+func (c *Connector) Init(br *bridgev2.Bridge)        { c.Bridge = br }
+func (c *Connector) Start(ctx context.Context) error { return nil }
+func (c *Connector) PreStop()                        {}
+func (c *Connector) Stop()                           {}
+func (c *Connector) ServerName() string              { return ServerName }
+
+func (c *Connector) GetCapabilities() *bridgev2.MatrixCapabilities {
+	// BatchSending must be true, otherwise bridgev2 skips history backfill.
+	return &bridgev2.MatrixCapabilities{AutoJoinInvites: true, BatchSending: true, ExtraProfileMeta: true}
+}
+
+func (c *Connector) ParseGhostMXID(userID id.UserID) (networkid.UserID, bool) {
+	return ParseGhostMXID(c.BridgeID, userID)
+}
+
+func (c *Connector) FormatGhostMXID(userID networkid.UserID) id.UserID {
+	return GhostMXID(c.BridgeID, userID)
+}
+
+func (c *Connector) GhostIntent(userID networkid.UserID) bridgev2.MatrixAPI {
+	return &Intent{c: c, mxid: GhostMXID(c.BridgeID, userID), ghost: userID, kind: intentGhost}
+}
+
+func (c *Connector) BotIntent() bridgev2.MatrixAPI { return c.bot }
+
+// NewUserIntent is the owner's double puppet: messages the user sends from their phone are stored as
+// from_me instead of as their own ghost.
+func (c *Connector) NewUserIntent(ctx context.Context, userID id.UserID, accessToken string) (bridgev2.MatrixAPI, string, error) {
+	if userID != OwnerMXID {
+		return nil, "", fmt.Errorf("only the device owner can be puppeted, not %s", userID)
+	}
+	return &Intent{c: c, mxid: OwnerMXID, kind: intentOwner}, accessToken, nil
+}
+
+func (c *Connector) SendBridgeStatus(ctx context.Context, state *status.BridgeState) error {
+	c.Log.Info().Str("state", string(state.StateEvent)).Str("error", string(state.Error)).
+		Str("remote_id", string(state.RemoteID)).Str("message", state.Message).Msg("Bridge state")
+	c.Sink.BridgeState(ctx, c.BridgeID, state)
+	return nil
+}
+
+// SendMessageStatus records delivery of a message the user sent from most.
+func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
+	if evt == nil || evt.SourceEventID == "" {
+		return
+	}
+	var statusText, errText string
+	switch st.Status {
+	case event.MessageStatusSuccess:
+		statusText = "sent"
+	case event.MessageStatusPending:
+		statusText = "pending"
+	case event.MessageStatusRetriable:
+		statusText = "retrying"
+	default:
+		statusText = "failed"
+	}
+	if statusText != "sent" {
+		errText = st.Message
+		if errText == "" && st.InternalError != nil {
+			errText = st.InternalError.Error()
+		}
+	}
+	convID, err := c.Store.SetItemSendStatus(ctx, string(evt.SourceEventID), statusText, errText)
+	if err != nil {
+		c.Log.Err(err).Msg("Failed to save message status")
+		return
+	}
+	if convID != 0 {
+		c.Sink.ItemChanged(ctx, convID, string(evt.SourceEventID))
+	}
+}
+
+// Direct media (files left on the network until opened) is not enabled; these exist for the interface.
+func (c *Connector) GenerateContentURI(ctx context.Context, mediaID networkid.MediaID) (id.ContentURIString, error) {
+	return id.ContentURI{Homeserver: ServerName, FileID: "direct." + c.BridgeID + "." + b64.EncodeToString(mediaID)}.CUString(), nil
+}
+
+func (c *Connector) ParseContentURI(ctx context.Context, uri id.ContentURIString) (networkid.MediaID, error) {
+	parsed, err := uri.Parse()
+	if err != nil {
+		return nil, err
+	}
+	prefix := "direct." + c.BridgeID + "."
+	if parsed.Homeserver != ServerName || !strings.HasPrefix(parsed.FileID, prefix) {
+		return nil, fmt.Errorf("%s is not direct media of %s", uri, c.BridgeID)
+	}
+	return b64.DecodeString(strings.TrimPrefix(parsed.FileID, prefix))
+}
+
+func (c *Connector) GetStateEvent(ctx context.Context, roomID id.RoomID, evtType event.Type, stateKey string) (*event.Event, error) {
+	st, err := c.Store.GetState(ctx, string(roomID), evtType.Type, stateKey)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	evt := &event.Event{
+		RoomID: roomID, Type: evtType, StateKey: &st.StateKey, Sender: id.UserID(st.Sender), Timestamp: st.TS,
+		Content: event.Content{VeryRaw: st.Content},
+	}
+	evt.Type.Class = event.StateEventType
+	if err = evt.Content.ParseRaw(evt.Type); err != nil && !strings.Contains(err.Error(), "unsupported") {
+		c.Log.Debug().Err(err).Str("type", evtType.Type).Msg("Failed to parse stored state")
+	}
+	return evt, nil
+}
+
+func (c *Connector) GetPowerLevels(ctx context.Context, roomID id.RoomID) (*event.PowerLevelsEventContent, error) {
+	st, err := c.Store.GetState(ctx, string(roomID), event.StatePowerLevels.Type, "")
+	if err != nil || st == nil {
+		return nil, err
+	}
+	var pl event.PowerLevelsEventContent
+	if err = json.Unmarshal(st.Content, &pl); err != nil {
+		return nil, err
+	}
+	return &pl, nil
+}
+
+func (c *Connector) GetMembers(ctx context.Context, roomID id.RoomID) (map[id.UserID]*event.MemberEventContent, error) {
+	states, err := c.Store.StatesOfType(ctx, string(roomID), event.StateMember.Type)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[id.UserID]*event.MemberEventContent, len(states))
+	for _, st := range states {
+		var m event.MemberEventContent
+		if json.Unmarshal(st.Content, &m) == nil {
+			out[id.UserID(st.StateKey)] = &m
+		}
+	}
+	return out, nil
+}
+
+func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID id.UserID) (*event.MemberEventContent, error) {
+	st, err := c.Store.GetState(ctx, string(roomID), event.StateMember.Type, userID.String())
+	if err != nil || st == nil {
+		return nil, err
+	}
+	var m event.MemberEventContent
+	if err = json.Unmarshal(st.Content, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// BatchSend stores backfilled history (and forward batches) in one go.
+func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
+	ids := make([]id.EventID, len(req.Events))
+	notify := req.Forward && req.SendNotification && req.MarkReadBy == ""
+	for i, evt := range req.Events {
+		if evt.ID == "" {
+			evt.ID = RandomEventID()
+		}
+		evt.RoomID = roomID
+		if evt.Timestamp == 0 {
+			evt.Timestamp = time.Now().UnixMilli()
+		}
+		ids[i] = evt.ID
+		if _, err := c.saveEvent(ctx, evt, notify, req.Forward && req.MarkReadBy == ""); err != nil {
+			return nil, err
+		}
+	}
+	if req.MarkReadBy != "" {
+		if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
+			_ = c.Store.MarkConversationRead(ctx, convID)
+			c.Sink.ConversationChanged(ctx, convID)
+		}
+	}
+	c.Log.Debug().Stringer("room_id", roomID).Int("events", len(ids)).Bool("forward", req.Forward).Msg("Saved batch")
+	return &mautrix.RespBeeperBatchSend{EventIDs: ids}, nil
+}
+
+func (c *Connector) GenerateDeterministicRoomID(key networkid.PortalKey) id.RoomID {
+	return RoomIDFor(c.BridgeID, key)
+}
+
+func (c *Connector) GenerateDeterministicEventID(roomID id.RoomID, key networkid.PortalKey, messageID networkid.MessageID, partID networkid.PartID) id.EventID {
+	return DeterministicEventID(roomID, key, messageID, partID)
+}
+
+func (c *Connector) GenerateReactionEventID(roomID id.RoomID, targetMessage *database.Message, sender networkid.UserID, emojiID networkid.EmojiID) id.EventID {
+	return RandomEventID()
+}
+
+// ---- store mapping ----
+
+// conversationFor finds or creates the conversation of a portal room. Rooms that are not portals of
+// this bridge (management rooms, spaces) have none.
+func (c *Connector) conversationFor(ctx context.Context, roomID id.RoomID, kind string) (int64, string, error) {
+	convID, accountID, err := c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID != 0 {
+		return convID, accountID, err
+	}
+	bridgeID, key, ok := ParseRoomID(roomID)
+	if !ok || bridgeID != c.BridgeID {
+		return 0, "", nil
+	}
+	if kind == "" {
+		kind = "group"
+	}
+	accountID = AccountID(c.BridgeID, key.Receiver)
+	convID, _, err = c.Store.EnsureConversation(ctx, string(roomID), accountID, kind)
+	return convID, accountID, err
+}
+
+// senderIdentity maps a Matrix sender to an identity; the owner and the bridge bot have none.
+func (c *Connector) senderIdentity(ctx context.Context, sender id.UserID) (*int64, bool, error) {
+	if sender == OwnerMXID {
+		return nil, true, nil
+	}
+	userID, ok := c.ParseGhostMXID(sender)
+	if !ok {
+		return nil, false, nil
+	}
+	identityID, err := c.ensureIdentity(ctx, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	return &identityID, false, nil
+}
+
+func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID) (int64, error) {
+	identityID, created, err := c.Store.EnsureIdentity(ctx, c.Network, string(userID), string(GhostMXID(c.BridgeID, userID)))
+	if err != nil {
+		return 0, err
+	}
+	if created {
+		if phone := phoneFromUserID(c.Network, string(userID)); phone != "" {
+			if err = c.Store.AddIdentityKey(ctx, identityID, "phone", phone); err != nil {
+				return 0, err
+			}
+		}
+		if _, err = people.Resolve(ctx, c.Store, identityID); err != nil {
+			return 0, err
+		}
+	}
+	return identityID, nil
+}
+
+// phoneFromUserID derives the E.164 key a network's user ID already carries (WhatsApp phone JIDs).
+func phoneFromUserID(network, userID string) string {
+	if network != "whatsapp" {
+		return ""
+	}
+	for _, r := range userID {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return people.NormalizePhone("+" + userID)
+}
+
+// saveEvent stores one timeline event as an item. It reports whether the item is new.
+func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread bool) (bool, error) {
+	raw, err := json.Marshal(&evt.Content)
+	if err != nil {
+		return false, fmt.Errorf("marshal content: %w", err)
+	}
+	mapped, ok := MapEvent(evt.Type.Type, raw, string(evt.Redacts))
+	if !ok {
+		return false, nil
+	}
+	convID, accountID, err := c.conversationFor(ctx, evt.RoomID, "")
+	if err != nil || convID == 0 {
+		return false, err
+	}
+	senderID, fromMe, err := c.senderIdentity(ctx, evt.Sender)
+	if err != nil {
+		return false, err
+	}
+	if senderID != nil {
+		_ = c.Store.AddConversationIdentity(ctx, convID, *senderID)
+	}
+	it := &store.Item{
+		AccountID: accountID, ConversationID: convID, Kind: mapped.Kind, NativeID: string(evt.ID),
+		EventType: evt.Type.Type, SenderIdentityID: senderID, FromMe: fromMe, TS: evt.Timestamp,
+		Summary: mapped.Summary, Payload: raw, RelatesTo: mapped.RelatesTo, RelationType: mapped.RelationType,
+	}
+	if hash := blobHash(mapped.MediaURL); hash != "" {
+		it.BlobRef = hash
+	}
+	inserted, err := c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
+	if err != nil || !inserted {
+		return false, err
+	}
+	if mapped.RelationType != "" {
+		c.Sink.ItemChanged(ctx, convID, mapped.RelatesTo)
+		return true, nil
+	}
+	if fromMe {
+		notify = false
+	}
+	full, err := c.Store.GetItem(ctx, it.ID)
+	if err == nil && full != nil {
+		it = full
+	}
+	c.Sink.ItemAdded(ctx, it, notify)
+	return true, nil
+}
+
+func blobHash(uri string) string {
+	if uri == "" {
+		return ""
+	}
+	parsed, err := id.ContentURIString(uri).Parse()
+	if err != nil || parsed.Homeserver != ServerName || len(parsed.FileID) != 64 {
+		return ""
+	}
+	return parsed.FileID
+}
+
+// saveState stores a state event and applies what the conversation shows (name, avatar, members).
+func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.UserID, evtType event.Type, stateKey string, content *event.Content, ts int64) error {
+	raw, err := json.Marshal(content)
+	if err != nil {
+		return err
+	}
+	if ts == 0 {
+		ts = time.Now().UnixMilli()
+	}
+	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: evtType.Type, StateKey: stateKey, Sender: string(sender), Content: raw, TS: ts}); err != nil {
+		return err
+	}
+	convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID))
+	if err != nil || convID == 0 {
+		return err
+	}
+	changed := false
+	switch evtType.Type {
+	case event.StateRoomName.Type:
+		var v struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		err, changed = c.Store.SetConversationTitle(ctx, convID, v.Name), true
+	case event.StateRoomAvatar.Type:
+		var v struct {
+			URL string `json:"url"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		err, changed = c.Store.SetConversationAvatar(ctx, convID, v.URL), true
+	case event.StateMember.Type:
+		var v struct {
+			Membership  string `json:"membership"`
+			Displayname string `json:"displayname"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		changed, err = c.applyMember(ctx, convID, id.UserID(stateKey), v.Membership, v.Displayname)
+	}
+	if err == nil && changed {
+		c.Sink.ConversationChanged(ctx, convID)
+	}
+	return err
+}
+
+// applyMember keeps the conversation's participant identities in sync with member events.
+func (c *Connector) applyMember(ctx context.Context, convID int64, userID id.UserID, membership, displayname string) (bool, error) {
+	ghost, ok := c.ParseGhostMXID(userID)
+	if !ok {
+		return false, nil
+	}
+	identityID, err := c.ensureIdentity(ctx, ghost)
+	if err != nil {
+		return false, err
+	}
+	if membership == "leave" || membership == "ban" {
+		return true, c.Store.RemoveConversationIdentity(ctx, convID, identityID)
+	}
+	if err = c.Store.AddConversationIdentity(ctx, convID, identityID); err != nil {
+		return false, err
+	}
+	if displayname != "" {
+		if ident, err := c.Store.GetIdentity(ctx, identityID); err == nil && ident != nil && ident.DisplayName == "" {
+			_ = c.Store.SetIdentityName(ctx, identityID, displayname)
+			_ = people.RefreshName(ctx, c.Store, identityID, displayname)
+		}
+	}
+	return true, c.updateThreadPerson(ctx, convID)
+}
+
+// updateThreadPerson links a DM to the person of its single other participant (views.md).
+func (c *Connector) updateThreadPerson(ctx context.Context, convID int64) error {
+	conv, err := c.Store.GetConversation(ctx, convID)
+	if err != nil || conv == nil || conv.Kind != "dm" {
+		return err
+	}
+	all, err := c.Store.ConversationIdentities(ctx, convID)
+	if err != nil {
+		return err
+	}
+	// The user's own ghost (same remote ID as the login) is not the other participant.
+	_, key, _ := ParseRoomID(id.RoomID(conv.NativeID))
+	var members []int64
+	for _, identityID := range all {
+		ident, err := c.Store.GetIdentity(ctx, identityID)
+		if err != nil {
+			return err
+		}
+		if ident != nil && ident.NativeID != string(key.Receiver) {
+			members = append(members, identityID)
+		}
+	}
+	if len(members) != 1 {
+		return nil
+	}
+	personID, err := people.Resolve(ctx, c.Store, members[0])
+	if err != nil {
+		return err
+	}
+	return c.Store.SetConversationThreadPerson(ctx, convID, personID)
+}

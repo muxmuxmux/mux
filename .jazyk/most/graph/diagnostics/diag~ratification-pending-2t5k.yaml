@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-2t5k
+rule: ratification-pending
+severity: info
+subjects:
+- crit:apps-macos-app-vj1b
+message: crit:apps-macos-app-vj1b is derived and no document states it.
+reasoning: Observable native chrome. (from req:apps-macos-app-b4sb)
+prompt:
+  question: Should apps.md state it? "On macOS, the `most` window shows the system title bar and its commands appear in the macOS menu bar."
+  options:
+  - label: Insert into apps.md /apps/macos-app
+    edit:
+      doc: apps.md
+      section: /apps/macos-app
+      old_text: ''
+      new_text: On macOS, the `most` window shows the system title bar and its commands appear in the macOS menu bar.
+  - label: Retract
+    answer: retract
+  freeform: true

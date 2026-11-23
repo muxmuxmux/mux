@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:architecture-the-source-ve6w
+requirement: req:architecture-the-source-ss4e
+statement: Each package under `sources/` provides `connect`, `sync`, `send` and an event callback.
+kind: positive
+provenance:
+  derived:
+    from:
+    - req:architecture-the-source-ss4e
+    reasoning: Interface conformance in code.

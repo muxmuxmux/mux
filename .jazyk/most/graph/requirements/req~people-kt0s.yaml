@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:people-kt0s
+statement: The person view, the hub's person threads and reply routing all build on a person's identities.
+entities:
+- ent:person
+- ent:person-view
+- ent:hub-list
+- ent:identity
+sources:
+- doc: people.md
+  section: /people
+  quote: |-
+    A person's identities are what the person
+    view, the hub's person threads and reply routing all build on.

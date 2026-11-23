@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-wy1q
+statement: Each device running most fetches from every source itself.
+entities:
+- ent:most
+- ent:item
+sources:
+- doc: README.md
+  section: /most
+  quote: |-
+    Each device
+    fetches from every source itself, the way Beeper's on-device mode does.
+- doc: sync.md
+  section: /sync-between-devices
+  quote: Each device fetches every source itself, so items are never synced between devices.

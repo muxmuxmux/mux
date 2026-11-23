@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:email-oauth-sk50
+statement: For a Google Workspace domain the user administers, the admin marks the OAuth client as Trusted in the Admin console, removing the unverified-app block for that domain.
+entities:
+- ent:user
+- ent:gmail-source
+sources:
+- doc: email.md
+  section: /email/gmail-p1/oauth
+  quote: |-
+    - For a Google Workspace domain the user administers, the admin marks the OAuth client as
+      **Trusted** (Admin console → Security → API controls → App access control), which removes the
+      unverified-app block for that domain.

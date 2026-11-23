@@ -1,0 +1,21 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:ratification-pending-1e2a
+rule: ratification-pending
+severity: info
+subjects:
+- crit:data-model-identity-k72z
+message: crit:data-model-identity-k72z is derived and no document states it.
+reasoning: Key type is phone or email. (from req:data-model-identity-7xen)
+prompt:
+  question: Should data-model.md state it? "Inserting an `identity_key` row with a `type` other than `phone` or `email` is rejected by the store."
+  options:
+  - label: Insert into data-model.md /data-model/identity
+    edit:
+      doc: data-model.md
+      section: /data-model/identity
+      old_text: ''
+      new_text: Inserting an `identity_key` row with a `type` other than `phone` or `email` is rejected by the store.
+  - label: Retract
+    answer: retract
+  freeform: true

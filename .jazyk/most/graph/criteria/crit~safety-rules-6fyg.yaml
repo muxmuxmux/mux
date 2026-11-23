@@ -1,0 +1,11 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:safety-rules-6fyg
+requirement: req:safety-rules-6j6c
+statement: The source tree contains no code that calls GCP or Zoom APIs to create projects, OAuth clients or apps, and the repository ships setup instructions for the user to create them.
+kind: negative
+provenance:
+  derived:
+    from:
+    - req:safety-rules-6j6c
+    reasoning: No resource creation.
