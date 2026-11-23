@@ -107,14 +107,17 @@ object Notifications {
      * The profile a conversation's notifications belong to: the one whose level won for its latest
      * message (chat-networks.md "Profiles and notifications"), or the default for Global.
      */
-    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) { owners[conv.id] } ?: NotificationProfile.Default
+    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) {
+        owners[conv.id] ?: owners.values.firstOrNull { it.id.isEmpty() }
+    } ?: NotificationProfile.Default
 
     private val owners = HashMap<Long, NotificationProfile>()
 
     private fun ownerOf(evt: JsonObject): NotificationProfile {
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val id = str("profile_id")
-        return if (id.isEmpty()) NotificationProfile.Default else NotificationProfile(id, str("profile_name"), str("profile_color"))
+        // Global (no id) keeps the per-source channels and stack; it lends only its name and colour.
+        return NotificationProfile(id, str("profile_name"), str("profile_color"))
     }
 
     /**
@@ -155,9 +158,9 @@ object Notifications {
 
     private fun ensureChannel(nm: NotificationManager, network: String, profile: NotificationProfile): String {
         if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
-        val id = profile.channelId("messages_" + network.ifBlank { "other" })
+        val id = "messages_" + network.ifBlank { "other" }
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -190,9 +193,9 @@ object Notifications {
 
     private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account, profile: NotificationProfile): String {
         if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
-        val id = profile.channelId("messages_" + acc.id)
+        val id = "messages_" + acc.id
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} · ${accountName(acc)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -230,7 +233,10 @@ object Notifications {
             lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
-            owners[conv.id] = ownerOf(evt)
+            val owner = ownerOf(evt)
+            owners[conv.id] = owner
+            // A renamed Global renames every Global notification, so they stay in one stack.
+            if (owner.id.isEmpty()) owners.replaceAll { _, o -> if (o.id.isEmpty()) owner else o }
         }
         post(context, conv.id, alert = true, silent = delivery == "silent")
     }

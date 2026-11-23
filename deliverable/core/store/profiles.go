@@ -212,7 +212,7 @@ type ProfileSettings struct {
 	Outside    *string   `json:"outside,omitempty"`
 }
 
-// UpdateProfile applies the given settings. Global keeps its name, icon and colour.
+// UpdateProfile applies the given settings, to Global as to any profile.
 func (s *Store) UpdateProfile(ctx context.Context, id string, u ProfileSettings) (*Profile, error) {
 	p, err := s.GetProfile(ctx, id)
 	if err != nil {
@@ -221,18 +221,17 @@ func (s *Store) UpdateProfile(ctx context.Context, id string, u ProfileSettings)
 	if p == nil {
 		return nil, fmt.Errorf("no profile %q", id)
 	}
-	if !p.Builtin() {
-		if u.Name != nil {
-			if n := strings.TrimSpace(*u.Name); n != "" {
-				p.Name = n
-			}
+	// Global is renamed and recoloured like any profile; only its membership is special (views.md).
+	if u.Name != nil {
+		if n := strings.TrimSpace(*u.Name); n != "" {
+			p.Name = n
 		}
-		if u.Icon != nil {
-			p.Icon = *u.Icon
-		}
-		if u.Color != nil {
-			p.Color = *u.Color
-		}
+	}
+	if u.Icon != nil {
+		p.Icon = *u.Icon
+	}
+	if u.Color != nil {
+		p.Color = *u.Color
 	}
 	if u.Notify != nil {
 		if !oneOf(*u.Notify, "on", "silent", "off") {

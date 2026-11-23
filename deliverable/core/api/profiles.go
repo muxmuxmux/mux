@@ -321,9 +321,13 @@ func (c *Core) deliveryFields(ctx context.Context, convID int64, call bool) (map
 		return map[string]any{"delivery": "loud"}, true
 	}
 	out := map[string]any{"delivery": d.Level.String(), "profiles": d.Profiles}
-	if d.ProfileID != store.GlobalProfile {
-		if p := m.Profile(d.ProfileID); p != nil {
+	if p := m.Profile(d.ProfileID); p != nil {
+		if d.ProfileID != store.GlobalProfile {
 			out["profile_id"], out["profile_name"], out["profile_color"] = p.ID, p.Name, p.Color
+		} else if m.HasCustom() {
+			// Global names itself too while there are custom profiles; it keeps the per-source
+			// channels, so it carries no profile_id (apps.md "Android notifications").
+			out["profile_name"], out["profile_color"] = p.Name, p.Color
 		}
 	}
 	return out, d.Level >= store.LevelSilent
@@ -450,8 +454,11 @@ func (c *Core) announceSummary(ctx context.Context, p *store.Profile, quiet bool
 	}
 	evt := map[string]any{"type": "profiles.summary", "quiet": quiet, "from_ts": from, "to_ts": to,
 		"total": total, "conversations": lines}
-	if p != nil && p.ID != store.GlobalProfile {
-		evt["profile_id"], evt["profile_name"], evt["profile_color"] = p.ID, p.Name, p.Color
+	if p != nil {
+		if p.ID != store.GlobalProfile {
+			evt["profile_id"] = p.ID
+		}
+		evt["profile_name"], evt["profile_color"] = p.Name, p.Color
 	}
 	c.log.Info().Bool("quiet", quiet).Int("total", total).Int("chats", len(lines)).Msg("Profile summary")
 	c.publish(evt)
