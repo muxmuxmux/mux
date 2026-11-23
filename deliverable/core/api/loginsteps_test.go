@@ -60,6 +60,9 @@ func (f *fakePasswordLogin) CancelStep(context.Context) (*bridgev2.LoginStep, er
 // hint is added, the password reaches the connector but no file under the data directory, and Back
 // on a can_cancel wait returns the connector's step without ending the login (login-and-health.md).
 func TestLoginPasswordAndStepBack(t *testing.T) {
+	// The core points TMPDIR (and HOME) into its data directory; restore them for later tests.
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
 	dir := t.TempDir()
 	core, err := New(Config{DataDir: dir, LogLevel: "trace", Networks: []string{"linkedin"}})
 	if err != nil {
