@@ -104,6 +104,7 @@ fun AccountsScreen(
                     onAccount = onAccount, onSettings = null, onAdd = null)
             }
             PhoneContactsCard(showWhenOn = false)
+            PhoneCalendarCard()
             // Each chat account's directory and the live-search switch (views.md "Contact settings");
             // the per-account mode is in the account's settings.
             ContactDirectoriesCard(api)

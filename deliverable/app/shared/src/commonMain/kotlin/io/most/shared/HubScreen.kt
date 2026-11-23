@@ -125,7 +125,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls))) return@LaunchedEffect
+                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -186,7 +186,7 @@ fun HubScreen(
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = profileRailChannels(railChannels(accounts), allThreads, profileId, channel),
+            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
@@ -490,6 +490,10 @@ private fun ThreadRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                    if (thread.githubReason.isNotBlank()) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                    }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))

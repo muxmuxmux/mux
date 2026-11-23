@@ -169,6 +169,21 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 	return info, nil
 }
 
+// fillGitHubReasons sets each GitHub hub row's reason label (views.md "Hub list", github.md "Sync").
+// A row whose account is not running has none.
+func (c *Core) fillGitHubReasons(threads []*store.Thread) {
+	for _, t := range threads {
+		if t.Kind != "standalone" || len(t.Networks) != 1 || t.Networks[0] != store.GitHubNetwork {
+			continue
+		}
+		conv, err := c.Store.GetConversation(c.ctx, t.ConversationID)
+		if err != nil || conv == nil {
+			continue
+		}
+		t.GitHubReason = c.githubReason(conv)
+	}
+}
+
 // fillHubMutes adds the mutes beyond a chat's own flag to a hub filter (views.md "Hub list"):
 // accounts muted in their settings, and the conversations and persons of muted profiles.
 func (c *Core) fillHubMutes(f *store.HubFilter) error {
@@ -242,6 +257,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			return nil, ok, err
 		}
 		threads, err := c.Store.ListThreads(ctx, f)
+		if err == nil {
+			c.fillGitHubReasons(threads)
+		}
 		return threads, ok, err
 
 	case "thread.get":

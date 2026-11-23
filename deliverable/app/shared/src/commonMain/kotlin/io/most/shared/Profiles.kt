@@ -36,6 +36,8 @@ data class ProfileMember(
     val threadId: String = "",
     val personId: Long = 0,
     val accountId: String = "",
+    /** owner/name (or owner/ *) of a GitHub repository member, whose account is [accountId]. */
+    val repo: String = "",
 )
 
 @Serializable
@@ -53,7 +55,9 @@ data class Profile(
     val unreadThreads: Int = 0,
 ) {
     val builtin: Boolean get() = id == GlobalProfileId
-    val accountIds: List<String> get() = members.filter { it.mode == "include" && it.accountId.isNotEmpty() }.map { it.accountId }
+    val accountIds: List<String> get() = members.filter { it.mode == "include" && it.accountId.isNotEmpty() && it.repo.isEmpty() }.map { it.accountId }
+    /** The repository members (github.md "Repositories"). */
+    val repoMembers: List<ProfileMember> get() = members.filter { it.mode == "include" && it.repo.isNotEmpty() }
     val personIds: List<Long> get() = members.filter { it.mode == "include" && it.personId != 0L && it.accountId.isEmpty() }.map { it.personId }.distinct()
 }
 
@@ -64,7 +68,8 @@ data class QuietHours(val windows: List<ProfileWindow> = emptyList(), val mode: 
 data class ProfileList(val profiles: List<Profile> = emptyList(), val everythingUnread: Int = 0, val quiet: QuietHours = QuietHours())
 
 @Serializable
-data class OtherClaim(val profileId: String = "", val byAccount: Boolean = false, val byPerson: Boolean = false, val accountIds: List<String> = emptyList())
+data class OtherClaim(val profileId: String = "", val byAccount: Boolean = false, val byPerson: Boolean = false, val accountIds: List<String> = emptyList(),
+    val byRepo: Boolean = false, val repos: List<String> = emptyList())
 
 @Serializable
 data class ProfileMatch(
@@ -80,6 +85,8 @@ data class ProfileMatch(
     val excluded: Boolean = false,
     val ambiguous: Boolean = false,
     val others: List<OtherClaim> = emptyList(),
+    /** The repositories that bring the thread in ("owner/name"). */
+    val repos: List<String> = emptyList(),
 )
 
 @Serializable

@@ -298,6 +298,8 @@ type Conversation struct {
 	Preview       string `json:"preview"`
 	PreviewFromMe bool   `json:"preview_from_me"`
 	PreviewSender string `json:"preview_sender,omitempty"`
+	// GitHubRepo is "owner/name" of a GitHub conversation (github.md "Repositories").
+	GitHubRepo string `json:"github_repo,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -467,6 +469,7 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	if personID.Valid {
 		c.ThreadPersonID = &personID.Int64
 	}
+	c.GitHubRepo = GitHubRepoOf(&c)
 	return &c, err
 }
 
@@ -762,8 +765,8 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 		beforeTS = 1<<62 - 1
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ?
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, limit)
+		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
 	if err != nil {
 		return nil, err
 	}

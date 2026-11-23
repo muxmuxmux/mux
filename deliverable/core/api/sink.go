@@ -44,6 +44,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			c.noteCall(it, conv, d)
 		}
 	}
+	// A GitHub thread names why the user is notified (github.md "Sync").
+	if reason := c.githubReason(conv); reason != "" {
+		evt["github_reason"] = reason
+	}
 	// The sender's picture, for the notification (apps.md).
 	if it.SenderIdentityID != nil && !it.FromMe {
 		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
@@ -91,6 +95,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	c.keeper.onState(accountID, string(st.StateEvent))
 	if st.StateEvent == status.StateTransientDisconnect {
 		// What the phone was doing when a connection dropped (apps.md "Background connection").
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))

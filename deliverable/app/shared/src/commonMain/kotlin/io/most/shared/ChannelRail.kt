@@ -37,15 +37,19 @@ import androidx.compose.ui.unit.sp
 
 /** One entry of the channel rail (views.md "Channel rail"): a chat network, or one Gmail account. */
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
-    val labelId: Long? = null, val color: String? = null, val tag: String? = null) {
+    val labelId: Long? = null, val color: String? = null, val tag: String? = null,
+    /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
+    val repo: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (labelId != null) f.copy(labelIds = listOf(labelId))
+        if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
+        else if (labelId != null) f.copy(labelIds = listOf(labelId))
         else if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
+        repo != null -> repoMatches(repo, t)
         labelId != null -> labelId in t.labels
         kind != null -> t.kind == kind
         accountId != null -> accountId in t.accountIds
@@ -70,7 +74,7 @@ fun railChannels(accounts: List<Account>): List<RailChannel> {
     val mail = gmail.map {
         RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id, tag = if (gmail.size > 1) railTag(it) else null)
     }
-    return chats + mail
+    return chats + mail + githubRailChannels(accounts)
 }
 
 /** The longest tag under a rail tile. */
@@ -112,8 +116,8 @@ private fun RailDivider() {
 
 /**
  * The channel rail: a compact left column of the hub with Inbox and one icon per channel, each with an
- * unread badge. A fixed bottom holds a plain "+" that adds an account and, at the very bottom, the
- * profile switcher (views.md "Channel rail"). [HubRailLayout] slides it in and out.
+ * unread badge, then a plain "+" that adds an account; the profile switcher stays fixed at the very
+ * bottom (views.md "Channel rail"). [HubRailLayout] slides it in and out.
  */
 @Composable
 fun ChannelRail(
@@ -131,27 +135,28 @@ fun ChannelRail(
             .statusBarsPadding().navigationBarsPadding().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The channels scroll; the bottom stays in place.
+        // The channels and "+" scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
-            for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag) { onPick(c) }
+            for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
+                icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             if (labels.isNotEmpty()) {
                 // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
                 for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
                     tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
             }
+            // A plain icon on the rail's background, without a tile, right after the last entry.
+            Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp))
+            }
         }
         RailDivider()
-        // A plain icon on the rail's background, without a tile.
-        Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp))
-        }
         bottomContent()
     }
 }

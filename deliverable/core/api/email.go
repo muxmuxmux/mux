@@ -16,6 +16,7 @@ import (
 	"most/core/secrets"
 	"most/core/sources"
 	"most/core/sources/gcontacts"
+	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -117,6 +118,7 @@ func (c *Core) startSources() {
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
 	c.startContactsAccounts()
+	c.startGitHubAccounts()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -285,6 +287,12 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 	case gcontacts.Network:
 		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+	case github.Network:
+		switch flowID {
+		case "", "token", "device":
+			return &githubLogin{c: c, flow: flowID}, true, nil
+		}
+		return nil, true, fmt.Errorf("unknown GitHub login %q", flowID)
 	}
 	return nil, false, nil
 }
@@ -346,6 +354,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			Key    string `json:"key"`
 			Width  int    `json:"width"`
 			Height int    `json:"height"`
+			Zoom   int    `json:"zoom"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -363,13 +372,16 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height {
+		if p.Zoom < 0 || p.Zoom > 100 {
+			p.Zoom = 0
+		}
+		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height && cur.Zoom == p.Zoom {
 			return nil, true, nil
 		}
 		if payload.ViewHeights == nil {
 			payload.ViewHeights = map[string]gmail.ViewHeight{}
 		}
-		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height}
+		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height, Zoom: p.Zoom}
 		raw, err := json.Marshal(payload)
 		if err != nil {
 			return nil, true, err

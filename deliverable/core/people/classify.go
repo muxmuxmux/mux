@@ -163,8 +163,23 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 			default:
 				next = threadState{ThreadGroup, 0}
 			}
+		case "event":
+			// One calendar event series (calendar-meetings.md "Events in threads"): one other attendee
+			// is that person's thread, known or not. With more, groupThreads decides: the thread of
+			// the group with exactly those members, else standalone; here it keeps what it has.
+			others := otherPersons(itemMembers[c.id], "", "")
+			switch {
+			case len(others) == 0:
+				next = threadState{ThreadStandalone, 0}
+			case len(others) == 1:
+				next = threadState{ThreadPerson, others[0]}
+			case c.cur.kind == ThreadGroup:
+				next = threadState{ThreadGroup, 0}
+			default:
+				next = threadState{ThreadStandalone, 0}
+			}
 		default:
-			// Calendars and meeting lists are containers; their activities carry the threads.
+			// Meeting lists are containers; their activities carry the threads.
 			next = threadState{ThreadStandalone, 0}
 		}
 		if next != c.cur {

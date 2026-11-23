@@ -37,6 +37,10 @@ data class Thread(
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
     val labels: List<Long> = emptyList(),
+    /** owner/name of the thread's GitHub conversations. */
+    val githubRepos: List<String> = emptyList(),
+    /** GitHub's reason label for a GitHub row ("Review", "Mention"…), or blank. */
+    val githubReason: String = "",
 )
 
 @Serializable
@@ -212,6 +216,8 @@ data class HubFilter(
     val labelIds: List<Long> = emptyList(),
     /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
     val profileId: String? = null,
+    /** GitHub repositories, repo:<account>/<owner>/<name> (github.md "Repositories"). */
+    val repos: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -228,6 +234,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
+        if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =

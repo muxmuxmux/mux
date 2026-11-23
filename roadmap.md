@@ -29,7 +29,10 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
-| P2 | Google Calendar, several accounts | calendar |
+| **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
+| **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
+| P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
+| P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
@@ -65,7 +68,7 @@ The measurements are reported to the user before any later phase starts.
 
 - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
 - `localmx` complete, as in [chat-networks.md](chat-networks.md).
-- The `gmail` and `gcontacts` sources.
+- The `gmail`, `gcontacts` and `github` sources.
 - The `people` component.
 - The schema-first API with its event stream and required queries.
 - Login flows and account health.
@@ -87,6 +90,14 @@ The user pulled LinkedIn and Slack forward from P2, so they are built now, besid
 They need no measurement gate of their own: each is one more pure Go connector on the shared
 release set, logged in by the user on the phone (see
 [chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
+
+The user also asked for GitHub as P1. It is a native source that polls GitHub's REST API with the
+user's own token (see [github.md](github.md)), so it needs no connector and no measurement gate.
+
+The user also asked for calendar integration, so the phone's calendar on Android is built now (see
+[calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)). It reads the calendars
+the phone already syncs, so it needs no sign-in, scope or cloud setup. The Google Calendar API and
+Zoom stay P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, on hold.
 
 ## Phase 4: P2 wave
 
