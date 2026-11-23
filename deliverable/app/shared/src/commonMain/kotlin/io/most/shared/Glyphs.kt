@@ -197,6 +197,39 @@ object Glyphs {
         }
     }
 
+    /**
+     * GitHub: a neutral branch mark, two commits on a line and a branch curving off to a third. It is
+     * the app's own drawing, not GitHub's octocat (github.md).
+     */
+    val GitHub: ImageVector = glyph("github") {
+        stroked(1.9f) {
+            // The main line between the two commits.
+            moveTo(7f, 7.8f); lineTo(7f, 16.2f)
+            // The branch to the right-hand commit.
+            moveTo(17f, 9.8f)
+            curveTo(17f, 13.5f, 13f, 13.5f, 9.6f, 14.8f)
+            // Three commits as rings.
+            for ((x, y) in listOf(7f to 5.6f, 7f to 18.4f, 17f to 7.6f)) {
+                moveTo(x, y - 2.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, x, y + 2.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, x, y - 2.2f)
+                close()
+            }
+        }
+    }
+
+    /** A repository: a book with a bookmark ribbon. */
+    val Repo: ImageVector = glyph("repo") {
+        stroked(1.9f) {
+            moveTo(6.5f, 3.5f); lineTo(19f, 3.5f); lineTo(19f, 17.5f); lineTo(6.5f, 17.5f)
+            curveTo(5.4f, 17.5f, 4.5f, 18.4f, 4.5f, 19.5f)
+            curveTo(4.5f, 20.6f, 5.4f, 21f, 6.5f, 21f); lineTo(19f, 21f)
+            moveTo(4.5f, 19.5f); lineTo(4.5f, 5.5f)
+            curveTo(4.5f, 4.4f, 5.4f, 3.5f, 6.5f, 3.5f)
+            moveTo(9f, 17.5f); lineTo(9f, 21f)
+        }
+    }
+
     /** Any other network: a plain speech bubble outline. */
     val Generic: ImageVector = glyph("generic") {
         stroked(1.9f) {
@@ -521,6 +554,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
     "gmail", "email", "imap" -> Glyphs.Gmail
+    "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

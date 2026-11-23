@@ -119,6 +119,8 @@ type Core struct {
 	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+	// github holds the running GitHub accounts (github.go).
+	github githubRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts

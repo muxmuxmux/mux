@@ -15,6 +15,7 @@ exactly one thread:
 | An email thread with more than one other participant | a **group thread** | "Re: Christmas plans" (Nadja, Marta, you) |
 | An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
+| A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
 | An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -158,6 +159,12 @@ list) is narrowed to the space beside it.
   Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
   active, only the channels with at least one conversation in it are listed, and only the labels
   with at least one thread in it.
+- GitHub has one entry per account, like Gmail. While the hub is filtered to a GitHub account (or to
+  GitHub), the rail lists that account's repositories right under its entry, most recently active
+  first, each a small tile with the repository glyph, its unread badge and the repository's name
+  (at most 8 characters) as its tag. Only repositories with a thread in the active profile are
+  listed, at most 12; tapping one filters the hub to that repository, and the top bar shows
+  "owner/name".
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
   dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
   with that label, and the top bar shows the label's name.
@@ -204,8 +211,9 @@ scrolling page.
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
   the networks) and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, muted
-  only (the **Muted** chip), and thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
+  by source network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository,
+  unread only, muted only (the **Muted** chip), and thread kind (people, groups or standalone).
+  Marketplace chats have no filter of their own; they
   show under Messenger.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
@@ -230,7 +238,8 @@ Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn, Slack and Gmail (a neutral generic glyph for other sources), drawn in
+  Telegram, Google Messages, LinkedIn, Slack, Gmail and GitHub (a neutral generic glyph for other
+  sources), drawn in
   the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
@@ -407,7 +416,8 @@ profile, and switches between profiles from the channel rail or with a swipe.
   colour, and it shows with that name, icon and colour in the switcher, the top-bar chip and
   notifications. It is called Global here; its default name is "Global".
 - A **custom profile** also has a place in the user's order, after Global. Its members are
-  **accounts** and **persons**.
+  **accounts**, **persons** and **repositories** (GitHub repositories, or every repository of one
+  owner, such as all of `initech/*`).
 - **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
   secondary entry in the switcher, has no members and no notification settings, and the swipe never
   lands on it.
@@ -423,13 +433,19 @@ Membership is decided per conversation:
    its thread. A profile claims a conversation when:
    - the conversation's **account** is a member of it, or
    - the conversation belongs to a **person thread** (a 1:1 chat, 1:1 email or 1:1 event) whose
-     **person** is a member of it.
+     **person** is a member of it, or
+   - the conversation is a GitHub thread whose **repository** (on that account) is a member of it,
+     or whose owner is a member as `owner/*`.
 3. A conversation that no custom profile claims is in **Global**.
 
 - **Group chats follow their account**, never their members: a group, a group email thread or a
   merged group is claimed through the accounts of its conversations (or an explicit assignment), not
   because a member person is in a profile. Standalone and Marketplace threads likewise follow their
-  account.
+  account, except GitHub threads, which also follow their repository.
+- Example: with the work GitHub account's `initech/*` in Work and Matus's own repositories in
+  Personal, an issue in `initech/api` is in Work, and one in `matusfaro/most` is in Personal, even
+  when both accounts see them. A repository member and an account member that point at different
+  profiles make the thread ambiguous, like a person member on another profile's account.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
   row's preview, unread count, time and network glyphs come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
@@ -474,6 +490,9 @@ active profile's editor directly (the list under Everything). A custom profile's
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
 - **People:** the person members, each removable, and **Add person…**, which searches contacts;
+- **Repositories** (only when a GitHub account exists): the repository members, each removable, and
+  the repositories seen so far, grouped by account, with a search field and a switch on each to make
+  it a member. Each owner also has a row "All of <owner>" that adds `owner/*`;
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -485,12 +504,13 @@ settings and its assigned threads, with no Accounts, People or Delete.
 ### Matches and ambiguity
 
 The **Matches** section of a profile's editor lists the threads the profile holds, each with how it
-got there: **account** (with the account's name), **person**, **both**, or **assigned**.
+got there: **account** (with the account's name), **person**, **repository** (with the repository's
+name), **both** (more than one of these), or **assigned**.
 
 - **Ambiguous** threads come first and are highlighted:
   - a thread with a conversation that another custom profile also claims;
   - in particular, a person member of this profile whose conversation is on an account that belongs
-    to another profile.
+    to another profile, or a repository member whose account belongs to another profile.
   Each says which other profile claims it and how ("Also in Personal through WhatsApp · +1 613…").
 - Each ambiguous thread offers one-tap resolutions: **Keep in <this profile>**, **Move to <other
   profile>** (one per other profile), **Move to Global** and **Exclude**. The first three assign the
