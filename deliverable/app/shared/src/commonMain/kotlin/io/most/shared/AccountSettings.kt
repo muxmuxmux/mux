@@ -188,6 +188,12 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.network == "discord") {
+                // The guilds the connector bridges (login-and-health.md "Account settings").
+                Section("Servers")
+                DiscordServersSection(api, acc.id)
+            }
+
             Section("Info")
             InfoLine("Network", if (acc.network == "gmessages") "Google Messages (SMS/RCS)" else networkLabel(acc.network))
             if (acc.loginId.isNotBlank()) InfoLine("Login ID", acc.loginId)

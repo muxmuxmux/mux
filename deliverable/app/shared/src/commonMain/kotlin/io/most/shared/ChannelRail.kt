@@ -39,10 +39,13 @@ import androidx.compose.ui.unit.sp
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
     val labelId: Long? = null, val color: String? = null, val tag: String? = null,
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
-    val repo: String? = null) {
+    val repo: String? = null,
+    /** A Discord guild's filter key, space:<account>/<guild> (views.md "Channel rail"). */
+    val space: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
         if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
+        else if (space != null) f.copy(spaces = listOf(space), networks = emptyList(), accountIds = emptyList())
         else if (labelId != null) f.copy(labelIds = listOf(labelId))
         else if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
@@ -50,6 +53,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 
     fun matches(t: Thread): Boolean = when {
         repo != null -> repoMatches(repo, t)
+        space != null -> t.spaces.any { spaceKey(it.accountId, it.id) == space }
         labelId != null -> labelId in t.labels
         kind != null -> t.kind == kind
         accountId != null -> accountId in t.accountIds
