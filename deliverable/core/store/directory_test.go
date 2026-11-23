@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,38 @@ func TestSearchExpiry(t *testing.T) {
 	}
 	if ident, _ := s.GetIdentity(ctx, ids[0]); ident == nil {
 		t.Error("used search result collected")
+	}
+}
+
+// TestProfileAccounts: live search asks a custom profile's member accounts, Global the accounts no
+// custom profile claims, and Everything every account (directory.md "Live search").
+func TestProfileAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	for _, id := range []string{"slack:work", "whatsapp:1", "linkedin:me"} {
+		network, _, _ := strings.Cut(id, ":")
+		if err := s.UpsertAccount(ctx, &Account{ID: id, Kind: "chat", Network: network}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work, err := s.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"slack:work", "linkedin:me"} {
+		if err = s.SetAccountMember(ctx, work.ID, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, all, err := s.ProfileAccounts(ctx, work.ID)
+	if err != nil || all || len(got) != 2 || !got["slack:work"] || !got["linkedin:me"] {
+		t.Errorf("work: %v %v %v", got, all, err)
+	}
+	got, all, _ = s.ProfileAccounts(ctx, GlobalProfile)
+	if all || len(got) != 1 || !got["whatsapp:1"] {
+		t.Errorf("global: %v %v", got, all)
+	}
+	if _, all, _ = s.ProfileAccounts(ctx, EverythingProfile); !all {
+		t.Error("everything is not all accounts")
 	}
 }

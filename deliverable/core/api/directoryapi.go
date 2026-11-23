@@ -79,10 +79,21 @@ func (c *Core) liveSearchOn() bool {
 
 // startLive starts the live part of a search, leaving out identities the local People section
 // already shows. A search that found no person locally may also trigger a directory step.
-func (c *Core) startLive(searchID, query string, local []*PeopleRow) []*LiveSearching {
+// Only the profile's accounts are asked (directory.md "Live search").
+func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string) ([]*LiveSearching, error) {
 	out := []*LiveSearching{}
 	if !c.liveSearchOn() {
-		return out
+		return out, nil
+	}
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var targets []directory.Target
+	for _, t := range c.directoryTargets() {
+		if all || allowed[t.AccountID()] {
+			targets = append(targets, t)
+		}
 	}
 	exclude := map[int64]bool{}
 	for _, p := range local {
@@ -90,13 +101,15 @@ func (c *Core) startLive(searchID, query string, local []*PeopleRow) []*LiveSear
 			exclude[ii.ID] = true
 		}
 	}
-	for _, p := range c.live().Start(searchID, query, c.directoryTargets(), exclude) {
+	for _, p := range c.live().Start(searchID, query, targets, exclude) {
 		out = append(out, &LiveSearching{Network: p.Network, AccountID: p.AccountID, Name: networkDisplayName(p.Network)})
 	}
 	if len(local) == 0 {
-		c.triggerDirectory("search", "")
+		for _, t := range targets {
+			c.triggerDirectory("search", t.AccountID())
+		}
 	}
-	return out
+	return out, nil
 }
 
 // searchNetworkNow runs the explicit "Search <network> for …" tap.
