@@ -21,6 +21,11 @@ exactly one thread:
   accounts.
 - The thread is computed once per conversation and activity, and stored as `thread_kind` plus
   `thread_person_id` for person threads.
+- It is recomputed whenever a conversation's participants change or persons are merged, split or
+  regrouped.
+- For chats, the room decides: a 1:1 room is a person thread and a group room is a group thread,
+  even when only one other member is known yet. A 1:1 room whose other side is not known yet, or is
+  the user's own account (saved messages), is a standalone thread.
 - Merging the same group across networks into one thread is P2 (see [roadmap.md](roadmap.md)).
 
 ## Hub list
@@ -35,6 +40,10 @@ The hub list is the first screen.
   count.
 - The hub can be filtered by source network, account, Gmail label, unread only, and thread kind
   (people, groups or standalone).
+- A person row shows the person's picture and name; a group or standalone row shows the
+  conversation's.
+- The hub links to the **Merge contacts** and **Suggestions** screens (see [people.md](people.md)),
+  and shows how many suggestions are open.
 
 ## Person view
 
@@ -58,10 +67,20 @@ A segmented control at the top of the person view switches between **1:1 only** 
 - Tapping a group item opens that group's channel view.
 - The choice is remembered per person.
 
+### Header
+
+The header shows the person's picture and name and lists their identities. It offers rename, split
+and "add contacts" (the Merge contacts screen with this person preselected), as described in
+[people.md](people.md).
+
 ### Group rows
 
 So that busy groups do not drown the person's timeline, each group appears as a single row,
 "N new in Fords group", that expands inline.
+
+- The row sits in the timeline at the group's latest activity, and N is the group's unread count.
+- Expanding it shows the group's latest messages inline; tapping the row's title opens the group's
+  channel view.
 
 ### Bubbles and reply
 

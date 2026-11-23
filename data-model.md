@@ -55,6 +55,16 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 - Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
   stored address itself is never rewritten.
 
+### Contact cards
+
+A contact card is an identity on a contacts network: `gcontacts` (P1), `androidcontacts` or
+`maccontacts` (P2).
+
+- Its `native_id` is `<account_id>/<card id>`, for example the People API `resourceName`.
+- Its display name and avatar are the card's name and photo.
+- Its identity keys are the card's phones (E.164) and emails.
+- A card is never a participant in a conversation.
+
 ## Person
 
 A person is a user-facing contact. Identities belong to persons through
@@ -62,6 +72,10 @@ A person is a user-facing contact. Identities belong to persons through
 `contacts` or `manual`.
 
 Groups are not persons. A group conversation lists its participant identities instead.
+
+- The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
+  kinds and arguments.
+- Each person remembers the person view's groups toggle (`include_groups`).
 
 ## Conversation
 
