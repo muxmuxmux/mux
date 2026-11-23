@@ -110,6 +110,9 @@ The hub list is the first screen.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu. Tapping the wordmark or
   channel name opens or closes the channel rail.
+- While a custom profile or Everything is active (see [Profiles](#profiles)), a small chip after the
+  title shows the profile's icon and name in its colour. Tapping it opens the profile switcher.
+  Under Global no chip shows.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
@@ -139,21 +142,25 @@ is narrowed to the space beside it.
   the next profile: the hub follows the finger left up to a short distance, uncovering an indicator on
   the right that fills as the pull nears the switch point. Released there (or flicked left), the hub
   switches profile; either way it springs back into place.
-- The first entry is **Inbox**: everything, no channel filter.
+- The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
+  filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
-  have no entry of their own; they are under Messenger.
+  have no entry of their own; they are under Messenger. While a custom profile is active, only the
+  channels with at least one conversation in it are listed, and only the labels with at least one
+  thread in it.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
   dot in the label's colour with its name under it and the same unread badge. Tapping one filters
   the hub to the threads with that label, and the top bar shows the label's name.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
-  it, and a badge with the number of unread threads on that channel.
+  it, and a badge with the number of unread threads on that channel within the active profile.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen.
+- At the bottom of the rail, under a divider, the **profile switcher** shows the active profile (see
+  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen.
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -182,6 +189,9 @@ scrolling page.
   by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
   thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
+- While a custom profile or Global is active, message search covers only that profile's
+  conversations, and person results only persons with a conversation in it. A **Search everywhere**
+  chip under the field widens the search to every conversation.
 - Closing search (the close action in the top bar, or Back) clears the query and hides the area
   unless a filter keeps it shown.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
@@ -225,6 +235,7 @@ Long-pressing a hub row opens its menu:
   reminder** while one is set or has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
+- **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
@@ -357,6 +368,133 @@ set time, or until a new message arrives.
   next starts.
 - Reminders are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
+
+## Profiles
+
+Profiles split the hub into slices such as "Work" and "Personal". The user adds whole channels (the
+work Gmail account, the LinkedIn account) or single people (a colleague who texts by SMS) to a
+profile, and switches between profiles from the channel rail or with a swipe.
+
+### Global, custom profiles and Everything
+
+- **Global** is built in. It cannot be renamed or deleted. It holds every conversation that no
+  custom profile claims, plus the threads the user explicitly put into Global.
+- A **custom profile** has a name, an icon from a fixed set, a colour from the labels' palette of
+  eight, and a place in the user's order. Its members are **accounts** and **persons**.
+- **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
+  secondary entry in the switcher, has no members and no notification settings, and the swipe never
+  lands on it.
+- With no custom profile, Global holds everything and the app looks as it did before profiles.
+
+### Which profile a conversation is in
+
+Membership is decided per conversation:
+
+1. **An explicit assignment wins.** When the user has assigned the conversation's thread to a profile
+   (a custom one or Global), every conversation of the thread is in that profile only.
+2. Otherwise the conversation is in every custom profile that **claims** it and does not **exclude**
+   its thread. A profile claims a conversation when:
+   - the conversation's **account** is a member of it, or
+   - the conversation belongs to a **person thread** (a 1:1 chat, 1:1 email or 1:1 event) whose
+     **person** is a member of it.
+3. A conversation that no custom profile claims is in **Global**.
+
+- **Group chats follow their account**, never their members: a group, a group email thread or a
+  merged group is claimed through the accounts of its conversations (or an explicit assignment), not
+  because a member person is in a profile. Standalone and Marketplace threads likewise follow their
+  account.
+- A thread is listed in each profile that holds at least one of its conversations. In a profile, its
+  row's preview, unread count, time and network glyphs come only from its conversations in that
+  profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
+  work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
+- A person member covers the person through merges and splits (see
+  [people.md](people.md#profiles)).
+- A conversation that two custom profiles claim is **ambiguous**: it shows in both until the user
+  resolves it (see [Matches and ambiguity](#matches-and-ambiguity)).
+
+### Switching profile
+
+- The **profile switcher** sits at the bottom of the [channel rail](#channel-rail): the active
+  profile's icon in its colour with its name under it (Everything has its own icon).
+- Tapping it opens a list: Global, then every custom profile in order, each with its icon, name and
+  a badge with its number of unread threads; then, under a divider, **Everything** with its badge,
+  and **Edit profiles…**. Tapping a profile or Everything makes it active and clears the rail's
+  channel selection.
+- **Swiping left** on the hub while the rail is closed (or on a wide window) switches to the next
+  profile, as described under [Channel rail](#channel-rail). The cycle is Global, then the custom
+  profiles in order, then back to Global. From Everything, the next profile is Global. Without a
+  custom profile the swipe does nothing.
+- The active profile is remembered across restarts and per device (see
+  [data-model.md](data-model.md#preferences)). If it was deleted, Global is active.
+
+### What a profile scopes
+
+| | In a profile |
+|---|---|
+| Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
+| Archived view | The profile's archived threads |
+| Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
+| Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
+| New conversation, Blasts | Not scoped |
+| Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
+
+### Profile editor
+
+**Edit profiles…** opens the list of custom profiles, which can be reordered by **Move up** and
+**Move down**, and **New profile**. Long-pressing the switcher opens the active custom profile's
+editor directly. A profile's editor holds:
+
+- its name, icon and colour;
+- **Accounts:** every account, each with a switch that makes it a member;
+- **People:** the person members, each removable, and **Add person…**, which searches contacts;
+- **Matches** (below);
+- **Notifications** (see [Profile notifications](#profile-notifications));
+- **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
+  the profile claimed falls back to the other profiles or Global.
+
+The Global entry of the list opens Global's notification settings and its assigned threads.
+
+### Matches and ambiguity
+
+The **Matches** section of a profile's editor lists the threads the profile holds, each with how it
+got there: **account** (with the account's name), **person**, **both**, or **assigned**.
+
+- **Ambiguous** threads come first and are highlighted:
+  - a thread with a conversation that another custom profile also claims;
+  - in particular, a person member of this profile whose conversation is on an account that belongs
+    to another profile.
+  Each says which other profile claims it and how ("Also in Personal through WhatsApp · +1 613…").
+- Each ambiguous thread offers one-tap resolutions: **Keep in <this profile>**, **Move to <other
+  profile>** (one per other profile), **Move to Global** and **Exclude**. The first three assign the
+  thread; Exclude keeps it out of this profile only.
+- Every thread in the list also has **Move to Global** and **Exclude** in its menu, and assigned and
+  excluded threads are listed with **Undo**, which removes the assignment or exclusion.
+- The editor's lists update as members change, so the user sees what a new member would bring in
+  before leaving the screen.
+
+### Profile on a row
+
+- **Profile…** on a hub row's long-press menu shows Global and every custom profile, the ones the
+  thread is in checked and the thread's current assignment marked. Tapping a profile assigns the
+  thread to it; **Automatic** removes the assignment so the members decide again.
+
+### Profile notifications
+
+Each profile, Global included, has notification settings; which profile is active on screen never
+changes notifications.
+
+- **Notifications:** **On**, **Silent** (listed in the notification shade, with no sound, vibration
+  or heads-up) or **Off**.
+- **Mute for…** 1 hour, until 8:00 tomorrow, or until turned back on. A timed mute ends by itself.
+- **Schedule** (optional): weekly windows in which the profile notifies normally, with a **Business
+  hours** preset (Monday to Friday, 9:00 to 17:00). Windows may cross midnight. **Outside the
+  schedule** the profile is **Muted**, **Silent** or **Summarised**.
+- **Quiet hours**, in Edit profiles…, apply to every profile: daily windows (for example 22:00 to
+  7:00) during which notifications are at most **Silent**, or **Summarised**, or **Muted**.
+
+How an incoming message notifies is described in
+[chat-networks.md](chat-networks.md#notifications) and presented as in
+[apps.md](apps.md#android-notifications).
 
 ## Person view
 

@@ -217,11 +217,43 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
   `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
   channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
-  `acct:<account id>` or `label:<label id>`; absent for Inbox).
+  `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
+  profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
+  [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` (the last language translate-and-send used there).
 - Removing a setting deletes its row.
+
+## Profiles
+
+Profiles (see [views.md](views.md#profiles)) are user-curated state keyed by stable IDs and keys, so
+they can later sync between devices (see [sync.md](sync.md)).
+
+- `profile(id, name, icon, color, position, notify, muted_until, schedule, outside, summary_ts,
+  created_ts, updated_ts)`: one row per profile.
+  - `id` is `global` for Global, which always exists, or a random 16-hex-digit ID.
+  - `notify` is `on`, `silent` or `off`. `muted_until` is a time in ms, `-1` for "until turned back
+    on", or 0.
+  - `schedule` is JSON, a list of weekly windows: `[{"days":[1,2,3,4,5],"start":"09:00",
+    "end":"17:00"}]`, days 1 (Monday) to 7, an `end` at or before `start` crossing midnight. Empty
+    means no schedule. `outside` is `mute`, `silent` or `summary`.
+  - `summary_ts` is the end of the last held period a summary was announced for.
+- `profile_member(profile_id, member_key, mode, added_ts)`, one row per profile, key and mode:
+  - `acct:<account id>` with mode `include`: an account member;
+  - `person:<network>/<native_id>` with mode `include`: a person member, anchored at one of the
+    person's identities like a pin;
+  - a thread key (see [Pins](#pins)) with mode `assign`: the thread is assigned to this profile. A
+    thread key is assigned to at most one profile; Global's assignments use `profile_id = global`;
+  - a thread key with mode `exclude`: the thread is excluded from this profile. Assigning a thread
+    removes its exclusions, and excluding it from its assigned profile removes the assignment.
+- Several keys can name one thread after persons merge; the earliest assignment row wins.
+- When a split moves a person member's or a thread key's anchor identity off the person, the row is
+  re-anchored to an identity that stayed, as pins are.
+- Deleting a profile deletes its member rows. Removing an account keeps its `acct:` rows.
+- Quiet hours are the global preference `notify.quiet`, JSON: `{"windows":[{"days":[1,…,7],
+  "start":"22:00","end":"07:00"}],"mode":"silent","summary_ts":0}` with `mode` `silent`, `summary`
+  or `mute`.
 
 ## Outbound tables (P2)
 

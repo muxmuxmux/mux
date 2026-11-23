@@ -1,7 +1,18 @@
 # Profiles (plan)
 
-Status: proposal, waiting for Matus's review. Nothing here is intended behavior until it moves into
-the root docs.
+Status: approved and moved into the root docs (views.md "Profiles", chat-networks.md "Profiles and
+notifications", apps.md, data-model.md "Profiles", people.md "Profiles", core-api.md). The docs are
+the contract; this file is background. Matus changed the plan on approval:
+
+- **Global replaces "All"**: a conversation that a custom profile claims (through its account, or
+  its person for person threads) belongs to that profile unless the thread is explicitly assigned to
+  Global; Global holds the unclaimed rest plus its assigned threads. **Everything** (no profile
+  filter) stays as a secondary switcher entry.
+- **Ambiguity view**: a profile's editor lists its matches (account, person, both, assigned) and
+  highlights threads another custom profile also claims, with one-tap resolutions.
+- **Group chats follow their account's profile**, never their members'.
+- Label members are not part of the first version. Quiet hours are a global setting rather than
+  All's schedule. Thread assignments replace thread members.
 
 Matus's request, in his words: "Profiles, so I can have one profile for Work/Personal/whatever. I can
 add either entire channels, like a work email, or individual people, like a work person from my SMS.
