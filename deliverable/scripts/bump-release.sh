@@ -1,11 +1,13 @@
 #!/bin/sh
 # Move every connector to one new monthly release set together (they must share one mautrix-go),
 # keep mautrix-meta's req and mautrix-slack's slack-go replaces in sync, rebuild, test, and rewrite
-# deps.lock.
-# Usage: bump-release.sh v0.2612.0
+# deps.lock. mautrix-discord is a branch-commit pin outside the release set: it keeps its pinned
+# megadiscord commit, or moves to DISCORD_COMMIT when given, and is rebuilt and tested with the rest.
+# Usage: [DISCORD_COMMIT=<megadiscord commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
 for r in whatsapp telegram meta gmessages linkedin slack; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
@@ -18,6 +20,13 @@ REQ=$(sed -n 's#^replace github.com/imroc/req/v3 => github.com/beeper/req/v3 \(.
 go mod download "go.mau.fi/mautrix-slack@$TAG"
 SLACKGO=$(sed -n 's#^replace github.com/slack-go/slack => github.com/beeper/slackgo \(.*\)#\1#p' "$(go env GOMODCACHE)/cache/download/go.mau.fi/mautrix-slack/@v/$TAG.mod")
 [ -n "$SLACKGO" ] && go mod edit -replace "github.com/slack-go/slack=github.com/beeper/slackgo@$SLACKGO"
+# And mautrix-discord's pinned commit with its discordgo fork.
+if [ -n "$DISCORD" ]; then
+  go get "go.mau.fi/mautrix-discord@$DISCORD"
+  DMOD=$(go mod download -json "go.mau.fi/mautrix-discord@$DISCORD" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["GoMod"])')
+  DGO=$(sed -n 's#^replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo \(.*\)#\1#p' "$DMOD")
+  [ -n "$DGO" ] && go mod edit -replace "github.com/bwmarrin/discordgo=github.com/beeper/discordgo@$DGO"
+fi
 go mod tidy
 go vet ./... && go test ./... && go build ./...
 
@@ -47,6 +56,15 @@ info() {
   echo
   echo "# Replace directive required by mautrix-slack:"
   echo "github.com/slack-go/slack => $(info github.com/slack-go/slack)"
+  echo
+  echo "# Branch-commit pin, outside the monthly release set (chat-networks.md \"Discord\"): the bridgev2 port"
+  echo "# of mautrix-discord has no release, so one commit of its branch is pinned. bump-release.sh keeps it"
+  echo "# unless DISCORD_COMMIT names another."
+  echo "# branch_pin: go.mau.fi/mautrix-discord megadiscord"
+  info go.mau.fi/mautrix-discord
+  echo
+  echo "# Replace directive required by mautrix-discord:"
+  echo "github.com/bwmarrin/discordgo => $(info github.com/bwmarrin/discordgo)"
   echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
   if [ -n "$native" ]; then echo; echo "$native"; fi

@@ -300,6 +300,10 @@ type Conversation struct {
 	PreviewSender string `json:"preview_sender,omitempty"`
 	// GitHubRepo is "owner/name" of a GitHub conversation (github.md "Repositories").
 	GitHubRepo string `json:"github_repo,omitempty"`
+	// Space and SpaceName are the ID and name of the Discord guild a guild channel belongs to, read
+	// from its room's m.bridge state (chat-networks.md "Discord").
+	Space     string `json:"space,omitempty"`
+	SpaceName string `json:"space_name,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -451,7 +455,12 @@ const conversationSelect = `
 			JOIN most_identity i ON i.id = ci.identity_id
 			WHERE ci.conversation_id = c.id AND i.avatar <> '' LIMIT 1), '') END,
 		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id, c.thread_group_id,
-		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, '')
+		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, ''),
+		CASE WHEN c.account_id LIKE 'discord:%' THEN COALESCE((
+			SELECT CASE WHEN json_valid(st.content) THEN json_extract(st.content, '$.network.id') || char(31) ||
+				COALESCE(json_extract(st.content, '$.network.displayname'), '') END
+			FROM most_mx_state st WHERE st.room_id = c.native_id AND st.type = 'm.bridge' AND st.state_key = ''
+		), '') ELSE '' END
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = (
@@ -461,8 +470,11 @@ const conversationSelect = `
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
 	var personID, groupID sql.NullInt64
+	var space string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
-		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender)
+		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
+		&space)
+	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if groupID.Valid {
 		c.ThreadGroupID = &groupID.Int64
 	}

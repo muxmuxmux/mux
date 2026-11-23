@@ -266,6 +266,23 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 
 func (i *Intent) SetProfile(ctx context.Context, data any) error { return nil }
 
+// bridgeInfo returns the m.bridge content among a new room's initial state, or nil.
+func bridgeInfo(state []*event.Event) *event.BridgeEventContent {
+	for _, evt := range state {
+		if evt == nil || evt.Type != event.StateBridge {
+			continue
+		}
+		if info, ok := evt.Content.Parsed.(*event.BridgeEventContent); ok {
+			return info
+		}
+		var info event.BridgeEventContent
+		if len(evt.Content.VeryRaw) > 0 && json.Unmarshal(evt.Content.VeryRaw, &info) == nil {
+			return &info
+		}
+	}
+	return nil
+}
+
 // CreateRoom creates the conversation of a portal and saves its initial state and members.
 func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
 	roomID := req.BeeperLocalRoomID
@@ -285,6 +302,11 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 		if convID != 0 {
 			if err = i.c.Store.SetConversationKind(ctx, convID, kind); err != nil {
 				return "", err
+			}
+			if i.c.StartMuted != nil && i.c.StartMuted(bridgeInfo(req.InitialState)) {
+				if err = i.c.Store.SetConversationMuted(ctx, convID, true); err != nil {
+					return "", err
+				}
 			}
 		}
 	}
