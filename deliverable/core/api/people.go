@@ -30,10 +30,13 @@ func (c *Core) startPeople() {
 		c.log.Info().Int("identities", n).Msg("Paired WhatsApp LIDs with their phone numbers")
 	}
 	start := time.Now()
-	if _, err := c.people.Recompute(c.ctx); err != nil {
+	if ch, err := c.people.Recompute(c.ctx); err != nil {
 		c.log.Err(err).Msg("Failed to group people")
 	} else {
-		c.log.Info().Dur("took", time.Since(start)).Msg("Grouped people")
+		// The phases show where a slow start went (load, write, classify threads and groups, suggest).
+		c.log.Info().Dur("took", time.Since(start)).Int("identities", ch.Identities).Dur("load", ch.Load).
+			Dur("write", ch.Write).Dur("classify", ch.Classify).Dur("suggest", ch.Suggest).Bool("persons_changed", ch.Persons).
+			Msg("Grouped people")
 	}
 	if _, err := c.Store.SeedPinsFromNetworks(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to seed hub pins")

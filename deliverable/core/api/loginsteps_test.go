@@ -137,10 +137,18 @@ func TestLoginPasswordAndStepBack(t *testing.T) {
 	shutdown()
 	logged := false
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		// SQLite can remove its -wal and -shm files while the walk runs; a file that is gone holds
+		// nothing to check.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || d.IsDir() {
 			return err
 		}
 		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

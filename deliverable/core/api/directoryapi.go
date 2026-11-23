@@ -43,9 +43,6 @@ func (c *Core) live() *directory.Live {
 			Store: c.Store,
 			Fold:  people.Fold,
 			Emit: func(r directory.Result) {
-				if len(r.Hits) > 0 {
-					c.markPeopleDirty()
-				}
 				c.publish(map[string]any{"type": "search.results", "result": r})
 			},
 			PersonOf: func(ctx context.Context, identityID int64) int64 {
@@ -62,10 +59,11 @@ func (c *Core) dirSync() *directory.Sync {
 	defer c.dir.mu.Unlock()
 	if c.dir.sync == nil {
 		c.dir.sync = &directory.Sync{
-			Store:    c.Store,
-			Targets:  c.directoryTargets,
-			Ready:    c.directoryReady,
-			Imported: c.markPeopleDirty,
+			Store:   c.Store,
+			Targets: c.directoryTargets,
+			Ready:   c.directoryReady,
+			// Grouping is recomputed through the store's identity hook, only when a page changed
+			// something, so nothing is marked here.
 		}
 	}
 	return c.dir.sync
@@ -79,10 +77,21 @@ func (c *Core) liveSearchOn() bool {
 
 // startLive starts the live part of a search, leaving out identities the local People section
 // already shows. A search that found no person locally may also trigger a directory step.
-func (c *Core) startLive(searchID, query string, local []*PeopleRow) []*LiveSearching {
+// Only the profile's accounts are asked (directory.md "Live search").
+func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string) ([]*LiveSearching, error) {
 	out := []*LiveSearching{}
 	if !c.liveSearchOn() {
-		return out
+		return out, nil
+	}
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var targets []directory.Target
+	for _, t := range c.directoryTargets() {
+		if all || allowed[t.AccountID()] {
+			targets = append(targets, t)
+		}
 	}
 	exclude := map[int64]bool{}
 	for _, p := range local {
@@ -90,13 +99,15 @@ func (c *Core) startLive(searchID, query string, local []*PeopleRow) []*LiveSear
 			exclude[ii.ID] = true
 		}
 	}
-	for _, p := range c.live().Start(searchID, query, c.directoryTargets(), exclude) {
+	for _, p := range c.live().Start(searchID, query, targets, exclude) {
 		out = append(out, &LiveSearching{Network: p.Network, AccountID: p.AccountID, Name: networkDisplayName(p.Network)})
 	}
 	if len(local) == 0 {
-		c.triggerDirectory("search", "")
+		for _, t := range targets {
+			c.triggerDirectory("search", t.AccountID())
+		}
 	}
-	return out
+	return out, nil
 }
 
 // searchNetworkNow runs the explicit "Search <network> for …" tap.
@@ -107,11 +118,7 @@ func (c *Core) searchNetworkNow(searchID, accountID, query string) (any, bool, e
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
 	defer cancel()
-	res := c.live().RunNow(ctx, searchID, t, query, nil)
-	if len(res.Hits) > 0 {
-		c.markPeopleDirty()
-	}
-	return res, true, nil
+	return c.live().RunNow(ctx, searchID, t, query, nil), true, nil
 }
 
 // addLiveIdentity marks a live result the user picked as used (a lookup of the account) and
