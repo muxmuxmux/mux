@@ -12,6 +12,8 @@ type Thread struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
 	PersonID *int64 `json:"person_id,omitempty"`
+	// GroupID is the anchor conversation of a merged group thread (views.md "Merged groups").
+	GroupID int64 `json:"group_id,omitempty"`
 	// ConversationID is the thread's most recently active conversation.
 	ConversationID   int64    `json:"conversation_id"`
 	ConversationKind string   `json:"conversation_kind"`
@@ -68,6 +70,9 @@ func (s *Store) personInfos(ctx context.Context) (map[int64]personInfo, error) {
 func ThreadIDOf(c *Conversation) string {
 	if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 		return PersonThreadID(*c.ThreadPersonID)
+	}
+	if c.ThreadKind == "group" && c.ThreadGroupID != nil {
+		return ConversationThreadID(*c.ThreadGroupID)
 	}
 	return ConversationThreadID(c.ID)
 }
@@ -139,6 +144,8 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 						t.Avatar = p.avatar
 					}
 				}
+			} else if c.ThreadKind == "group" && c.ThreadGroupID != nil {
+				t.GroupID = *c.ThreadGroupID
 			} else if c.ThreadKind == "person" {
 				t.Kind = "standalone"
 			}
@@ -389,6 +396,94 @@ func (s *Store) PersonActivity(ctx context.Context, personID int64, beforeTS int
 		out = append(out, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	return out, nil
+}
+
+// GroupConversations lists the member conversations of a group thread, most recently active first,
+// with the time the user last sent in each: every member of a merged group, or the one group
+// conversation when id is not merged.
+func (s *Store) GroupConversations(ctx context.Context, id int64) ([]*Conversation, map[int64]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, conversationSelect+`
+		WHERE c.id = ? OR c.thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?)
+		ORDER BY c.last_activity_ts DESC, c.id DESC`, id, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	var convs []*Conversation
+	var ids []any
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		convs = append(convs, c)
+		ids = append(ids, c.ID)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(convs) == 0 {
+		return convs, nil, err
+	}
+	lastSent := map[int64]int64{}
+	rows, err = s.DB.QueryContext(ctx, `SELECT conversation_id, MAX(ts) FROM most_item
+		WHERE from_me = 1 AND relation_type = '' AND conversation_id IN (`+placeholders(len(ids))+`) GROUP BY conversation_id`, ids...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, ts int64
+		if err = rows.Scan(&id, &ts); err != nil {
+			return nil, nil, err
+		}
+		lastSent[id] = ts
+	}
+	return convs, lastSent, rows.Err()
+}
+
+// GroupTimeline returns a page of a group thread's timeline, oldest first, ending before beforeTS
+// (0 = now): the items of all its member conversations, interleaved by time (views.md).
+func (s *Store) GroupTimeline(ctx context.Context, id int64, beforeTS int64, limit int) ([]*TimelineEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if beforeTS <= 0 {
+		beforeTS = 1<<62 - 1
+	}
+	networks, err := s.accountNetworks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.relation_type = '' AND it.ts < ? AND it.conversation_id IN (
+			SELECT id FROM most_conversation WHERE id = ? OR thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?))
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, beforeTS, id, id, limit)
+	if err != nil {
+		return nil, err
+	}
+	var items []*Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(items) > 0 {
+		if err = s.foldRelations(ctx, items); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]*TimelineEntry, 0, len(items))
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
+	}
 	return out, nil
 }
 

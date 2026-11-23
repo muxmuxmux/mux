@@ -292,9 +292,11 @@ type Conversation struct {
 	Pinned         bool   `json:"pinned"`
 	ThreadKind     string `json:"thread_kind"`
 	ThreadPersonID *int64 `json:"thread_person_id,omitempty"`
-	Preview        string `json:"preview"`
-	PreviewFromMe  bool   `json:"preview_from_me"`
-	PreviewSender  string `json:"preview_sender,omitempty"`
+	// ThreadGroupID is the anchor conversation of the merged group this one belongs to (views.md).
+	ThreadGroupID *int64 `json:"thread_group_id,omitempty"`
+	Preview       string `json:"preview"`
+	PreviewFromMe bool   `json:"preview_from_me"`
+	PreviewSender string `json:"preview_sender,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -436,7 +438,7 @@ const conversationSelect = `
 			SELECT i.avatar FROM most_conversation_identity ci
 			JOIN most_identity i ON i.id = ci.identity_id
 			WHERE ci.conversation_id = c.id AND i.avatar <> '' LIMIT 1), '') END,
-		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id,
+		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id, c.thread_group_id,
 		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, '')
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
@@ -446,9 +448,12 @@ const conversationSelect = `
 
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
-	var personID sql.NullInt64
+	var personID, groupID sql.NullInt64
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
-		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender)
+		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender)
+	if groupID.Valid {
+		c.ThreadGroupID = &groupID.Int64
+	}
 	if personID.Valid {
 		c.ThreadPersonID = &personID.Int64
 	}

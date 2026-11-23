@@ -21,6 +21,9 @@ sealed interface Screen {
     data class Profile(val personId: Long) : Screen
     data class Activity(val personId: Long) : Screen
     data object NewConversation : Screen
+    data class Group(val conversationId: Long) : Screen
+    data class GroupProfile(val conversationId: Long) : Screen
+    data class GroupMerge(val conversationId: Long) : Screen
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
@@ -44,7 +47,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t ->
                         val person = t.personId
-                        push(if (t.kind == "person" && person != null) Screen.Person(person) else Screen.Channel(t.conversationId, t.title))
+                        push(when {
+                            t.kind == "person" && person != null -> Screen.Person(person)
+                            t.groupId != 0L -> Screen.Group(t.groupId)
+                            else -> Screen.Channel(t.conversationId, t.title)
+                        })
                     },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
@@ -53,7 +60,18 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onSuggestions = { push(Screen.Suggestions) },
                     onLogs = { push(Screen.Logs) },
                     onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
-                    onNewConversation = { push(Screen.NewConversation) })
+                    onNewConversation = { push(Screen.NewConversation) },
+                    onMergeGroup = { push(Screen.GroupMerge(it)) })
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
+                    onOpenProfile = { push(Screen.GroupProfile(it)) },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onOpenPerson = { push(Screen.Profile(it)) })
+                is Screen.GroupProfile -> GroupProfileScreen(api, s.conversationId, onBack = { pop() },
+                    onMerge = { push(Screen.GroupMerge(it)) },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onOpenPerson = { push(Screen.Profile(it)) })
+                is Screen.GroupMerge -> GroupMergeScreen(api, s.conversationId, onBack = { pop() },
+                    onDone = { replace(Screen.Group(it)) })
                 is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
@@ -74,9 +92,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
-                    onOpenPerson = { push(Screen.Person(it)) })
+                    onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
-                    onOpenProfile = { push(Screen.Profile(it)) })
+                    onOpenProfile = { push(Screen.Profile(it)) },
+                    onOpenGroup = { push(Screen.GroupProfile(it)) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },

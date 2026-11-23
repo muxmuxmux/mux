@@ -46,7 +46,8 @@ type Engine struct {
 	s  *store.Store
 	mu sync.Mutex
 
-	suggestions []*Suggestion
+	suggestions      []*Suggestion
+	groupSuggestions []*GroupSuggestion
 }
 
 // NewEngine returns the people engine of a store.
@@ -211,9 +212,15 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
 		return nil, fmt.Errorf("classify threads: %w", err)
 	}
+	groupChanged, groupSugg, err := e.groupThreads(ctx, snap, personOf, selfPersons)
+	if err != nil {
+		return nil, fmt.Errorf("merge groups: %w", err)
+	}
+	change.Conversations = append(change.Conversations, groupChanged...)
 	sugg := e.suggest(snap, g, plans)
-	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg)
+	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
 	e.suggestions = sugg
+	e.groupSuggestions = groupSugg
 	return change, nil
 }
 
