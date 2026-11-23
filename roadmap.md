@@ -19,6 +19,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Drafts in every composer, kept on the device | feature |
 | **P1** | Chat reminders ("Remind me") and snooze | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
+| **P1** | User labels on chats and people, with label filters | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |

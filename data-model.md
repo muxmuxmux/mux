@@ -180,6 +180,9 @@ person thread covers all of the person's 1:1 channels.
   is 1 for Remind me and 0 for a snooze; `archive` says whether the thread is hidden until it fires.
   `fired_ts` is NULL until it fires; a fired row stays, so the hub keeps the row at the top, until
   the user opens the thread or clears it.
+- `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
+  added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
+  Deleting a label deletes its `label_thread` rows.
 
 ## Outbound tables (P2)
 

@@ -92,7 +92,8 @@ The hub list is the first screen.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Accounts** and **Logs**. The overflow button shows a small dot while
+  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
+  [Labels](#labels)), **Accounts** and **Logs**. The overflow button shows a small dot while
   suggestions are open.
 
 ### Channel rail
@@ -104,10 +105,13 @@ narrow panel on the left with one icon per channel.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account, labelled with the account's address. Later entries for
   Marketplace and groups follow the same pattern.
+- Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
+  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
+  the hub to the threads with that label, and the top bar shows the label's name.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
   it, and a badge with the number of unread threads on that channel.
 - Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
-  network, the account for a Gmail account. The top bar then shows the channel's glyph and name in
+  network, the account for a Gmail account, the label for a label. The top bar then shows the channel's glyph and name in
   place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left, tapping outside the rail or Back closes
   it without changing the filter.
@@ -118,8 +122,8 @@ narrow panel on the left with one icon per channel.
 - Search and the filters are hidden by default, so the list starts right under the top bar.
 - They appear when the user pulls the list down from its top, or taps the search action.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, unread only, and thread kind (people, groups, Marketplace
-  or standalone).
+  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
+  thread kind (people, groups, Marketplace or standalone).
 - Closing search clears the query and hides the panel again. While a filter is active, a one-line
   summary of it stays visible and reopens the panel.
 
@@ -144,6 +148,7 @@ Long-pressing a hub row opens its menu:
 - **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
   reminder** while one is set or has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
+- **Labels…** (see [Labels](#labels)).
 
 ### New conversation
 
@@ -224,6 +229,26 @@ Archive hides a chat from the hub without leaving or deleting it.
   [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
   or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
   Archived view.
+
+### Labels
+
+The user sorts chats and people with their own labels, such as "Family" or "Climbing".
+
+- A label has a name and a colour from a fixed palette of eight.
+- The **Labels** screen, from the top bar's overflow menu, lists the labels with how many threads
+  each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
+  from every thread; it never deletes a chat.
+- **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
+  header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
+  so labelling a person thread labels the person on every network. A thread can have several
+  labels.
+- A labelled row shows its labels as small coloured dots after its network glyphs.
+- The hub filters by label from the filter panel or the channel rail's Labels section (see
+  [Channel rail](#channel-rail)).
+- A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
+- Labels are local to `most`; they never reach the networks, and a Gmail label is not a user label.
+  They are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
 
 ### Reminders and snooze
 

@@ -43,6 +43,8 @@ It also offers the actions the hub, person view and merge screens need:
   reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
   an event, so the platform can wake it with an alarm, and pushes each fired reminder that
   notifies, for the platform to show
+- labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
+  a thread's labels, and the hub list filtered by label
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
