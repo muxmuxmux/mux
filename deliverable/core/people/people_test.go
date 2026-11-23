@@ -523,6 +523,20 @@ func TestSelfPersonAndThreads(t *testing.T) {
 	if len(tl) != 3 || tl[0].Item.NativeID != "m1" || tl[2].Item.NativeID != "m5" {
 		t.Errorf("1:1 timeline: %+v", tl)
 	}
+
+	// All activity: the 1:1 items plus what the person wrote in groups, never others' group messages.
+	add(group, "m6", 250, false, &nadja)
+	act, err := f.s.PersonActivity(ctx, p, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var natives []string
+	for _, e := range act {
+		natives = append(natives, e.Item.NativeID)
+	}
+	if strings.Join(natives, ",") != "m1,m2,m6,m5" || act[2].Group == nil || act[2].Group.ID != group || act[0].Group != nil {
+		t.Errorf("all activity: %v", natives)
+	}
 	d := f.person(p)
 	if d.ReplyConversationID != dm2 {
 		t.Errorf("reply channel = %d, want the one last used (%d)", d.ReplyConversationID, dm2)

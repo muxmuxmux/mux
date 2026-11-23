@@ -256,6 +256,43 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, p.BeforeTS, p.Limit)
 		return entries, ok, err
 
+	case "person.activity":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			BeforeTS int64 `json:"before_ts"`
+			Limit    int   `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		entries, err := c.Store.PersonActivity(ctx, p.PersonID, p.BeforeTS, p.Limit)
+		return entries, ok, err
+
+	case "person.groups":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		groups, err := c.Store.PersonGroups(ctx, p.PersonID)
+		if groups == nil && err == nil {
+			groups = []*store.Conversation{}
+		}
+		return groups, ok, err
+
+	case "person.of_identity":
+		p, err := parse[struct {
+			IdentityID int64 `json:"identity_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var person int64
+		err = c.Store.DB.QueryRowContext(ctx, `SELECT person_id FROM most_person_identity WHERE identity_id = ? ORDER BY person_id LIMIT 1`, p.IdentityID).Scan(&person)
+		if err != nil {
+			return nil, ok, errors.New("no person for this identity")
+		}
+		return map[string]any{"person_id": person}, ok, nil
+
 	case "chat.capabilities":
 		return c.allChatCaps(), ok, nil
 
