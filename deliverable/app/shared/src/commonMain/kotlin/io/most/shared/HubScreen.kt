@@ -183,7 +183,8 @@ fun HubScreen(
     val searchClosable = query.isNotBlank() || (search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
-    val draftCount = allThreads.count { it.draft.isNotBlank() }
+    val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
+    val draftCount = allThreads.count { it.draft.isNotBlank() } + emailDrafts.size
     val draftsLoaded = threads != null
     LaunchedEffect(draftCount, channel, draftsLoaded) {
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
@@ -291,6 +292,8 @@ fun HubScreen(
                 }
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
+                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
+                    Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
                 }
@@ -301,6 +304,7 @@ fun HubScreen(
                     val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
                         else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
+                        if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,

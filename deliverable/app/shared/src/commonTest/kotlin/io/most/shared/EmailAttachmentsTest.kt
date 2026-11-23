@@ -11,4 +11,10 @@ class EmailAttachmentsTest {
         assertEquals("PNG", fileTypeLabel("", "image/png"))
         assertEquals("FILE", fileTypeLabel("README", ""))
     }
+
+    @Test
+    fun draftRecipientsSplit() {
+        assertEquals(listOf("a@x.com", "b@y.com", "c@z.com"), splitAddresses("a@x.com, b@y.com;c@z.com "))
+        assertEquals(emptyList(), splitAddresses("  "))
+    }
 }
