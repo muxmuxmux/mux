@@ -68,6 +68,14 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 	if resp = call(`{"method":"accounts.list"}`); !resp.OK {
 		t.Fatalf("accounts.list: %s", resp.Error)
 	}
+	// No logins, so a wake check has nothing to check.
+	resp = call(`{"method":"device.state","params":{"screen_on":true,"network":"wifi","reason":"network","wake":true}}`)
+	if !resp.OK {
+		t.Fatalf("device.state: %s", resp.Error)
+	}
+	if raw, _ := json.Marshal(resp.Result); string(raw) != `{"checked":0,"reset":0}` {
+		t.Errorf("device.state with no logins = %s", raw)
+	}
 	if resp = call(`{"method":"search","params":{"query":"hello"}}`); !resp.OK {
 		t.Fatalf("search: %s", resp.Error)
 	}

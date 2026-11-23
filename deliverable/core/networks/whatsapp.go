@@ -3,6 +3,7 @@
 package networks
 
 import (
+	"context"
 	"time"
 
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
@@ -10,7 +11,7 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp})
+	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp})
 }
 
 func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
@@ -45,4 +46,12 @@ func deviceName(s *Settings) string {
 		return s.DeviceName
 	}
 	return "most"
+}
+
+func wakeWhatsApp(ctx context.Context, client bridgev2.NetworkAPI) WakeResult {
+	wc, ok := client.(*whatsapp.WhatsAppClient)
+	if !ok {
+		return WakeResult{}
+	}
+	return wakeWhatsmeow(ctx, wc.Client)
 }

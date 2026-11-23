@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -41,12 +40,16 @@ func gmailSecretKey(accountID string) string { return accountID + "/app_password
 
 func (c *Core) openSecrets() error {
 	c.gmailServers = testGmailServers
-	fs, err := secrets.NewFileStore(filepath.Join(c.cfg.DataDir, "secrets.json"))
+	key, err := c.cfg.secretsKey()
 	if err != nil {
 		return err
 	}
-	c.secrets = fs
-	return nil
+	store, err := secrets.Open(c.cfg.DataDir, key, func(msg string) { c.log.Warn().Msg(msg) })
+	if err != nil {
+		return err
+	}
+	c.secrets = store
+	return c.moveTelegramHash()
 }
 
 // startSources starts every native-source account found in the store.

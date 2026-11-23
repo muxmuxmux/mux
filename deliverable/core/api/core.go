@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,6 +49,20 @@ type Config struct {
 	// DefaultRegion is the ISO 3166 region phone numbers without a country code are read in
 	// (people.md); the UI passes the device locale's country when the user set none.
 	DefaultRegion string `json:"default_region,omitempty"`
+	// SecretsKey is the base64 32-byte key of the encrypted secret store; on Android the app unwraps
+	// it with its Keystore key (data-model.md, "Secrets"). Empty means the plaintext file store.
+	SecretsKey string `json:"secrets_key,omitempty"`
+}
+
+func (cfg Config) secretsKey() ([]byte, error) {
+	if cfg.SecretsKey == "" {
+		return nil, nil
+	}
+	key, err := base64.StdEncoding.DecodeString(cfg.SecretsKey)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("secrets_key must be 32 bytes in base64")
+	}
+	return key, nil
 }
 
 type bridgeHandle struct {
@@ -75,12 +90,16 @@ type Core struct {
 
 	mu       sync.Mutex
 	settings networks.Settings
-	bridges  map[string]*bridgeHandle
-	logins   map[string]*loginSession
-	ready    bool
-	startWG  sync.WaitGroup
+	// tgHashInSecrets is set once the Telegram api_hash is kept in the secret store.
+	tgHashInSecrets bool
+	bridges         map[string]*bridgeHandle
+	logins          map[string]*loginSession
+	ready           bool
+	startWG         sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
+
+	device deviceTracker
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -232,8 +251,14 @@ func (c *Core) loadSettings() error {
 	return json.Unmarshal(data, &c.settings)
 }
 
+// saveSettings writes settings.json. The Telegram api_hash lives in the secret store, so the file
+// carries it only while it could not be moved there.
 func (c *Core) saveSettings() error {
-	data, err := json.MarshalIndent(&c.settings, "", "  ")
+	onDisk := c.settings
+	if c.tgHashInSecrets {
+		onDisk.Telegram.APIHash = ""
+	}
+	data, err := json.MarshalIndent(&onDisk, "", "  ")
 	if err != nil {
 		return err
 	}

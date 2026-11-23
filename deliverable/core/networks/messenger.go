@@ -3,12 +3,14 @@
 package networks
 
 import (
+	"context"
+
 	meta "go.mau.fi/mautrix-meta/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
 func init() {
-	register(&Network{ID: "messenger", DisplayName: "Messenger", New: newMessenger})
+	register(&Network{ID: "messenger", DisplayName: "Messenger", New: newMessenger, Wake: wakeMessenger})
 }
 
 func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
@@ -21,4 +23,14 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 		return nil, err
 	}
 	return connector, nil
+}
+
+// wakeMessenger checks the encrypted-chat (whatsmeow) connection; the main Messenger socket pings
+// itself.
+func wakeMessenger(ctx context.Context, client bridgev2.NetworkAPI) WakeResult {
+	mc, ok := client.(*meta.MetaClient)
+	if !ok {
+		return WakeResult{}
+	}
+	return wakeWhatsmeow(ctx, mc.E2EEClient)
 }

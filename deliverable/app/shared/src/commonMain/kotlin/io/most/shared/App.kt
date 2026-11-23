@@ -18,6 +18,9 @@ sealed interface Screen {
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
     data class Person(val personId: Long) : Screen
+    data class Profile(val personId: Long) : Screen
+    data class Activity(val personId: Long) : Screen
+    data object NewConversation : Screen
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
@@ -49,16 +52,31 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onMerge = { push(Screen.Merge()) },
                     onSuggestions = { push(Screen.Suggestions) },
                     onLogs = { push(Screen.Logs) },
-                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) })
+                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
+                    onNewConversation = { push(Screen.NewConversation) })
                 is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                    onAddContacts = { push(Screen.Merge(preselect = listOf(it))) })
+                    onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onMessage = { id ->
+                        // Back to the person view when the profile was opened from it.
+                        if (stack.getOrNull(stack.lastIndex - 1) == Screen.Person(id)) pop() else replace(Screen.Person(id))
+                    },
+                    onAllActivity = { push(Screen.Activity(it)) },
+                    onMergeWith = { push(Screen.Merge(preselect = listOf(it))) },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
+                    onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                    onOpenPerson = { replace(Screen.Profile(it)) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
                     onOpenPerson = { push(Screen.Person(it)) })
-                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() })
+                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
+                    onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
