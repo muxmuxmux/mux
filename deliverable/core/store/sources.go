@@ -11,18 +11,6 @@ import (
 // Store helpers for the native sources (sources/…): per-account sync state and the item, identity
 // and conversation writes email and contacts need beyond what localmx uses.
 
-// EnsureSourceTables creates the tables the native sources own. It is idempotent.
-func (s *Store) EnsureSourceTables(ctx context.Context) error {
-	_, err := s.DB.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS most_source_state (
-			account_id TEXT NOT NULL,
-			key        TEXT NOT NULL,
-			value      TEXT NOT NULL,
-			PRIMARY KEY (account_id, key)
-		)`)
-	return err
-}
-
 // SourceState reads one value of a source's sync state ("" when unset).
 func (s *Store) SourceState(ctx context.Context, accountID, key string) (string, error) {
 	var v string
@@ -143,30 +131,6 @@ func (s *Store) ConversationsOfAccount(ctx context.Context, accountID string) ([
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-// IdentityKeys lists an identity's normalized keys.
-func (s *Store) IdentityKeys(ctx context.Context, identityID int64) ([][2]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT type, value FROM most_identity_key WHERE identity_id = ? ORDER BY type, value`, identityID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out [][2]string
-	for rows.Next() {
-		var k [2]string
-		if err = rows.Scan(&k[0], &k[1]); err != nil {
-			return nil, err
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
-}
-
-// RemoveIdentityKey deletes one key of an identity.
-func (s *Store) RemoveIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_key WHERE identity_id = ? AND type = ? AND value = ?`, identityID, typ, value)
-	return err
 }
 
 // IdentitiesWithPrefix lists the identities of a network whose native ID starts with prefix.

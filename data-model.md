@@ -167,6 +167,8 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
   - the `most_*` tables for the model above
   - an FTS5 index over item summaries, stripped bodies and person names
+  - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
+    account's UIDVALIDITY and last seen UID
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 
@@ -186,6 +188,10 @@ The store has at least these indexes:
 
 - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
   Keystore or the macOS Keychain.
+- Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
+  outside the database, keyed by account. For the MVP the secret store is a file only the app can
+  read (`secrets.json` in its private data directory), relying on the operating system's file
+  encryption like the database; wrapping its key with the Keystore or Keychain comes before release.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.

@@ -7,16 +7,43 @@ into Matrix events.
 
 `most` supports several Gmail accounts at once, each its own account.
 
-- **Protocol:** IMAP and SMTP with XOAUTH2, using Gmail's IMAP extensions: `X-GM-THRID` (thread id),
-  `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels). These fields need raw fetch items.
-- **Libraries:** `emersion/go-imap` v2, `go-message` and `go-sasl`.
-- **Push:** IMAP IDLE, one connection per account, on INBOX or on All Mail to see everything. On
-  Android, IDLE runs in the same foreground service as the bridges.
-- **Threads:** each `X-GM-THRID` is one conversation.
-- **Sending:** SMTP, with the threading headers (`In-Reply-To`, `References`) that keep a reply in
-  its thread.
-- **Archive** removes the Inbox label.
-- **Read state** syncs through IMAP `\Seen`.
+- **Protocol:** IMAP (`imap.gmail.com:993`) and SMTP (`smtp.gmail.com:465`), using Gmail's IMAP
+  extensions: `X-GM-THRID` (thread id), `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels).
+  These fields need raw fetch items.
+- **Libraries:** `emersion/go-imap` v1, `go-message`, `go-smtp` and `go-sasl`. go-imap v1 returns
+  raw fetch items; the v2 beta client rejects the `X-GM-*` items.
+- **Push:** IMAP IDLE, one connection per account, on All Mail (the mailbox with the `\All`
+  special-use attribute), so received, sent and archived messages all arrive. On Android, IDLE runs
+  in the same foreground service as the bridges. A dropped connection reconnects with backoff; a
+  rejected login marks the account `BAD_CREDENTIALS` and is not retried in a tight loop.
+- **First sync:** a new account fetches the newest 200 messages of All Mail. Later syncs fetch every
+  message newer than the last one seen, and refresh the flags and labels of the last 30 days.
+- **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
+  subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
+  back through IMAP is the same item.
+- **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
+  the lowercased address and whose `email` key is that address. The account's own address is the
+  account's login, so it belongs to the self person.
+- **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
+  headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
+  only when the user taps Send.
+- **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
+  carries the Inbox label and its latest message is not the user's own.
+- **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
+  messages, and a message read elsewhere stops counting as unread at the next sync. A thread's unread
+  count is the number of its unseen messages.
+
+### Login
+
+An account logs in through the generic login UI (see [login-and-health.md](login-and-health.md))
+with one of two methods. Either way the credential goes to the secret store (see
+[data-model.md](data-model.md#secrets)), never the database, the settings file or the log.
+
+- **App password:** the user enters the Gmail address and a 16-character app password. IMAP logs in
+  with `LOGIN` and SMTP with `AUTH PLAIN`. The login is verified against IMAP before the account is
+  saved; a rejected password asks again. The step shows how to create an app password: turn on
+  2-Step Verification, then create one at `myaccount.google.com/apppasswords`.
+- **Google sign-in (OAuth):** IMAP and SMTP authenticate with XOAUTH2.
 - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
   [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
 
@@ -31,7 +58,8 @@ into Matrix events.
 - For a Google Workspace domain the user administers, the admin marks the OAuth client as
   **Trusted** (Admin console → Security → API controls → App access control), which removes the
   unverified-app block for that domain.
-- App passwords are the fallback when OAuth login breaks.
+- App passwords are the fallback when OAuth login breaks, and work before the user has created an
+  OAuth client.
 - The user creates the GCP project and the OAuth clients under their own Google account, following
   step-by-step instructions that ship with `most`.
 

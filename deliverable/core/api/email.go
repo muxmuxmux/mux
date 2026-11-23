@@ -1,0 +1,215 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/people"
+	"most/core/secrets"
+	"most/core/sources"
+	"most/core/sources/gmail"
+	"most/core/store"
+)
+
+// The native email source (email.md): each Gmail account runs its own IMAP connection under the
+// core's context. Credentials live in the secret store, never in the database or settings.
+
+type gmailHandle struct {
+	acc    *gmail.Account
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// gmailServers lets tests point the Gmail source at local fake servers.
+type gmailServers struct {
+	imap, smtp string
+	plain      bool
+}
+
+// testGmailServers, when set by a test before New, replaces Gmail's servers.
+var testGmailServers gmailServers
+
+func gmailSecretKey(accountID string) string { return accountID + "/app_password" }
+
+func (c *Core) openSecrets() error {
+	c.gmailServers = testGmailServers
+	fs, err := secrets.NewFileStore(filepath.Join(c.cfg.DataDir, "secrets.json"))
+	if err != nil {
+		return err
+	}
+	c.secrets = fs
+	return nil
+}
+
+// startSources starts every native-source account found in the store.
+func (c *Core) startSources() {
+	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to list Gmail accounts")
+		return
+	}
+	for _, acc := range accounts {
+		pass, err := c.secrets.Get(gmailSecretKey(acc.ID))
+		if err != nil {
+			if !errors.Is(err, secrets.ErrNotFound) {
+				c.log.Err(err).Str("account", acc.ID).Msg("Failed to read the Gmail credential")
+			}
+			(*sink)(c).AccountState(c.ctx, acc.ID, sources.StateBadCreds, "no saved app password; log in again")
+			continue
+		}
+		c.startGmail(acc.ID, acc.LoginID, gmail.AppPassword{Username: acc.LoginID, Password: pass})
+	}
+}
+
+func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
+	return gmail.Options{
+		AccountID: accountID, Address: address, Auth: auth, Store: c.Store, Blobs: c.blobs, Sink: (*sink)(c),
+		Log: c.log, IMAPAddr: c.gmailServers.imap, SMTPAddr: c.gmailServers.smtp, Plain: c.gmailServers.plain,
+	}
+}
+
+// startGmail (re)starts one account's connection.
+func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
+	c.mu.Lock()
+	old := c.gmail[accountID]
+	delete(c.gmail, accountID)
+	c.mu.Unlock()
+	if old != nil {
+		old.cancel()
+		<-old.done
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	h := &gmailHandle{acc: gmail.New(c.gmailOptions(accountID, address, auth)), cancel: cancel, done: make(chan struct{})}
+	c.mu.Lock()
+	c.gmail[accountID] = h
+	c.mu.Unlock()
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer close(h.done)
+		h.acc.Run(ctx)
+	}()
+}
+
+// gmailAccount returns the running Gmail account a conversation belongs to, or nil.
+func (c *Core) gmailAccount(conv *store.Conversation) *gmail.Account {
+	if conv == nil || conv.Network != gmail.Network {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if h := c.gmail[conv.AccountID]; h != nil {
+		return h.acc
+	}
+	return nil
+}
+
+// AccountState updates a native source account's health badge.
+func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
+	c := s.core()
+	if _, err := c.Store.SetAccountState(ctx, accountID, state, "", msg, ""); err != nil {
+		c.log.Err(err).Msg("Failed to save account state")
+		return
+	}
+	c.publishAccount(accountID)
+}
+
+// gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
+func gmailNetworkInfo() *NetworkInfo {
+	return &NetworkInfo{
+		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
+		Flows: []LoginFlow{{
+			ID: "app_password", Name: "Sign in with an app password",
+			Description: "Uses IMAP and SMTP with a Google app password. Your account needs 2-Step Verification.",
+		}},
+	}
+}
+
+const gmailAppPasswordInstructions = `To let most read and send your Gmail, create an app password:
+1. Open myaccount.google.com/security and make sure 2-Step Verification is on.
+2. Open myaccount.google.com/apppasswords, enter a name such as "most" and choose Create.
+3. Copy the 16-letter password Google shows, and enter it below with your Gmail address.
+The password stays on this device. You can revoke it at the same page any time.`
+
+// gmailLogin is the app-password login (email.md, Login) as a generic user-input step, so the
+// accounts screen and the login screen need nothing Gmail-specific (login-and-health.md).
+type gmailLogin struct {
+	c *Core
+}
+
+func (l *gmailLogin) step(problem string) *bridgev2.LoginStep {
+	instructions := gmailAppPasswordInstructions
+	if problem != "" {
+		instructions = problem + "\n\n" + instructions
+	}
+	return &bridgev2.LoginStep{
+		Type: bridgev2.LoginStepTypeUserInput, StepID: "most.gmail.app_password", Instructions: instructions,
+		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
+			{Type: bridgev2.LoginInputFieldTypeEmail, ID: "email", Name: "Gmail address"},
+			{Type: bridgev2.LoginInputFieldTypePassword, ID: "app_password", Name: "App password",
+				Description: "16 letters; the spaces Google shows do not matter"},
+		}},
+	}
+}
+
+func (l *gmailLogin) Start(context.Context) (*bridgev2.LoginStep, error) { return l.step(""), nil }
+
+func (l *gmailLogin) Cancel() {}
+
+func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]string) (*bridgev2.LoginStep, error) {
+	c := l.c
+	address := people.NormalizeEmail(input["email"])
+	pass := gmail.CleanAppPassword(input["app_password"])
+	if address == "" {
+		return l.step("Enter your full Gmail address."), nil
+	}
+	if len(pass) != 16 {
+		return l.step("An app password has 16 letters. Check that you copied all of it."), nil
+	}
+	auth := gmail.AppPassword{Username: address, Password: pass}
+	if err := gmail.Verify(c.gmailOptions("", address, auth)); err != nil {
+		if errors.Is(err, gmail.ErrBadCredentials) {
+			return l.step("Gmail did not accept that address and app password. Check both and try again."), nil
+		}
+		return l.step(fmt.Sprintf("Could not reach Gmail (%v). Check the connection and try again.", err)), nil
+	}
+	accountID := gmail.AccountID(address)
+	if err := c.secrets.Put(gmailSecretKey(accountID), pass); err != nil {
+		return nil, fmt.Errorf("save the app password: %w", err)
+	}
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{
+		ID: accountID, Kind: "email", Network: gmail.Network, LoginID: address, RemoteName: address,
+	}); err != nil {
+		return nil, err
+	}
+	c.publishAccount(accountID)
+	c.startGmail(accountID, address, auth)
+	c.log.Info().Str("account", accountID).Msg("Gmail account added")
+	return &bridgev2.LoginStep{
+		Type: bridgev2.LoginStepTypeComplete, StepID: "most.gmail.complete",
+		Instructions:   "Gmail is connected. Recent threads appear in the hub as they sync.",
+		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: networkid.UserLoginID(address)},
+	}, nil
+}
+
+// nativeLogin returns the login process of a native source's flow, if networkID is one.
+func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, bool, error) {
+	switch networkID {
+	case gmail.Network:
+		if flowID != "" && flowID != "app_password" {
+			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
+		}
+		return &gmailLogin{c: c}, true, nil
+	}
+	return nil, false, nil
+}
+
+// sendEmail sends a reply typed in an email thread (only ever on the user's Send).
+func (c *Core) sendEmail(acc *gmail.Account, conv *store.Conversation, text string) (*store.Item, error) {
+	return acc.Reply(c.ctx, conv.ID, text)
+}

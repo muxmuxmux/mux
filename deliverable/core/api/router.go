@@ -136,7 +136,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return out, nil
+		return append(out, gmailNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -296,6 +296,9 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	} else if conv == nil {
 		return nil, errors.New("no such conversation")
 	}
+	if acc := c.gmailAccount(conv); acc != nil {
+		return c.sendEmail(acc, conv, text)
+	}
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return nil, errors.New("this conversation cannot be sent to")
@@ -341,6 +344,12 @@ func (c *Core) markRead(convID int64) error {
 	}
 	if err = c.Store.MarkConversationRead(c.ctx, convID); err != nil {
 		return err
+	}
+	if acc := c.gmailAccount(conv); acc != nil {
+		// Email read state syncs through IMAP \Seen (email.md).
+		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
+			return err
+		}
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {

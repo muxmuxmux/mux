@@ -1,0 +1,493 @@
+// Package gmailtest is a local, scripted stand-in for Gmail's IMAP server, for tests only. Tests never
+// talk to a real account.
+package gmailtest
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"net"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// IMAP is a fake Gmail IMAP server: one All Mail mailbox, the X-GM-* fetch items, UID SEARCH,
+// UID STORE and IDLE.
+type IMAP struct {
+	t        *testing.T
+	ln       net.Listener
+	user     string
+	pass     string
+	mu       sync.Mutex
+	msgs     []*Msg
+	nextUID  uint32
+	validity uint32
+	conns    map[*fakeConn]bool
+	stores   []string
+	logins   int
+	// Idling receives a value each time a client starts IDLE.
+	Idling chan struct{}
+}
+
+// Msg is one message in All Mail.
+type Msg struct {
+	UID    uint32
+	ThrID  uint64
+	GmID   uint64
+	Labels []string
+	Flags  []string
+	Raw    []byte
+	Date   time.Time
+}
+
+type fakeConn struct {
+	f      *IMAP
+	c      net.Conn
+	r      *bufio.Reader
+	wmu    sync.Mutex
+	idling bool
+}
+
+// New starts a server that accepts one user and password.
+func New(t *testing.T, user, pass string) *IMAP {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &IMAP{t: t, ln: ln, user: user, pass: pass, nextUID: 100, validity: 7, conns: map[*fakeConn]bool{},
+		Idling: make(chan struct{}, 16)}
+	go f.serve()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		f.mu.Lock()
+		for c := range f.conns {
+			_ = c.c.Close()
+		}
+		f.mu.Unlock()
+	})
+	return f
+}
+
+// Addr is the server's host:port.
+func (f *IMAP) Addr() string { return f.ln.Addr().String() }
+
+func (f *IMAP) serve() {
+	for {
+		c, err := f.ln.Accept()
+		if err != nil {
+			return
+		}
+		fc := &fakeConn{f: f, c: c, r: bufio.NewReader(c)}
+		f.mu.Lock()
+		f.conns[fc] = true
+		f.mu.Unlock()
+		go fc.run()
+	}
+}
+
+// Add appends a message, assigns its UID and tells idling clients about it.
+func (f *IMAP) Add(m *Msg) uint32 {
+	f.mu.Lock()
+	m.UID = f.nextUID
+	f.nextUID += 3 // UIDs in All Mail are sparse
+	if m.GmID == 0 {
+		m.GmID = 9000 + uint64(m.UID)
+	}
+	if m.Date.IsZero() {
+		m.Date = time.Now()
+	}
+	f.msgs = append(f.msgs, m)
+	n := len(f.msgs)
+	var idlers []*fakeConn
+	for c := range f.conns {
+		if c.idling {
+			idlers = append(idlers, c)
+		}
+	}
+	f.mu.Unlock()
+	for _, c := range idlers {
+		c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
+	}
+	return m.UID
+}
+
+// SetFlags changes a message's flags as another client would, and tells idling clients.
+func (f *IMAP) SetFlags(uid uint32, flags ...string) {
+	f.mu.Lock()
+	seq := 0
+	for i, m := range f.msgs {
+		if m.UID == uid {
+			m.Flags = flags
+			seq = i + 1
+		}
+	}
+	var idlers []*fakeConn
+	for c := range f.conns {
+		if c.idling {
+			idlers = append(idlers, c)
+		}
+	}
+	f.mu.Unlock()
+	for _, c := range idlers {
+		c.write(fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " ")))
+	}
+}
+
+// FlagsOf returns a message's flags.
+func (f *IMAP) FlagsOf(uid uint32) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.msgs {
+		if m.UID == uid {
+			return append([]string(nil), m.Flags...)
+		}
+	}
+	return nil
+}
+
+func (c *fakeConn) write(s string) {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	_, _ = io.WriteString(c.c, s)
+}
+
+var literalRe = regexp.MustCompile(`\{(\d+)\+?\}$`)
+
+// readCommand reads one command line, following literals.
+func (c *fakeConn) readCommand() (string, error) {
+	var b strings.Builder
+	for {
+		line, err := c.r.ReadString('\n')
+		if err != nil {
+			return "", err
+		}
+		line = strings.TrimRight(line, "\r\n")
+		m := literalRe.FindStringSubmatch(line)
+		if m == nil {
+			b.WriteString(line)
+			return b.String(), nil
+		}
+		n, _ := strconv.Atoi(m[1])
+		b.WriteString(line[:len(line)-len(m[0])])
+		if !strings.HasSuffix(m[0], "+}") {
+			c.write("+ go ahead\r\n")
+		}
+		buf := make([]byte, n)
+		if _, err = io.ReadFull(c.r, buf); err != nil {
+			return "", err
+		}
+		b.WriteString(strconv.Quote(string(buf)))
+	}
+}
+
+// tokens splits command arguments: quoted strings, parenthesized lists and atoms (which may hold
+// a bracketed section with spaces).
+func tokens(s string) []string {
+	var out []string
+	i := 0
+	for i < len(s) {
+		switch {
+		case s[i] == ' ':
+			i++
+		case s[i] == '"':
+			j := i + 1
+			var b strings.Builder
+			for j < len(s) && s[j] != '"' {
+				if s[j] == '\\' && j+1 < len(s) {
+					j++
+				}
+				b.WriteByte(s[j])
+				j++
+			}
+			out = append(out, b.String())
+			i = j + 1
+		case s[i] == '(':
+			depth, j := 0, i
+			for ; j < len(s); j++ {
+				if s[j] == '(' {
+					depth++
+				} else if s[j] == ')' {
+					depth--
+					if depth == 0 {
+						break
+					}
+				}
+			}
+			out = append(out, s[i:min(j+1, len(s))])
+			i = j + 1
+		default:
+			j, bracket := i, 0
+			for ; j < len(s); j++ {
+				if s[j] == '[' {
+					bracket++
+				} else if s[j] == ']' {
+					bracket--
+				} else if s[j] == ' ' && bracket == 0 {
+					break
+				}
+			}
+			out = append(out, s[i:j])
+			i = j
+		}
+	}
+	return out
+}
+
+func (c *fakeConn) run() {
+	defer func() {
+		c.f.mu.Lock()
+		delete(c.f.conns, c)
+		c.f.mu.Unlock()
+		_ = c.c.Close()
+	}()
+	c.write("* OK [CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1] fake Gmail ready\r\n")
+	selected := false
+	for {
+		line, err := c.readCommand()
+		if err != nil {
+			return
+		}
+		tok := tokens(line)
+		if len(tok) < 2 {
+			continue
+		}
+		tag, cmd, args := tok[0], strings.ToUpper(tok[1]), tok[2:]
+		uid := false
+		if cmd == "UID" && len(args) > 0 {
+			uid, cmd, args = true, strings.ToUpper(args[0]), args[1:]
+		}
+		switch cmd {
+		case "CAPABILITY":
+			c.write("* CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
+		case "LOGIN":
+			c.f.mu.Lock()
+			c.f.logins++
+			ok := len(args) == 2 && args[0] == c.f.user && args[1] == c.f.pass
+			c.f.mu.Unlock()
+			if ok {
+				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE X-GM-EXT-1] logged in\r\n")
+			} else {
+				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
+			}
+		case "LIST":
+			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n" + tag + " OK listed\r\n")
+		case "SELECT", "EXAMINE":
+			c.f.mu.Lock()
+			n, v, next := len(c.f.msgs), c.f.validity, c.f.nextUID
+			c.f.mu.Unlock()
+			selected = true
+			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
+		case "SEARCH":
+			c.f.mu.Lock()
+			var ids []string
+			for i, m := range c.f.msgs {
+				if uid {
+					ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
+				} else {
+					ids = append(ids, strconv.Itoa(i+1))
+				}
+			}
+			c.f.mu.Unlock()
+			c.write("* SEARCH " + strings.Join(ids, " ") + "\r\n" + tag + " OK searched\r\n")
+		case "FETCH":
+			if !selected || len(args) < 2 {
+				c.write(tag + " BAD fetch\r\n")
+				continue
+			}
+			c.fetch(uid, args[0], strings.Join(args[1:], " "))
+			c.write(tag + " OK fetched\r\n")
+		case "STORE":
+			if len(args) < 3 {
+				c.write(tag + " BAD store\r\n")
+				continue
+			}
+			c.store(uid, args[0], strings.ToUpper(args[1]), strings.Trim(args[2], "()"))
+			c.write(tag + " OK stored\r\n")
+		case "IDLE":
+			c.f.mu.Lock()
+			c.idling = true
+			c.f.mu.Unlock()
+			c.write("+ idling\r\n")
+			select {
+			case c.f.Idling <- struct{}{}:
+			default:
+			}
+			done, err := c.r.ReadString('\n')
+			c.f.mu.Lock()
+			c.idling = false
+			c.f.mu.Unlock()
+			if err != nil {
+				return
+			}
+			if strings.EqualFold(strings.TrimSpace(done), "DONE") {
+				c.write(tag + " OK idle done\r\n")
+			} else {
+				c.write(tag + " BAD expected DONE\r\n")
+			}
+		case "NOOP":
+			c.write(tag + " OK noop\r\n")
+		case "LOGOUT":
+			c.write("* BYE bye\r\n" + tag + " OK logout\r\n")
+			return
+		default:
+			c.write(tag + " BAD unknown command " + cmd + "\r\n")
+		}
+	}
+}
+
+// inSet reports whether n is in an IMAP sequence set; star is the largest number.
+func inSet(set string, n, star uint32) bool {
+	for _, part := range strings.Split(set, ",") {
+		lo, hi, isRange := strings.Cut(part, ":")
+		parse := func(s string) uint32 {
+			if s == "*" {
+				return star
+			}
+			v, _ := strconv.ParseUint(s, 10, 32)
+			return uint32(v)
+		}
+		a := parse(lo)
+		b := a
+		if isRange {
+			b = parse(hi)
+		}
+		if a > b {
+			a, b = b, a
+		}
+		if n >= a && n <= b {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *fakeConn) matching(uid bool, set string) []int {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	var star uint32
+	if len(c.f.msgs) > 0 {
+		star = uint32(len(c.f.msgs))
+		if uid {
+			star = c.f.msgs[len(c.f.msgs)-1].UID
+		}
+	}
+	var out []int
+	for i, m := range c.f.msgs {
+		n := uint32(i + 1)
+		if uid {
+			n = m.UID
+		}
+		if inSet(set, n, star) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func splitMessage(raw []byte) (header, body []byte) {
+	if i := bytes.Index(raw, []byte("\r\n\r\n")); i >= 0 {
+		return raw[:i+4], raw[i+4:]
+	}
+	return raw, nil
+}
+
+var partialRe = regexp.MustCompile(`<(\d+)\.(\d+)>$`)
+
+func (c *fakeConn) fetch(uid bool, set, items string) {
+	items = strings.TrimSuffix(strings.TrimPrefix(items, "("), ")")
+	names := tokens(items)
+	for _, i := range c.matching(uid, set) {
+		c.f.mu.Lock()
+		m := *c.f.msgs[i]
+		c.f.mu.Unlock()
+		var b strings.Builder
+		fmt.Fprintf(&b, "* %d FETCH (", i+1)
+		var parts []string
+		if uid {
+			parts = append(parts, fmt.Sprintf("UID %d", m.UID))
+		}
+		for _, name := range names {
+			up := strings.ToUpper(name)
+			switch {
+			case up == "UID":
+				if !uid {
+					parts = append(parts, fmt.Sprintf("UID %d", m.UID))
+				}
+			case up == "FLAGS":
+				parts = append(parts, "FLAGS ("+strings.Join(m.Flags, " ")+")")
+			case up == "INTERNALDATE":
+				parts = append(parts, `INTERNALDATE "`+m.Date.Format("02-Jan-2006 15:04:05 -0700")+`"`)
+			case up == "RFC822.SIZE":
+				parts = append(parts, fmt.Sprintf("RFC822.SIZE %d", len(m.Raw)))
+			case up == "X-GM-THRID":
+				parts = append(parts, fmt.Sprintf("X-GM-THRID %d", m.ThrID))
+			case up == "X-GM-MSGID":
+				parts = append(parts, fmt.Sprintf("X-GM-MSGID %d", m.GmID))
+			case up == "X-GM-LABELS":
+				var ls []string
+				for _, l := range m.Labels {
+					ls = append(ls, strconv.Quote(l))
+				}
+				parts = append(parts, "X-GM-LABELS ("+strings.Join(ls, " ")+")")
+			case strings.HasPrefix(up, "BODY.PEEK[") || strings.HasPrefix(up, "BODY["):
+				section := up[strings.Index(up, "[")+1 : strings.Index(up, "]")]
+				header, body := splitMessage(m.Raw)
+				var data []byte
+				respName := "BODY[" + section + "]"
+				switch {
+				case section == "":
+					data = m.Raw
+				case section == "HEADER":
+					data = header
+				case section == "TEXT":
+					data = body
+				case strings.HasPrefix(section, "HEADER.FIELDS"):
+					for _, l := range strings.Split(string(header), "\r\n") {
+						if strings.HasPrefix(strings.ToUpper(l), "MESSAGE-ID:") {
+							data = []byte(l + "\r\n")
+						}
+					}
+					data = append(data, '\r', '\n')
+				}
+				if pm := partialRe.FindStringSubmatch(up); pm != nil {
+					off, _ := strconv.Atoi(pm[1])
+					n, _ := strconv.Atoi(pm[2])
+					data = data[min(off, len(data)):min(off+n, len(data))]
+					respName += "<" + pm[1] + ">"
+				}
+				parts = append(parts, fmt.Sprintf("%s {%d}\r\n%s", respName, len(data), data))
+			}
+		}
+		b.WriteString(strings.Join(parts, " "))
+		b.WriteString(")\r\n")
+		c.write(b.String())
+	}
+}
+
+func (c *fakeConn) store(uid bool, set, op, flags string) {
+	idx := c.matching(uid, set)
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	for _, i := range idx {
+		m := c.f.msgs[i]
+		for _, fl := range strings.Fields(flags) {
+			if strings.HasPrefix(op, "+") && !slices.Contains(m.Flags, fl) {
+				m.Flags = append(m.Flags, fl)
+			}
+		}
+		c.f.stores = append(c.f.stores, fmt.Sprintf("%d %s %s", m.UID, op, flags))
+	}
+}
+
+// Logins counts LOGIN commands, accepted or not.
+func (f *IMAP) Logins() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.logins
+}
