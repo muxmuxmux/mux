@@ -35,7 +35,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
-  [chat-networks.md](chat-networks.md#slack-p1)). Signal offers only its linked-device QR login,
+  [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
+  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Signal offers only its linked-device QR login,
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
@@ -57,7 +58,7 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:` or `slack:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:` or `reddit:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -147,6 +148,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Messenger | Cookies (sign in on the web) | Least likely to be flagged |
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
+| Reddit | Browser | The only method; sign in on Reddit's own page |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
@@ -212,6 +214,9 @@ Each account has a settings screen with:
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
   that the connector adds to the login's name. Each workspace is its own account.
+- A Reddit account is named by its username ("Reddit · u/name"). When Reddit no longer accepts the
+  stored session cookies, it is red with "log in again" (see
+  [chat-networks.md](chat-networks.md#session-renewal-and-health)).
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).
@@ -222,7 +227,7 @@ The core writes one log for itself and every bridge. The app shows it on a **Log
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
-  Slack) or to the core alone, and to warnings and errors only.
+  Slack, Reddit) or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.

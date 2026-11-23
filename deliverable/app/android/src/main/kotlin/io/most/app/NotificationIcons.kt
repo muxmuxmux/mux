@@ -21,6 +21,7 @@ object NotificationIcons {
         "telegram" -> R.drawable.ic_net_telegram
         "gmessages" -> R.drawable.ic_net_gmessages
         "linkedin" -> R.drawable.ic_net_linkedin
+        "reddit" -> R.drawable.ic_net_reddit
         "signal" -> R.drawable.ic_net_signal
         "gmail", "email", "imap" -> R.drawable.ic_net_gmail
         "gcontacts", "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
