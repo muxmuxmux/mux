@@ -72,6 +72,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
     sent automatically. The sent reply then shows in the notification, or why it failed.
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
+- **Tapping** a message, reminder or call notification opens its conversation on top of whatever
+  `most` shows, whether `most` was open, in the background or not running; tapping it again does
+  not open a second copy. A summary opens the hub in the summary's profile. The conversation's
+  launcher shortcut opens it the same way.
 - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
   shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
   the stored file, kept in the app's cache and shared with System UI through the app's

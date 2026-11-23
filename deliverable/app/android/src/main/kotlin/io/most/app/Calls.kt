@@ -92,10 +92,7 @@ object Calls {
             .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"), network, name)).build()
         val openChat = PendingIntent.getActivity(
             context, notificationId(convId),
-            Intent(context, MainActivity::class.java)
-                .putExtra(Notifications.EXTRA_CONVERSATION, convId)
-                .putExtra(Notifications.EXTRA_TITLE, conv.str("title"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Notifications.conversationIntent(context, convId, conv.str("title")),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val dismiss = PendingIntent.getBroadcast(
