@@ -57,7 +57,7 @@ type HubFilter struct {
 	// Repos keeps only GitHub conversations of these repositories (github.md "Repositories"):
 	// repo:<account id>/<owner>/<name>, or <name> "*" for every repository of the owner.
 	Repos []string `json:"repos,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
+	Limit int      `json:"limit,omitempty"`
 }
 
 type personInfo struct {

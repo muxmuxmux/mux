@@ -524,12 +524,12 @@ type Membership struct {
 	// Order lists Global, then the custom profiles in the user's order.
 	Order    []string
 	rank     map[string]int
-	accounts map[string][]string          // account ID -> custom profiles
-	persons  map[int64][]string           // person ID -> custom profiles
-	repos    map[string][]string          // repository member key -> custom profiles
-	assigned map[string]string            // thread ID -> profile
-	excluded map[string]map[string]bool   // thread ID -> profiles
-	byID     map[string]*Profile          // every profile
+	accounts map[string][]string        // account ID -> custom profiles
+	persons  map[int64][]string         // person ID -> custom profiles
+	repos    map[string][]string        // repository member key -> custom profiles
+	assigned map[string]string          // thread ID -> profile
+	excluded map[string]map[string]bool // thread ID -> profiles
+	byID     map[string]*Profile        // every profile
 }
 
 // LoadMembership reads the profiles and resolves their keys.
@@ -668,7 +668,9 @@ func (m *Membership) Claims(c *Conversation, withExcluded bool) []Claim {
 func (m *Membership) Assigned(threadID string) string { return m.assigned[threadID] }
 
 // Excluded reports whether a thread is excluded from a profile.
-func (m *Membership) Excluded(threadID, profileID string) bool { return m.excluded[threadID][profileID] }
+func (m *Membership) Excluded(threadID, profileID string) bool {
+	return m.excluded[threadID][profileID]
+}
 
 // Of returns the profiles a conversation is in, in profile order: its thread's assignment, else
 // the custom profiles that claim it, else Global.
@@ -851,16 +853,16 @@ type ProfileMatch struct {
 	Title    string `json:"title"`
 	Avatar   string `json:"avatar,omitempty"`
 	// Reason is "account", "person", "repository", "both" or "assigned".
-	Reason     string       `json:"reason"`
-	AccountIDs []string     `json:"account_ids"`
+	Reason     string   `json:"reason"`
+	AccountIDs []string `json:"account_ids"`
 	// Repos are the repositories ("owner/name") that bring the thread into this profile.
-	Repos      []string     `json:"repos,omitempty"`
-	Networks   []string     `json:"networks"`
-	Assigned   bool         `json:"assigned"`
-	Excluded   bool         `json:"excluded"`
-	Ambiguous  bool         `json:"ambiguous"`
-	Others     []OtherClaim `json:"others"`
-	LastTS     int64        `json:"last_activity_ts"`
+	Repos     []string     `json:"repos,omitempty"`
+	Networks  []string     `json:"networks"`
+	Assigned  bool         `json:"assigned"`
+	Excluded  bool         `json:"excluded"`
+	Ambiguous bool         `json:"ambiguous"`
+	Others    []OtherClaim `json:"others"`
+	LastTS    int64        `json:"last_activity_ts"`
 }
 
 // ProfileMatches lists the threads a profile holds, the ones assigned to it and the ones excluded
