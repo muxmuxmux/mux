@@ -278,6 +278,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return map[string]string{"path": path}, nil
 
 	default:
+		if result, ok, err := c.handlePeople(method, params); ok {
+			return result, err
+		}
 		return nil, fmt.Errorf("unknown method %q", method)
 	}
 }

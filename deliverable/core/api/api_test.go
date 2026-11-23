@@ -66,6 +66,26 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 	if resp = call(`{"method":"search","params":{"query":"hello"}}`); !resp.OK {
 		t.Fatalf("search: %s", resp.Error)
 	}
+	for _, req := range []string{
+		`{"method":"hub.threads","params":{"limit":10,"kinds":["person"]}}`,
+		`{"method":"people.search","params":{"query":"nadja"}}`,
+		`{"method":"people.suggestions"}`,
+		`{"method":"people.ops"}`,
+		`{"method":"hub.reorder_pins","params":{"thread_ids":[]}}`,
+	} {
+		if resp = call(req); !resp.OK {
+			t.Fatalf("%s: %s", req, resp.Error)
+		}
+	}
+	for _, req := range []string{
+		`{"method":"person.get","params":{"person_id":999}}`,
+		`{"method":"hub.pin","params":{"thread_id":"bogus"}}`,
+		`{"method":"people.merge","params":{"identity_ids":[]}}`,
+	} {
+		if resp = call(req); resp.OK {
+			t.Fatalf("%s should fail", req)
+		}
+	}
 	if resp = call(`{"method":"nope"}`); resp.OK {
 		t.Fatal("unknown method succeeded")
 	}

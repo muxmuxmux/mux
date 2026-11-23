@@ -1,0 +1,391 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"sort"
+	"strings"
+)
+
+// Thread is one hub row (views.md): a person thread merges all of a person's 1:1 channels; a group
+// or standalone thread is one conversation.
+type Thread struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	PersonID *int64 `json:"person_id,omitempty"`
+	// ConversationID is the thread's most recently active conversation.
+	ConversationID   int64    `json:"conversation_id"`
+	ConversationKind string   `json:"conversation_kind"`
+	ConversationIDs  []int64  `json:"conversation_ids"`
+	Title            string   `json:"title"`
+	Avatar           string   `json:"avatar,omitempty"`
+	Networks         []string `json:"networks"`
+	AccountIDs       []string `json:"account_ids"`
+	LastActivityTS   int64    `json:"last_activity_ts"`
+	UnreadCount      int      `json:"unread_count"`
+	Muted            bool     `json:"muted"`
+	Preview          string   `json:"preview"`
+	PreviewFromMe    bool     `json:"preview_from_me"`
+	PreviewSender    string   `json:"preview_sender,omitempty"`
+	PreviewNetwork   string   `json:"preview_network,omitempty"`
+	Pinned           bool     `json:"pinned"`
+	PinPosition      int      `json:"pin_position,omitempty"`
+}
+
+// HubFilter narrows the hub list. Empty fields do not filter.
+type HubFilter struct {
+	Networks        []string `json:"networks,omitempty"`
+	AccountIDs      []string `json:"account_ids,omitempty"`
+	Kinds           []string `json:"kinds,omitempty"`
+	UnreadOnly      bool     `json:"unread_only,omitempty"`
+	IncludeArchived bool     `json:"include_archived,omitempty"`
+	Limit           int      `json:"limit,omitempty"`
+}
+
+type personInfo struct {
+	name, avatar string
+	self         bool
+}
+
+func (s *Store) personInfos(ctx context.Context) (map[int64]personInfo, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self FROM most_person`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]personInfo{}
+	for rows.Next() {
+		var id int64
+		var p personInfo
+		if err = rows.Scan(&id, &p.name, &p.avatar, &p.self); err != nil {
+			return nil, err
+		}
+		out[id] = p
+	}
+	return out, rows.Err()
+}
+
+// ThreadIDOf returns the local thread ID a conversation belongs to.
+func ThreadIDOf(c *Conversation) string {
+	if c.ThreadKind == "person" && c.ThreadPersonID != nil {
+		return PersonThreadID(*c.ThreadPersonID)
+	}
+	return ConversationThreadID(c.ID)
+}
+
+// ListThreads returns the hub: pinned threads first in their order, then the rest by last activity.
+func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
+	where := []string{`c.last_activity_ts > 0`}
+	var args []any
+	if !f.IncludeArchived {
+		where = append(where, `c.archived = 0`)
+	}
+	if len(f.Networks) > 0 {
+		where = append(where, `COALESCE(a.network, '') IN (`+placeholders(len(f.Networks))+`)`)
+		for _, n := range f.Networks {
+			args = append(args, n)
+		}
+	}
+	if len(f.AccountIDs) > 0 {
+		where = append(where, `c.account_id IN (`+placeholders(len(f.AccountIDs))+`)`)
+		for _, a := range f.AccountIDs {
+			args = append(args, a)
+		}
+	}
+	rows, err := s.DB.QueryContext(ctx, conversationSelect+` WHERE `+strings.Join(where, ` AND `)+` ORDER BY c.last_activity_ts DESC, c.id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var convs []*Conversation
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		convs = append(convs, c)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	persons, err := s.personInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pins, err := s.PinnedThreads(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	byID := map[string]*Thread{}
+	var order []*Thread
+	for _, c := range convs {
+		tid := ThreadIDOf(c)
+		t := byID[tid]
+		if t == nil {
+			// Conversations arrive newest first, so the first one is the thread's latest.
+			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind,
+				Title: c.Title, Avatar: c.Avatar, LastActivityTS: c.LastActivityTS, Muted: true,
+				Preview: c.Preview, PreviewFromMe: c.PreviewFromMe, PreviewSender: c.PreviewSender,
+				PreviewNetwork: c.Network, Networks: []string{}, AccountIDs: []string{}}
+			if c.ThreadKind == "person" && c.ThreadPersonID != nil {
+				pid := *c.ThreadPersonID
+				t.PersonID = &pid
+				if p, ok := persons[pid]; ok {
+					if p.name != "" {
+						t.Title = p.name
+					}
+					if p.avatar != "" {
+						t.Avatar = p.avatar
+					}
+				}
+			} else if c.ThreadKind == "person" {
+				t.Kind = "standalone"
+			}
+			if pos, ok := pins[tid]; ok {
+				t.Pinned, t.PinPosition = true, pos
+			}
+			byID[tid] = t
+			order = append(order, t)
+		}
+		t.ConversationIDs = append(t.ConversationIDs, c.ID)
+		t.UnreadCount += c.UnreadCount
+		t.Muted = t.Muted && c.Muted
+		if !containsStr(t.Networks, c.Network) {
+			t.Networks = append(t.Networks, c.Network)
+		}
+		if !containsStr(t.AccountIDs, c.AccountID) {
+			t.AccountIDs = append(t.AccountIDs, c.AccountID)
+		}
+		if t.Avatar == "" && c.Avatar != "" {
+			t.Avatar = c.Avatar
+		}
+	}
+
+	out := make([]*Thread, 0, len(order))
+	for _, t := range order {
+		if len(f.Kinds) > 0 && !containsStr(f.Kinds, t.Kind) {
+			continue
+		}
+		if f.UnreadOnly && t.UnreadCount == 0 {
+			continue
+		}
+		sort.Strings(t.Networks)
+		out = append(out, t)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Pinned != b.Pinned {
+			return a.Pinned
+		}
+		if a.Pinned {
+			return a.PinPosition < b.PinPosition
+		}
+		return a.LastActivityTS > b.LastActivityTS
+	})
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	return out, nil
+}
+
+// GetThread returns one hub row by its local thread ID, or nil when it has no active conversation.
+func (s *Store) GetThread(ctx context.Context, threadID string) (*Thread, error) {
+	threads, err := s.ListThreads(ctx, HubFilter{IncludeArchived: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range threads {
+		if t.ID == threadID {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
+
+// TimelineEntry is one row of the person view: an item of the person thread, or a group the person
+// is in, collapsed into one row at its latest activity (views.md).
+type TimelineEntry struct {
+	Type    string        `json:"type"` // "item" or "group"
+	TS      int64         `json:"ts"`
+	Network string        `json:"network"`
+	Item    *Item         `json:"item,omitempty"`
+	Group   *Conversation `json:"group,omitempty"`
+}
+
+// PersonConversations lists the person thread's conversations (the person's 1:1 channels), most
+// recently active first, with the time the user last sent in each.
+func (s *Store) PersonConversations(ctx context.Context, personID int64) ([]*Conversation, map[int64]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, conversationSelect+` WHERE c.thread_kind = 'person' AND c.thread_person_id = ? ORDER BY c.last_activity_ts DESC, c.id DESC`, personID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var convs []*Conversation
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		convs = append(convs, c)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	lastSent := map[int64]int64{}
+	rows, err = s.DB.QueryContext(ctx, `
+		SELECT it.conversation_id, MAX(it.ts) FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id
+		WHERE c.thread_kind = 'person' AND c.thread_person_id = ? AND it.from_me = 1 AND it.relation_type = ''
+		GROUP BY it.conversation_id`, personID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, ts int64
+		if err = rows.Scan(&id, &ts); err != nil {
+			return nil, nil, err
+		}
+		lastSent[id] = ts
+	}
+	return convs, lastSent, rows.Err()
+}
+
+// PersonGroups lists the group threads one of the person's identities takes part in: group chats
+// they are a member of and group email threads that include them.
+func (s *Store) PersonGroups(ctx context.Context, personID int64) ([]*Conversation, error) {
+	rows, err := s.DB.QueryContext(ctx, conversationSelect+`
+		WHERE c.thread_kind = 'group' AND c.last_activity_ts > 0 AND c.id IN (
+			SELECT ci.conversation_id FROM most_conversation_identity ci
+			JOIN most_person_identity pi ON pi.identity_id = ci.identity_id WHERE pi.person_id = ?
+			UNION
+			SELECT it.conversation_id FROM most_item it
+			JOIN most_item_identity ii ON ii.item_id = it.id
+			JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
+			JOIN most_conversation gc ON gc.id = it.conversation_id
+			WHERE pi.person_id = ? AND gc.kind NOT IN ('dm', 'group'))
+		ORDER BY c.last_activity_ts DESC, c.id DESC`, personID, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Conversation
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// PersonTimeline returns a page of the person view, oldest first, ending before beforeTS (0 = now):
+// the items of the person thread and, with includeGroups, one row per group the person is in whose
+// latest activity falls in the page.
+func (s *Store) PersonTimeline(ctx context.Context, personID int64, includeGroups bool, beforeTS int64, limit int) ([]*TimelineEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if beforeTS <= 0 {
+		beforeTS = 1<<62 - 1
+	}
+	networks, err := s.accountNetworks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.relation_type = '' AND it.ts < ? AND it.conversation_id IN (
+			SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, beforeTS, personID, limit)
+	if err != nil {
+		return nil, err
+	}
+	var items []*Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(items) > 0 {
+		if err = s.foldRelations(ctx, items); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]*TimelineEntry, 0, len(items))
+	for _, it := range items {
+		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
+	}
+	if includeGroups {
+		var lower int64
+		if len(items) == limit {
+			lower = items[len(items)-1].TS
+		}
+		groups, err := s.PersonGroups(ctx, personID)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range groups {
+			if g.LastActivityTS < beforeTS && g.LastActivityTS >= lower {
+				out = append(out, &TimelineEntry{Type: "group", TS: g.LastActivityTS, Network: g.Network, Group: g})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	return out, nil
+}
+
+func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, network FROM most_account`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, network string
+		if err = rows.Scan(&id, &network); err != nil {
+			return nil, err
+		}
+		out[id] = network
+	}
+	return out, rows.Err()
+}
+
+// SetPersonIncludeGroups remembers the person view's groups toggle.
+func (s *Store) SetPersonIncludeGroups(ctx context.Context, personID int64, include bool) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_person SET include_groups = ? WHERE id = ?`, include, personID)
+	return err
+}
+
+// PersonIncludeGroups reads the person view's groups toggle (default on).
+func (s *Store) PersonIncludeGroups(ctx context.Context, personID int64) (bool, error) {
+	var v bool
+	err := s.DB.QueryRowContext(ctx, `SELECT include_groups FROM most_person WHERE id = ?`, personID).Scan(&v)
+	if err == sql.ErrNoRows {
+		return true, nil
+	}
+	return v, err
+}
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

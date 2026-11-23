@@ -229,17 +229,8 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	if err != nil {
 		return err
 	}
-	for _, ident := range meta.Identifiers {
-		switch {
-		case strings.HasPrefix(ident, "tel:"):
-			if phone := people.NormalizePhone(strings.TrimPrefix(ident, "tel:")); phone != "" {
-				_ = i.c.Store.AddIdentityKey(ctx, identityID, "phone", phone)
-			}
-		case strings.HasPrefix(ident, "mailto:"):
-			if email := people.NormalizeEmail(strings.TrimPrefix(ident, "mailto:")); email != "" {
-				_ = i.c.Store.AddIdentityKey(ctx, identityID, "email", email)
-			}
-		}
+	for _, key := range people.KeysFromIdentifiers(meta.Identifiers) {
+		_ = i.c.Store.AddIdentityKey(ctx, identityID, key[0], key[1])
 	}
 	return nil
 }

@@ -1,21 +1,24 @@
 // Package people groups identities into persons (see people.md).
 //
-// This first build implements only the exact-key auto-merge: an identity joins the person of any
-// other identity that shares a normalized phone or email key; otherwise it gets a person of its own.
-// Suggestions, contacts-based grouping and the manual merge/split log are not implemented yet.
+// Grouping is recomputed as a whole by Engine.Recompute: identities that share a normalized phone or
+// email key (contact cards included) form one person, the append-only merge-op log applies the
+// user's manual merges and splits on top, and splits are never re-merged automatically. The result
+// is a deterministic function of the identities, their keys and the log. Local person row IDs are
+// kept stable across recomputations by giving each group the ID of the old person that held most of
+// its identities.
 package people
 
 import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
-	"unicode"
 
 	"most/core/store"
 )
 
-// Resolve returns the person of an identity, creating or auto-merging it as needed.
+// Resolve returns the person of an identity, creating one when the identity has none yet. It is the
+// fast path for a new identity: it joins a person that shares an exact key, otherwise it gets a
+// person of its own. Engine.Recompute is the authority and corrects this on its next run.
 func Resolve(ctx context.Context, s *store.Store, identityID int64) (int64, error) {
 	var personID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT person_id FROM most_person_identity WHERE identity_id = ? LIMIT 1`, identityID).Scan(&personID)
@@ -28,8 +31,7 @@ func Resolve(ctx context.Context, s *store.Store, identityID int64) (int64, erro
 		SELECT pi.person_id FROM most_identity_key k
 		JOIN most_identity_key other ON other.type = k.type AND other.value = k.value AND other.identity_id <> k.identity_id
 		JOIN most_person_identity pi ON pi.identity_id = other.identity_id
-		WHERE k.identity_id = ? LIMIT 1`, identityID).Scan(&personID)
-	source := "auto"
+		WHERE k.identity_id = ? ORDER BY pi.person_id LIMIT 1`, identityID).Scan(&personID)
 	if errors.Is(err, sql.ErrNoRows) {
 		ident, err := s.GetIdentity(ctx, identityID)
 		if err != nil || ident == nil {
@@ -43,11 +45,12 @@ func Resolve(ctx context.Context, s *store.Store, identityID int64) (int64, erro
 	} else if err != nil {
 		return 0, err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, personID, identityID, source)
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto') ON CONFLICT DO NOTHING`, personID, identityID)
 	return personID, err
 }
 
-// RefreshName gives a person the identity's name when the person has none yet.
+// RefreshName gives a person the identity's name when the person has none yet. Engine.Recompute
+// later picks the final name by the rules of people.md.
 func RefreshName(ctx context.Context, s *store.Store, identityID int64, name string) error {
 	if name == "" {
 		return nil
@@ -56,33 +59,4 @@ func RefreshName(ctx context.Context, s *store.Store, identityID int64, name str
 		UPDATE most_person SET display_name = ?
 		WHERE display_name = '' AND id IN (SELECT person_id FROM most_person_identity WHERE identity_id = ?)`, name, identityID)
 	return err
-}
-
-// NormalizePhone returns an E.164 number for inputs that already carry a country code, or "".
-func NormalizePhone(raw string) string {
-	raw = strings.TrimSpace(raw)
-	hasPlus := strings.HasPrefix(raw, "+")
-	var b strings.Builder
-	for _, r := range raw {
-		if unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	digits := b.String()
-	if len(digits) < 7 || len(digits) > 15 {
-		return ""
-	}
-	if !hasPlus && strings.HasPrefix(digits, "00") {
-		digits = digits[2:]
-	}
-	return "+" + digits
-}
-
-// NormalizeEmail lowercases an address. Gmail dot/+tag folding happens at match time, not here.
-func NormalizeEmail(raw string) string {
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	if !strings.Contains(raw, "@") {
-		return ""
-	}
-	return raw
 }
