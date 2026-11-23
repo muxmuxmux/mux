@@ -78,7 +78,9 @@ form the **self** person. It never appears in the hub as a person thread and is 
 ## The merge-op log
 
 - Manual changes are stored as an append-only log:
-  `merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split`, `rename` or `dismiss`.
+  `merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split`, `rename` or `dismiss` for
+  persons, and `group_merge`, `group_split` or `group_dismiss` for groups (see
+  [Group merging](#group-merging)).
 - Ops name identities by `(network, native_id)`, never by local row IDs, so a log replays the same
   on another device.
   - `merge` lists identities that belong together.
@@ -145,3 +147,33 @@ identities and can:
 - split off one or more identities, which become a person of their own,
 - add more identities or persons by search, which merges them in,
 - rename the person.
+
+## Group merging
+
+The user merges the same group on several networks into one merged group (see
+[views.md](views.md#merged-groups)). Group merges are always manual: `most` suggests, the user
+decides.
+
+- Only group chats (`kind = 'group'` with thread kind `group`) take part. 1:1 chats, email threads,
+  events and Marketplace threads never do.
+- **Ops.** Group ops name conversations by their native ID (the room ID, which is derived from the
+  network's portal key and the account), never by local row IDs:
+  - `group_merge` lists conversations that belong together. Merging into a merged group lists all
+    of its members plus the new ones.
+  - `group_split` names the conversation split off and the conversations it was split from. It goes
+    back to being a group of its own.
+  - `group_dismiss` lists the conversations of a dismissed group suggestion.
+  - Replaying the ops in order gives the merged groups; a later op wins over an earlier one for the
+    same pair of conversations.
+- **Group suggestions** compare the members of group chats on different networks, resolved to
+  persons through person grouping and leaving out the user's own identities:
+  - the same set of at least 2 other members ("Same members");
+  - one member different, with at least 2 shared ("All but one member in common");
+  - the same title, ignoring case, accents and punctuation, with at least half of the smaller
+    group's members shared ("Same name, most members in common").
+- Group suggestions appear in the same **Suggestions** list as person suggestions, as "Fords Adam
+  Nadja Eve (WhatsApp) and Fords Adam Nadja Eve (Messenger) look like the same group" with the
+  reason. **Merge** merges them with one tap; **Dismiss** hides the suggestion for good.
+- Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
+  from its conversations' native IDs, so it survives recomputation.
+- Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.

@@ -44,6 +44,10 @@ It also offers the actions the hub, person view and merge screens need:
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
 
+- merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
+  and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
+  and dismiss group suggestions
+
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
 

@@ -121,6 +121,14 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	return out, rows.Err()
 }
 
+// Summaries returns the given persons with their identities.
+func (e *Engine) Summaries(ctx context.Context, ids []int64) (map[int64]*PersonSummary, error) {
+	if len(ids) == 0 {
+		return map[int64]*PersonSummary{}, nil
+	}
+	return e.loadSummaries(ctx, ids)
+}
+
 func containsString(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
