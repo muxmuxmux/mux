@@ -356,7 +356,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                             onOpenThread(Thread(id = m.threadId, kind = m.kind, personId = m.personId,
                                 conversationId = m.threadId.removePrefix("c:").toLongOrNull() ?: 0L, title = m.title))
                         }, act = ::act, api = api)
-                        ListDivider()
+                        HorizontalDivider(thickness = 0.5.dp)
                     }
                 }
             }

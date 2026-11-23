@@ -138,13 +138,13 @@ fun ColumnScope.ProfileSwitcher(state: ProfileState) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center) { ProfileGlyph(p) }
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) { ProfileGlyph(p, 22) }
                 val others = state.profiles.filter { it.id != state.active }.sumOf { it.unreadThreads }
                 // A dot when another profile has unread chats, so they are not missed.
                 if (others > 0) Box(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
             }
-            Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(p.name.take(8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         }
         ProfileMenu(state, open) { open = false }
