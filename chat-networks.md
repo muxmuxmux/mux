@@ -239,17 +239,32 @@ LinkedIn messaging runs through mautrix-linkedin (`go.mau.fi/mautrix-linkedin`),
 connector from the same monthly release set as the other connectors. It talks to the LinkedIn web
 app's own messaging API and realtime stream, as a logged-in browser does.
 
-- **Login** uses the connector's cookie flow in the embedded webview (see
-  [login-and-health.md](login-and-health.md#login-flows)). The user signs in on linkedin.com,
-  including any two-step verification or security check LinkedIn shows, and the step is submitted
-  when the feed loads. It collects:
+- **Login** offers two of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **Email and password**, the user's choice. The user types their LinkedIn email or phone number
+    and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
+    verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
+    likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
+    login steps:
+    - a six-digit code sent by email or text, or from an authenticator app;
+    - a choice between approving the sign-in in the LinkedIn app and another method. While it
+      waits for the app, the user can go back to that choice;
+    - when the connector cannot finish the sign-in itself, a choice between trying again and
+      continuing in the webview, which then runs the cookie step below.
+
+    The password is used only for that sign-in. It is never stored or logged, by `most` or by the
+    connector, which keeps only the session cookies and browser headers LinkedIn returns.
+  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+- The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
+  current, because LinkedIn's mobile sign-in page in a phone's webview shows little more than a
+  Google sign-in button. The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
   - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
   - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
     same browser.
-- `most` offers only the cookie flow. The connector's email-and-password flow is hidden, because it
-  signs in from a non-browser client, which LinkedIn is likelier to challenge.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
@@ -264,8 +279,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
   backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
   "log in again".
-- LinkedIn's web app on a phone's webview may differ from the desktop one; whether it sends both
-  `X-LI-*` headers is **[unverified]** until the first login on the phone.
+- Whether LinkedIn's desktop page in a phone's webview shows its normal email-and-password form and
+  sends both `X-LI-*` headers is **[unverified]** until the first cookie login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 
