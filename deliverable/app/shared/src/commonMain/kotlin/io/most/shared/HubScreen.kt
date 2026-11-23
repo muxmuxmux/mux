@@ -82,6 +82,7 @@ fun HubScreen(
     onLogs: () -> Unit,
     onMergePerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
+    onMergeGroup: (Long) -> Unit,
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -103,7 +104,7 @@ fun HubScreen(
             try {
                 threads = api.threads(filter)
                 accounts = api.accounts()
-                suggestionCount = api.suggestions().size
+                suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
             } catch (e: Exception) {
                 error = e.message
@@ -228,7 +229,11 @@ fun HubScreen(
                                 onClick = { onOpenThread(thread) },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
-                                onMerge = thread.personId?.takeIf { thread.kind == "person" }?.let { pid -> { onMergePerson(pid) } },
+                                onMerge = when {
+                                    thread.kind == "person" && thread.personId != null -> { { onMergePerson(thread.personId) } }
+                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onMergeGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+                                    else -> null
+                                },
                                 onMove = { delta ->
                                     val i = pinnedIds.indexOf(thread.id)
                                     val j = i + delta

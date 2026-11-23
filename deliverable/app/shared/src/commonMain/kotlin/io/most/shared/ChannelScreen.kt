@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -123,7 +123,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             title = {
                 // In a 1:1, the header opens the other person's contact profile (views.md).
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-                Column(if (dmPerson != null) Modifier.clickable { onOpenProfile(dmPerson) } else Modifier) {
+                val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+                Column(when {
+                    dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
+                    isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
+                    else -> Modifier
+                }) {
                     Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
