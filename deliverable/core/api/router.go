@@ -288,13 +288,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleEmail(method, params); ok {
+			return result, err
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err
 			}
-		}
-		if result, ok, err := c.handleEmail(method, params); ok {
-			return result, err
 		}
 		return nil, fmt.Errorf("unknown method %q", method)
 	}
