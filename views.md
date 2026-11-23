@@ -145,9 +145,13 @@ narrow panel on the left with one icon per channel.
 Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
-  coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+- Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
+  Telegram, Google Messages, LinkedIn and Gmail (a neutral generic glyph for other sources), drawn in
+  the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
+  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
+  surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
@@ -317,8 +321,8 @@ the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
 
-- Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
-  Tapping it opens that conversation's channel view.
+- Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
+  the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content, a plain-text email as a text bubble, both with their quoted history
   collapsed.
