@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2/status"
 
@@ -77,6 +78,17 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	if st.StateEvent == status.StateTransientDisconnect {
+		// What the phone was doing when a connection dropped (apps.md "Background connection").
+		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
+		if d := c.lastDeviceState(); d != nil {
+			evt = evt.Bool("screen_on", d.ScreenOn).Bool("idle", d.Idle).Str("network_type", d.Network)
+		}
+		if t := c.tgDiag.lastPong.Load(); bridgeID == "telegram" && t > 0 {
+			evt = evt.Int64("since_last_pong_ms", time.Now().UnixMilli()-t)
+		}
+		evt.Msg("Connection dropped")
+	}
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
