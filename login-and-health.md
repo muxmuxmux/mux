@@ -24,6 +24,12 @@ The login UI renders every part of a step that `most`'s connectors use:
   - local storage keys;
   - request headers and request body fields, from the page's requests whose URL matches the field's
     `request_url_regex`.
+  - A `Cookie` request header is read from the webview's cookie store for the latest matching
+    request URL, because the webview does not show that header to the app. It is read again until
+    the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
+- LinkedIn's login is one such cookie step on linkedin.com, submitted when the feed loads (see
+  [chat-networks.md](chat-networks.md#linkedin-p1)). A network can hide login flows of its connector
+  that `most` does not offer; LinkedIn's email-and-password flow is hidden.
 - A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
   to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
   If the promise rejects, the login shows the error.
@@ -48,8 +54,8 @@ The login UI renders every part of a step that `most`'s connectors use:
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
-- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages) or to the
-  core alone, and to warnings and errors only.
+- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn)
+  or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.

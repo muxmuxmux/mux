@@ -34,6 +34,8 @@ and names the person.
     arrives later.
   - Telegram, Signal: the phone, when the contact shares it.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
+  - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
+    by a name suggestion or a manual merge.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
 
 ## Merge rules

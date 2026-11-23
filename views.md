@@ -81,7 +81,7 @@ Network identity is shown quietly:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages and Gmail itself; other networks show a neutral generic glyph.
+  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
 
 ### Long-press menu
 
