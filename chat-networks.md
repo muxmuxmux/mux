@@ -328,8 +328,8 @@ app and no workspace admin.
       storage, for the workspace whose ID is in the page's `/client/<team>` address;
     - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
   - **Email code**, in `most`'s own form. The user types their Slack email address and the
-    six-character code Slack emails them, then picks the workspace when the address belongs to
-    several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    six-character code Slack emails them, in a text field because the code has letters, then picks
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
     a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
     sign-on or a browser sign-in continues as the Browser step above.
   - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud
