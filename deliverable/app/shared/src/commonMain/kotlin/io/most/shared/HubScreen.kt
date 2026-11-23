@@ -493,7 +493,15 @@ private fun ThreadRow(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) { NetworkBadges(thread.networks); LabelDots(labelColors) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NetworkBadges(thread.networks)
+                    // With several accounts on a network, name the account(s) this row is on (views.md).
+                    val accounts = LocalAccounts.current
+                    val labels = thread.accountIds.mapNotNull { id -> accountLabel(accounts, id) }
+                    if (labels.isNotEmpty()) Text("  " + labels.joinToString(", "), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LabelDots(labelColors)
+                }
                 reminderLabel(thread.reminder)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
