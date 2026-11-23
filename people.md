@@ -11,12 +11,12 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
 
 - Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
   phones and emails together.
-- The macOS and Android device address books are added at P2.
+- The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
 
-A contact card is stored as an identity on its contacts network (`gcontacts`, and at P2
-`androidcontacts` or `maccontacts`), with the card's phones and emails as its identity keys (see
+A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
+`maccontacts`), with the card's phones and emails as its identity keys (see
 [data-model.md](data-model.md)). A card never takes part in a conversation; it only glues identities
 and names the person.
 
@@ -62,6 +62,11 @@ form the **self** person. It never appears in the hub as a person thread and is 
   key, and have similar names: the words of one name all appear in the other ("Nadja" and "Nadia
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
+- Contact cards count as names but not as networks: a person's card name is compared like any
+  other name, and two persons that both have a card can still be suggested (a contact saved twice).
+  Display names that are only a phone number are never compared.
+- Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
+  matching name is a contact card's.
 - Persons the user split apart are never suggested again.
 - Identities that take part only in Facebook Marketplace chats (see
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
@@ -115,7 +120,8 @@ network and offers merge, split, rename and pin.
   - `manual`: "Linked by you";
   - `auto`: "Linked automatically (same phone number)" or "Linked automatically (same email)",
     by the key it shares with another identity of the person;
-  - `contacts`: "Linked by a contact card".
+  - `contacts`: "Same phone number in your contacts" or "Same email in your contacts", by the key
+    the identity shares with the contact card (the card itself shows "In your contacts").
   A person with a single identity shows no link label.
 
 ## Merge management
@@ -124,8 +130,9 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, a person row's long-press menu
-and the contact profile's **Merge with…**.
+The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
+starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
+merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle.
 - The user selects several results and merges them into one person.
@@ -143,12 +150,14 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 
 ### Editing a person
 
-From the contact profile (or a person in the merge screen) the user sees all of the person's
-identities and can:
+From the contact profile, the [Edit screen](views.md#edit-screen) shows all of the person's
+identities checked, and everything else by search. In one save the user can:
 
-- split off one or more identities, which become a person of their own,
-- add more identities or persons by search, which merges them in,
-- rename the person.
+- uncheck identities to split them off, which become a person of their own,
+- check identities or persons to merge them in.
+
+The save writes one `merge` op of everything checked, then one `split` op of the unchecked
+identities from the rest. The profile also renames the person.
 
 ## Group merging
 

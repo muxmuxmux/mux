@@ -24,6 +24,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
 		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
 	}
+	if it.Kind == "call" {
+		if d := c.callDetails(ctx, it, conv); d != nil {
+			evt["call"] = d
+			c.noteCall(it, conv, d)
+		}
+	}
 	// The sender's picture, for the notification (apps.md).
 	if it.SenderIdentityID != nil && !it.FromMe {
 		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
@@ -46,6 +52,19 @@ func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {
 	c.publish(map[string]any{"type": "conversation.changed", "conversation": conv})
 }
 
+// Typing passes a contact's typing notification to the UI; it is never stored.
+func (s *sink) Typing(ctx context.Context, t localmx.Typing) {
+	c := s.core()
+	name := ""
+	if ident, err := c.Store.GetIdentity(ctx, t.IdentityID); err == nil && ident != nil {
+		name = ident.DisplayName
+	}
+	c.publish(map[string]any{
+		"type": "typing", "conversation_id": t.ConversationID, "identity_id": t.IdentityID, "sender_name": name,
+		"typing": t.Typing, "recording": t.Recording, "timeout_ms": t.Timeout.Milliseconds(),
+	})
+}
+
 // BridgeState updates the health badge of the login it is about (login-and-health.md).
 func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.BridgeState) {
 	c := s.core()
@@ -58,6 +77,14 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	if st.StateEvent == status.StateTransientDisconnect {
+		// What the phone was doing when a connection dropped (apps.md "Background connection").
+		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
+		if d := c.lastDeviceState(); d != nil {
+			evt = evt.Bool("screen_on", d.ScreenOn).Bool("idle", d.Idle).Str("network_type", d.Network)
+		}
+		evt.Msg("Connection dropped")
+	}
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")

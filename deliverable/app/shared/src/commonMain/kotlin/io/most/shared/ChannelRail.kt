@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,14 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** One entry of the channel rail (views.md "Channel rail"): a chat network, or one Gmail account. */
-data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null) {
+data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
+    val labelId: Long? = null, val color: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
+        if (labelId != null) f.copy(labelIds = listOf(labelId))
+        else if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
+        labelId != null -> labelId in t.labels
         kind != null -> t.kind == kind
         accountId != null -> accountId in t.accountIds
         else -> network in t.networks
@@ -51,9 +55,13 @@ private val railOrder = listOf("whatsapp", "messenger", "telegram", "gmessages",
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
-    val chats = accounts.filter { it.kind == "chat" }.map { it.network }.distinct()
-        .sortedBy { n -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
-        .map { RailChannel("net:$it", networkLabel(it), it) }
+    // A network with several accounts gets one entry per account, named by it (views.md).
+    val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
+        .sortedBy { (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
+        .flatMap { (n, accts) ->
+            if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
+            else accts.sortedBy { it.id }.map { RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id) }
+        }
     val mail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
         .map { RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id) }
     return chats + mail
@@ -85,6 +93,7 @@ fun ChannelRail(
     unread: (RailChannel?) -> Int,
     onPick: (RailChannel?) -> Unit,
     onClose: () -> Unit,
+    labels: List<RailChannel> = emptyList(),
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).clickable(onClick = onClose))
@@ -103,12 +112,17 @@ fun ChannelRail(
         ) {
             RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
             for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c)) { onPick(c) }
+            if (labels.isNotEmpty()) {
+                // The user's labels (views.md "Labels").
+                Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color) { onPick(c) }
+            }
         }
     }
 }
 
 @Composable
-private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, onClick: () -> Unit) {
+private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -119,7 +133,8 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                     .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                if (network == null) Icon(Glyphs.Inbox, contentDescription = label, modifier = Modifier.size(24.dp))
+                if (color != null) LabelDot(color, 18)
+                else if (network == null) Icon(Glyphs.Inbox, contentDescription = label, modifier = Modifier.size(24.dp))
                 else NetworkGlyph(network, 24, MaterialTheme.colorScheme.onSurface)
             }
             if (unread > 0) {
@@ -138,7 +153,8 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
 @Composable
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        NetworkGlyph(channel.network, 22, MaterialTheme.colorScheme.onSurface)
+        if (channel.color != null) LabelDot(channel.color, 14)
+        else NetworkGlyph(channel.network, 22, MaterialTheme.colorScheme.onSurface)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

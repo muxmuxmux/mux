@@ -1,0 +1,241 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// curatedFixture holds a person thread (Nadja, one WhatsApp 1:1) and a group thread.
+type curatedFixture struct {
+	s      *Store
+	person int64
+	dm     int64
+	group  int64
+}
+
+func newCuratedFixture(t *testing.T) *curatedFixture {
+	t.Helper()
+	ctx := context.Background()
+	s := openTest(t)
+	_ = s.UpsertAccount(ctx, &Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
+	nadja, _, err := s.EnsureIdentity(ctx, "whatsapp", "4917", "@whatsapp_4917:most.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.DB.Exec(`INSERT INTO most_person (display_name) VALUES ('Nadja')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, _ := res.LastInsertId()
+	if _, err = s.DB.Exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, nadja); err != nil {
+		t.Fatal(err)
+	}
+	dm, _, _ := s.EnsureConversation(ctx, "!dm:most.local", "whatsapp:1", "dm")
+	_ = s.AddConversationIdentity(ctx, dm, nadja)
+	if _, err = s.DB.Exec(`UPDATE most_conversation SET thread_kind = 'person', thread_person_id = ? WHERE id = ?`, person, dm); err != nil {
+		t.Fatal(err)
+	}
+	group, _, _ := s.EnsureConversation(ctx, "!group:most.local", "whatsapp:1", "group")
+	_ = s.SetConversationTitle(ctx, group, "Fords")
+	f := &curatedFixture{s: s, person: person, dm: dm, group: group}
+	f.message(t, dm, "in-dm-1", time.Now().Add(-time.Hour).UnixMilli())
+	f.message(t, group, "in-group-1", time.Now().Add(-2*time.Hour).UnixMilli())
+	return f
+}
+
+func (f *curatedFixture) message(t *testing.T, conv int64, nativeID string, ts int64) {
+	t.Helper()
+	if _, err := f.s.InsertItem(context.Background(), &Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message",
+		NativeID: nativeID, TS: ts, Summary: nativeID}, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *curatedFixture) thread(t *testing.T, filter HubFilter, id string) *Thread {
+	t.Helper()
+	threads, err := f.s.ListThreads(context.Background(), filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range threads {
+		if th.ID == id {
+			return th
+		}
+	}
+	return nil
+}
+
+func TestDraftsPerConversationAndThread(t *testing.T) {
+	ctx := context.Background()
+	f := newCuratedFixture(t)
+	s := f.s
+	personTID := PersonThreadID(f.person)
+
+	// The channel view's draft is the conversation's; the person view's is the thread's.
+	convKey, err := s.DraftKey(ctx, "", f.dm)
+	if err != nil || convKey != "conv:!dm:most.local" {
+		t.Fatalf("conversation draft key = %q, %v", convKey, err)
+	}
+	threadKey, err := s.DraftKey(ctx, personTID, 0)
+	if err != nil || threadKey != "person:whatsapp/4917" {
+		t.Fatalf("person draft key = %q, %v", threadKey, err)
+	}
+	groupKey, _ := s.DraftKey(ctx, ConversationThreadID(f.group), 0)
+	if groupKey != "conv:!group:most.local" {
+		t.Fatalf("group draft key = %q", groupKey)
+	}
+	if err = s.SetDraft(ctx, threadKey, "see you at"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Draft(ctx, threadKey); got != "see you at" {
+		t.Fatalf("draft = %q", got)
+	}
+	if got, _ := s.Draft(ctx, convKey); got != "" {
+		t.Fatalf("conversation draft leaked: %q", got)
+	}
+	if th := f.thread(t, HubFilter{}, personTID); th == nil || th.Draft != "see you at" {
+		t.Fatalf("hub row draft = %+v", th)
+	}
+
+	// The newest of a thread's drafts is the hub preview.
+	time.Sleep(2 * time.Millisecond)
+	_ = s.SetDraft(ctx, convKey, "newer")
+	if th := f.thread(t, HubFilter{}, personTID); th.Draft != "newer" {
+		t.Fatalf("hub row draft = %q, want the newest", th.Draft)
+	}
+	// An existing person draft keeps its key.
+	if k, _ := s.DraftKey(ctx, personTID, 0); k != threadKey {
+		t.Fatalf("key moved: %q", k)
+	}
+	// Empty text deletes.
+	_ = s.SetDraft(ctx, convKey, "  ")
+	_ = s.SetDraft(ctx, threadKey, "")
+	if th := f.thread(t, HubFilter{}, personTID); th.Draft != "" {
+		t.Fatalf("draft not cleared: %q", th.Draft)
+	}
+	var n int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_draft`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d draft rows left", n)
+	}
+}
+
+func TestArchiveIsLocalAndUnarchivesOnNewMessage(t *testing.T) {
+	ctx := context.Background()
+	f := newCuratedFixture(t)
+	s := f.s
+	gid := ConversationThreadID(f.group)
+	if err := s.ArchiveThread(ctx, gid); err != nil {
+		t.Fatal(err)
+	}
+	if f.thread(t, HubFilter{}, gid) != nil {
+		t.Fatal("archived thread is still in the hub")
+	}
+	if th := f.thread(t, HubFilter{ArchivedOnly: true}, gid); th == nil || !th.Archived {
+		t.Fatalf("archived view = %+v", th)
+	}
+	if f.thread(t, HubFilter{ArchivedOnly: true}, PersonThreadID(f.person)) != nil {
+		t.Fatal("unarchived thread in the archived view")
+	}
+	// Archive never touches the network's own flag.
+	c, _ := s.GetConversation(ctx, f.group)
+	if c.Archived {
+		t.Fatal("conversation archive flag set")
+	}
+
+	// History older than the archive does not unarchive; a new message does.
+	f.message(t, f.group, "old", time.Now().Add(-24*time.Hour).UnixMilli())
+	if f.thread(t, HubFilter{}, gid) != nil {
+		t.Fatal("old history unarchived the thread")
+	}
+	f.message(t, f.group, "new", time.Now().Add(time.Second).UnixMilli())
+	if th := f.thread(t, HubFilter{}, gid); th == nil || th.Archived {
+		t.Fatalf("new message did not unarchive: %+v", th)
+	}
+
+	// Explicit unarchive.
+	_ = s.ArchiveThread(ctx, PersonThreadID(f.person))
+	if f.thread(t, HubFilter{}, PersonThreadID(f.person)) != nil {
+		t.Fatal("person thread not archived")
+	}
+	_ = s.UnarchiveThread(ctx, PersonThreadID(f.person))
+	if f.thread(t, HubFilter{}, PersonThreadID(f.person)) == nil {
+		t.Fatal("person thread not unarchived")
+	}
+	var archived int
+	_ = s.DB.QueryRow(`SELECT archived FROM most_archive WHERE thread_key = 'person:whatsapp/4917'`).Scan(&archived)
+	if archived != 0 {
+		t.Fatal("unarchive must keep the row with archived = 0")
+	}
+}
+
+func TestRemindersDueFireAndSort(t *testing.T) {
+	ctx := context.Background()
+	f := newCuratedFixture(t)
+	s := f.s
+	gid := ConversationThreadID(f.group)
+	pid := PersonThreadID(f.person)
+	nowTS := time.Now().UnixMilli()
+
+	if next, _ := s.NextReminderDue(ctx); next != 0 {
+		t.Fatalf("next = %d with no reminders", next)
+	}
+	_ = s.SetReminder(ctx, gid, nowTS+60_000, true, false)
+	_ = s.SetReminder(ctx, pid, nowTS+120_000, false, true)
+	if next, _ := s.NextReminderDue(ctx); next != nowTS+60_000 {
+		t.Fatalf("next = %d", next)
+	}
+	// One reminder per thread: setting again replaces.
+	_ = s.SetReminder(ctx, gid, nowTS+30_000, true, true)
+	var n int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_reminder`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("%d reminder rows, want 2", n)
+	}
+	due, err := s.DueReminders(ctx, nowTS+40_000)
+	if err != nil || len(due) != 1 || due[0].ThreadID != gid || !due[0].Notify || !due[0].Archive {
+		t.Fatalf("due = %+v, %v", due, err)
+	}
+
+	// Fired: the group sorts to the top of the unpinned rows, above the more recent person thread.
+	_ = s.MarkReminderFired(ctx, due[0].Key, nowTS+40_000)
+	threads, _ := s.ListThreads(ctx, HubFilter{})
+	if len(threads) < 1 || threads[0].ID != gid || threads[0].Reminder == nil || threads[0].Reminder.FiredTS == 0 {
+		t.Fatalf("hub order = %+v", threads)
+	}
+	if due, _ = s.DueReminders(ctx, nowTS+40_000); len(due) != 0 {
+		t.Fatal("fired reminder is still due")
+	}
+	if key, _ := s.FiredReminderOf(ctx, f.group); key != "conv:!group:most.local" {
+		t.Fatalf("fired reminder of group = %q", key)
+	}
+	if key, _ := s.FiredReminderOf(ctx, f.dm); key != "" {
+		t.Fatalf("fired reminder of dm = %q", key)
+	}
+
+	// A new message ends a snooze.
+	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder == nil {
+		t.Fatal("snooze not shown")
+	}
+	f.message(t, f.dm, "reply", time.Now().Add(time.Second).UnixMilli())
+	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder != nil {
+		t.Fatalf("snooze survived a new message: %+v", th.Reminder)
+	}
+
+	r, err := s.ClearReminder(ctx, gid)
+	if err != nil || r == nil || !r.Notify {
+		t.Fatalf("clear = %+v, %v", r, err)
+	}
+	if r, _ = s.ClearReminder(ctx, gid); r != nil {
+		t.Fatal("cleared twice")
+	}
+}
+
+func TestCuratedSchemaIsSafeToRerun(t *testing.T) {
+	s := openTest(t)
+	// The v7 statements are IF NOT EXISTS, so running them again (a renumbered upgrade) is harmless.
+	if _, err := s.DB.Exec(curatedSchema); err != nil {
+		t.Fatal(err)
+	}
+}

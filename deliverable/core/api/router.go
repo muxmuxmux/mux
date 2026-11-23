@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -264,6 +263,44 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.search(p.Query, p.Limit)
 
+	case "scheduled.add":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			Text           string `json:"text"`
+			ReplyTo        string `json:"reply_to"`
+			DueTS          int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.DueTS)
+
+	case "scheduled.list":
+		return c.scheduleList()
+
+	case "scheduled.update":
+		p, err := parse[struct {
+			ID    int64  `json:"id"`
+			Text  string `json:"text"`
+			DueTS int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleUpdate(p.ID, p.Text, p.DueTS)
+
+	case "scheduled.cancel", "scheduled.send_now":
+		p, err := parse[struct {
+			ID int64 `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if method == "scheduled.cancel" {
+			return nil, c.scheduleCancel(p.ID)
+		}
+		return c.scheduleSendNow(p.ID)
+
 	case "device.state":
 		p, err := parse[deviceParams](params)
 		if err != nil {
@@ -285,10 +322,35 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return map[string]string{"path": path}, nil
 
 	default:
+		if result, ok, err := c.handleMessages(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleChatActions(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleMedia(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handleEmail(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleCurated(method, params); ok {
+			return result, err
+		}
+		if strings.HasPrefix(method, "blast.") {
+			if result, ok, err := c.handleBlasts(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "item.text") || strings.HasPrefix(method, "prefs.") {
+			if result, ok, err := c.handleItemTexts(method, params); ok {
+				return result, err
+			}
+		}
+		if result, ok, err := c.handleDeviceContacts(method, params); ok {
 			return result, err
 		}
 		if strings.HasPrefix(method, "group") {
@@ -302,6 +364,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 // sendText sends a text message the user typed, through the conversation's connector.
 func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error) {
+	return c.sendMessage(convID, text, replyTo, true)
+}
+
+// sendMessage sends text; clearDraft deletes the conversation's draft (a composer's send, not a
+// blast's).
+func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) (*store.Item, error) {
 	if text == "" {
 		return nil, errors.New("empty message")
 	}
@@ -312,8 +380,22 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 		return nil, errors.New("no such conversation")
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
-		return c.sendEmail(acc, conv, text)
+		it, err := c.sendEmail(acc, conv, text)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
 	}
+	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))
+	if err == nil && clearDraft {
+		c.clearConversationDraft(convID)
+	}
+	return it, err
+}
+
+// sendChatEvent stores the user's new message as pending, then hands it to the connector. A message
+// the connector rejects stays, marked failed with its error, so the user can see it.
+func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store.Item, error) {
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return nil, errors.New("this conversation cannot be sent to")
@@ -322,21 +404,15 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	if err != nil {
 		return nil, err
 	}
-	content := &event.MessageEventContent{MsgType: event.MsgText, Body: text}
-	if replyTo != "" {
-		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
-	}
-	evt := &event.Event{
-		ID: localmx.RandomEventID(), RoomID: id.RoomID(conv.NativeID), Sender: localmx.OwnerMXID,
-		Type: event.EventMessage, Timestamp: time.Now().UnixMilli(), Content: event.Content{Parsed: content},
-	}
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return nil, err
 	}
+	mapped, _ := localmx.MapEvent(evt.Type.Type, raw, "")
 	it := &store.Item{
 		AccountID: conv.AccountID, ConversationID: conv.ID, Kind: "message", NativeID: string(evt.ID),
-		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: text, Payload: raw, SendStatus: "pending",
+		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: mapped.Summary, Payload: raw,
+		BlobRef: localmx.BlobHash(mapped.MediaURL), SendStatus: "pending",
 	}
 	if _, err = c.Store.InsertItem(c.ctx, it, false); err != nil {
 		return nil, err
@@ -351,7 +427,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	return it, nil
 }
 
-// markRead clears the unread count and, unless disabled, tells the network the chat was read.
+// markRead clears the unread count and, unless disabled or Incognito, tells the network the chat was read.
 func (c *Core) markRead(convID int64) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil {
@@ -360,6 +436,7 @@ func (c *Core) markRead(convID int64) error {
 	if err = c.Store.MarkConversationRead(c.ctx, convID); err != nil {
 		return err
 	}
+	c.clearFiredReminder(convID)
 	if acc := c.gmailAccount(conv); acc != nil {
 		// Email read state syncs through IMAP \Seen (email.md).
 		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
@@ -367,31 +444,7 @@ func (c *Core) markRead(convID int64) error {
 		}
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
-	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
-		return nil
-	}
-	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
-	if err != nil || latest == "" {
-		return err
-	}
-	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
-	if !ok {
-		return nil
-	}
-	h, err := c.bridge(bridgeID)
-	if err != nil {
-		return nil // the network is down; the local unread count is still cleared
-	}
-	receipt := event.ReceiptEventContent{}
-	receipt.Set(id.EventID(latest), event.ReceiptTypeRead, localmx.OwnerMXID, event.ReadReceipt{Timestamp: time.Now()})
-	// bridgev2 routes receipts by EventSource; without the ephemeral flag it treats one as a
-	// message event with no sender and panics.
-	evt := &event.Event{
-		Type: event.EphemeralEventReceipt, RoomID: id.RoomID(conv.NativeID), Content: event.Content{Parsed: &receipt},
-	}
-	evt.Mautrix.EventSource = event.SourceEphemeral
-	h.br.QueueMatrixEvent(c.ctx, evt)
-	return nil
+	return c.sendReadReceipt(convID)
 }
 
 type searchResult struct {

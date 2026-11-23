@@ -275,6 +275,7 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 // SuggestionView is a suggestion with its two persons, for the Suggestions screen.
 type SuggestionView struct {
 	ID      string           `json:"id"`
+	Reason  string           `json:"reason"`
 	Persons []*PersonSummary `json:"persons"`
 }
 
@@ -302,7 +303,7 @@ func (e *Engine) SuggestionViews(ctx context.Context) ([]*SuggestionView, error)
 		if a == nil || b == nil {
 			continue
 		}
-		out = append(out, &SuggestionView{ID: s.ID, Persons: []*PersonSummary{a, b}})
+		out = append(out, &SuggestionView{ID: s.ID, Reason: s.Reason, Persons: []*PersonSummary{a, b}})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		li := max(out[i].Persons[0].LastActivityTS, out[i].Persons[1].LastActivityTS)

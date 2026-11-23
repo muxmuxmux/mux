@@ -1,0 +1,162 @@
+// Package devicecontacts writes a device's own address book (Android ContactsContract, later the
+// macOS Contacts framework) as contact cards (contacts.md "Phone contacts on Android"). The platform
+// reads the address book and sends it whole; Sync makes the cards match that list exactly. Cards glue
+// identities into persons by their phone and email keys (people.md); they never take part in a
+// conversation.
+package devicecontacts
+
+import (
+	"context"
+	"strings"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+// Contact is one address-book entry as the platform reads it.
+type Contact struct {
+	// Key is the platform's stable ID of the contact (Android's lookup key).
+	Key    string   `json:"key"`
+	Name   string   `json:"name"`
+	Phones []string `json:"phones"`
+	Emails []string `json:"emails"`
+	// Photo is the contact's thumbnail (JPEG or PNG bytes); empty when it has none.
+	Photo []byte `json:"photo,omitempty"`
+}
+
+// Blobs keeps photos content-addressed.
+type Blobs interface {
+	Put(data []byte) (string, error)
+}
+
+// Options configure one device address book.
+type Options struct {
+	// Network is the contacts network: "androidcontacts" or "maccontacts".
+	Network string
+	Store   *store.Store
+	Blobs   Blobs
+	// AvatarURI turns a blob hash into the avatar URI stored on the card.
+	AvatarURI func(hash string) string
+}
+
+// AccountID is the account of a device address book, e.g. "androidcontacts:device".
+func AccountID(network string) string { return network + ":device" }
+
+// nativePrefix is the card native_id prefix: native_id is "device/<key>".
+const nativePrefix = "device/"
+
+// Result says what a sync changed.
+type Result struct {
+	Cards   int `json:"cards"`
+	Changed int `json:"changed"`
+	Removed int `json:"removed"`
+}
+
+// Sync writes contacts as cards and removes every card of this address book that is not among them.
+// Phone numbers without a country code are read in region (the SIM's or locale's country).
+func Sync(ctx context.Context, o Options, region string, contacts []Contact) (*Result, error) {
+	st := o.Store
+	acc := &store.Account{ID: AccountID(o.Network), Kind: "contacts", Network: o.Network, RemoteName: "Phone contacts"}
+	if err := st.UpsertAccount(ctx, acc); err != nil {
+		return nil, err
+	}
+	res := &Result{}
+	keep := map[string]bool{}
+	for i := range contacts {
+		c := &contacts[i]
+		if strings.TrimSpace(c.Key) == "" {
+			continue
+		}
+		native := nativePrefix + c.Key
+		if keep[native] {
+			continue
+		}
+		keep[native] = true
+		changed, err := apply(ctx, o, region, native, c)
+		if err != nil {
+			return res, err
+		}
+		res.Cards++
+		if changed {
+			res.Changed++
+		}
+	}
+	cards, err := st.IdentitiesWithPrefix(ctx, o.Network, nativePrefix)
+	if err != nil {
+		return res, err
+	}
+	for _, card := range cards {
+		if !keep[card.NativeID] {
+			if err = st.DeleteIdentity(ctx, card.ID); err != nil {
+				return res, err
+			}
+			res.Removed++
+		}
+	}
+	return res, nil
+}
+
+// apply writes one contact and reports whether anything changed.
+func apply(ctx context.Context, o Options, region, native string, c *Contact) (bool, error) {
+	st := o.Store
+	id, created, err := st.EnsureIdentity(ctx, o.Network, native, "")
+	if err != nil {
+		return false, err
+	}
+	cur, err := st.GetIdentity(ctx, id)
+	if err != nil || cur == nil {
+		return false, err
+	}
+	changed := created
+	if name := strings.TrimSpace(c.Name); name != cur.DisplayName {
+		if err = st.SetIdentityName(ctx, id, name); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	want := map[[2]string]bool{}
+	for _, p := range c.Phones {
+		if norm := people.NormalizePhone(p, region); norm != "" {
+			want[[2]string{"phone", norm}] = true
+		}
+	}
+	for _, e := range c.Emails {
+		if norm := people.NormalizeEmail(e); norm != "" {
+			want[[2]string{"email", norm}] = true
+		}
+	}
+	have, err := st.IdentityKeys(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range have {
+		if !want[k] {
+			if err = st.RemoveIdentityKey(ctx, id, k[0], k[1]); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+		delete(want, k)
+	}
+	for k := range want {
+		if err = st.AddIdentityKey(ctx, id, k[0], k[1]); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	avatar := ""
+	if len(c.Photo) > 0 && o.Blobs != nil && o.AvatarURI != nil {
+		hash, err := o.Blobs.Put(c.Photo)
+		if err != nil {
+			return changed, err
+		}
+		avatar = o.AvatarURI(hash)
+	}
+	if avatar != cur.Avatar {
+		if err = st.SetIdentityAvatar(ctx, id, avatar); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	return changed, nil
+}

@@ -67,14 +67,14 @@ fun MergeScreen(
                 if (selected.none { it.id == p.id }) {
                     selected.add(PersonSummary(p.id, p.displayName, p.avatar, p.isSelf, p.networks, p.identities))
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
         }
     }
     LaunchedEffect(query) {
         delay(if (query.isBlank()) 0 else 250)
-        results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { error = e.message; emptyList() }
+        results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
 
     fun toggle(p: PersonSummary) {
@@ -104,7 +104,7 @@ fun MergeScreen(
                                 val ids = selected.map { it.id }
                                 val res = if (suggestionId != null) api.acceptSuggestion(suggestionId, ids) else api.merge(ids)
                                 onDone(res.personId)
-                            } catch (e: Exception) {
+                            } catch (e: Exception) { e.rethrowCancellation();
                                 error = e.message
                             }
                             busy = false
@@ -152,18 +152,19 @@ fun SuggestionsScreen(
         launch { api.client.events.collect { if (it.isPeopleEvent()) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { list = api.suggestions(); groups = api.groupSuggestions(); error = null } catch (e: Exception) { error = e.message }
+            try { list = api.suggestions(); groups = api.groupSuggestions(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(300)
         }
     }
     fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message } }
+        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Suggestions") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            PhoneContactsCard(showWhenOn = false)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val l = list
             when {
@@ -204,6 +205,8 @@ fun SuggestionsScreen(
                                     } + " look like the same person",
                                     fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
                                 )
+                                if (s.reason.isNotBlank()) Text(s.reason, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                                 for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {

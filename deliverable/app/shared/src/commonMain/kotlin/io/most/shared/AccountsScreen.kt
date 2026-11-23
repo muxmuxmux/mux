@@ -47,6 +47,7 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val addAnother = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(api) {
         suspend fun load() {
@@ -68,6 +69,7 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
             BackgroundHealthCard(onOpenDoctor = onDoctor)
+            PhoneContactsCard()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (accounts.isEmpty()) {
                 Text("No accounts yet.", modifier = Modifier.padding(vertical = 8.dp))
@@ -100,18 +102,35 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
                             net.startError.isNotBlank() -> Text("Failed to start: ${net.startError}", color = MaterialTheme.colorScheme.error)
                             !net.running -> Text("Starting…", style = MaterialTheme.typography.bodySmall)
                             // Telegram's bot-token and manual-session flows are not personal-account logins.
-                            else -> for (flow in net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }) {
-                                if (net.id == "gmessages" && flow == net.flows.first()) {
-                                    Text(
-                                        "Pairing Google Messages may end another active web session (for example Beeper's). " +
-                                            "Only pair after you decided where Google Messages should run.",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                            else -> {
+                                // A network that already has an account offers "Add another account"
+                                // (login-and-health.md "Several accounts per network").
+                                val existing = accounts.count { it.network == net.id }
+                                val open = existing == 0 || addAnother[net.id] == true
+                                if (existing > 0) {
+                                    TextButton(onClick = { addAnother[net.id] = !open }) {
+                                        Text(if (open) "Hide" else "Add another account")
+                                    }
+                                    if (open) Text(
+                                        "Use this for a different ${net.displayName} account. Logging in the same account again " +
+                                            "replaces this device's link to it." +
+                                            if (net.id == "whatsapp" || net.id == "messenger") " Add Meta accounts one at a time, days apart." else "",
+                                        style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                OutlinedButton(onClick = { onLogin(net.id, flow) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                                    Text(flow.name)
+                                if (open) for (flow in net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }) {
+                                    if (net.id == "gmessages" && flow == net.flows.first()) {
+                                        Text(
+                                            "Pairing Google Messages may end another active web session (for example Beeper's). " +
+                                                "Only pair after you decided where Google Messages should run.",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                    OutlinedButton(onClick = { onLogin(net.id, flow) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                        Text(flow.name)
+                                    }
+                                    if (flow.description.isNotBlank()) Text(flow.description, style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (flow.description.isNotBlank()) Text(flow.description, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
