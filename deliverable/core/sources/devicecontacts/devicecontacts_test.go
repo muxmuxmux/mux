@@ -59,7 +59,9 @@ func TestSync(t *testing.T) {
 	_ = s.SetIdentityName(ctx, sms, "(613) 555-0401")
 	_ = s.AddIdentityKey(ctx, sms, "phone", "+16135550401")
 	fb, _, _ := s.EnsureIdentity(ctx, "messenger", "100", "")
-	_ = s.SetIdentityName(ctx, fb, "Sofia Kovac")
+	_ = s.SetIdentityName(ctx, fb, "Sofia")
+	fbJoe, _, _ := s.EnsureIdentity(ctx, "messenger", "101", "")
+	_ = s.SetIdentityName(ctx, fbJoe, "Joe Rivers")
 	mail, _, _ := s.EnsureIdentity(ctx, "gmail", "joe@example.com", "")
 	_ = s.SetIdentityName(ctx, mail, "joe@example.com")
 	_ = s.AddIdentityKey(ctx, mail, "email", "joe@example.com")
@@ -90,6 +92,10 @@ func TestSync(t *testing.T) {
 	}
 	if personOf(t, s, sms) != personOf(t, s, cards[0].ID) || personOf(t, s, mail) != personOf(t, s, cards[1].ID) {
 		t.Error("cards should auto-merge by phone and email")
+	}
+	// A keyless Messenger identity with the card's unique full name is linked automatically.
+	if personOf(t, s, fbJoe) != personOf(t, s, cards[1].ID) {
+		t.Error("a unique full name in the contacts should link automatically")
 	}
 	sugg := e.Suggestions()
 	if len(sugg) != 1 || sugg[0].Reason != "Name in your contacts" {

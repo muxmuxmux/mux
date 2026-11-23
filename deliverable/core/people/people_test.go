@@ -850,6 +850,42 @@ func TestMarketplaceThreads(t *testing.T) {
 	}
 }
 
+// A unique full name shared with a contact card links automatically (people.md rule 3); ambiguous
+// names, splits and dismissed name suggestions do not.
+func TestUniqueCardNameLinks(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "device/1", "Dávid Novák")
+	fb := f.ident("messenger", "1", "david novak")
+	// Ambiguous: two cards with one name.
+	f.ident("androidcontacts", "device/2", "Eve Ford")
+	f.ident("androidcontacts", "device/3", "Eve Ford")
+	eve := f.ident("messenger", "2", "Eve Ford")
+	// Ambiguous: two WhatsApp identities with the card's name.
+	f.ident("androidcontacts", "device/4", "Adam Roe")
+	wa1 := f.ident("whatsapp", "16135550001", "Adam Roe", "phone:+16135550001")
+	wa2 := f.ident("whatsapp", "16135550002", "Adam Roe", "phone:+16135550002")
+	// One word is not a full name.
+	f.ident("androidcontacts", "device/5", "Nadja")
+	nadja := f.ident("messenger", "3", "Nadja")
+	f.recompute()
+	if f.personOf(card) != f.personOf(fb) {
+		t.Error("unique full name should link")
+	}
+	if f.personOf(eve) == f.personOf(f.ident("androidcontacts", "device/2", "Eve Ford")) || f.personOf(wa1) == f.personOf(wa2) {
+		t.Errorf("ambiguous names linked: %v", f.groups())
+	}
+	if f.personOf(nadja) == f.personOf(f.ident("androidcontacts", "device/5", "Nadja")) {
+		t.Error("a one-word name linked")
+	}
+	// A split is respected.
+	if _, _, err := f.e.Split(f.ctx, f.personOf(card), []int64{fb}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(card) == f.personOf(fb) {
+		t.Error("split name link re-merged")
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)
