@@ -449,6 +449,9 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
+- When emails in the view have blocked remote images, one banner at the top of the timeline offers
+  **Load once** and **Always for this contact** for all of them (see [email.md](email.md#rendering));
+  email bubbles carry no image buttons of their own.
 - An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) put the composer
   in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
   the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar
@@ -497,6 +500,8 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Remote images.** When the person is approved for remote images in emails (see
+  [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
 - **Identities per network.** Each identity is one row under its network's heading (glyph and
   network name), with its display name and handle: a phone number, an email address, or the
   network's user name or ID.

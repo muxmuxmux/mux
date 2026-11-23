@@ -603,9 +603,9 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	if ts.IsZero() {
 		ts = time.Now()
 	}
-	summary := Summary(text, 600)
+	summary := EmailSummary(parsed.Subject, text)
 	if summary == "" {
-		summary = Summary(title, 600)
+		summary = title
 	}
 	it := &store.Item{
 		AccountID: a.opts.AccountID, ConversationID: convID, Kind: "email",

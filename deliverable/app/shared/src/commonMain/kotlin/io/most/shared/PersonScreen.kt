@@ -256,6 +256,8 @@ fun PersonScreen(
                     return@Column
                 }
             }
+            val emailImages = rememberRemoteImages("person:$personId")
+            EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
@@ -282,7 +284,7 @@ fun PersonScreen(
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                                EmailBubble(api, item, channel?.title.orEmpty())
+                                EmailBubble(api, item, channel?.title.orEmpty(), images = emailImages)
                             }
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }

@@ -182,6 +182,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            val emailImages = rememberRemoteImages("conv:$conversationId")
+            EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
@@ -211,7 +213,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
                         if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
                     }
