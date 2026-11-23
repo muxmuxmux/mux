@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp,
+	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp, Reset: resetWhatsApp,
 		Recommended: "qr", RecommendReason: "Most reliable"})
 }
 
@@ -77,6 +77,11 @@ func deviceName(s *Settings) string {
 		return s.DeviceName
 	}
 	return "most"
+}
+
+func resetWhatsApp(login *bridgev2.UserLogin) bool {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
+	return ok && resetWhatsmeow(wc.Client)
 }
 
 func wakeWhatsApp(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
