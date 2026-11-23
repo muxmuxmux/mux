@@ -194,6 +194,18 @@ suspend fun Api.timeline(personId: Long, beforeTs: Long = 0, limit: Int = 50): L
         put("person_id", personId); put("before_ts", beforeTs); put("limit", limit)
     })
 
+/** All activity (views.md): 1:1 items, the person's own group messages, and group emails and events. */
+suspend fun Api.activity(personId: Long, beforeTs: Long = 0, limit: Int = 60): List<TimelineEntry> =
+    client.request("person.activity", buildJsonObject {
+        put("person_id", personId); put("before_ts", beforeTs); put("limit", limit)
+    })
+
+suspend fun Api.personGroups(personId: Long): List<Conversation> =
+    client.request("person.groups", buildJsonObject { put("person_id", personId) })
+
+suspend fun Api.personOfIdentity(identityId: Long): Long =
+    client.request<MergeResult>("person.of_identity", buildJsonObject { put("identity_id", identityId) }).personId
+
 suspend fun Api.chatCapabilities(): List<NetworkChatCaps> = client.request("chat.capabilities")
 
 /** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */

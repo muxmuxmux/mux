@@ -57,9 +57,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The person view (views.md): a header with the person's identities and the merge, split, rename
- * and pin actions; the 1:1 / include-groups toggle; the timeline with source badges and inline
- * group rows; and a composer that replies on the channel last used 1:1.
+ * The person view (views.md): the person's 1:1s on every network merged into one chat, with source
+ * badges, and a composer whose Send button picks the reply channel. Tapping the header opens the
+ * contact profile.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,7 +68,7 @@ fun PersonScreen(
     personId: Long,
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
-    onAddContacts: (Long) -> Unit,
+    onOpenProfile: (Long) -> Unit,
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
@@ -78,10 +78,6 @@ fun PersonScreen(
     var sending by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var showHeader by remember { mutableStateOf(true) }
-    var renaming by remember { mutableStateOf(false) }
-    var splitting by remember { mutableStateOf(false) }
-    val splitSel = remember { mutableStateMapOf<Long, Boolean>() }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -149,7 +145,7 @@ fun PersonScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Row(Modifier.clickable { showHeader = !showHeader }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clickable { if (p != null) onOpenProfile(p.id) }, verticalAlignment = Alignment.CenterVertically) {
                     if (p != null) Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: "", p.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
@@ -164,27 +160,11 @@ fun PersonScreen(
                     TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
                         Text(if (p.pinned) "Unpin" else "Pin")
                     }
-                    TextButton(onClick = { showHeader = !showHeader }) { Text(if (showHeader) "Hide" else "Details") }
                 }
             },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (p != null && showHeader) {
-                PersonHeader(
-                    p, splitting, splitSel,
-                    onRename = { renaming = true },
-                    onAdd = { onAddContacts(p.id) },
-                    onStartSplit = { splitting = true; splitSel.clear() },
-                    onCancelSplit = { splitting = false; splitSel.clear() },
-                    onSplit = {
-                        val ids = splitSel.filterValues { it }.keys.toList()
-                        splitting = false; splitSel.clear()
-                        act { api.split(p.id, ids) }
-                    },
-                )
-                HorizontalDivider()
-            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
@@ -226,67 +206,6 @@ fun PersonScreen(
                         }
                     }
                 })
-            }
-        }
-    }
-
-    if (renaming && p != null) {
-        var name by remember { mutableStateOf(p.displayName) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-            confirmButton = { TextButton(onClick = { renaming = false; act { api.rename(p.id, name) } }) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { renaming = false; act { api.rename(p.id, "") } }) { Text("Automatic") }
-                    TextButton(onClick = { renaming = false }) { Text("Cancel") }
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun PersonHeader(
-    p: PersonDetail,
-    splitting: Boolean,
-    selection: MutableMap<Long, Boolean>,
-    onRename: () -> Unit,
-    onAdd: () -> Unit,
-    onStartSplit: () -> Unit,
-    onCancelSplit: () -> Unit,
-    onSplit: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        for (ident in p.identities) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().let {
-                if (splitting) it.clickable { selection[ident.id] = !(selection[ident.id] ?: false) } else it
-            }) {
-                if (splitting) Checkbox(checked = selection[ident.id] ?: false, onCheckedChange = { selection[ident.id] = it })
-                NetworkGlyph(ident.network, 16)
-                Text(networkLabel(ident.network), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(start = 6.dp).width(78.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(ident.displayName.ifBlank { ident.handle }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val handles = (ident.phones + ident.emails).ifEmpty { listOf(ident.nativeId) }
-                    Text(handles.joinToString(", "), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    linkLabel(p.identities, ident)?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (splitting) {
-                val n = selection.count { it.value }
-                Button(enabled = n > 0 && n < p.identities.size, onClick = onSplit) { Text("Split off $n") }
-                TextButton(onClick = onCancelSplit) { Text("Cancel") }
-            } else {
-                TextButton(onClick = onRename) { Text("Rename") }
-                TextButton(onClick = onAdd) { Text("Add contacts") }
-                if (p.identities.size > 1) TextButton(onClick = onStartSplit) { Text("Split…") }
             }
         }
     }
