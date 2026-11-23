@@ -245,9 +245,20 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
-- Reactions show as chips under the bubble, one per emoji with its count when more than one person
-  used it. The user's own reaction chip is highlighted; tapping a chip adds that reaction, or
-  removes it when it is the user's own.
+- Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
+  more than one person used it, with the emoji large enough to read at a glance. The user's own
+  reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
+  user's own.
+- Images and videos fill the bubble's width edge to edge, with no inner padding and with the
+  bubble's rounded corners. A caption, if any, goes below the media.
+- In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
+  sender show the name once.
+- Swiping the message list to the left reveals each message's sent time on the right, like
+  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+  on release.
+- When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
+  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
+  open, even as the messages are marked read.
 - An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status next to the time: a clock while sending, one tick when
