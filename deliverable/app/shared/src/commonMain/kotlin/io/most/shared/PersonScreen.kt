@@ -72,17 +72,16 @@ fun PersonScreen(
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
-    var includeGroups by remember { mutableStateOf<Boolean?>(null) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var replyTo by remember { mutableStateOf(0L) }
+    var reply by remember { mutableStateOf<ReplyTarget?>(null) }
+    var sending by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var showHeader by remember { mutableStateOf(true) }
     var renaming by remember { mutableStateOf(false) }
     var splitting by remember { mutableStateOf(false) }
     val splitSel = remember { mutableStateMapOf<Long, Boolean>() }
-    val expanded = remember { mutableStateMapOf<Long, List<Item>>() }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -91,17 +90,15 @@ fun PersonScreen(
     suspend fun reload() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
-        val inc = includeGroups ?: p.includeGroups.also { includeGroups = it }
-        if (replyTo == 0L || p.channels.none { it.id == replyTo }) replyTo = p.replyConversationId
-        val latest = api.timeline(personId, inc, limit = 60)
+        reply = resolveReply(p, reply)
+        val latest = api.timeline(personId, limit = 60)
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
         entries = older + latest
-        for ((convId, _) in expanded.toMap()) expanded[convId] = api.items(convId, limit = 5)
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(personId, includeGroups) {
+    LaunchedEffect(personId) {
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
@@ -109,7 +106,7 @@ fun PersonScreen(
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val p = person
-                    if (conv == null || p == null || p.channels.any { it.id == conv } || entries.any { it.group?.id == conv }) refresh.trySend(Unit)
+                    if (conv == null || p == null || p.channels.any { it.id == conv }) refresh.trySend(Unit)
                 }
             }
         }
@@ -122,13 +119,12 @@ fun PersonScreen(
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            val inc = includeGroups ?: return@collect
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.timeline(personId, inc, beforeTs = entries.first().ts, limit = 60)
+                    val older = api.timeline(personId, beforeTs = entries.first().ts, limit = 60)
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.type == o.type && it.ts == o.ts && it.item?.id == o.item?.id && it.group?.id == o.group?.id } } + entries
+                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
                 } catch (e: Exception) {
                     error = e.message
                 }
@@ -189,54 +185,44 @@ fun PersonScreen(
                 )
                 HorizontalDivider()
             }
-            val inc = includeGroups ?: true
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                SegmentedButton(selected = !inc, onClick = {
-                    if (inc) { includeGroups = false; entries = emptyList(); hasOlder = true; act { api.setIncludeGroups(personId, false) } }
-                }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("1:1 only") }
-                SegmentedButton(selected = inc, onClick = {
-                    if (!inc) { includeGroups = true; entries = emptyList(); hasOlder = true; act { api.setIncludeGroups(personId, true) } }
-                }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Include groups") }
-            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(entries.asReversed(), key = { e -> e.item?.let { "i${it.id}" } ?: "g${e.group?.id}" }) { e ->
-                    val item = e.item
-                    val group = e.group
-                    if (item != null) {
-                        val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
-                        PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
-                    } else if (group != null) {
-                        GroupRow(api, group, expanded[group.id],
-                            onToggle = {
-                                if (expanded.containsKey(group.id)) expanded.remove(group.id)
-                                else act { expanded[group.id] = api.items(group.id, limit = 5) }
-                            },
-                            onOpen = { onOpenConversation(group.id, group.title) })
-                    }
+                items(entries.asReversed(), key = { e -> "i${e.item?.id}" }) { e ->
+                    val item = e.item ?: return@items
+                    val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
+                    PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
                 }
                 if (entries.isEmpty() && p != null) {
                     item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            if (p != null && p.channels.isNotEmpty()) {
-                Composer(p.channels, replyTo, onPick = { replyTo = it }, draft = draft, onDraft = { draft = it }, onSend = {
+            val target = reply
+            if (p != null && target != null) {
+                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it }, onSend = {
                     val text = draft.trim()
-                    val conv = replyTo
                     draft = ""
+                    sending = true
                     scope.launch {
                         try {
+                            // A "new chat" channel starts the 1:1 first; the Send tap is the explicit action.
+                            val conv = when (target) {
+                                is ReplyTarget.Existing -> target.channel.id
+                                is ReplyTarget.New -> api.startChat(target.option.identityId, target.option.accountId).id
+                            }
                             api.send(conv, text)
+                            reply = ReplyTarget.Existing(PersonChannel(id = conv, network = target.network))
                             error = null
                             refresh.trySend(Unit)
                             listState.scrollToItem(0)
                         } catch (e: Exception) {
                             error = e.message
                             draft = text
+                        } finally {
+                            sending = false
                         }
                     }
                 })
@@ -278,15 +264,18 @@ private fun PersonHeader(
                 if (splitting) it.clickable { selection[ident.id] = !(selection[ident.id] ?: false) } else it
             }) {
                 if (splitting) Checkbox(checked = selection[ident.id] ?: false, onCheckedChange = { selection[ident.id] = it })
-                Text(networkLabel(ident.network), color = networkColor(ident.network), style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.width(84.dp))
+                NetworkGlyph(ident.network, 16)
+                Text(networkLabel(ident.network), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 6.dp).width(78.dp))
                 Column(Modifier.weight(1f)) {
                     Text(ident.displayName.ifBlank { ident.handle }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val handles = (ident.phones + ident.emails).ifEmpty { listOf(ident.nativeId) }
                     Text(handles.joinToString(", "), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    linkLabel(p.identities, ident)?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                if (ident.source == "manual") Text("manual", style = MaterialTheme.typography.labelSmall)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -319,8 +308,11 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(networkLabel(network), style = MaterialTheme.typography.labelSmall, color = networkColor(network),
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBadge).padding(end = 6.dp))
+                Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NetworkGlyph(network, 12)
+                    Text(" " + networkLabel(network), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                }
                 val meta = buildString {
                     append(formatTime(item.ts, withTime = true))
                     if (item.edited) append(" · edited")
@@ -337,73 +329,3 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
     }
 }
 
-/** A group the person is in, as one row at the group's latest activity that expands inline. */
-@Composable
-private fun GroupRow(api: Api, group: Conversation, items: List<Item>?, onToggle: () -> Unit, onOpen: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val label = if (group.unreadCount > 0) "${group.unreadCount} new in ${group.title.ifBlank { "group" }}" else "in ${group.title.ifBlank { "group" }}"
-            Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).clickable(onClick = onOpen))
-            Text(networkLabel(group.network), style = MaterialTheme.typography.labelSmall, color = networkColor(group.network))
-            TextButton(onClick = onToggle) { Text(if (items == null) "Show" else "Hide") }
-        }
-        if (items == null) {
-            val prefix = when {
-                group.previewFromMe -> "You: "
-                group.previewSender.isNotBlank() -> "${group.previewSender.substringBefore(' ')}: "
-                else -> ""
-            }
-            Text(prefix + group.preview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            for (msg in items) {
-                Row(Modifier.padding(vertical = 2.dp)) {
-                    Text(if (msg.fromMe) "You" else msg.senderName.ifBlank { "?" }, fontWeight = FontWeight.Medium,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(90.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (msg.redacted) "Message deleted" else msg.summary.ifBlank { "(media)" }, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(formatTime(msg.ts), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Composer(
-    channels: List<PersonChannel>,
-    selected: Long,
-    onPick: (Long) -> Unit,
-    draft: String,
-    onDraft: (String) -> Unit,
-    onSend: () -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    val current = channels.firstOrNull { it.id == selected } ?: channels.first()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Box {
-            TextButton(onClick = { if (channels.size > 1) menu = true }) {
-                Text("Reply on ${channelLabel(current)}" + if (channels.size > 1) "  (change)" else "",
-                    color = networkColor(current.network), style = MaterialTheme.typography.labelMedium)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (c in channels) {
-                    DropdownMenuItem(text = { Text(channelLabel(c)) }, onClick = { menu = false; onPick(c.id) })
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
-                placeholder = { Text("Message") }, maxLines = 5)
-            Spacer(Modifier.width(8.dp))
-            Button(enabled = draft.isNotBlank(), onClick = onSend) { Text("Send") }
-        }
-    }
-}
-
-private fun channelLabel(c: PersonChannel): String =
-    networkLabel(c.network) + if (c.title.isNotBlank()) " · ${c.title}" else ""

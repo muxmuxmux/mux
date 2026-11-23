@@ -12,11 +12,33 @@ Every account logs in through one generic, step-based login UI.
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
 
+The login UI renders every part of a step that `most`'s connectors use:
+
+- A `select` input field is shown as a picker of its options, for example Messenger's choice of how
+  to finish two-factor sign-in. The user picks one before continuing.
+- A cookie step's fields are read from every source type the schema defines:
+  - cookies, from the cookie domain each field names;
+  - local storage keys;
+  - request headers and request body fields, from the page's requests whose URL matches the field's
+    `request_url_regex`.
+- A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
+  to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
+  If the promise rejects, the login shows the error.
+- A cookie step's `initial_cookies` are set before its URL loads.
+- A cookie step is submitted once every required field has a value and the page URL matches
+  `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+
 ## Account health
 
-- Every account shows a health badge.
+- Every account shows a health badge on the Accounts screen.
 - A bridge account's badge reflects its bridgev2 `BridgeState`.
 - A native source's badge reflects its connection and sync errors.
+- The badge is green while connected or syncing, amber while connecting or reconnecting, and red when
+  the account is logged out or in error. It names the state in words and says since when it holds.
+- A red badge also shows the network's error message, and says when the fix is to log in again.
+- A network that failed to start shows the failure on its Accounts card.
+- A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
+  Google account as its subtitle, so it does not read as an email account.
 
 ## Diagnostic log
 
@@ -33,11 +55,45 @@ from Accounts, so a stuck login or a dropped connection can be diagnosed on the 
 ## Connection doctor (Android)
 
 The Android app has a "connection doctor" screen that checks the battery and background settings the
-core needs to stay connected, and links to the settings that fix them. On Samsung One UI it checks:
+core needs to stay connected, and links to the settings that fix them. It is reached from Accounts,
+where a card says how many checks need attention.
 
-- Battery for `most` is set to **Unrestricted**.
+On Samsung One UI it checks:
+
+- Battery for `most` is set to **Unrestricted**: battery optimization is off and background activity
+  is not restricted.
 - `most` is in **Never sleeping apps** (Battery → Background usage limits).
 - "Put unused apps to sleep" is off, or `most` is exempt.
 - "Remove permissions if app is unused" is off.
+
+On every Android device, Samsung included, it also checks:
+
+- Notifications are allowed, so messages can alert.
+- Data Saver does not restrict `most`'s background data.
+
+On other devices the battery check is named after Android's own setting (battery optimization off,
+background activity allowed), and the two One UI sleeping-app checks are left out.
+
+Each check shows whether it passes and a button that opens the setting that fixes it. When the exact
+settings page cannot be opened on this device, the button opens the closest page that can, such as
+the app's battery or info page.
+
+One UI does not let apps read Never sleeping apps or "Put unused apps to sleep". The doctor shows
+those two as "check by hand", and the user marks each one done after checking it. The mark is kept on
+the device and can be undone.
+
+Each One UI check gives numbered steps, including the path through Settings for when its button
+opens a different page:
+
+- **Unrestricted:** tap the button, allow most to always run in the background if Android asks, or
+  choose Unrestricted on most's Battery page (Settings → Apps → most → Battery).
+- **Never sleeping apps:** the button opens Never sleeping apps, or else Background usage limits or
+  the Battery page. The list starts empty: tap + (Add apps), tick most and tap Add. If most is in
+  Sleeping apps or Deep sleeping apps, remove it there.
+- **Put unused apps to sleep:** the button opens Background usage limits, or else the Battery page.
+  Turn the switch off, or keep most in Never sleeping apps.
+
+Each of these two One UI checks also has a button to the Battery page, one tap from Background usage
+limits.
 
 Anything else One UI is found to need is added to the connection doctor.

@@ -37,6 +37,46 @@ whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
 | P3 | Google Chat | — | The bridge is stale Python |
 | P3 | Teams | beeper/teams | Personal accounts only |
 
+## Starting chats and groups
+
+`most` starts 1:1 chats and creates groups only when the user taps the action that does it (see
+[views.md](views.md#new-conversation) and [views.md](views.md#reply-channel)). The core uses
+bridgev2's own provisioning paths, so every connector behaves the way its upstream bridge does:
+
+- **1:1 chats** go through `IdentifierResolvingNetworkAPI.ResolveIdentifier` with `createChat`, via
+  bridgev2's `provisionutil.ResolveIdentifier`. The identifier is the identity's ghost, so a
+  connector that implements `GhostDMCreatingNetworkAPI` (WhatsApp) uses `CreateChatWithGhost`.
+  Google Messages user IDs are per-login participant IDs, so for Google Messages the identifier is
+  the identity's phone number.
+- **Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`,
+  with the group type `group`.
+- The resulting portal reaches `localmx` through `CreateRoom` like any other portal, and becomes a
+  conversation.
+- What each network supports comes from the connector: whether its login client implements the
+  interface, and the `Provisioning` capabilities in `GetCapabilities()` (`CreateDM`, and per group
+  type the participant minimum and maximum and whether a name is required). The UI hides or
+  explains anything unsupported.
+
+At the pinned release, all four P1 connectors implement both interfaces. Their group limits differ:
+Messenger and Google Messages groups need at least 2 other people, and Telegram groups need a name.
+
+## WhatsApp LIDs
+
+WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID, so one WhatsApp
+account can appear as two identities. The connector's `whatsmeow_lid_map` table pairs each LID with
+its phone number. The core reads it, without writing, to give a LID identity the phone key of its
+pair (see [people.md](people.md#keys)), so the two identities auto-merge and show as one.
+
+## Facebook Marketplace
+
+Messenger delivers Marketplace chats as group portals with the thread type Marketplace (`5`) under
+the parent portal `-12`.
+
+- `most` classifies them as Marketplace threads (see [views.md](views.md#marketplace-threads)) by
+  reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
+- bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
+  real thread. It is harmless upstream behaviour, and `most` leaves it alone.
+
 ## Building connectors
 
 - Bridges build with the `goolm` tag, so no libolm is needed.

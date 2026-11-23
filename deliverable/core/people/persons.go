@@ -224,10 +224,9 @@ type Channel struct {
 // PersonDetail is everything the person view's header needs.
 type PersonDetail struct {
 	*PersonSummary
-	IncludeGroups bool       `json:"include_groups"`
-	ThreadID      string     `json:"thread_id"`
-	Pinned        bool       `json:"pinned"`
-	Channels      []*Channel `json:"channels"`
+	ThreadID string     `json:"thread_id"`
+	Pinned   bool       `json:"pinned"`
+	Channels []*Channel `json:"channels"`
 	// ReplyConversationID is the channel last used 1:1 with the person (views.md).
 	ReplyConversationID int64 `json:"reply_conversation_id,omitempty"`
 }
@@ -243,9 +242,6 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 		return nil, nil
 	}
 	d := &PersonDetail{PersonSummary: p, ThreadID: store.PersonThreadID(personID), Channels: []*Channel{}}
-	if d.IncludeGroups, err = e.s.PersonIncludeGroups(ctx, personID); err != nil {
-		return nil, err
-	}
 	pins, err := e.s.PinnedThreads(ctx)
 	if err != nil {
 		return nil, err

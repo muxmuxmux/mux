@@ -21,6 +21,7 @@ sealed interface Screen {
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
+    data object Doctor : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -46,7 +47,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onMerge = { push(Screen.Merge()) },
-                    onSuggestions = { push(Screen.Suggestions) })
+                    onSuggestions = { push(Screen.Suggestions) },
+                    onLogs = { push(Screen.Logs) },
+                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) })
                 is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onAddContacts = { push(Screen.Merge(preselect = listOf(it))) })
@@ -60,10 +63,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
-                    onLogs = { push(Screen.Logs) })
+                    onLogs = { push(Screen.Logs) },
+                    onDoctor = { push(Screen.Doctor) })
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
+                Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
             }
         }
     }

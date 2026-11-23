@@ -70,6 +70,7 @@ data class Account(
     val state: String = "",
     val stateError: String = "",
     val stateMessage: String = "",
+    val updatedTs: Long = 0,
 )
 
 @Serializable
@@ -110,15 +111,28 @@ data class UserInputParams(val fields: List<InputField> = emptyList())
 data class CookieSource(val type: String = "", val name: String = "", val cookieDomain: String = "", val requestUrlRegex: String = "")
 
 @Serializable
-data class CookieField(val id: String, val required: Boolean = false, val sources: List<CookieSource> = emptyList())
+data class CookieField(val id: String, val required: Boolean = false, val sources: List<CookieSource> = emptyList(), val pattern: String = "")
+
+@Serializable
+data class LoginCookie(
+    val name: String,
+    val value: String = "",
+    val domain: String = "",
+    val path: String = "",
+    val secure: Boolean = false,
+    val httpOnly: Boolean = false,
+)
 
 @Serializable
 data class CookiesParams(
     val url: String = "",
     val userAgent: String = "",
+    val initialCookies: List<LoginCookie> = emptyList(),
     val fields: List<CookieField> = emptyList(),
     val extractJs: String = "",
     val waitForUrlPattern: String = "",
+    val hidden: Boolean = false,
+    val jsRequired: Boolean = false,
 )
 
 @Serializable

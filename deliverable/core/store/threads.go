@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"sort"
 	"strings"
 )
@@ -283,9 +282,8 @@ func (s *Store) PersonGroups(ctx context.Context, personID int64) ([]*Conversati
 }
 
 // PersonTimeline returns a page of the person view, oldest first, ending before beforeTS (0 = now):
-// the items of the person thread and, with includeGroups, one row per group the person is in whose
-// latest activity falls in the page.
-func (s *Store) PersonTimeline(ctx context.Context, personID int64, includeGroups bool, beforeTS int64, limit int) ([]*TimelineEntry, error) {
+// the items of the person thread, which holds only the person's 1:1 conversations (views.md).
+func (s *Store) PersonTimeline(ctx context.Context, personID int64, beforeTS int64, limit int) ([]*TimelineEntry, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -325,21 +323,6 @@ func (s *Store) PersonTimeline(ctx context.Context, personID int64, includeGroup
 	for _, it := range items {
 		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
 	}
-	if includeGroups {
-		var lower int64
-		if len(items) == limit {
-			lower = items[len(items)-1].TS
-		}
-		groups, err := s.PersonGroups(ctx, personID)
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range groups {
-			if g.LastActivityTS < beforeTS && g.LastActivityTS >= lower {
-				out = append(out, &TimelineEntry{Type: "group", TS: g.LastActivityTS, Network: g.Network, Group: g})
-			}
-		}
-	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
 	return out, nil
 }
@@ -359,22 +342,6 @@ func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) 
 		out[id] = network
 	}
 	return out, rows.Err()
-}
-
-// SetPersonIncludeGroups remembers the person view's groups toggle.
-func (s *Store) SetPersonIncludeGroups(ctx context.Context, personID int64, include bool) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_person SET include_groups = ? WHERE id = ?`, include, personID)
-	return err
-}
-
-// PersonIncludeGroups reads the person view's groups toggle (default on).
-func (s *Store) PersonIncludeGroups(ctx context.Context, personID int64) (bool, error) {
-	var v bool
-	err := s.DB.QueryRowContext(ctx, `SELECT include_groups FROM most_person WHERE id = ?`, personID).Scan(&v)
-	if err == sql.ErrNoRows {
-		return true, nil
-	}
-	return v, err
 }
 
 func placeholders(n int) string {

@@ -157,6 +157,13 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 	return info, nil
 }
 
+// personView is person.get's answer: the person with their 1:1 channels, plus the networks a 1:1
+// could be started on (views.md "Reply channel").
+type personView struct {
+	*people.PersonDetail
+	NewChats []*NewChatOption `json:"new_chats"`
+}
+
 type mergeParams struct {
 	SuggestionID string  `json:"suggestion_id"`
 	PersonID     int64   `json:"person_id"`
@@ -230,39 +237,51 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			return nil, ok, err
 		}
 		d, err := c.people.Person(ctx, p.PersonID)
-		if err == nil && d == nil {
-			err = errors.New("no such person")
+		if err != nil {
+			return nil, ok, err
+		} else if d == nil {
+			return nil, ok, errors.New("no such person")
 		}
-		return d, ok, err
+		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d)}, ok, nil
 
 	case "person.timeline":
 		p, err := parse[struct {
-			PersonID      int64 `json:"person_id"`
-			IncludeGroups *bool `json:"include_groups"`
-			BeforeTS      int64 `json:"before_ts"`
-			Limit         int   `json:"limit"`
+			PersonID int64 `json:"person_id"`
+			BeforeTS int64 `json:"before_ts"`
+			Limit    int   `json:"limit"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		include := true
-		if p.IncludeGroups != nil {
-			include = *p.IncludeGroups
-		} else if include, err = c.Store.PersonIncludeGroups(ctx, p.PersonID); err != nil {
-			return nil, ok, err
-		}
-		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, include, p.BeforeTS, p.Limit)
+		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, p.BeforeTS, p.Limit)
 		return entries, ok, err
 
-	case "person.set_include_groups":
+	case "chat.capabilities":
+		return c.allChatCaps(), ok, nil
+
+	case "chat.start":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
-			Include  bool  `json:"include"`
+			IdentityID int64  `json:"identity_id"`
+			AccountID  string `json:"account_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		return nil, ok, c.Store.SetPersonIncludeGroups(ctx, p.PersonID, p.Include)
+		conv, err := c.startChat(p.IdentityID, p.AccountID)
+		return conv, ok, err
+
+	case "chat.create_group":
+		p, err := parse[struct {
+			Network     string  `json:"network"`
+			AccountID   string  `json:"account_id"`
+			Name        string  `json:"name"`
+			IdentityIDs []int64 `json:"identity_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		conv, err := c.createGroup(p.Network, p.AccountID, p.Name, p.IdentityIDs)
+		return conv, ok, err
 
 	case "people.search":
 		p, err := parse[struct {

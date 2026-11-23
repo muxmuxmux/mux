@@ -1,0 +1,347 @@
+package io.most.shared
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Runs a bridgev2 cookies step (login-and-health.md) in a web view. Field values come from cookies,
+ * local storage, the page's request headers and bodies, and the step's extract_js promise. The step
+ * is submitted when every required field has a value and the URL matches wait_for_url_pattern, or
+ * by hand once every required field is present.
+ */
+@Composable
+actual fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
+    // A new step (for example a reCAPTCHA after the password) gets a fresh web view and collector.
+    key(params) {
+        val collector = remember { CookieCollector(params) }
+        Column(Modifier.fillMaxSize()) {
+            Text(
+                if (params.hidden) "Finishing the login…" else "Log in below. most reads only the login values the network's bridge needs.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            val webModifier = if (params.hidden) Modifier.fillMaxWidth().height(1.dp) else Modifier.fillMaxWidth().weight(1f)
+            if (params.hidden) CircularProgressIndicator(Modifier.padding(8.dp))
+            AndroidView(modifier = webModifier, factory = { ctx -> collector.createWebView(ctx, onCookies) })
+            val required = params.fields.filter { it.required }
+            val have = required.count { !collector.values[it.id].isNullOrEmpty() }
+            Row(Modifier.padding(top = 8.dp)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.padding(end = 8.dp)) { Text("Cancel") }
+                // By hand it can be sent again, for example after the network rejected a first try.
+                Button(enabled = collector.complete(), onClick = { collector.submit(onCookies, byHand = true) }) {
+                    Text("Continue")
+                }
+            }
+            if (required.isNotEmpty() && !params.hidden) {
+                Text("Found $have of ${required.size} required login values.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private class CookieCollector(val params: CookiesParams) {
+    /** Every value found so far, by field id. Only touched on the main thread. */
+    val values = mutableStateMapOf<String, String>()
+    var error by mutableStateOf<String?>(null)
+    var submitted by mutableStateOf(false)
+    private var currentUrl = ""
+
+    /** Values from requests and extract_js, which arrive on background threads. */
+    private val captured = ConcurrentHashMap<String, String>()
+
+    private val requestSources = params.fields.flatMap { f ->
+        f.sources.filter { it.type == "request_header" || it.type == "request_body" }.map { f to it }
+    }
+    private val requestRegexes = requestSources.map { it.second.requestUrlRegex }.distinct()
+
+    fun complete() = params.fields.filter { it.required }.all { !values[it.id].isNullOrEmpty() }
+
+    fun submit(onCookies: (Map<String, String>) -> Unit, byHand: Boolean = false) {
+        if ((submitted && !byHand) || !complete()) return
+        submitted = true
+        onCookies(values.toMap())
+    }
+
+    private fun accept(field: CookieField, value: String?): Boolean {
+        if (value.isNullOrEmpty()) return false
+        if (field.pattern.isNotBlank() && runCatching { !Regex(field.pattern).containsMatchIn(value) }.getOrDefault(false)) return false
+        return true
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    fun createWebView(ctx: android.content.Context, onCookies: (Map<String, String>) -> Unit): WebView {
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+        for (c in params.initialCookies) {
+            val domain = c.domain.ifBlank { Uri.parse(params.url).host.orEmpty() }
+            val path = c.path.ifBlank { "/" }
+            val attrs = buildString {
+                append(c.name).append('=').append(c.value)
+                if (c.domain.isNotBlank()) append("; Domain=").append(c.domain)
+                append("; Path=").append(path)
+                if (c.secure) append("; Secure")
+                if (c.httpOnly) append("; HttpOnly")
+            }
+            cookies.setCookie("https://" + domain.trimStart('.') + path, attrs)
+        }
+        cookies.flush()
+        return WebView(ctx).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            // Bridges ask for a desktop user agent, so the page is laid out wide: fit it to the
+            // screen and allow pinch zoom, or its buttons end up off screen.
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            if (params.userAgent.isNotBlank()) settings.userAgentString = params.userAgent
+            cookies.setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(Bridge(this, onCookies), BRIDGE)
+            val script = pageScript()
+            val docStart = script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+            if (docStart) WebViewCompat.addDocumentStartJavaScript(this, script!!, setOf("*"))
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    currentUrl = url
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    currentUrl = url
+                    // Without document-start scripts, inject late; the page guard keeps it to one run.
+                    if (script != null && !docStart) view.evaluateJavascript(script, null)
+                    refresh(view, onCookies)
+                }
+
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    captureHeaders(request.url.toString(), request.requestHeaders.orEmpty())?.let { view.post { refresh(view, onCookies) } }
+                    return null
+                }
+            }
+            loadUrl(params.url)
+        }
+    }
+
+    /** Request headers seen by the web view itself (navigations, subresources). */
+    private fun captureHeaders(url: String, headers: Map<String, String>): Unit? {
+        var found = false
+        for ((field, src) in requestSources) {
+            if (src.type != "request_header" || !urlMatches(src.requestUrlRegex, url)) continue
+            val v = headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value
+            if (accept(field, v) && captured.putIfAbsent(field.id, v!!) == null) found = true
+        }
+        return if (found) Unit else null
+    }
+
+    private fun urlMatches(regex: String, url: String) =
+        regex.isBlank() || runCatching { Regex(regex).containsMatchIn(url) }.getOrDefault(false)
+
+    /** Re-reads cookies and local storage, merges captured values and submits when ready. */
+    fun refresh(view: WebView, onCookies: (Map<String, String>) -> Unit) {
+        if (submitted) return
+        val found = HashMap<String, String>(captured)
+        val pendingStorage = mutableListOf<Pair<CookieField, String>>()
+        for (field in params.fields) {
+            if (found.containsKey(field.id)) continue
+            for (src in field.sources) {
+                when (src.type) {
+                    "cookie" -> {
+                        val domain = src.cookieDomain.ifBlank { Uri.parse(params.url).host.orEmpty() }.trimStart('.')
+                        val all = CookieManager.getInstance().getCookie("https://$domain/") ?: continue
+                        val v = all.split(';').map { it.trim() }.firstOrNull { it.startsWith(src.name + "=") }
+                            ?.let { Uri.decode(it.substringAfter('=')) }
+                        if (accept(field, v)) found[field.id] = v!!
+                    }
+                    "local_storage" -> pendingStorage += field to src.name
+                }
+                if (found.containsKey(field.id)) break
+            }
+        }
+        fun finish() {
+            for ((k, v) in found) values[k] = v
+            val urlOk = params.waitForUrlPattern.isBlank() || urlMatches(params.waitForUrlPattern, currentUrl)
+            if (urlOk) submit(onCookies)
+        }
+        val storage = pendingStorage.filterNot { found.containsKey(it.first.id) }
+        if (storage.isEmpty()) {
+            finish(); return
+        }
+        var remaining = storage.size
+        for ((field, key) in storage) {
+            view.evaluateJavascript("(function(){try{return localStorage.getItem(${jsString(key)});}catch(e){return null;}})()") { raw ->
+                // The result is JSON: a quoted string or null.
+                val v = runCatching { (MostJson.parseToJsonElement(raw ?: "null") as? JsonPrimitive)?.takeIf { it.isString }?.content }.getOrNull()
+                if (accept(field, v) && !found.containsKey(field.id)) found[field.id] = v!!
+                remaining--
+                if (remaining == 0) finish()
+            }
+        }
+    }
+
+    /** The JavaScript side: request capture for header/body sources and the step's extract_js. */
+    private inner class Bridge(private val view: WebView, private val onCookies: (Map<String, String>) -> Unit) {
+        @JavascriptInterface
+        fun onRequest(url: String, headersJson: String, bodyJson: String) {
+            val headers = parseFlat(headersJson)
+            val body = parseFlat(bodyJson)
+            var found = false
+            for ((field, src) in requestSources) {
+                if (!urlMatches(src.requestUrlRegex, url)) continue
+                val v = when (src.type) {
+                    "request_header" -> headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value
+                    else -> body[src.name]
+                }
+                if (accept(field, v) && captured.putIfAbsent(field.id, v!!) == null) found = true
+            }
+            if (found) view.post { refresh(view, onCookies) }
+        }
+
+        @JavascriptInterface
+        fun onExtract(resultJson: String) {
+            val result = parseFlat(resultJson)
+            var found = false
+            for (field in params.fields) {
+                val v = result[field.id]
+                if (accept(field, v)) {
+                    captured[field.id] = v!!
+                    found = true
+                }
+            }
+            if (found) view.post { refresh(view, onCookies) }
+        }
+
+        @JavascriptInterface
+        fun onExtractError(message: String) {
+            view.post { error = "The login page reported an error: $message" }
+        }
+    }
+
+    private fun parseFlat(json: String): Map<String, String> {
+        val obj = runCatching { MostJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return obj.mapNotNull { (k, v) ->
+            when (v) {
+                is JsonPrimitive -> if (v.isString) k to v.content else k to v.toString()
+                else -> k to v.toString()
+            }
+        }.toMap()
+    }
+
+    /** The script injected into every page, or null when the step needs none. */
+    fun pageScript(): String? {
+        val wantRequests = requestRegexes.isNotEmpty()
+        if (!wantRequests && params.extractJs.isBlank()) return null
+        val regexes = JsonArray(requestRegexes.map { JsonPrimitive(it) }).toString()
+        val requestHook = if (!wantRequests) "" else """
+  var RX = $regexes;
+  function want(u) {
+    for (var i = 0; i < RX.length; i++) {
+      if (!RX[i]) return true;
+      try { if (new RegExp(RX[i]).test(u)) return true; } catch (e) { return true; }
+    }
+    return false;
+  }
+  function hdrs(h) {
+    var o = {};
+    try {
+      if (!h) return o;
+      if (typeof Headers !== 'undefined' && h instanceof Headers) h.forEach(function (v, k) { o[k.toLowerCase()] = v; });
+      else if (Array.isArray(h)) h.forEach(function (p) { o[String(p[0]).toLowerCase()] = String(p[1]); });
+      else for (var k in h) o[k.toLowerCase()] = String(h[k]);
+    } catch (e) {}
+    return o;
+  }
+  function body(b) {
+    var o = {};
+    try {
+      if (b == null) return o;
+      if (typeof b === 'string') {
+        try {
+          var j = JSON.parse(b);
+          if (j && typeof j === 'object') { for (var k in j) o[k] = typeof j[k] === 'string' ? j[k] : JSON.stringify(j[k]); return o; }
+        } catch (e) {}
+        new URLSearchParams(b).forEach(function (v, k) { o[k] = v; });
+      } else if (b instanceof URLSearchParams || (typeof FormData !== 'undefined' && b instanceof FormData)) {
+        b.forEach(function (v, k) { if (typeof v === 'string') o[k] = v; });
+      }
+    } catch (e) {}
+    return o;
+  }
+  function report(u, h, b) {
+    try { u = new URL(u, location.href).href; if (want(u)) B.onRequest(u, JSON.stringify(h), JSON.stringify(b)); } catch (e) {}
+  }
+  var of = window.fetch;
+  if (of) window.fetch = function (input, init) {
+    try {
+      var u = typeof input === 'string' ? input : (input && input.url) || String(input);
+      var h = hdrs(input && input.headers), ih = hdrs(init && init.headers);
+      for (var k in ih) h[k] = ih[k];
+      report(u, h, body(init && init.body));
+    } catch (e) {}
+    return of.apply(this, arguments);
+  };
+  var X = XMLHttpRequest.prototype, xo = X.open, xh = X.setRequestHeader, xs = X.send;
+  X.open = function (m, u) { this.__mostUrl = u; this.__mostH = {}; return xo.apply(this, arguments); };
+  X.setRequestHeader = function (k, v) { try { this.__mostH[String(k).toLowerCase()] = String(v); } catch (e) {} return xh.apply(this, arguments); };
+  X.send = function (b) { try { report(this.__mostUrl, this.__mostH || {}, body(b)); } catch (e) {} return xs.apply(this, arguments); };
+"""
+        // extract_js is an expression evaluating to a promise. It is pasted in, not eval'd, so a
+        // page's Content-Security-Policy against eval does not stop it.
+        val extract = if (params.extractJs.isBlank()) "" else """
+  try {
+    Promise.resolve((
+${params.extractJs}
+    )).then(function (r) { B.onExtract(JSON.stringify(r || {})); },
+            function (e) { B.onExtractError(String((e && e.message) || e)); });
+  } catch (e) { B.onExtractError(String((e && e.message) || e)); }
+"""
+        return """
+(function () {
+  if (window.__mostLogin) return;
+  window.__mostLogin = true;
+  var B = window.$BRIDGE;
+  if (!B) return;
+$requestHook
+$extract
+})();
+"""
+    }
+
+    companion object {
+        const val BRIDGE = "MostLogin"
+    }
+}
+
+private fun jsString(s: String) = JsonPrimitive(s).toString()

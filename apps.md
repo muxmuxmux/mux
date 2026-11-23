@@ -30,11 +30,32 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   Android 15 caps at 6 hours a day.
 - The app asks for a battery-optimization exemption during onboarding and offers the connection
   doctor (see [login-and-health.md](login-and-health.md)).
-- Notifications use MessagingStyle, with inline reply and one notification channel per source.
+- Notifications use MessagingStyle, one notification per conversation (see Android notifications
+  below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+- The launcher icon is an adaptive icon with foreground, background and monochrome layers, all
+  vector drawables. It is `most`'s own bridge mark ("most" is Slovak for "bridge"): a bridge deck
+  over two arches above water, white on a teal-to-blue background. It is original and shows no
+  third-party brand. The monochrome layer is the same mark, for themed icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
+
+### Android notifications
+
+- Each conversation with unread messages has one MessagingStyle notification, which lists its recent
+  messages with each sender's name and picture. A group shows its title and picture.
+- Each source (WhatsApp, Telegram, Messenger, Google Messages, each email source) has its own
+  notification channel, so its sound and importance are set in Android's settings per source.
+- Message notifications are grouped under one summary, so many conversations collapse into one
+  stack.
+- Each notification has two actions:
+  - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
+    sent automatically. The sent reply then shows in the notification, or why it failed.
+  - **Mark read** marks the conversation read on its network and dismisses the notification.
+- A notification is dismissed when the conversation is read, in `most` or on another device.
+- No notification is shown for the conversation open on screen, for muted or archived
+  conversations, or for the user's own messages.
 
 ## Push fallback
 

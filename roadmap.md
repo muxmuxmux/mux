@@ -13,7 +13,8 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Google Contacts | contacts |
 | **P1** | Person grouping and dedup | feature |
 | **P1** | Google Messages: SMS, MMS and RCS | chat |
-| **P1** | Hub and person view with the 1:1 / groups toggle | feature |
+| **P1** | Hub, person view, contact profile and All activity | feature |
+| **P1** | New conversation: start 1:1 chats and create groups | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |

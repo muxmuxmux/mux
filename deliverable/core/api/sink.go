@@ -20,10 +20,17 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if err != nil || conv == nil {
 		return
 	}
-	c.publish(map[string]any{
+	evt := map[string]any{
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
 		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
-	})
+	}
+	// The sender's picture, for the notification (apps.md).
+	if it.SenderIdentityID != nil && !it.FromMe {
+		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
+			evt["sender_avatar"] = ident.Avatar
+		}
+	}
+	c.publish(evt)
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {
