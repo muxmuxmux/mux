@@ -36,6 +36,7 @@ data class Thread(
     val draft: String = "",
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
+    val labels: List<Long> = emptyList(),
 )
 
 @Serializable
@@ -166,6 +167,7 @@ data class HubFilter(
     val unreadOnly: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
+    val labelIds: List<Long> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -179,6 +181,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
         if (filter.archivedOnly) put("archived_only", true)
+        if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
