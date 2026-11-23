@@ -79,6 +79,8 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
+- Rows are separated by subtle dividers, inset like Material list dividers so they start after the
+  avatar. The Archived list and search results use the same dividers.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -378,8 +380,9 @@ group chat.
     the LID WhatsApp pairs with it are the same account, so they show once.
   - When the person has more than one identity, each row says why it belongs to the person, in plain
     language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
-    "Linked automatically (same email)", "Same phone number in your contacts" or "Same email in your
-    contacts" (linked through a contact card). The card itself shows "In your contacts".
+    "Linked automatically (same email)", "Same phone number in your contacts", "Same email in your
+    contacts" or "Same name in your contacts" (linked through a contact card). The card itself shows
+    "In your contacts".
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one

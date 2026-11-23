@@ -177,6 +177,7 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	addNameKeys(snap.idents)
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -198,6 +199,66 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	}
 	rows.Close()
 	return snap, rows.Err()
+}
+
+// nameKeyPrefix marks the match key of a unique full name shared with a contact card.
+const nameKeyPrefix = "name:"
+
+// fullName is a display name's comparable full name: at least two words, never a phone number.
+func fullName(name string) string {
+	if looksLikePhone(name) {
+		return ""
+	}
+	words := strings.Fields(strings.Join(nameWordsAll(name), " "))
+	if len(words) < 2 {
+		return ""
+	}
+	return strings.Join(words, " ")
+}
+
+// addNameKeys gives a contact card and the chat or email identities whose full name equals the
+// card's a shared name key, when the match is unique (people.md rule 3): exactly one card has the
+// name, and no network has two identities with it.
+func addNameKeys(idents []identRow) {
+	cards := map[string][]int{}
+	others := map[string]map[string][]int{} // name → network → identities
+	for i := range idents {
+		n := fullName(idents[i].Name)
+		if n == "" {
+			continue
+		}
+		if IsContactNetwork(idents[i].Ref.Network) {
+			cards[n] = append(cards[n], i)
+			continue
+		}
+		if others[n] == nil {
+			others[n] = map[string][]int{}
+		}
+		net := idents[i].Ref.Network
+		others[n][net] = append(others[n][net], i)
+	}
+	for n, cs := range cards {
+		if len(cs) != 1 || len(others[n]) == 0 {
+			continue
+		}
+		var linked []int
+		unique := true
+		for _, ids := range others[n] {
+			if len(ids) != 1 {
+				unique = false
+				break
+			}
+			linked = append(linked, ids[0])
+		}
+		if !unique {
+			continue
+		}
+		key := nameKeyPrefix + n
+		idents[cs[0]].Keys = append(idents[cs[0]].Keys, key)
+		for _, i := range linked {
+			idents[i].Keys = append(idents[i].Keys, key)
+		}
+	}
 }
 
 func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
