@@ -84,6 +84,7 @@ fun HubScreen(
     onMergePerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onMergeGroup: (Long) -> Unit,
+    onArchived: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -134,6 +135,7 @@ fun HubScreen(
             try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
+    val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
 
     // Search and filters stay hidden until the user pulls the list down or taps search (views.md).
     var searchOpen by remember { mutableStateOf(false) }
@@ -190,6 +192,7 @@ fun HubScreen(
                         text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
                         onClick = { overflow = false; onSuggestions() },
                     )
+                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                 }
@@ -221,7 +224,7 @@ fun HubScreen(
                         modifier = Modifier.clickable { filter = HubFilter() }.padding(4.dp))
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            (error ?: threadActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads
             val pullable = Modifier.fillMaxSize().nestedScroll(pullToSearch)
             when {
@@ -241,7 +244,11 @@ fun HubScreen(
                             }
                             ThreadRow(
                                 thread, api,
-                                onClick = { onOpenThread(thread) },
+                                onClick = {
+                                    // Opening a thread whose reminder came due clears its mark (views.md).
+                                    if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
+                                    onOpenThread(thread)
+                                },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
@@ -260,6 +267,7 @@ fun HubScreen(
                                 },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
+                                menuExtras = { dismiss -> threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss) },
                             )
                             HorizontalDivider(thickness = 0.5.dp)
                         } }
@@ -268,6 +276,7 @@ fun HubScreen(
             }
         }
     }
+    threadActions.Dialogs()
     if (railOpen) {
         ChannelRail(
             channels = railChannels(accounts),
@@ -414,6 +423,7 @@ private fun ThreadRow(
     onMove: (Int) -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
 ) {
     val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
     val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
@@ -444,7 +454,11 @@ private fun ThreadRow(
                         thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
                         else -> ""
                     }
-                    Text(prefix + thread.preview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (thread.draft.isNotBlank()) {
+                        Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
                     if (thread.muted) Text(" muted", style = MaterialTheme.typography.labelSmall)
@@ -456,6 +470,9 @@ private fun ThreadRow(
                     }
                 }
                 NetworkBadges(thread.networks)
+                reminderLabel(thread.reminder)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -467,6 +484,7 @@ private fun ThreadRow(
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
             if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
+            menuExtras { menu = false }
         }
     }
 }

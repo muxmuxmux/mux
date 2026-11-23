@@ -291,6 +291,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleCurated(method, params); ok {
+			return result, err
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err
@@ -312,7 +315,11 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 		return nil, errors.New("no such conversation")
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
-		return c.sendEmail(acc, conv, text)
+		it, err := c.sendEmail(acc, conv, text)
+		if err == nil {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
 	}
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
@@ -342,6 +349,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 		return nil, err
 	}
 	(*sink)(c).ItemAdded(c.ctx, it, false)
+	c.clearConversationDraft(convID)
 	res := h.br.QueueMatrixEvent(c.ctx, evt)
 	if res.Error != nil {
 		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
@@ -360,6 +368,7 @@ func (c *Core) markRead(convID int64) error {
 	if err = c.Store.MarkConversationRead(c.ctx, convID); err != nil {
 		return err
 	}
+	c.clearFiredReminder(convID)
 	if acc := c.gmailAccount(conv); acc != nil {
 		// Email read state syncs through IMAP \Seen (email.md).
 		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
