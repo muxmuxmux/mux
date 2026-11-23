@@ -182,11 +182,12 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
             if (hasMedia) BubbleMedia(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                BubbleText(item, hasMedia)
+                BubbleText(item, hasMedia, api)
                 BubbleMeta(item)
             }
         }
-        MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true })
+        MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
+            extra = { close -> LanguageMenuItems(api, item, close) })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -206,11 +207,11 @@ private fun networkOfAccount(accountId: String): String = accountId.substringBef
  * replace it without touching the bubble's layout.
  */
 @Composable
-fun BubbleText(item: Item, hasMedia: Boolean = false) {
+fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
     when {
         item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
         hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
-        item.summary.isNotBlank() -> Text(item.summary)
+        item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
         else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
     }
 }
@@ -310,7 +311,11 @@ private fun ReactionChips(item: Item, actions: MessageActions) {
 
 /** The long-press menu: quick reactions, then the actions the network supports (views.md). */
 @Composable
-private fun MessageMenu(item: Item, expanded: Boolean, actions: MessageActions, onDismiss: () -> Unit, onDelete: () -> Unit) {
+private fun MessageMenu(
+    item: Item, expanded: Boolean, actions: MessageActions, onDismiss: () -> Unit, onDelete: () -> Unit,
+    /** More entries, such as transcription and translation (views.md "Voice notes and translation"). */
+    extra: @Composable (close: () -> Unit) -> Unit = {},
+) {
     val f = actions.features
     val clipboard = LocalClipboardManager.current
     val now = nowMillis()
@@ -338,6 +343,7 @@ private fun MessageMenu(item: Item, expanded: Boolean, actions: MessageActions, 
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
             DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }
+        extra(onDismiss)
         if (!sent && item.sendStatus == "failed") {
             DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }

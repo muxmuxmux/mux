@@ -87,6 +87,7 @@ fun HubScreen(
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
     onScheduled: () -> Unit = {},
+    onVoiceSettings: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -201,6 +202,7 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
+                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                     IncognitoMenuItem(api) { overflow = false }
                 }

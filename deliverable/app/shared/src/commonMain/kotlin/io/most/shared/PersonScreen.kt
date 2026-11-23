@@ -225,7 +225,7 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
         ) {
             when {
                 item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> Text(item.summary)
+                item.summary.isNotBlank() -> MessageText(api, item)
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }

@@ -60,6 +60,11 @@ It also offers the actions the hub, person view and merge screens need:
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
 
+- item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
+  of items, store a transcript, translation or original for an item, and delete one; and
+  preferences: get the global or a conversation's settings, set one and clear one. The engines run
+  in the platform UI code; the core only stores their results.
+
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
 

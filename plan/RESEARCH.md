@@ -180,3 +180,33 @@ Sources for this section:
   - If the app is ever distributed, the whole app must be AGPL-compatible and published.
     Recommendation: make `most` AGPL from day one.
 - Permissive exceptions: beeper/platform-imessage (MIT), beeper/line (MIT).
+
+## 8. On-device transcription and translation (2026-11-23)
+
+Decision: whisper.cpp for voice notes, ML Kit for translation (see apps.md). Evidence:
+
+- **ML Kit Translation** (`com.google.mlkit:translate:17.0.3`) supports 59 languages, Slovak (`sk`)
+  included, Mongolian not. Models are about 30 MB per language.
+  https://developers.google.com/ml-kit/language/translation/translation-language-support
+- **ML Kit Language ID** (`com.google.mlkit:language-id:17.0.6`) supports Mongolian (`mn`, Cyrillic),
+  Slovak and English. https://developers.google.com/ml-kit/language/identification/langid-support
+- **ML Kit terms**: "processing of the input data (e.g. images, video, text) fully happens
+  on-device" and "ML Kit does not send that data and the resultant outputs to Google servers". The
+  APIs do send usage metrics and may fetch model updates. https://developers.google.com/ml-kit/terms
+- **ML Kit data disclosure**: the metrics are device and app info, API configuration (for
+  Translation, the source and target languages; for Language ID, the identified languages), input
+  and output *size*, and error codes, sent over HTTPS through `com.google.android.datatransport`.
+  https://developers.google.com/ml-kit/android-data-disclosure
+- **Android `SpeechRecognizer`**: `createOnDeviceSpeechRecognizer` exists since API 31;
+  `RecognizerIntent.EXTRA_AUDIO_SOURCE` (a `ParcelFileDescriptor` of raw audio, with encoding, rate
+  and channel extras) since API 33. Language coverage depends on the phone's recognition service;
+  no documentation lists Slovak or Mongolian on-device packs **[unverified]**.
+- **ML Kit GenAI speech recognition** (`genai-speech-recognition:1.0.0-alpha2`, API 31+) takes
+  files (`AudioSource.fromFile`), but its basic mode covers about 15 locales and its advanced mode
+  about 20; neither has Slovak or Mongolian.
+  https://developers.google.com/ml-kit/genai/speech-recognition/android
+- **whisper.cpp** v1.9.5 (commit `d2a764c6`), MIT. Multilingual models from
+  `huggingface.co/ggerganov/whisper.cpp`: `ggml-base-q5_1.bin` 59,707,625 bytes (SHA-256
+  `422f1ae4…a8898`), `ggml-small-q5_1.bin` 190,085,487 bytes (SHA-256 `ae85e4a9…0411bb`). Whisper's
+  language list includes English, Slovak and Mongolian; Mongolian accuracy is low in the published
+  per-language error rates.
