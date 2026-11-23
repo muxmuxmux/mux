@@ -651,6 +651,133 @@ func TestRekeyFromGhosts(t *testing.T) {
 	}
 }
 
+// A LID ghost whose contact info lacks the phone (Nadja's case) still pairs with its phone JID
+// through the WhatsApp LID map, even after a manual merge put both in one person.
+func TestKeysFromLIDMap(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if n, err := f.e.KeysFromLIDMap(ctx); err != nil || n != 0 {
+		t.Fatalf("without a LID map: %d, %v", n, err)
+	}
+	if _, err := f.s.DB.Exec(`CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.s.DB.Exec(`INSERT INTO whatsmeow_lid_map VALUES ('100000000000401', '16135550402')`)
+	lid := f.ident("whatsapp", "lid-100000000000401", "Nadja")
+	pn := f.ident("whatsapp", "16135550402", "Nadja", "phone:+16135550402")
+	other := f.ident("whatsapp", "lid-999", "Someone")
+	f.recompute()
+	if f.personOf(lid) == f.personOf(pn) {
+		t.Fatal("merged before the LID map was read")
+	}
+	n, err := f.e.KeysFromLIDMap(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("KeysFromLIDMap = %d, %v", n, err)
+	}
+	if n, _ = f.e.KeysFromLIDMap(ctx); n != 0 {
+		t.Errorf("second pass added %d keys", n)
+	}
+	f.recompute()
+	if f.personOf(lid) != f.personOf(pn) || f.personOf(other) == f.personOf(pn) {
+		t.Errorf("LID and phone JID should be one person: %v", f.groups())
+	}
+	if d := f.person(f.personOf(lid)); len(d.Identities) != 2 || d.Identities[0].Source != "auto" {
+		t.Errorf("person: %+v", d.Identities)
+	}
+}
+
+// Group merging (people.md "Group merging"): matching groups only become suggestions; the user
+// merges, a merged group is one hub row and timeline, and a split is never suggested again.
+func TestGroupMerging(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	for _, a := range []*store.Account{
+		{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "16135550000"},
+		{ID: "messenger:9", Kind: "chat", Network: "messenger", BridgeID: "messenger", LoginID: "9"},
+	} {
+		if err := f.s.UpsertAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nadjaWA := f.ident("whatsapp", "16135550001", "Nadja", "phone:+16135550001")
+	eveWA := f.ident("whatsapp", "16135550002", "Eve", "phone:+16135550002")
+	adamWA := f.ident("whatsapp", "16135550003", "Adam", "phone:+16135550003")
+	nadjaFB := f.ident("messenger", "101", "Nadia Nadja")
+	eveFB := f.ident("messenger", "102", "Eve")
+	adamFB := f.ident("messenger", "103", "Adam")
+	conv := func(native, account, kind, title string, ts int64, members ...int64) int64 {
+		id, _, err := f.s.EnsureConversation(ctx, native, account, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.s.SetConversationTitle(ctx, id, title)
+		for _, m := range members {
+			_ = f.s.AddConversationIdentity(ctx, id, m)
+		}
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: ts, Summary: title}, false)
+		return id
+	}
+	wa := conv("!wa-fords", "whatsapp:1", "group", "Fords Adam Nadja Eve", 100, nadjaWA, eveWA, adamWA)
+	fb := conv("!fb-fords", "messenger:9", "group", "Fords", 200, nadjaFB, eveFB, adamFB)
+	near := conv("!fb-two", "messenger:9", "group", "Two of them", 50, nadjaFB, eveFB)
+	dm := conv("!wa-dm", "whatsapp:1", "dm", "Nadja", 10, nadjaWA)
+	f.recompute()
+	if len(f.e.GroupSuggestions()) != 0 {
+		t.Fatalf("suggested before persons match: %+v", f.e.GroupSuggestions())
+	}
+	// Once the user merges the persons, the groups resolve to the same members: a suggestion only.
+	for _, pair := range [][2]int64{{nadjaWA, nadjaFB}, {eveWA, eveFB}, {adamWA, adamFB}} {
+		if _, _, err := f.e.Merge(ctx, nil, pair[:]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sugg := f.e.GroupSuggestions()
+	byReason := map[string]*GroupSuggestion{}
+	for _, s := range sugg {
+		byReason[s.Reason] = s
+	}
+	same := byReason["Same members"]
+	if same == nil || same.ConversationIDs != [2]int64{wa, fb} || byReason["All but one member in common"] == nil {
+		t.Fatalf("suggestions: %+v", sugg)
+	}
+	if c, _ := f.s.GetConversation(ctx, wa); c.ThreadGroupID != nil {
+		t.Fatal("groups were merged automatically")
+	}
+	if _, _, err := f.e.MergeGroups(ctx, []int64{wa, dm}); err == nil {
+		t.Error("a 1:1 was merged into a group")
+	}
+	anchor, _, err := f.e.AcceptGroupSuggestion(ctx, same.ID)
+	if err != nil || anchor != wa {
+		t.Fatalf("accept: %d, %v", anchor, err)
+	}
+	threads, _ := f.s.ListThreads(ctx, store.HubFilter{Kinds: []string{"group"}})
+	if len(threads) != 2 || threads[0].GroupID != wa || len(threads[0].ConversationIDs) != 2 || threads[0].ID != store.ConversationThreadID(wa) {
+		t.Fatalf("hub rows: %+v", threads)
+	}
+	tl, _ := f.s.GroupTimeline(ctx, fb, 0, 50)
+	if len(tl) != 2 || tl[0].Item.ConversationID != wa || tl[1].Item.ConversationID != fb {
+		t.Errorf("merged timeline: %+v", tl)
+	}
+	for _, s := range f.e.GroupSuggestions() {
+		if s.ConversationIDs[0] == near || s.ConversationIDs[1] == near {
+			if s.ConversationIDs[0] != wa {
+				t.Errorf("near match should pair with the merged group once: %+v", s)
+			}
+		}
+	}
+	if _, err = f.e.SplitGroup(ctx, fb); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.s.GetConversation(ctx, fb); c.ThreadGroupID != nil {
+		t.Error("split group still merged")
+	}
+	for _, s := range f.e.GroupSuggestions() {
+		if s.ConversationIDs == [2]int64{wa, fb} {
+			t.Error("split groups suggested again")
+		}
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)

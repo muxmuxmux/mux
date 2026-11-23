@@ -27,11 +27,12 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+  `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` or `imessage`.
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
+- Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
+  share one OAuth grant.
 
 ## Identity
 
@@ -131,13 +132,20 @@ Every conversation and every activity stores `thread_kind` (`person`, `group`, `
 `standalone`) and, for person threads, `thread_person_id`. [views.md](views.md) defines how they are
 computed; `marketplace` applies only to Messenger Marketplace chats.
 
+A group conversation that belongs to a merged group (see [views.md](views.md#merged-groups)) also
+stores `thread_group_id`: the local ID of the merged group's anchor, its member with the lowest
+row ID. It is NULL for every other conversation. Like `thread_kind`, it is derived: replaying the
+`group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
+recomputes it, so it is never synced.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
 one row per thread the user ever pinned.
 
 - `thread_key` names the thread without local row IDs, so it means the same on every device:
-  - `conv:<native_id>` for a group or standalone thread, the conversation's native ID;
+  - `conv:<native_id>` for a group or standalone thread, the conversation's native ID; for a
+    merged group, the anchor conversation's;
   - `person:<network>/<native_id>` for a person thread, one of the person's identities (the
     anchor). The pin follows the person that holds the anchor identity.
 - `position` orders the pinned rows, lowest first.

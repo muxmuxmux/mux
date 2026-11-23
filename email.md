@@ -50,11 +50,28 @@ with one of two methods. Either way the credential goes to the secret store (see
 ### OAuth
 
 - One Google Cloud project with an OAuth client covers Gmail (a restricted scope), Contacts and
-  Calendar (sensitive scopes). There are separate OAuth clients for desktop and Android.
+  Calendar (sensitive scopes).
+- The client is of type **Desktop app**, and the same client serves the Mac and the phone. Sign-in
+  uses the authorization-code flow with PKCE (S256) and a loopback redirect
+  (`http://127.0.0.1:<port>/`) that the core listens on for the one sign-in. Google's Android client
+  type would need the app's signing-key fingerprint and no longer takes custom-scheme redirects, while
+  the loopback redirect of a Desktop client works on both platforms.
+- The user pastes the client ID and client secret into the sign-in step. They are kept in the secret
+  store and offered again for every later Google sign-in. A Desktop client's secret is not
+  confidential; Google still requires it at the token endpoint.
+- Sign-in opens Google's consent page in the system browser, never in an embedded webview, which
+  Google blocks. The page then redirects to the loopback address, and the core exchanges the code
+  for tokens and reads the account's address from the ID token.
+- The refresh token is stored per Google account in the secret store and shared by that account's
+  Gmail and Contacts. Access tokens are refreshed shortly before they expire; a refresh Google
+  rejects (`invalid_grant`) marks the accounts using it `BAD_CREDENTIALS`.
+- Gmail asks for `https://mail.google.com/` with `openid` and `email`, and IMAP and SMTP log in with
+  XOAUTH2. An account that already logged in with an app password switches to OAuth.
 - The app's publishing status is "In production" and unverified, for under 100 users: users see a
   one-time warning screen, and refresh tokens do not expire after 7 days as they would in Testing
   mode.
-- Scopes are added incrementally, per feature.
+- Scopes are added incrementally, per feature: each sign-in asks only for its feature's scopes and
+  sets `include_granted_scopes`, so the newest refresh token covers everything granted so far.
 - For a Google Workspace domain the user administers, the admin marks the OAuth client as
   **Trusted** (Admin console → Security → API controls → App access control), which removes the
   unverified-app block for that domain.
@@ -67,8 +84,12 @@ with one of two methods. Either way the credential goes to the secret store (see
 
 - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
   heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
-- The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.
-- Remote images are blocked by default.
+- An email with an HTML part offers "View full email", which opens the HTML from the cached raw MIME
+  in a sandboxed WebView or WKWebView with JavaScript, file access and storage off. Inline images
+  (`cid:` parts) show from the MIME itself.
+- Remote images are blocked by default. The full view says when it blocked some and offers "Load
+  remote images" for that email.
+- Links in the full view open in the system browser.
 
 ## Generic IMAP and POP3 (P2)
 
