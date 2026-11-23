@@ -298,7 +298,10 @@ app's own messaging API and realtime stream, as a logged-in browser does.
   [login-and-health.md](login-and-health.md#login-flows)). The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
-  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
+  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests. The `X-LI-Track` value
+    must come from LinkedIn's signed-in web app (`"mpName":"voyager-web"`), so it is taken from the
+    feed's requests, not the sign-in page's. Otherwise the connector would use a built-in default
+    instead of the browser's own value;
   - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
     same browser.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
