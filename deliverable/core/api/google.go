@@ -155,7 +155,7 @@ func (c *Core) startContactsAccounts() {
 func gcontactsNetworkInfo() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gcontacts.Network, DisplayName: "Google Contacts", Running: true, State: "RUNNING",
-		Flows: []LoginFlow{{ID: "oauth", Name: "Sign in with Google",
+		Flows: []LoginFlow{{ID: "oauth", Name: "Sign in with Google", Recommended: true, Reason: "The only way to read Google Contacts",
 			Description: "Reads your Google contacts so their phones and emails link people across networks. Needs your own Google OAuth client."}},
 	}
 }

@@ -167,7 +167,8 @@ list) is narrowed to the space beside it.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
 - At the bottom of the rail, under a divider, the **profile switcher** shows the active profile (see
-  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen.
+  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen (see
+  [login-and-health.md](login-and-health.md#accounts-page)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
