@@ -114,7 +114,7 @@ fun HubScreen(
                 accounts = api.accounts()
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(500) // at most two refreshes a second while history is syncing
@@ -125,13 +125,13 @@ fun HubScreen(
             hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
         }
         delay(250)
-        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { emptyList() }
-        hits = try { api.search(query) } catch (e: Exception) { emptyList() }
+        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = try { api.search(query) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message }
+            try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
 
@@ -205,7 +205,7 @@ fun HubScreen(
         Column(Modifier.padding(padding).fillMaxSize().swipeRightToOpen(swipeThreshold) { railOpen = true }) {
             BackgroundHealthCard()
             if (searchOpen) {
-                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() } }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search people and messages") },
@@ -272,8 +272,7 @@ fun HubScreen(
     }
     if (railOpen) {
         ChannelRail(
-            channels = railChannels(accounts) + listOfNotNull(
-                RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace").takeIf { allThreads.any { it.kind == "marketplace" } }),
+            channels = railChannels(accounts),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { channel = it; railOpen = false },
@@ -289,7 +288,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, onChange: (Hub
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val kinds = listOf("person" to "People", "group" to "Groups", "marketplace" to "Marketplace", "standalone" to "Other")
+        val kinds = listOf("person" to "People", "group" to "Groups", "standalone" to "Other")
         FilterChip(selected = filter.kinds.isEmpty(), onClick = { onChange(filter.copy(kinds = emptyList())) }, label = { Text("All") })
         for ((kind, label) in kinds) {
             FilterChip(selected = kind in filter.kinds, label = { Text(label) }, onClick = {

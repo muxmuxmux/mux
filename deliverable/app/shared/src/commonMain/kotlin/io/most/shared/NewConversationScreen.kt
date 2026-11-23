@@ -1,6 +1,14 @@
 package io.most.shared
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin")
 
 /** The identity a new chat or group on a network goes to: phone JIDs before LIDs, then with a phone. */
 private fun bestIdentity(p: PersonSummary, network: String): IdentityInfo? =
@@ -73,6 +81,7 @@ fun NewConversationScreen(
     var openContact by remember { mutableStateOf<Long?>(null) }
     var detail by remember { mutableStateOf<PersonDetail?>(null) }
     var groupMode by remember { mutableStateOf(false) }
+    var groupDetails by remember { mutableStateOf(false) } // step 2: network and name
     val selected = remember { mutableStateListOf<PersonSummary>() }
     var groupNetwork by remember { mutableStateOf<String?>(null) }
     var groupName by remember { mutableStateOf("") }
@@ -80,42 +89,63 @@ fun NewConversationScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) { caps = try { api.chatCapabilities() } catch (e: Exception) { emptyList() } }
+    LaunchedEffect(Unit) { caps = try { api.chatCapabilities() } catch (e: Exception) { e.rethrowCancellation(); emptyList() } }
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         contacts = try {
             api.searchPeople(query, limit = 80, contacts = true).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
-        } catch (e: Exception) { emptyList() }
+        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         groups = try {
             api.threads(HubFilter(kinds = listOf("group")), limit = 200)
                 .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
-        } catch (e: Exception) { emptyList() }
-        hits = if (query.isBlank()) emptyList() else try { api.search(query).filter { it.kind == "item" } } catch (e: Exception) { emptyList() }
+        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = if (query.isBlank()) emptyList() else try { api.search(query).filter { it.kind == "item" } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     LaunchedEffect(openContact) {
         detail = null
-        openContact?.let { id -> detail = try { api.person(id) } catch (e: Exception) { error = e.message; null } }
+        openContact?.let { id -> detail = try { api.person(id) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     }
+    fun exitGroup() { groupMode = false; groupDetails = false; selected.clear(); groupNetwork = null; groupName = "" }
+    PlatformBackHandler(enabled = groupMode) { if (groupDetails) groupDetails = false else exitGroup() }
     fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            try { block(); error = null } catch (e: Exception) { error = e.message } finally { busy = false }
+            try { block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
         }
     }
 
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(if (groupMode) "New group" else "New conversation") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = {
-                TextButton(onClick = { groupMode = !groupMode; selected.clear(); groupNetwork = null; openContact = null }) {
-                    Text(if (groupMode) "Cancel" else "New group")
+            navigationIcon = {
+                IconButton(onClick = { if (groupDetails) groupDetails = false else onBack() }) {
+                    Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp))
                 }
+            },
+            actions = {
+                if (groupMode) TextButton(onClick = { exitGroup() }) { Text("Cancel") }
             },
         )
     }) { padding ->
+        if (groupMode && groupDetails) {
+            Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+                SelectedChips(selected) { p -> selected.removeAll { it.id == p.id }; if (selected.isEmpty()) groupDetails = false }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+                GroupPanel(selected, caps, groupNetwork, groupName, busy,
+                    onNetwork = { groupNetwork = it }, onName = { groupName = it },
+                    onCreate = { c ->
+                        val ids = selected.mapNotNull { bestIdentity(it, c.network)?.id }
+                        run {
+                            val conv = api.createGroup(c.network, ids, groupName, c.accountId)
+                            onOpenConversation(conv.id, groupName.ifBlank { conv.title })
+                        }
+                    })
+            }
+            return@Scaffold
+        }
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            if (groupMode) SelectedChips(selected) { p -> selected.removeAll { it.id == p.id } }
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 placeholder = { Text(if (groupMode) "Search contacts" else "Search contacts, groups and messages") },
@@ -123,16 +153,31 @@ fun NewConversationScreen(
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (!groupMode) {
+                    item(key = "new-group") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { groupMode = true; openContact = null }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                                Icon(Glyphs.Group, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text("New group", fontWeight = FontWeight.Medium)
+                        }
+                        HorizontalDivider(thickness = 0.5.dp)
+                    }
+                }
                 if (contacts.isNotEmpty()) item { SectionLabel("Contacts") }
                 items(contacts, key = { "p${it.id}" }) { p ->
                     Column {
-                        ContactRow(p, api, checked = if (groupMode) selected.any { it.id == p.id } else null, onClick = {
-                            if (groupMode) {
-                                if (selected.any { it.id == p.id }) selected.removeAll { it.id == p.id } else selected.add(p)
-                            } else {
-                                openContact = if (openContact == p.id) null else p.id
-                            }
-                        })
+                        fun toggle() {
+                            if (selected.any { it.id == p.id }) selected.removeAll { it.id == p.id } else selected.add(p)
+                            if (!groupMode) { groupMode = true; openContact = null }
+                        }
+                        ContactRow(p, api, checked = selected.any { it.id == p.id },
+                            onClick = { if (groupMode) toggle() else openContact = if (openContact == p.id) null else p.id },
+                            onSelect = { if (selected.none { it.id == p.id }) toggle() else if (groupMode) toggle() })
                         val d = detail
                         if (!groupMode && openContact == p.id) {
                             if (d == null) Text("Loading…", modifier = Modifier.padding(start = 68.dp, bottom = 8.dp))
@@ -174,30 +219,42 @@ fun NewConversationScreen(
                 }
             }
             if (groupMode) {
-                GroupPanel(selected, caps, groupNetwork, groupName, busy,
-                    onNetwork = { groupNetwork = it }, onName = { groupName = it },
-                    onCreate = { c ->
-                        val ids = selected.mapNotNull { bestIdentity(it, c.network)?.id }
-                        run {
-                            val conv = api.createGroup(c.network, ids, groupName, c.accountId)
-                            onOpenConversation(conv.id, groupName.ifBlank { conv.title })
-                        }
-                    })
+                Button(enabled = selected.isNotEmpty(), onClick = { groupDetails = true; groupNetwork = null },
+                    modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(if (selected.isEmpty()) "Select people" else "Next (${selected.size})")
+                }
             }
         }
     }
 }
 
+/** The selected people of a new group, as removable chips. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContactRow(p: PersonSummary, api: Api, checked: Boolean?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (checked != null) Checkbox(checked = checked, onCheckedChange = { onClick() })
+private fun SelectedChips(selected: List<PersonSummary>, onRemove: (PersonSummary) -> Unit) {
+    if (selected.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (p in selected) {
+            InputChip(selected = true, onClick = { onRemove(p) }, label = { Text(p.displayName.ifBlank { "Unknown" }, maxLines = 1) },
+                trailingIcon = { Icon(Glyphs.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp)) })
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContactRow(p: PersonSummary, api: Api, checked: Boolean, onClick: () -> Unit, onSelect: () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onSelect).padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Avatar(p.displayName, "", p.avatar, api, size = 40)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             NetworkBadges(p.networks.filter { it in chatNetworks })
         }
+        // Tapping the checkbox switches straight into group selection (views.md "New conversation").
+        Checkbox(checked = checked, onCheckedChange = { onSelect() })
     }
 }
 
@@ -230,20 +287,30 @@ private fun ReachOptions(d: PersonDetail, busy: Boolean, onOpen: (PersonChannel)
     }
 }
 
-/** Why a group can't be created on a network yet, or null when it can. */
-private fun groupProblem(c: NetworkChatCaps, selected: List<PersonSummary>, name: String): String? {
-    if (!c.createGroup) return c.groupReason
+
+/** Why a network can't hold this group at all, or null: missing people, no login, no support, size. */
+private fun groupBlocker(c: NetworkChatCaps, selected: List<PersonSummary>): String? {
     val missing = selected.filter { p -> p.identities.none { it.network == c.network } }
-    if (missing.isNotEmpty()) return "Not on ${c.displayName}: " + missing.joinToString(", ") { it.displayName }
+    if (missing.isNotEmpty()) {
+        val names = missing.joinToString(", ") { it.displayName.ifBlank { "Someone" } }
+        return "$names ${if (missing.size == 1) "isn't" else "aren't"} on ${c.displayName}"
+    }
+    if (c.accountId.isBlank() || !c.createGroup) return c.groupReason
     if (selected.size < c.groupMinMembers) {
         return "${c.displayName} groups need at least ${c.groupMinMembers} other ${if (c.groupMinMembers == 1) "person" else "people"}"
     }
     if (c.groupMaxMembers > 0 && selected.size > c.groupMaxMembers) return "${c.displayName} groups allow at most ${c.groupMaxMembers} people"
-    if (c.groupNameRequired && name.isBlank()) return "${c.displayName} groups need a name"
-    if (c.groupNameMaxLen > 0 && name.length > c.groupNameMaxLen) return "The name is too long for ${c.displayName}"
     return null
 }
 
+/** What the name still needs on the chosen network, or null. */
+private fun nameProblem(c: NetworkChatCaps, name: String): String? = when {
+    c.groupNameRequired && name.isBlank() -> "${c.displayName} groups need a name"
+    c.groupNameMaxLen > 0 && name.length > c.groupNameMaxLen -> "The name is too long for ${c.displayName}"
+    else -> null
+}
+
+/** The second step of a new group: the network (only where everyone is reachable) and the name. */
 @Composable
 private fun GroupPanel(
     selected: List<PersonSummary>,
@@ -255,27 +322,35 @@ private fun GroupPanel(
     onName: (String) -> Unit,
     onCreate: (NetworkChatCaps) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-        Text(if (selected.isEmpty()) "Select contacts for the group" else selected.joinToString(", ") { it.displayName },
-            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        // Networks with a login; a network some contact is missing on explains who, below.
-        val offered = caps.filter { c -> c.accountId.isNotBlank() }
-        if (offered.isEmpty()) Text("Log in to a chat network to create groups.", style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in offered) {
-                FilterChip(selected = network == c.network, onClick = { onNetwork(c.network) },
-                    leadingIcon = { NetworkGlyph(c.network, 16) }, label = { Text(c.displayName) })
+    val usable = caps.filter { groupBlocker(it, selected) == null }
+    val chosen = usable.firstOrNull { it.network == network } ?: usable.singleOrNull()
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Text("Create the group on", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        for (c in caps) {
+            val blocker = groupBlocker(c, selected)
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = blocker == null) { onNetwork(c.network) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = chosen?.network == c.network, enabled = blocker == null, onClick = { onNetwork(c.network) })
+                NetworkGlyph(c.network, 20)
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(c.displayName, color = if (blocker == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (blocker != null) Text(blocker, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        val chosen = offered.firstOrNull { it.network == network }
+        if (usable.isEmpty()) {
+            Text("No network has everyone you selected.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+        }
         if (chosen != null) {
             OutlinedTextField(value = name, onValueChange = onName, singleLine = true,
                 placeholder = { Text(if (chosen.groupNameRequired) "Group name (required)" else "Group name (optional)") },
-                modifier = Modifier.fillMaxWidth())
-            val problem = groupProblem(chosen, selected, name)
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            val problem = nameProblem(chosen, name)
             if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(enabled = problem == null && !busy, onClick = { onCreate(chosen) }, modifier = Modifier.padding(top = 6.dp)) {
-                Text(if (busy) "Creating…" else "Create group")
+            Button(enabled = problem == null && !busy, onClick = { onCreate(chosen) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(if (busy) "Creating…" else "Create group on ${chosen.displayName}")
             }
         }
     }

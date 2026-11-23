@@ -1,7 +1,7 @@
-# Outbound features (P2)
+# Outbound features
 
-Message blasts, incognito mode and send later are P2. Their tables are listed in
-[data-model.md](data-model.md).
+Message blasts and incognito mode are P2. Send later on the device is P1; network-native scheduling
+is P2. Their tables are listed in [data-model.md](data-model.md).
 
 ## Message blasts
 
@@ -42,18 +42,31 @@ section is P2:
 
 ## Send later
 
-Send later schedules a message per conversation or per person, and also works for blasts.
+Send later schedules one message in one conversation for a time the user picks.
 
-- Where the network supports scheduling natively, `most` uses it, so the send happens even when the
-  device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
-  **[unverified]** and is checked per connector.
-- Otherwise the core schedules the send locally, in `scheduled_send`.
-  - On Android, `AlarmManager.setExactAndAllowWhileIdle` wakes the foreground service, which needs
-    the `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` permission.
-  - On macOS, a timer in the login-item helper fires the send.
-- If the device was off or offline at the due time, `most` sends on the next start and marks the
-  message "sent late", or asks first, depending on a user setting.
-- Scheduled messages show in the conversation as pending bubbles that can be edited, sent now or
-  cancelled.
+### Send later on the device (P1)
+
+- The composer's Send menu has a **Send later…** entry. It asks for a date and time and schedules
+  the composer's text on the composer's channel. The composer then clears.
+- Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
+- The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
+  message at its due time through the same path as Send.
+- On Android, the app sets an exact alarm for the next due message with
+  `AlarmManager.setExactAndAllowWhileIdle`, which wakes the foreground service and the core even in
+  Doze. It uses `USE_EXACT_ALARM` (granted at install for this sideloaded app) and, where that is not
+  granted, `SCHEDULE_EXACT_ALARM`; if neither is allowed, it falls back to an inexact
+  `setAndAllowWhileIdle` alarm, and the Scheduled list says sends may be late.
+- On macOS, a timer in the login-item helper fires the send.
+- Whenever the core starts, it sends everything that is due. A message sent more than two minutes
+  after its time is marked **sent late**.
+- A **Scheduled** screen, reached from the hub menu, lists every pending message with its
+  conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
+  failed and cancelled messages stay listed for a week, with the error for a failed one.
 - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
   not available over IMAP and SMTP.
+
+### Network-native scheduling (P2)
+
+Where the network supports scheduling natively, `most` will use it, so the send happens even when
+the device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
+**[unverified]** and is checked per connector.

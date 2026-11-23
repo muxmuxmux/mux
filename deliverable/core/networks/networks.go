@@ -34,6 +34,37 @@ type Network struct {
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, client bridgev2.NetworkAPI) WakeResult
+	// LoginFlows lists the connector's login flow IDs most offers, in the connector's order, or is
+	// nil to offer them all (login-and-health.md).
+	LoginFlows []string
+}
+
+// Flows returns the connector's login flows that most offers.
+func (n *Network) Flows(connector bridgev2.NetworkConnector) []bridgev2.LoginFlow {
+	all := connector.GetLoginFlows()
+	if n.LoginFlows == nil {
+		return all
+	}
+	out := make([]bridgev2.LoginFlow, 0, len(all))
+	for _, f := range all {
+		if n.OffersFlow(f.ID) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// OffersFlow reports whether most offers the login flow.
+func (n *Network) OffersFlow(flowID string) bool {
+	if n.LoginFlows == nil {
+		return true
+	}
+	for _, id := range n.LoginFlows {
+		if id == flowID {
+			return true
+		}
+	}
+	return false
 }
 
 var registry = map[string]*Network{}
@@ -59,7 +90,7 @@ func Get(id string) (*Network, error) {
 
 // IDs lists the linked networks in a stable order.
 func IDs() []string {
-	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3}
+	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3, "linkedin": 4}
 	ids := make([]string, 0, len(registry))
 	for id := range registry {
 		ids = append(ids, id)

@@ -43,11 +43,9 @@ own.
   the one the user last sent in, otherwise the most recently active one.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
-  It offers **Merge…** to add more groups, **Split** on each member conversation to put it back as a
-  group of its own, and **Pin** or **Unpin**.
-- Groups are merged with **Merge…** on a group row's long-press menu, **Merge…** in a group profile,
-  or by accepting a group suggestion. Merge… opens the **Merge groups** screen: a searchable list of
-  group threads with the starting group preselected, from which the user picks the others.
+  It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- Groups are merged and split with **Edit…** on a group row's long-press menu, **Edit** in a group
+  profile, or by accepting a group suggestion with one tap.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
 - Only group chats take part. 1:1 chats, email threads, events and Marketplace threads are never
   merged into a group.
@@ -102,8 +100,8 @@ narrow panel on the left with one icon per channel.
 
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account, labelled with the account's address. Later entries for
-  Marketplace and groups follow the same pattern.
+  Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
+  have no entry of their own; they are under Messenger.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
   it, and a badge with the number of unread threads on that channel.
 - Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
@@ -118,8 +116,8 @@ narrow panel on the left with one icon per channel.
 - Search and the filters are hidden by default, so the list starts right under the top bar.
 - They appear when the user pulls the list down from its top, or taps the search action.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, unread only, and thread kind (people, groups, Marketplace
-  or standalone).
+  by source network, account, Gmail label, unread only, and thread kind (people, groups or
+  standalone). Marketplace chats have no filter of their own; they show under Messenger.
 - Closing search clears the query and hides the panel again. While a filter is active, a one-line
   summary of it stays visible and reopens the panel.
 
@@ -130,7 +128,7 @@ Network identity is shown quietly:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages and Gmail itself; other networks show a neutral generic glyph.
+  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
 
 ### Long-press menu
 
@@ -138,9 +136,8 @@ Long-pressing a hub row opens its menu:
 
 - **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
   [Pinning](#pinning)).
-- **Merge…** on a person row opens the Merge contacts screen (see [people.md](people.md)) with the
-  person preselected. On a group row it opens the Merge groups screen with the group preselected (see
-  [Merged groups](#merged-groups)). Standalone and Marketplace rows have no Merge action.
+- **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
+  group. Standalone and Marketplace rows have no Edit action.
 
 ### New conversation
 
@@ -159,14 +156,17 @@ does it.
     [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
-- **New group** switches the list to selection: the user selects contacts, picks a network and
-  optionally enters a name, then taps **Create group**.
+- Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
+  list. Long-pressing a contact, or tapping the checkbox next to it, also switches straight into
+  selection with that contact selected.
+  - Selected contacts show as removable chips at the top.
+  - **Next** leads to the second step: the network and an optional name.
   - Only networks on which every selected contact has an identity, the user has a logged-in account,
-    and the connector can create groups are offered.
-  - The network's limits are explained before the button is enabled, for example "Messenger groups
-    need at least 2 other people" or "Telegram groups need a name". Contacts missing on a network are
-    named next to it.
+    and the connector can create groups are offered. Each other network is listed disabled with why,
+    for example "Sofia isn't on Telegram", "Not logged in to Telegram", "Messenger groups need at
+    least 2 other people" or "Telegram groups need a name".
   - Tapping **Create group** creates the group through the connector and opens its channel view.
+    Nothing is created before that tap.
 
 ### Pinning
 
@@ -250,9 +250,8 @@ group chat.
   - When the person has more than one identity, each row says why it belongs to the person, in plain
     language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
     "Linked automatically (same email)" or "Linked by a contact card".
-- **Actions:** **Merge with…** opens the Merge contacts screen with the person preselected;
-  **Split…** selects identities to split off into a person of their own; **Rename**; and **Pin** or
-  **Unpin** (see [people.md](people.md) and [Pinning](#pinning)).
+- **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
+  (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -271,6 +270,25 @@ All activity is everything the person did or took part in, across 1:1s and group
   network's glyph. Tapping the chip opens the group's channel view.
 - Days are separated by date headers.
 - All activity is read-only. Replies go through the person view or the group.
+
+## Edit screen
+
+One **Edit** screen links and unlinks a contact's identities, and likewise a merged group's
+conversations. It replaces separate merge and split flows.
+
+- It opens from the contact profile's **Edit**, the group profile's **Edit**, and **Edit…** on a
+  hub row's long-press menu.
+- At the top, a pinned section **In this contact** (for a group: **In this group**) lists what is
+  linked now: the person's identities, one row per account as in the contact profile, or the merged
+  group's member conversations. Each is checked; unchecking one splits it off.
+- Below, a search field and a list of everything else: other persons (with their identities), or
+  other group threads. Checking an item merges it in.
+- **Save** first shows a summary of the change, such as "Link 2, unlink 1", and applies it only after
+  the user confirms. The change is written to the merge-op log as merges and splits (see
+  [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
+  was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
+  conversation goes back to being a group of its own.
+- Suggestions keep their one-tap **Merge**.
 
 ## Channel view
 

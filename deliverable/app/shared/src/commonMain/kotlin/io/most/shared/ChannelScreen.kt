@@ -64,7 +64,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var replyingTo by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
     val features by produceState(ChatFeatures(), conversationId, IncognitoState.on) {
-        value = try { api.features(conversationId) } catch (e: Exception) { ChatFeatures() }
+        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
@@ -108,7 +108,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     markedRead = true
                     api.markRead(conversationId)
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(300)
@@ -123,7 +123,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 try {
                     val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                     if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -180,7 +180,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         val row = index + 1 + if (dividerPos in 0 until index) 1 else 0
                         if (index >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
-                    onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } } },
+                    onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                 )
                 val reversed = items.asReversed()
                 reversed.forEachIndexed { i, item ->
@@ -216,7 +216,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             error = null
                             reloadLatest()
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                             replyingTo = replyTo

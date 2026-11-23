@@ -20,12 +20,12 @@ fun ThreadPinButton(api: Api, conversationId: Long) {
     var info by remember { mutableStateOf<ThreadInfo?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(conversationId) {
-        suspend fun load() { info = try { api.threadOfConversation(conversationId) } catch (e: Exception) { null } }
+        suspend fun load() { info = try { api.threadOfConversation(conversationId) } catch (e: Exception) { e.rethrowCancellation(); null } }
         load()
         api.client.events.collect { if (it.isPeopleEvent()) load() }
     }
     val i = info ?: return
     TextButton(onClick = {
-        scope.launch { info = try { if (i.pinned) api.unpin(i.threadId) else api.pin(i.threadId) } catch (e: Exception) { i } }
+        scope.launch { info = try { if (i.pinned) api.unpin(i.threadId) else api.pin(i.threadId) } catch (e: Exception) { e.rethrowCancellation(); i } }
     }) { Text(if (i.pinned) "Unpin" else "Pin") }
 }

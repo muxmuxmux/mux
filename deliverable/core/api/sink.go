@@ -24,6 +24,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
 		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
 	}
+	if it.Kind == "call" {
+		if d := c.callDetails(ctx, it, conv); d != nil {
+			evt["call"] = d
+			c.noteCall(it, conv, d)
+		}
+	}
 	// The sender's picture, for the notification (apps.md).
 	if it.SenderIdentityID != nil && !it.FromMe {
 		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {

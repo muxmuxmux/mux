@@ -46,7 +46,7 @@ class MostService : Service() {
             scope.launch {
                 AndroidCore.events.collect { evt ->
                     when (evt.type()) {
-                        "item.added" -> Notifications.onItemAdded(this@MostService, evt)
+                        "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
                     }
                 }

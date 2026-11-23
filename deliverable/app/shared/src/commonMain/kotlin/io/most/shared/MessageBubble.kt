@@ -475,5 +475,6 @@ suspend fun runAction(block: suspend () -> Unit): String? = try {
     block()
     null
 } catch (e: Exception) {
+    e.rethrowCancellation()
     e.message ?: "Failed"
 }

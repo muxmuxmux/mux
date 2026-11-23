@@ -108,7 +108,7 @@ fun PersonScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { reload(); error = null } catch (e: Exception) { error = e.message }
+            try { reload(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(400)
         }
     }
@@ -121,7 +121,7 @@ fun PersonScreen(
                     val older = api.timeline(personId, beforeTs = entries.first().ts, limit = 60)
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -131,7 +131,7 @@ fun PersonScreen(
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); error = null; refresh.trySend(Unit) } catch (e: Exception) { error = e.message }
+            try { block(); error = null; refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
 
@@ -198,7 +198,7 @@ fun PersonScreen(
                             error = null
                             refresh.trySend(Unit)
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                         } finally {

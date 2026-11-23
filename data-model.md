@@ -165,9 +165,10 @@ one row per thread the user ever pinned.
 - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
   channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
   `sent`, `delivered`, `read` or `failed`.
-- `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, where
-  `mode` is `native` or `local` and `status` is `pending`, `sent`, `sent_late`, `cancelled` or
-  `failed`.
+- `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
+  created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
+  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
+  scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
 - `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
   Incognito setting is not a row; it lives in the core's settings (see
   [chat-networks.md](chat-networks.md#incognito)).
