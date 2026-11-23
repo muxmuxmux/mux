@@ -95,7 +95,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     markedRead = true
                     api.markRead(conversationId)
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(300)
@@ -110,7 +110,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 try {
                     val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                     if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -129,7 +129,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
                     else -> Modifier
                 }) {
-                    Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)
@@ -140,7 +142,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); EmailThreadMenu(api, conv, onBack) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -150,9 +152,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty())
+                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
                     else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
-                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
+                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
                     })
                 }
             }
@@ -172,7 +174,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             error = null
                             reloadLatest()
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                         }

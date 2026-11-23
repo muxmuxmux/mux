@@ -26,9 +26,9 @@ whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
 | **P1** | WhatsApp | mautrix-whatsapp | Each install uses one of the 4 linked-device slots |
 | **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |
 | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
+| **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
-| P2 | LinkedIn | mautrix-linkedin | Pure Go |
 | P2 | Slack | mautrix-slack | Token or cookie login |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
@@ -57,8 +57,9 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all four P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, and Telegram groups need a name.
+At the pinned release, all five P1 connectors implement both interfaces. Their group limits differ:
+Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name, and
+LinkedIn groups need both a name and at least 2 other people.
 
 ## WhatsApp LIDs
 
@@ -115,6 +116,40 @@ pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:
 When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and
 `Telephony.Mms` (with `READ_SMS` and a `ContentObserver`). This fallback is read-only: it never sends
 and never takes the default-SMS role. RCS is never visible this way.
+
+## LinkedIn (P1)
+
+LinkedIn messaging runs through mautrix-linkedin (`go.mau.fi/mautrix-linkedin`), a pure Go bridgev2
+connector from the same monthly release set as the other connectors. It talks to the LinkedIn web
+app's own messaging API and realtime stream, as a logged-in browser does.
+
+- **Login** uses the connector's cookie flow in the embedded webview (see
+  [login-and-health.md](login-and-health.md#login-flows)). The user signs in on linkedin.com,
+  including any two-step verification or security check LinkedIn shows, and the step is submitted
+  when the feed loads. It collects:
+  - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
+    and carries the `li_at` session cookie;
+  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
+  - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
+    same browser.
+- `most` offers only the cookie flow. The connector's email-and-password flow is hidden, because it
+  signs in from a non-browser client, which LinkedIn is likelier to challenge.
+- **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
+  name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
+  phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
+  or a manual merge (see [people.md](people.md#merge-rules)).
+- **Capabilities:** text, replies, reactions, edits and deletes within 60 minutes, typing
+  notifications, read receipts, images, videos, files and voice messages up to 20 MB, and message
+  requests. Formatting other than mentions is dropped. 1:1 chats start through `ResolveIdentifier`
+  on the identity's ghost; groups need a name and at least 2 other people.
+- **Chat sync** at login creates conversations for the 10 most recently active LinkedIn
+  conversations; older ones appear when a new message arrives. Backfill follows the shared
+  human-like limits.
+- **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
+  backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
+  "log in again".
+- LinkedIn's web app on a phone's webview may differ from the desktop one; whether it sends both
+  `X-LI-*` headers is **[unverified]** until the first login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

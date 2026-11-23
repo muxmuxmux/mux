@@ -55,7 +55,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal")
+    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -103,14 +103,14 @@ fun ProfileScreen(
 
     suspend fun load() {
         person = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
-        groups = try { api.personGroups(personId) } catch (e: Exception) { emptyList() }
+        groups = try { api.personGroups(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     LaunchedEffect(personId) {
         load()
         api.client.events.collect { if (it.isPeopleEvent()) load() }
     }
     fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); error = null; load() } catch (e: Exception) { error = e.message } }
+        scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
     if (gone) {
         LaunchedEffect(Unit) { onBack() }

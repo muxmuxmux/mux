@@ -52,7 +52,7 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 	for _, n := range nets {
 		byID[n.ID] = n
 	}
-	for _, id := range []string{"whatsapp", "messenger", "gmessages"} {
+	for _, id := range []string{"whatsapp", "messenger", "gmessages", "linkedin"} {
 		n, ok := byID[id]
 		if !ok || !n.Running || len(n.Flows) == 0 {
 			t.Errorf("%s not running with login flows: %+v", id, n)

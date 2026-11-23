@@ -265,8 +265,8 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60): List<PersonSummary> =
-    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit) })
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false): List<PersonSummary> =
+    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit); if (contacts) put("contacts", true) })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 
@@ -287,6 +287,15 @@ suspend fun Api.split(personId: Long, identityIds: List<Long>): MergeResult =
 
 suspend fun Api.rename(personId: Long, name: String) {
     client.call("people.rename", buildJsonObject { put("person_id", personId); put("name", name) })
+}
+
+/**
+ * Lets coroutine cancellation through a `catch (e: Exception)`. When a LaunchedEffect restarts (the
+ * search query changed) or a screen leaves the composition, its pending core call ends with a
+ * CancellationException; catching it as an error showed "The coroutine scope left the composition".
+ */
+fun Exception.rethrowCancellation() {
+    if (this is kotlin.coroutines.cancellation.CancellationException) throw this
 }
 
 /** The event types after which hub rows, persons or suggestions may have changed. */

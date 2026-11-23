@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin")
 
 /** The identity a new chat or group on a network goes to: phone JIDs before LIDs, then with a phone. */
 private fun bestIdentity(p: PersonSummary, network: String): IdentityInfo? =
@@ -80,27 +80,27 @@ fun NewConversationScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) { caps = try { api.chatCapabilities() } catch (e: Exception) { emptyList() } }
+    LaunchedEffect(Unit) { caps = try { api.chatCapabilities() } catch (e: Exception) { e.rethrowCancellation(); emptyList() } }
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         contacts = try {
-            api.searchPeople(query, limit = 80).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
-        } catch (e: Exception) { emptyList() }
+            api.searchPeople(query, limit = 80, contacts = true).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
+        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         groups = try {
             api.threads(HubFilter(kinds = listOf("group")), limit = 200)
                 .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
-        } catch (e: Exception) { emptyList() }
-        hits = if (query.isBlank()) emptyList() else try { api.search(query).filter { it.kind == "item" } } catch (e: Exception) { emptyList() }
+        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = if (query.isBlank()) emptyList() else try { api.search(query).filter { it.kind == "item" } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     LaunchedEffect(openContact) {
         detail = null
-        openContact?.let { id -> detail = try { api.person(id) } catch (e: Exception) { error = e.message; null } }
+        openContact?.let { id -> detail = try { api.person(id) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     }
     fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            try { block(); error = null } catch (e: Exception) { error = e.message } finally { busy = false }
+            try { block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
         }
     }
 

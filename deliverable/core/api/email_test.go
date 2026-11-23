@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
 	f := gmailtest.New(t, addr, pass)
-	f.Add(&gmailtest.Msg{ThrID: 42, Labels: []string{`\Inbox`}, Raw: []byte("From: Nadja <nadja@example.com>\r\nTo: " + addr +
+	firstUID := f.Add(&gmailtest.Msg{ThrID: 42, Labels: []string{`\Inbox`}, Raw: []byte("From: Nadja <nadja@example.com>\r\nTo: " + addr +
 		"\r\nSubject: Coffee?\r\nMessage-ID: <c1@example.com>\r\nDate: Mon, 16 Nov 2026 10:00:00 +0000\r\n\r\nTomorrow at 10?\r\n")})
 	testGmailServers = gmailServers{imap: f.Addr(), plain: true}
 	t.Cleanup(func() { testGmailServers = gmailServers{} })
@@ -108,6 +109,23 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if raw, _ := json.Marshal(html.Result); !html.OK || !strings.Contains(string(raw), "Tomorrow at 10?") {
 		t.Fatalf("email.html: %s %s", raw, html.Error)
 	}
+	labels := call(core, fmt.Sprintf(`{"method":"email.labels","params":{"conversation_id":%d}}`, convOf(core, itemID)))
+	if raw, _ := json.Marshal(labels.Result); !labels.OK || !strings.Contains(string(raw), `"Work"`) || !strings.Contains(string(raw), `"archive"`) {
+		t.Fatalf("email.labels: %s %s", raw, labels.Error)
+	}
+	if r := call(core, fmt.Sprintf(`{"method":"email.action","params":{"item_id":%d,"action":"star"}}`, itemID)); !r.OK {
+		t.Fatalf("email.action: %s", r.Error)
+	}
+	if r := call(core, fmt.Sprintf(`{"method":"email.action","params":{"item_id":%d,"action":"explode"}}`, itemID)); r.OK {
+		t.Fatal("an unknown action is accepted")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !slices.Contains(f.FlagsOf(firstUID), `\Flagged`) && time.Now().Before(deadline) {
+		time.Sleep(30 * time.Millisecond)
+	}
+	if !slices.Contains(f.FlagsOf(firstUID), `\Flagged`) {
+		t.Fatal("the star did not reach Gmail")
+	}
 	core.Shutdown()
 
 	for _, name := range []string{"most.db", "most.db-wal", "settings.json", filepath.Join("logs", "most.log")} {
@@ -124,11 +142,19 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	before := f.Logins()
 	core = start()
 	defer core.Shutdown()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(10 * time.Second)
 	for f.Logins() == before && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if f.Logins() == before {
 		t.Fatal("the account did not reconnect after a restart")
 	}
+}
+
+func convOf(c *Core, itemID int64) int64 {
+	it, _ := c.Store.GetItem(c.ctx, itemID)
+	if it == nil {
+		return 0
+	}
+	return it.ConversationID
 }
