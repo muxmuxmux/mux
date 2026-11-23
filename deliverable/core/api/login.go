@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +55,28 @@ type LoginStepResponse struct {
 	Step    *bridgev2.LoginStep `json:"step"`
 	QRPNG   string              `json:"qr_png,omitempty"`
 	Done    bool                `json:"done"`
+	// Repeated is set when a submit came back with the same step, which means it did not work;
+	// Error is what the network said about it, when it said anything (login-and-health.md
+	// "Login errors").
+	Repeated bool   `json:"repeated,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// stepProblem is the text a network added to a step it showed again: the new instructions without
+// the old ones, or all of them when they changed otherwise.
+func stepProblem(old, cur string) string {
+	old, cur = strings.TrimSpace(old), strings.TrimSpace(cur)
+	switch {
+	case cur == old, cur != "" && strings.Contains(old, cur):
+		// The same text, or the old step's text without its earlier problem: nothing new was said.
+		return ""
+	case old != "" && strings.HasSuffix(cur, old):
+		return strings.TrimSpace(strings.TrimSuffix(cur, old))
+	case old != "" && strings.HasPrefix(cur, old):
+		return strings.TrimSpace(strings.TrimPrefix(cur, old))
+	default:
+		return cur
+	}
 }
 
 var errLoginGone = errors.New("this login has ended; start it again")
@@ -148,6 +171,20 @@ func (c *Core) loginSubmit(loginID, stepID string, input map[string]string) (*Lo
 	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
 		return nil, errors.New("this login step is not current anymore")
 	}
+	prev := s.step
+	resp, err := c.submitStep(s, input)
+	if err == nil && resp != nil && !resp.Done && resp.Step != nil && prev != nil && resp.Step.StepID == prev.StepID {
+		// The same step again: the submit did not work. Say so, with whatever the network added.
+		resp.Repeated = true
+		resp.Error = stepProblem(prev.Instructions, resp.Step.Instructions)
+		zerolog.Ctx(s.ctx).Warn().Str("step_id", prev.StepID).Bool("with_reason", resp.Error != "").
+			Msg("Login step came back after submit")
+	}
+	return resp, err
+}
+
+// submitStep hands one step's input to the login process. Callers hold s.mu.
+func (c *Core) submitStep(s *loginSession, input map[string]string) (*LoginStepResponse, error) {
 	var next *bridgev2.LoginStep
 	var err error
 	switch s.step.Type {
