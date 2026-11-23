@@ -114,8 +114,9 @@ internal fun TranslationSettings(api: Api) {
             }
         }
     }
-    Text("Installed translation models", style = MaterialTheme.typography.labelLarge)
-    val installed = st.translationModels.sortedBy { languageName(it) }
+    Text("Installed translation models (ML Kit)", style = MaterialTheme.typography.labelLarge)
+    val offered = tr.offeredModels
+    val installed = st.translationModels.filter { id -> offered.none { it.id == id } }.sortedBy { languageName(it) }
     if (installed.isEmpty()) {
         Text("None yet. A model is downloaded, after you confirm, the first time a translation needs it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,6 +127,27 @@ internal fun TranslationSettings(api: Api) {
             TextButton(onClick = { st.deleteTranslationModel(l) }) { Text("Delete") }
         }
     }
-    Text("Mongolian can be recognized but not translated on this device.", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (offered.isNotEmpty()) {
+        Text("Mongolian (OPUS-MT)", style = MaterialTheme.typography.labelLarge)
+        Text("$LOW_QUALITY_LABEL: short, simple sentences come out usable; longer ones often don't.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (m in offered) {
+            val has = m.id in st.translationModels
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${m.label.removeSuffix(" (OPUS-MT, low quality)")} · ${formatSize(m.sizeBytes)}", Modifier.weight(1f))
+                val busy = st.translationDownload?.contains(m.id) == true
+                when {
+                    has -> TextButton(onClick = { st.deleteTranslationModel(m.id) }) { Text("Delete") }
+                    busy -> Text("Downloading…", style = MaterialTheme.typography.bodySmall)
+                    else -> TextButton(enabled = st.translationDownload == null, onClick = {
+                        st.translationError = null; st.downloadTranslationModels(listOf(m.id)) {}
+                    }) { Text("Download") }
+                }
+            }
+        }
+        st.translationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    var gemini by remember { mutableStateOf("…") }
+    LaunchedEffect(Unit) { gemini = LanguageTools.geminiStatus() }
+    Text("Gemini Nano: $gemini", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

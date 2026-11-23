@@ -100,7 +100,7 @@ fun ProfilesScreen(api: Api, onBack: () -> Unit, onOpen: (String) -> Unit) {
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) } }
             item {
-                Text("Global holds every chat no profile claims. Add accounts or people to a profile to move their chats there.",
+                Text("${state.global.name} holds every chat no other profile claims. Add accounts or people to a profile to move their chats there.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp))
             }
@@ -151,7 +151,7 @@ private fun ProfileListRow(p: Profile, onClick: () -> Unit, onUp: (() -> Unit)? 
 
 
 private fun nowMs(): Long = nowMillis()
-
+/** The top bar's chip with the active profile, Global included, while there is a custom profile (views.md "Top bar"). */
 
 fun notificationSummary(p: Profile): String {
     val now = nowMs()
@@ -253,7 +253,7 @@ fun ProfileLookDialog(initial: Profile?, onDismiss: () -> Unit, onSave: (name: S
     )
 }
 
-/** One profile's editor (views.md "Profile editor"). Global shows only notifications and its assigned chats. */
+/** One profile's editor (views.md "Profile editor"). Global has no members or Delete; it lists its assigned chats. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThread: (Thread) -> Unit = {}) {
@@ -303,7 +303,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                 ProfileGlyph(p); Spacer(Modifier.width(8.dp)); Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }, actions = {
-            if (!p.builtin) TextButton(onClick = { editingLook = true }) { Text("Edit") }
+            TextButton(onClick = { editingLook = true }) { Text("Edit") }
         })
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -335,12 +335,12 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                 }
                 item { TextButton(onClick = { addingPerson = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Add person…") } }
             }
-            item { SectionLabel(if (p.builtin) "Chats assigned to Global" else "Matches") }
+            item { SectionLabel(if (p.builtin) "Chats assigned to ${p.name}" else "Matches") }
             val list = matches
             when {
                 list == null -> item { Text("Loading…", modifier = Modifier.padding(12.dp)) }
                 list.isEmpty() -> item {
-                    Text(if (p.builtin) "No chat is assigned to Global. Use Profile… on a chat to keep it here."
+                    Text(if (p.builtin) "No chat is assigned to ${p.name}. Use Profile… on a chat to keep it here."
                     else "Nothing yet. Add an account or a person.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
                 }
@@ -379,7 +379,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
     if (confirmDelete) {
         AlertDialog(onDismissRequest = { confirmDelete = false },
             title = { Text("Delete “${p.name}”?") },
-            text = { Text("Its chats go back to other profiles or Global. No chat, person or account is deleted.") },
+            text = { Text("Its chats go back to other profiles or ${state.global.name}. No chat, person or account is deleted.") },
             confirmButton = { TextButton(onClick = {
                 confirmDelete = false
                 scope.launch {
@@ -435,7 +435,7 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                         m.excluded -> DropdownMenuItem(text = { Text("Include again") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, false) } })
                         else -> {
                             if (!p.builtin) DropdownMenuItem(text = { Text("Keep in ${p.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, p.id) } })
-                            DropdownMenuItem(text = { Text("Move to Global") }, onClick = { menu = false; act { api.assignThread(m.threadId, GlobalProfileId) } })
+                            DropdownMenuItem(text = { Text("Move to ${state.global.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, GlobalProfileId) } })
                             if (!p.builtin) DropdownMenuItem(text = { Text("Exclude") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, true) } })
                         }
                     }
@@ -450,7 +450,7 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                     val other = state.profile(o.profileId) ?: continue
                     AssistChip(onClick = { act { api.assignThread(m.threadId, other.id) } }, label = { Text("Move to ${other.name}") })
                 }
-                AssistChip(onClick = { act { api.assignThread(m.threadId, GlobalProfileId) } }, label = { Text("Move to Global") })
+                AssistChip(onClick = { act { api.assignThread(m.threadId, GlobalProfileId) } }, label = { Text("Move to ${state.global.name}") })
                 AssistChip(onClick = { act { api.excludeThread(m.threadId, p.id, true) } }, label = { Text("Exclude") })
             }
         }

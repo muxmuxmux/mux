@@ -97,7 +97,7 @@ object ProfileIcons {
     /** The icons a custom profile can take, by stored name, in the picker's order. */
     val choices: List<Pair<String, ImageVector>> = listOf(
         "briefcase" to Briefcase, "home" to Home, "heart" to Heart, "people" to People, "star" to Star,
-        "book" to Book, "code" to Code, "ball" to Ball, "plane" to Plane, "moon" to Moon,
+        "book" to Book, "code" to Code, "ball" to Ball, "plane" to Plane, "moon" to Moon, GlobalProfileId to Global,
     )
 
     fun of(name: String): ImageVector = when (name) {

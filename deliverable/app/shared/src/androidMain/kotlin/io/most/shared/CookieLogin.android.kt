@@ -59,6 +59,9 @@ actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies
                 style = MaterialTheme.typography.bodySmall,
             )
             collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (collector.googleBlocked) {
+                Text(CookieCollector.GOOGLE_BLOCKED_HINT, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             if (!params.hidden) {
                 // The page's address, Reload and the site switch, so a blank page is not a dead end
                 // (login-and-health.md).
@@ -100,6 +103,8 @@ private class CookieCollector(val params: CookiesParams) {
     /** Every value found so far, by field id. Only touched on the main thread. */
     val values = mutableStateMapOf<String, String>()
     var error by mutableStateOf<String?>(null)
+    /** Set when Google refuses to sign in inside the web view ("disallowed_useragent"). */
+    var googleBlocked by mutableStateOf(false)
     var submitted by mutableStateOf(false)
     /** The page's address, shown above the web view. Set on the main thread. */
     var currentUrl by mutableStateOf("")
@@ -219,13 +224,15 @@ private class CookieCollector(val params: CookiesParams) {
             val docStart = script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             if (docStart) WebViewCompat.addDocumentStartJavaScript(this, script!!, setOf("*"))
             webViewClient = object : WebViewClient() {
-                // App links (intent:, linkedin:) would replace the sign-in page with an error page;
-                // the web view stays on the page instead (login-and-health.md).
+                // App links (intent:, linkedin:, slack:) would replace the sign-in page with an error
+                // page; the web view stays on the page instead (login-and-health.md).
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.url.scheme?.lowercase() !in WEB_SCHEMES
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     currentUrl = url
+                    // An error belongs to the page that reported it.
+                    error = null
                 }
 
                 // Single-page navigations change the address without a new page.
@@ -235,6 +242,7 @@ private class CookieCollector(val params: CookiesParams) {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     currentUrl = url
+                    checkGoogleBlocked(view, url)
                     // Without document-start scripts, inject late; the page guard keeps it to one run.
                     if (script != null && !docStart) view.evaluateJavascript(script, null)
                     refresh(view, onCookies)
@@ -247,6 +255,18 @@ private class CookieCollector(val params: CookiesParams) {
             }
             loadUrl(params.url)
         }
+    }
+
+    /** Notes Google's "disallowed_useragent" refusal, so the step can suggest another sign-in. */
+    private fun checkGoogleBlocked(view: WebView, url: String) {
+        if (Uri.parse(url).host?.endsWith("google.com") != true) return
+        if (url.contains("disallowed_useragent")) {
+            googleBlocked = true
+            return
+        }
+        view.evaluateJavascript(
+            "(function(){try{return document.body ? document.body.innerText.indexOf('disallowed_useragent') >= 0 : false;}catch(e){return false;}})()"
+        ) { if (it == "true") googleBlocked = true }
     }
 
     /** Request headers seen by the web view itself (navigations, subresources). */
@@ -425,14 +445,26 @@ private class CookieCollector(val params: CookiesParams) {
   X.send = function (b) { try { report(this.__mostUrl, this.__mostH || {}, body(b)); } catch (e) {} return xs.apply(this, arguments); };
 """
         // extract_js is an expression evaluating to a promise. It is pasted in, not eval'd, so a
-        // page's Content-Security-Policy against eval does not stop it.
+        // page's Content-Security-Policy against eval does not stop it. The script is injected at
+        // document start, before the page has a head or body, so extract_js runs once both exist
+        // (login-and-health.md).
         val extract = if (params.extractJs.isBlank()) "" else """
-  try {
-    Promise.resolve((
+  var extracted = false;
+  function extract() {
+    if (extracted || !document.head || !document.body) return;
+    extracted = true;
+    try {
+      Promise.resolve((
 ${params.extractJs}
-    )).then(function (r) { B.onExtract(JSON.stringify(r || {})); },
-            function (e) { B.onExtractError(String((e && e.message) || e)); });
-  } catch (e) { B.onExtractError(String((e && e.message) || e)); }
+      )).then(function (r) { B.onExtract(JSON.stringify(r || {})); },
+              function (e) { B.onExtractError(String((e && e.message) || e)); });
+    } catch (e) { B.onExtractError(String((e && e.message) || e)); }
+  }
+  extract();
+  if (!extracted) {
+    document.addEventListener('DOMContentLoaded', extract);
+    window.addEventListener('load', extract);
+  }
 """
         return """
 (function () {
@@ -448,6 +480,8 @@ $extract
 
     companion object {
         const val BRIDGE = "MostLogin"
+        const val GOOGLE_BLOCKED_HINT =
+            "Google doesn't allow signing in from this embedded browser. Go back and use another way to sign in, such as your email address."
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript")
     }
 }

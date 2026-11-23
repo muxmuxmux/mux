@@ -8,10 +8,10 @@ import (
 	"most/core/store"
 )
 
-var markupRe = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);`)
+var markupRe = regexp.MustCompile(tagRe.String() + `|&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);`)
 
 // Resummarize rewrites the summary and stripped text of stored emails whose summary still holds
-// markup (email.md, Rendering): from the raw MIME when readRaw has it, otherwise by cleaning the
+// markup or bracketed <https://…> links and <name@host> addresses (email.md, Rendering): from the raw MIME when readRaw has it, otherwise by cleaning the
 // stored text. It returns how many emails changed.
 func Resummarize(ctx context.Context, st *store.Store, readRaw func(blobRef string) ([]byte, error)) (int, error) {
 	rows, err := st.DB.QueryContext(ctx, `SELECT id FROM most_item WHERE kind = 'email' AND (summary LIKE '%<%' OR summary LIKE '%&%;%')`)
@@ -31,7 +31,7 @@ func Resummarize(ctx context.Context, st *store.Store, readRaw func(blobRef stri
 	changed := 0
 	for _, id := range ids {
 		it, err := st.GetItem(ctx, id)
-		if err != nil || it == nil || !markupRe.MatchString(it.Summary) {
+		if err != nil || it == nil || !(markupRe.MatchString(it.Summary) || bracketedRe.MatchString(it.Summary)) {
 			continue
 		}
 		p, err := DecodePayload(it.Payload)

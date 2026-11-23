@@ -18,42 +18,118 @@ import (
 const SlackUserAgent = useragent.UserAgent
 
 // SlackTokenExtractJS reads the xoxc- token of the workspace the Slack web client has open: the
-// team ID in the page's /client/<team> address, else Slack's last active team, else the only one.
-// The connector's own script takes the first team in local storage, which is the wrong one when
-// the web view is already signed in to another workspace (chat-networks.md "Several workspaces").
-// Like the connector's, it opens the web client when Slack offers the desktop app instead.
+// team ID in the page's /client/<team> address, else Slack's last active team, else the only one,
+// from the web client's localConfig_v2, else from a page's boot_data. The connector's own script
+// takes the first team in local storage, which is the wrong one when the web view is already signed
+// in to another workspace (chat-networks.md "Several workspaces").
+//
+// When Slack offers the desktop app instead (/ssb/redirect, "Launching <workspace>"), it continues in
+// the browser: it follows the page's "use Slack in your browser" link, else opens
+// app.slack.com/client/<team> with the team ID found in the page, else app.slack.com/client.
+// Every DOM access is null-safe, so it never fails on a page that is still loading.
 const SlackTokenExtractJS = `
 new Promise(resolve => {
 	let opened = false
-	const timer = window.setInterval(() => {
-		if (/\.slack\.com$/.test(location.host) && !opened) {
-			const link = document?.querySelector?.(".p-ssb_redirect__body")?.querySelector?.(".c-link")
-			if (link) {
-				opened = true
-				location.href = link.getAttribute("href")
-			}
-		}
-		let config
-		try {
-			config = JSON.parse(localStorage.localConfig_v2 || "null")
-		} catch (e) {
+	let redirectTicks = 0
+	const teamPattern = /^[TE][A-Z0-9]{4,}$/
+	function go(target) {
+		opened = true
+		location.href = new URL(target, location.href).href
+	}
+	function continueInBrowser() {
+		if (opened || !/(^|\.)slack\.com$/.test(location.host)) {
 			return
+		}
+		const onRedirect = /^\/ssb\/redirect/.test(location.pathname)
+		const marked = document?.querySelector?.(".p-ssb_redirect__body")?.querySelector?.(".c-link")
+		if (!marked && !onRedirect) {
+			return
+		}
+		const links = Array.from(document?.querySelectorAll?.("a") || [])
+		const link = marked
+			|| links.find(a => /\/client\/[TE][A-Z0-9]+/.test(a?.getAttribute?.("href") || ""))
+			|| links.find(a => /browser/i.test(a?.textContent || ""))
+		const href = link?.getAttribute?.("href") || ""
+		if (href && !/^(#|javascript:|slack:)/i.test(href)) {
+			go(href)
+			return
+		}
+		if (link?.click && redirectTicks === 0) {
+			link.click()
+		}
+		// Give the page's own link a few seconds, then open the web client directly.
+		if (++redirectTicks < 4) {
+			return
+		}
+		const params = new URLSearchParams(location.search || "")
+		const html = document?.documentElement?.innerHTML || ""
+		const team = [params.get("team"), params.get("team_id"),
+			html.match(/"team_id"\s*:\s*"([TE][A-Z0-9]+)"/)?.[1],
+			html.match(/app\.slack\.com\/client\/([TE][A-Z0-9]+)/)?.[1]]
+			.find(id => id && teamPattern.test(id))
+		go(team ? "https://app.slack.com/client/" + team : "https://app.slack.com/client")
+	}
+	function findToken() {
+		const fromURL = (location.pathname || "").match(/^\/client\/([TE][A-Z0-9]+)/)?.[1]
+		let config = null
+		try {
+			config = JSON.parse(window.localStorage?.localConfig_v2 || "null")
+		} catch (e) {
 		}
 		const teams = config?.teams
-		if (!teams) {
-			return
+		if (teams) {
+			const ids = Object.keys(teams)
+			const id = [fromURL, ids.length === 1 ? ids[0] : null, config.lastActiveTeamId]
+				.find(id => id && teams[id]?.token?.startsWith?.("xoxc-"))
+			if (id) {
+				return teams[id].token
+			}
 		}
-		const ids = Object.keys(teams)
-		const fromURL = location.pathname.match(/^\/client\/([A-Z0-9]+)/)?.[1]
-		const id = [fromURL, ids.length === 1 ? ids[0] : null, config.lastActiveTeamId]
-			.find(id => id && teams[id]?.token?.startsWith("xoxc-"))
-		if (!id) {
-			return
+		const boot = window.boot_data
+		const token = boot?.api_token
+		if (typeof token === "string" && token.startsWith("xoxc-") && (!fromURL || !boot.team_id || boot.team_id === fromURL)) {
+			return token
 		}
-		window.clearInterval(timer)
-		resolve({ auth_token: teams[id].token })
+		return null
+	}
+	const timer = window.setInterval(() => {
+		try {
+			continueInBrowser()
+			const token = findToken()
+			if (token) {
+				window.clearInterval(timer)
+				resolve({ auth_token: token })
+			}
+		} catch (e) {
+			// A page still loading; try again on the next tick.
+		}
 	}, 1000)
 })
+`
+
+// SlackDOMReady wraps a step's extract_js so it runs only once the page has a head and a body.
+// The web view injects it at document start, where the connector's CAPTCHA script, which appends
+// to document.head and document.body, would fail with "Cannot read properties of null".
+func SlackDOMReady(js string) string {
+	if strings.TrimSpace(js) == "" || strings.HasPrefix(js, slackDOMReadyPrefix) {
+		return js
+	}
+	return slackDOMReadyPrefix + js + "\n))"
+}
+
+const slackDOMReadyPrefix = `new Promise(function (ready) {
+	function check() {
+		if (document.head && document.body) {
+			ready()
+			return true
+		}
+		return false
+	}
+	if (!check()) {
+		document.addEventListener("DOMContentLoaded", check)
+		window.addEventListener("load", check)
+	}
+}).then(() => (
 `
 
 func init() {
@@ -108,6 +184,7 @@ func adjustSlackStep(step *bridgev2.LoginStep) {
 			p.ExtractJS = SlackTokenExtractJS
 		}
 	}
+	p.ExtractJS = SlackDOMReady(p.ExtractJS)
 }
 
 // slackWorkspaceName drops the " - <email>" the connector appends to a login's name, leaving the

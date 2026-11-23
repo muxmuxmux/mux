@@ -231,9 +231,13 @@ func TestProfileSettingsAndOrder(t *testing.T) {
 	if _, err = s.UpdateProfile(ctx, a.ID, ProfileSettings{Schedule: &bad}); err == nil {
 		t.Fatal("day 8 accepted")
 	}
-	name := "Renamed"
-	if g, _ := s.UpdateProfile(ctx, GlobalProfile, ProfileSettings{Name: &name}); g.Name != "Global" {
-		t.Fatalf("Global renamed to %q", g.Name)
+	// Global is renamed and recoloured like any profile, but never deleted.
+	name, icon, color := "Personal", "home", "green"
+	if g, _ := s.UpdateProfile(ctx, GlobalProfile, ProfileSettings{Name: &name, Icon: &icon, Color: &color}); g.Name != "Personal" || g.Icon != "home" || g.Color != "green" {
+		t.Fatalf("Global after edit = %+v", g)
+	}
+	if err = s.DeleteProfile(ctx, GlobalProfile); err == nil {
+		t.Fatal("Global deleted")
 	}
 	if err = s.SetAccountMember(ctx, GlobalProfile, "x", true); err == nil {
 		t.Fatal("Global got a member")
