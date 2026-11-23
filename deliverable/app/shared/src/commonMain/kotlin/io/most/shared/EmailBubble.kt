@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,8 @@ data class EmailPayload(
     val attachments: List<EmailAttachment> = emptyList(),
     val calendar: Boolean = false,
     val seen: Boolean = true,
+    val starred: Boolean = false,
+    val labels: List<String> = emptyList(),
     val truncated: Boolean = false,
 )
 
@@ -74,7 +77,7 @@ fun Item.emailPayload(): EmailPayload? =
     payload?.let { runCatching { MostJson.decodeFromJsonElement<EmailPayload>(it) }.getOrNull() }
 
 @Composable
-fun EmailBubble(api: Api, item: Item, threadSubject: String = "") {
+fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () -> Unit = {}) {
     val mine = item.fromMe
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     var showQuoted by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -86,9 +89,12 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "") {
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
-            if (!mine) {
-                Text(email.from.label.ifBlank { item.senderName }, style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (mine) "You" else email.from.label.ifBlank { item.senderName }, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
+                if (email.starred) Text(" ★", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A100))
+                EmailActionsMenu(api, item.conversationId, item.id, starred = email.starred,
+                    archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave)
             }
             val recipients = (email.to + email.cc).joinToString(", ") { it.label }
             if (recipients.isNotBlank()) {

@@ -59,6 +59,7 @@ func (s *testSink) ItemAdded(_ context.Context, it *store.Item, notify bool) {
 }
 func (s *testSink) ItemChanged(context.Context, int64, string) {}
 func (s *testSink) ConversationChanged(context.Context, int64) {}
+func (s *testSink) ConversationRemoved(context.Context, int64) {}
 func (s *testSink) AccountState(_ context.Context, _ string, state, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

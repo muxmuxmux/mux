@@ -44,6 +44,10 @@ It also offers the actions the hub, person view and merge screens need:
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
 
+- email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
+  read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
+  item, and the labels of an email account
+
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
 
