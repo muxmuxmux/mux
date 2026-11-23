@@ -126,7 +126,16 @@ func (r *recordingSink) ItemChanged(context.Context, int64, string) {
 }
 func (r *recordingSink) ConversationChanged(context.Context, int64) {}
 func (r *recordingSink) BridgeState(_ context.Context, _ string, st *status.BridgeState) {
+	r.mu.Lock()
 	r.states = append(r.states, st)
+	r.mu.Unlock()
+}
+
+// bridgeStates returns the states reported so far; logins report them from their own goroutines.
+func (r *recordingSink) bridgeStates() []*status.BridgeState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]*status.BridgeState(nil), r.states...)
 }
 
 func newTestConnector(t *testing.T) (*Connector, *recordingSink) {
