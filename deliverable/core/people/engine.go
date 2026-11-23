@@ -86,6 +86,8 @@ type Change struct {
 	// Identities and the phase durations, for the startup log.
 	Identities                     int
 	Load, Write, Classify, Suggest time.Duration
+	// Threads and Groups split Classify: thread kinds, then merged groups and group suggestions.
+	Threads, Groups time.Duration
 }
 
 // Empty reports whether nothing changed.
@@ -402,10 +404,14 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	}
 	change.Write = time.Since(t1)
 	t1 = time.Now()
+	tc := time.Now()
 	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
 		return nil, fmt.Errorf("classify threads: %w", err)
 	}
+	tThreads := time.Since(tc)
+	tc = time.Now()
 	groupChanged, groupSugg, err := e.groupThreads(ctx, snap, personOf, selfPersons)
+	tGroups := time.Since(tc)
 	if err != nil {
 		return nil, fmt.Errorf("merge groups: %w", err)
 	}
@@ -415,6 +421,8 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	}
 	e.marketplaceOnly = snap.marketplaceOnly
 	change.Classify = time.Since(t1)
+	change.Threads = tThreads
+	change.Groups = tGroups
 	t1 = time.Now()
 	sugg := e.suggest(snap, g, plans)
 	change.Suggest = time.Since(t1)
