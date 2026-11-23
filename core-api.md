@@ -95,6 +95,11 @@ It also offers the actions the hub, person view and merge screens need:
   through the usual send request, with the replied-to item quoted. Hub requests take a repository
   filter, and profiles take repository members
 
+- Bitchat (see [bitchat.md](bitchat.md)): its state (on or off, mode, nickname, peer ID, peers in
+  range), turning it on or off, the mode and nickname, and forgetting the identity. The platform's
+  radio helper reports links coming up and going down and each frame it received; the core answers
+  with frames to write as events, and with a state event whenever the switch, mode or peer count
+  changes
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
   preferences: get the global or a conversation's settings, set one and clear one. The engines run
