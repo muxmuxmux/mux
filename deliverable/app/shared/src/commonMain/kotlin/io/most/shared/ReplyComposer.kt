@@ -355,7 +355,8 @@ fun ReplyComposer(
                 modifier = Modifier.padding(horizontal = 8.dp)) }
             // The toolbar: attachment, emoji and voice icons above the field, which keeps the full width.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 32.dp).horizontalScroll(rememberScrollState()),
+                // Bounded width, so the toolbar can tell which icons fit and overflow the rest into "+".
+                Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { leading() }
             if (selected is ReplyTarget.Email && emailReply == null) {
