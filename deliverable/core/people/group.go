@@ -46,6 +46,11 @@ type OpArgs struct {
 	// dismiss: the identities of the two persons of a dismissed suggestion.
 	A []Ref `json:"a,omitempty"`
 	B []Ref `json:"b,omitempty"`
+	// group_merge, group_dismiss: conversations by native (room) ID (people.md "Group merging").
+	Conversations []string `json:"conversations,omitempty"`
+	// group_split: the conversation split off, and the conversations it was split from.
+	ConvOff  []string `json:"conv_off,omitempty"`
+	ConvFrom []string `json:"conv_from,omitempty"`
 }
 
 // member is one identity as the grouping sees it.

@@ -71,7 +71,24 @@ fun ReplyComposer(
     draft: String,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
+) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend)
+
+/**
+ * The composer over any set of channels: a person's 1:1s plus networks to start one on, or a merged
+ * group's member conversations (views.md "Reply channel", "Merged groups").
+ */
+@Composable
+fun ReplyComposer(
+    channels: List<PersonChannel>,
+    newChats: List<NewChatOption>,
+    selected: ReplyTarget,
+    sending: Boolean,
+    onPick: (ReplyTarget) -> Unit,
+    draft: String,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
 ) {
+    val p = PersonDetail(id = 0, channels = channels, newChats = newChats)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
