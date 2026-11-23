@@ -74,16 +74,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun HubScreen(
     api: Api,
-    onOpenThread: (Thread) -> Unit,
+    onOpenThread: (Thread, String?) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
     onMerge: () -> Unit,
     onSuggestions: () -> Unit,
     onLogs: () -> Unit,
-    onMergePerson: (Long) -> Unit,
+    onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
-    onMergeGroup: (Long) -> Unit,
+    onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
     onScheduled: () -> Unit = {},
@@ -169,6 +169,11 @@ fun HubScreen(
     PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
     PlatformBackHandler(enabled = railOpen) { railOpen = false }
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    // The network a person or merged group opens filtered to (views.md "Network filter and search"):
+    // the hub's one network, or the network of its one account.
+    val activeNetwork: String? = (channel?.apply(filter) ?: filter).let { f ->
+        f.networks.singleOrNull() ?: f.accountIds.singleOrNull()?.let { id -> accounts.firstOrNull { it.id == id }?.network }
+    }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
@@ -257,13 +262,13 @@ fun HubScreen(
                                 onClick = {
                                     // Opening a thread whose reminder came due clears its mark (views.md).
                                     if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                                    onOpenThread(thread)
+                                    onOpenThread(thread, activeNetwork)
                                 },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
-                                    thread.kind == "person" && thread.personId != null -> { { onMergePerson(thread.personId) } }
-                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onMergeGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+                                    thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
+                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
                                     else -> null
                                 },
                                 onMove = { delta ->
@@ -502,7 +507,7 @@ private fun ThreadRow(
             } else {
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) DropdownMenuItem(text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
         }
     }

@@ -53,6 +53,9 @@ It also offers the actions the hub, person view and merge screens need:
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
 
+- the person timeline, All activity and a merged group's timeline take optional networks, accounts
+  and a full-text query, and a page can end before or start at a time, so the views filter and jump
+  to a search result in the core
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions

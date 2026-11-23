@@ -306,96 +306,44 @@ func (s *Store) PersonGroups(ctx context.Context, personID int64) ([]*Conversati
 	return out, rows.Err()
 }
 
-// PersonTimeline returns a page of the person view, oldest first, ending before beforeTS (0 = now):
-// the items of the person thread, which holds only the person's 1:1 conversations (views.md).
-func (s *Store) PersonTimeline(ctx context.Context, personID int64, beforeTS int64, limit int) ([]*TimelineEntry, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	if beforeTS <= 0 {
-		beforeTS = 1<<62 - 1
-	}
+// PersonTimeline returns a page of the person view, oldest first: the items of the person thread,
+// which holds only the person's 1:1 conversations (views.md), narrowed by q.
+func (s *Store) PersonTimeline(ctx context.Context, personID int64, q TimelineQuery) ([]*TimelineEntry, error) {
 	networks, err := s.accountNetworks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.relation_type = '' AND it.ts < ? AND it.conversation_id IN (
-			SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, beforeTS, personID, limit)
+	items, err := s.timelineItems(ctx, `it.conversation_id IN (
+			SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)`, []any{personID}, q)
 	if err != nil {
 		return nil, err
-	}
-	var items []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(items) > 0 {
-		if err = s.foldRelations(ctx, items); err != nil {
-			return nil, err
-		}
 	}
 	out := make([]*TimelineEntry, 0, len(items))
 	for _, it := range items {
 		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
 	return out, nil
 }
 
 // PersonActivity returns a page of the contact profile's All activity (views.md), oldest first,
-// ending before beforeTS (0 = now): the items of the person thread, the messages the person sent in
-// group chats, and the items of group email threads, events and meetings that include them. Items
-// outside the person thread carry their group conversation.
-func (s *Store) PersonActivity(ctx context.Context, personID int64, beforeTS int64, limit int) ([]*TimelineEntry, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	if beforeTS <= 0 {
-		beforeTS = 1<<62 - 1
-	}
+// narrowed by q: the items of the person thread, the messages the person sent in group chats, and
+// the items of group email threads, events and meetings that include them. Items outside the person
+// thread carry their group conversation.
+func (s *Store) PersonActivity(ctx context.Context, personID int64, q TimelineQuery) ([]*TimelineEntry, error) {
 	networks, err := s.accountNetworks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.relation_type = '' AND it.ts < ? AND (
+	items, err := s.timelineItems(ctx, `
 			it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)
 			OR (it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?)
 				AND it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group'))
 			OR (it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group' AND kind NOT IN ('dm', 'group'))
 				AND it.id IN (SELECT ii.item_id FROM most_item_identity ii
-					JOIN most_person_identity pi ON pi.identity_id = ii.identity_id WHERE pi.person_id = ?)))
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, beforeTS, personID, personID, personID, limit)
+					JOIN most_person_identity pi ON pi.identity_id = ii.identity_id WHERE pi.person_id = ?))`,
+		[]any{personID, personID, personID}, q)
 	if err != nil {
 		return nil, err
-	}
-	var items []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(items) > 0 {
-		if err = s.foldRelations(ctx, items); err != nil {
-			return nil, err
-		}
 	}
 	convs := map[int64]*Conversation{}
 	out := make([]*TimelineEntry, 0, len(items))
@@ -413,7 +361,6 @@ func (s *Store) PersonActivity(ctx context.Context, personID int64, beforeTS int
 		}
 		out = append(out, e)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
 	return out, nil
 }
 
@@ -459,47 +406,21 @@ func (s *Store) GroupConversations(ctx context.Context, id int64) ([]*Conversati
 	return convs, lastSent, rows.Err()
 }
 
-// GroupTimeline returns a page of a group thread's timeline, oldest first, ending before beforeTS
-// (0 = now): the items of all its member conversations, interleaved by time (views.md).
-func (s *Store) GroupTimeline(ctx context.Context, id int64, beforeTS int64, limit int) ([]*TimelineEntry, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	if beforeTS <= 0 {
-		beforeTS = 1<<62 - 1
-	}
+// GroupTimeline returns a page of a group thread's timeline, oldest first, narrowed by q: the items
+// of all its member conversations, interleaved by time (views.md).
+func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([]*TimelineEntry, error) {
 	networks, err := s.accountNetworks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.relation_type = '' AND it.ts < ? AND it.conversation_id IN (
-			SELECT id FROM most_conversation WHERE id = ? OR thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?))
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, beforeTS, id, id, limit)
+	items, err := s.timelineItems(ctx, `it.conversation_id IN (
+			SELECT id FROM most_conversation WHERE id = ? OR thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?))`,
+		[]any{id, id}, q)
 	if err != nil {
 		return nil, err
 	}
-	var items []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(items) > 0 {
-		if err = s.foldRelations(ctx, items); err != nil {
-			return nil, err
-		}
-	}
 	out := make([]*TimelineEntry, 0, len(items))
-	for i := len(items) - 1; i >= 0; i-- {
-		it := items[i]
+	for _, it := range items {
 		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
 	}
 	return out, nil
