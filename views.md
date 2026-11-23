@@ -27,7 +27,32 @@ exactly one thread:
 - For chats, the room decides: a 1:1 room is a person thread and a group room is a group thread,
   even when only one other member is known yet. A 1:1 room whose other side is not known yet, or is
   the user's own account (saved messages), is a standalone thread.
-- Merging the same group across networks into one thread is P2 (see [roadmap.md](roadmap.md)).
+- The user can merge the same group on several networks into one **merged group** thread (see
+  [Merged groups](#merged-groups)).
+
+### Merged groups
+
+Matus has groups with the same people on several networks, such as "Fords Adam Nadja Eve" on both
+WhatsApp and Messenger. He merges them into one thread himself; `most` never merges groups on its
+own.
+
+- A merged group is one hub row and one timeline that interleaves the items of all its member
+  conversations by `ts`. Each bubble carries its source badge and its sender's name.
+- Its composer is the same Send button with a channel dropdown as the person view's (see
+  [Reply channel](#reply-channel)). It lists the member conversations by network, and defaults to
+  the one the user last sent in, otherwise the most recently active one.
+- Its **group profile**, opened by tapping the header, lists the member conversations per network,
+  each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
+  It offers **Merge…** to add more groups, **Split** on each member conversation to put it back as a
+  group of its own, and **Pin** or **Unpin**.
+- Groups are merged with **Merge…** on a group row's long-press menu, **Merge…** in a group profile,
+  or by accepting a group suggestion. Merge… opens the **Merge groups** screen: a searchable list of
+  group threads with the starting group preselected, from which the user picks the others.
+- Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
+- Only group chats take part. 1:1 chats, email threads, events and Marketplace threads are never
+  merged into a group.
+- A merged group's pin belongs to its anchor conversation, the member with the lowest local row ID.
+- A member conversation still opens on its own in the channel view, from a source badge.
 
 ### Marketplace threads
 
@@ -90,8 +115,8 @@ Long-pressing a hub row opens its menu:
 - **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
   [Pinning](#pinning)).
 - **Merge…** on a person row opens the Merge contacts screen (see [people.md](people.md)) with the
-  person preselected. Group, standalone and Marketplace rows have no Merge action, because merging the
-  same group across networks is P2.
+  person preselected. On a group row it opens the Merge groups screen with the group preselected (see
+  [Merged groups](#merged-groups)). Standalone and Marketplace rows have no Merge action.
 
 ### New conversation
 
