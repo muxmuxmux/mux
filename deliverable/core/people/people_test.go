@@ -651,6 +651,41 @@ func TestRekeyFromGhosts(t *testing.T) {
 	}
 }
 
+// A LID ghost whose contact info lacks the phone (Nadja's case) still pairs with its phone JID
+// through the WhatsApp LID map, even after a manual merge put both in one person.
+func TestKeysFromLIDMap(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if n, err := f.e.KeysFromLIDMap(ctx); err != nil || n != 0 {
+		t.Fatalf("without a LID map: %d, %v", n, err)
+	}
+	if _, err := f.s.DB.Exec(`CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.s.DB.Exec(`INSERT INTO whatsmeow_lid_map VALUES ('100000000000401', '16135550402')`)
+	lid := f.ident("whatsapp", "lid-100000000000401", "Nadja")
+	pn := f.ident("whatsapp", "16135550402", "Nadja", "phone:+16135550402")
+	other := f.ident("whatsapp", "lid-999", "Someone")
+	f.recompute()
+	if f.personOf(lid) == f.personOf(pn) {
+		t.Fatal("merged before the LID map was read")
+	}
+	n, err := f.e.KeysFromLIDMap(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("KeysFromLIDMap = %d, %v", n, err)
+	}
+	if n, _ = f.e.KeysFromLIDMap(ctx); n != 0 {
+		t.Errorf("second pass added %d keys", n)
+	}
+	f.recompute()
+	if f.personOf(lid) != f.personOf(pn) || f.personOf(other) == f.personOf(pn) {
+		t.Errorf("LID and phone JID should be one person: %v", f.groups())
+	}
+	if d := f.person(f.personOf(lid)); len(d.Identities) != 2 || d.Identities[0].Source != "auto" {
+		t.Errorf("person: %+v", d.Identities)
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)

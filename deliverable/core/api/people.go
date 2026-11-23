@@ -24,6 +24,11 @@ func (c *Core) startPeople() {
 	} else if n > 0 {
 		c.log.Info().Int("identities", n).Msg("Re-derived identity keys")
 	}
+	if n, err := c.people.KeysFromLIDMap(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
+	} else if n > 0 {
+		c.log.Info().Int("identities", n).Msg("Paired WhatsApp LIDs with their phone numbers")
+	}
 	start := time.Now()
 	if _, err := c.people.Recompute(c.ctx); err != nil {
 		c.log.Err(err).Msg("Failed to group people")
@@ -75,6 +80,10 @@ func (c *Core) peopleLoop() {
 			case <-timer.C:
 				break settle
 			}
+		}
+		// LID pairings arrive over time; their phone keys let a LID and its phone JID auto-merge.
+		if _, err := c.people.KeysFromLIDMap(c.ctx); err != nil && c.ctx.Err() == nil {
+			c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
 		}
 		change, err := c.people.Recompute(c.ctx)
 		if err != nil {
