@@ -100,6 +100,8 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
+- A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
+  "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
@@ -160,12 +162,18 @@ list) is narrowed to the space beside it.
   Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
   active, only the channels with at least one conversation in it are listed, and only the labels
   with at least one thread in it.
-- GitHub has one entry per account, like Gmail. While the hub is filtered to a GitHub account (or to
-  GitHub), the rail lists that account's repositories right under its entry, most recently active
-  first, each a small tile with the repository glyph, its unread badge and the repository's name
-  (at most 8 characters) as its tag. Only repositories with a thread in the active profile are
-  listed, at most 12; tapping one filters the hub to that repository, and the top bar shows
-  "owner/name".
+- GitHub has one entry per account, like Gmail. The unit under it is the **organization** (the
+  repository owner, such as "initech-inc" or "matusfaro"), not the repository. While the hub is
+  filtered to a GitHub account, or to one of its organizations or repositories, the rail lists that
+  account's organizations right under its entry, most recently active first, each a small tile with
+  the organization glyph, its unread badge and the owner's name (at most 8 characters) as its tag.
+  Tapping an organization filters the hub to all of its repositories, and the top bar shows the
+  owner's name. While an organization is selected, its repositories follow it as a finer filter,
+  each with the repository glyph and its name as its tag; tapping one filters to that repository
+  and the top bar shows "owner/name". Only organizations and repositories with a thread in the
+  active profile are listed, at most 12 organizations and 12 repositories.
+- Hub rows stay one per thread: each GitHub issue, pull request or discussion is its own row titled
+  "owner/repo#123 Title", never merged per repository or organization.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
   dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
   with that label, and the top bar shows the label's name.
@@ -182,11 +190,12 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- The bottom of the rail stays in place while the channels above it scroll. Under a divider, a plain
-  **+** icon ("Add account", drawn on the rail's background without a tile) opens the Accounts
-  screen (see [login-and-health.md](login-and-health.md#accounts-page)); below it, at the very
-  bottom left, the **profile switcher** shows the active profile (see [Profiles](#profiles)). From
-  the bottom up: profile switcher, **+**, then the channels.
+- Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
+  rail's background without a tile) opens the Accounts screen (see
+  [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
+  a long list it scrolls with the channels.
+- Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
+  while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -417,8 +426,8 @@ profile, and switches between profiles from the channel rail or with a swipe.
   colour, and it shows with that name, icon and colour in the switcher, the top-bar chip and
   notifications. It is called Global here; its default name is "Global".
 - A **custom profile** also has a place in the user's order, after Global. Its members are
-  **accounts**, **persons** and **repositories** (GitHub repositories, or every repository of one
-  owner, such as all of `initech/*`).
+  **accounts**, **persons** and **GitHub organizations or repositories** (every repository of one
+  owner, such as all of `initech/*`, or a single repository).
 - **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
   secondary entry in the switcher, has no members and no notification settings, and the swipe never
   lands on it.
@@ -491,9 +500,12 @@ active profile's editor directly (the list under Everything). A custom profile's
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
 - **People:** the person members, each removable, and **Add person…**, which searches contacts;
-- **Repositories** (only when a GitHub account exists): the repository members, each removable, and
-  the repositories seen so far, grouped by account, with a search field and a switch on each to make
-  it a member. Each owner also has a row "All of <owner>" that adds `owner/*`;
+- **Organizations** (only when a GitHub account exists): the organization and repository members,
+  each removable, then the organizations seen so far (grouped by account when there are several),
+  with a search field. Each organization's row is "All of <owner>" with a switch that adds the
+  organization member `owner/*`, the default way to claim GitHub threads. An expand arrow on the
+  row reveals that organization's repositories, collapsed by default, each with its own switch for
+  a single-repository member;
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what

@@ -33,8 +33,23 @@ offer them. Two sign-in methods, both through the generic login UI (see
   4. For an organisation that uses SAML single sign-on, choose **Configure SSO** next to the token
      and authorise it for that organisation.
 
-  The token is checked against `GET /user` before the account is saved: a rejected token, or one
-  missing the `notifications` scope (read from `X-OAuth-Scopes`), asks again and says why.
+  The pasted text is cleaned first: spaces, line breaks and quotes anywhere, and a leading
+  `Bearer ` or `token `, are dropped. Tokens starting `ghp_`, `gho_` and `github_pat_` are all
+  checked. The check runs before the account is saved: `GET /user`, then one page of the inbox
+  (`GET /notifications?per_page=1`), the call the source depends on. When it fails, the token step
+  is shown again with the reason at the top of its instructions and as the note under the field,
+  next to Continue:
+  - **401:** GitHub rejected the token; copy it again, or it expired or was revoked;
+  - **missing scopes:** which of `notifications` and `repo` are missing (from `X-OAuth-Scopes`),
+    what the token has, and how to add them without making a new token;
+  - **fine-grained token** (`github_pat_`) that the inbox refuses: why, and how to make a classic one;
+  - **single sign-on:** a 403 with `X-GitHub-SSO`: authorise the token for the organisation, with
+    GitHub's authorisation link;
+  - **rate limited:** until when;
+  - **network:** `api.github.com` could not be reached.
+
+  Each check is logged at INFO with the token's kind and length, the HTTP status, the scopes header
+  and the outcome, never the token itself.
 - **Sign in with GitHub (device flow)**, offered only after the user has created an OAuth App of
   their own. `most` never creates one. Its first step shows how:
   1. Open `github.com/settings/developers` → **OAuth Apps** → **New OAuth App**.
@@ -98,7 +113,9 @@ again"), and polling stops until the user signs in again. An expired classic tok
 - **Reason:** GitHub's `reason` becomes a small label on the thread: `review_requested` → "Review",
   `mention` and `team_mention` → "Mention", `assign` → "Assigned", `author` → "Author", `comment` →
   "Commented", `state_change` → "State", `ci_activity` → "CI", `subscribed` and `manual` → "Watching",
-  `security_alert` → "Security", `invitation` → "Invite", anything else → "Activity".
+  `security_alert` → "Security", `invitation` → "Invite", anything else → "Activity". The label
+  shows as a small chip on the thread's hub row (see [views.md](views.md#hub-list)) and in its
+  header.
 - **Read state** syncs both ways: a notification GitHub reports read clears the conversation's
   unread count at the next poll, and opening a thread in `most` marks its notification read on
   GitHub (`PATCH /notifications/threads/{id}`). A thread's unread count is 1 while its notification
@@ -175,7 +192,11 @@ bursts and content creation. `most` stays far below them:
 
 - A conversation's repository is `owner/name` from its native ID. The API returns it as
   `github_repo` on GitHub conversations and as `github_repos` on hub threads.
-- The repositories seen so far are listed per account, newest activity first, for the profile editor
-  and the channel rail.
-- The hub can be filtered to one repository (`repo:<account id>/<owner>/<name>`) or one owner
-  (`repo:<account id>/<owner>/*`).
+- The **organization** (the repository owner) is the primary unit for grouping: the channel rail
+  lists a GitHub account's organizations, and the profile editor offers "All of <owner>" first,
+  with single repositories as a collapsed second level (see [views.md](views.md#channel-rail) and
+  [views.md](views.md#profile-editor)). Hub rows stay one per thread.
+- The repositories seen so far are listed per account, newest activity first, with their owners,
+  for the profile editor and the channel rail.
+- The hub can be filtered to one organization (`repo:<account id>/<owner>/*`) or one repository
+  (`repo:<account id>/<owner>/<name>`).

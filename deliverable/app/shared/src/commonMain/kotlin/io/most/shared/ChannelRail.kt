@@ -116,8 +116,8 @@ private fun RailDivider() {
 
 /**
  * The channel rail: a compact left column of the hub with Inbox and one icon per channel, each with an
- * unread badge. A fixed bottom holds a plain "+" that adds an account and, at the very bottom, the
- * profile switcher (views.md "Channel rail"). [HubRailLayout] slides it in and out.
+ * unread badge, then a plain "+" that adds an account; the profile switcher stays fixed at the very
+ * bottom (views.md "Channel rail"). [HubRailLayout] slides it in and out.
  */
 @Composable
 fun ChannelRail(
@@ -135,7 +135,7 @@ fun ChannelRail(
             .statusBarsPadding().navigationBarsPadding().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The channels scroll; the bottom stays in place.
+        // The channels and "+" scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,20 +143,20 @@ fun ChannelRail(
         ) {
             RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
             for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
-                icon = if (c.repo != null) Glyphs.Repo else null) { onPick(c) }
+                icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             if (labels.isNotEmpty()) {
                 // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
                 for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
                     tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
             }
+            // A plain icon on the rail's background, without a tile, right after the last entry.
+            Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp))
+            }
         }
         RailDivider()
-        // A plain icon on the rail's background, without a tile.
-        Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp))
-        }
         bottomContent()
     }
 }

@@ -161,9 +161,16 @@ func TestPollIssuesPullsAndDiscussions(t *testing.T) {
 		t.Fatalf("first sync notified %d", f.sink.notified)
 	}
 
+	// The first sync shows as backfilling as soon as the inbox answers, then connected.
+	if len(f.sink.states) == 0 || !strings.HasPrefix(f.sink.states[0], "BACKFILLING") {
+		t.Fatalf("states = %v", f.sink.states)
+	}
 	// An unchanged inbox is a free 304; nothing is fetched again.
 	before := f.gh.Count("GET /repos/")
 	f.poll(t)
+	if last := f.sink.states[len(f.sink.states)-1]; !strings.HasPrefix(last, "CONNECTED") {
+		t.Fatalf("after a 304: %v", f.sink.states)
+	}
 	if f.gh.NotModified != 1 || f.gh.Count("GET /repos/") != before {
 		t.Fatalf("304s = %d, repo requests %d -> %d", f.gh.NotModified, before, f.gh.Count("GET /repos/"))
 	}
@@ -339,12 +346,55 @@ func TestVerifyAndDeviceFlow(t *testing.T) {
 	ctx := context.Background()
 	gh := githubtest.New(token)
 	defer gh.Close()
-	login, name, err := Verify(ctx, gh.URL, token)
-	if err != nil || login != "Matus" || name != "Matus Faro" {
-		t.Fatalf("verify = %q %q %v", login, name, err)
+	res, err := Verify(ctx, gh.URL, token)
+	if err != nil || res.Login != "Matus" || res.Name != "Matus Faro" || res.Kind != "ok" || res.Status != 200 || res.Scopes != "notifications, repo" {
+		t.Fatalf("verify = %+v %v", res, err)
 	}
-	if _, _, err = Verify(ctx, gh.URL, "ghp_nope"); !errors.Is(err, ErrBadCredentials) {
-		t.Fatalf("bad verify = %v", err)
+	// Each failure says why, with its kind and status for the log.
+	expect := func(tok, kind, text string) {
+		t.Helper()
+		res, err := Verify(ctx, gh.URL, tok)
+		var ve *VerifyError
+		if !errors.As(err, &ve) || ve.Kind != kind || res.Kind != kind || !strings.Contains(ve.Message, text) {
+			t.Fatalf("%s: %+v %v", kind, res, err)
+		}
+	}
+	expect("ghp_nope", "bad_token", "401 Bad credentials")
+	gh.Scopes = "read:user"
+	expect(token, "missing_scopes", "missing the scopes notifications and repo (it has: read:user)")
+	gh.Scopes = "notifications, public_repo"
+	if _, err = Verify(ctx, gh.URL, token); err != nil {
+		t.Fatalf("notifications and public_repo: %v", err)
+	}
+	gh.Scopes = "notifications, repo"
+	gh.SSO = true
+	expect(token, "sso", "https://github.com/orgs/initech/sso")
+	gh.SSO = false
+	gh.RateLimited = 60
+	expect(token, "rate_limited", "limiting requests")
+	expect("", "bad_token", "Paste the token")
+	if _, err = Verify(ctx, "http://127.0.0.1:1", token); err == nil || !strings.Contains(err.Error(), "Could not reach api.github.com") {
+		t.Fatalf("network = %v", err)
+	}
+
+	fine := githubtest.New("github_pat_11ABC")
+	defer fine.Close()
+	fine.Scopes, fine.InboxForbidden = "-", true
+	res, err = Verify(ctx, fine.URL, "github_pat_11ABC")
+	var ve *VerifyError
+	if !errors.As(err, &ve) || ve.Kind != "fine_grained" || res.TokenKind != TokenFineGrained || !strings.Contains(ve.Message, "Tokens (classic)") {
+		t.Fatalf("fine-grained = %+v %v", res, err)
+	}
+	// A fine-grained token that can read the inbox is accepted.
+	fine.InboxForbidden = false
+	if _, err = Verify(ctx, fine.URL, "github_pat_11ABC"); err != nil {
+		t.Fatalf("fine-grained with inbox access: %v", err)
+	}
+
+	for in, want := range map[string]string{" ghp_abc\n": "ghp_abc", `"ghp_abc"`: "ghp_abc", "Bearer ghp_abc": "ghp_abc", "ghp_a bc\r\n": "ghp_abc", "‘gho_x’": "gho_x"} {
+		if got := CleanToken(in); got != want {
+			t.Errorf("CleanToken(%q) = %q", in, got)
+		}
 	}
 	gh.DeviceClient, gh.DevicePending = "Iv1.client", 1
 	if _, err = RequestDeviceCode(ctx, gh.URL, "wrong"); err == nil {

@@ -84,11 +84,18 @@ type Server struct {
 	// polls answer authorization_pending first.
 	DeviceClient  string
 	DevicePending int
+	// Scopes is the X-OAuth-Scopes header of /user ("-" for none, as for a fine-grained token).
+	Scopes string
+	// SSO answers the inbox with 403 and an X-GitHub-SSO header, as for an organisation token not
+	// authorised for SAML single sign-on.
+	SSO bool
+	// InboxForbidden answers the inbox with 403, as GitHub does for fine-grained tokens.
+	InboxForbidden bool
 }
 
 // New starts a fake GitHub that accepts token.
 func New(token string) *Server {
-	s := &Server{Token: token, Users: map[string]string{}, nextID: 1000, lastModified: time.Now().Add(-time.Hour).Truncate(time.Second)}
+	s := &Server{Token: token, Users: map[string]string{}, nextID: 1000, Scopes: "notifications, repo", lastModified: time.Now().Add(-time.Hour).Truncate(time.Second)}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -243,12 +250,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
 	case p == "/user":
-		w.Header().Set("X-OAuth-Scopes", "notifications, repo")
+		if s.Scopes != "-" {
+			w.Header().Set("X-OAuth-Scopes", s.Scopes)
+		}
 		writeJSON(w, 200, map[string]any{"login": "Matus", "name": "Matus Faro"})
 	case strings.HasPrefix(p, "/users/"):
 		login := strings.TrimPrefix(p, "/users/")
 		writeJSON(w, 200, map[string]any{"login": login, "name": strings.ToUpper(login[:1]) + login[1:], "email": s.Users[login]})
 	case p == "/notifications" && r.Method == http.MethodGet:
+		if s.InboxForbidden {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+			return
+		}
+		if s.SSO {
+			w.Header().Set("X-GitHub-SSO", "required; url=https://github.com/orgs/initech/sso?authorization_request=abc")
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource protected by organization SAML enforcement."})
+			return
+		}
 		w.Header().Set("X-Poll-Interval", "60")
 		lm := s.lastModified.UTC().Format(http.TimeFormat)
 		if r.Header.Get("If-Modified-Since") == lm {

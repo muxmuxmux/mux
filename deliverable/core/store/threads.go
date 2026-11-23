@@ -38,6 +38,9 @@ type Thread struct {
 	Labels   []int64   `json:"labels,omitempty"`
 	// GitHubRepos are the repositories ("owner/name") of the thread's GitHub conversations.
 	GitHubRepos []string `json:"github_repos,omitempty"`
+	// GitHubReason is a GitHub thread's reason label ("Review", "Mention"…), filled by the API
+	// (github.md "Sync").
+	GitHubReason string `json:"github_reason,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
