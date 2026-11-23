@@ -128,6 +128,13 @@ func (c *Client) Low() bool {
 	return c.remaining >= 0 && c.remaining < lowRemaining && c.now().Before(c.reset)
 }
 
+// Remaining is the last reported request budget and its reset (-1 when unknown).
+func (c *Client) Remaining() (int, time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.remaining, c.reset
+}
+
 // Do runs one request. Writes (anything but GET) are spaced writeGap apart.
 func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	c.mu.Lock()

@@ -214,14 +214,18 @@ type githubLogin struct {
 	code     *github.DeviceCode
 }
 
+// tokenStep is the token field. A problem is shown twice: at the top of the instructions and as the
+// field's note right above Continue, where the user is looking after tapping it.
 func (l *githubLogin) tokenStep(problem string) *bridgev2.LoginStep {
 	ins := githubTokenInstructions
+	note := "A classic token, starting with ghp_"
 	if problem != "" {
-		ins = problem + "\n\n" + ins
+		ins = "⚠ " + problem + "\n\n" + ins
+		note = "⚠ " + problem
 	}
 	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: "most.github.token", Instructions: ins,
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
-			{Type: bridgev2.LoginInputFieldTypePassword, ID: "token", Name: "Personal access token", Description: "Starts with ghp_"},
+			{Type: bridgev2.LoginInputFieldTypePassword, ID: "token", Name: "Personal access token", Description: note},
 		}}}
 }
 
@@ -265,13 +269,8 @@ func (l *githubLogin) SubmitUserInput(ctx context.Context, input map[string]stri
 			Instructions:         "Open " + dc.VerificationURI + ", enter this code and approve most. Then come back here.",
 			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: dc.UserCode}}, nil
 	}
-	tok := strings.TrimSpace(input["token"])
-	if tok == "" {
-		return l.tokenStep("Paste the token GitHub showed."), nil
-	}
-	if strings.HasPrefix(tok, "github_pat_") {
-		return l.tokenStep("That is a fine-grained token, which GitHub's notifications refuse. Create a classic token instead."), nil
-	}
+	// Pasting often brings spaces, line breaks or quotes along (github.md "Accounts and login").
+	tok := github.CleanToken(input["token"])
 	step, err := l.finish(ctx, tok)
 	if err != nil {
 		return l.tokenStep(err.Error()), nil
@@ -293,15 +292,14 @@ func (l *githubLogin) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
 // finish verifies a token, saves it and starts the account.
 func (l *githubLogin) finish(ctx context.Context, tok string) (*bridgev2.LoginStep, error) {
 	c := l.c
-	login, name, err := github.Verify(ctx, testGitHub.api, tok)
-	switch {
-	case errors.Is(err, github.ErrBadCredentials):
-		return nil, errors.New("GitHub did not accept that token. Check that you copied all of it and that it has not expired")
-	case errors.Is(err, github.ErrMissingScope):
-		return nil, errors.New("the token is missing the notifications scope: edit it on GitHub and tick notifications and repo")
-	case err != nil:
-		return nil, fmt.Errorf("could not reach GitHub (%v); check the connection and try again", err)
+	res, err := github.Verify(ctx, testGitHub.api, tok)
+	// The outcome, never the token: what GitHub answered, the scopes it listed and why it failed.
+	c.log.Info().Str("flow", l.flow).Str("token_kind", res.TokenKind).Int("token_length", len(tok)).Int("status", res.Status).
+		Str("scopes", res.Scopes).Str("result", res.Kind).Msg("GitHub token check")
+	if err != nil {
+		return nil, err
 	}
+	login, name := res.Login, res.Name
 	accountID := github.AccountID(login)
 	if err = c.secrets.Put(githubTokenKey(login), tok); err != nil {
 		return nil, fmt.Errorf("save the token: %w", err)
