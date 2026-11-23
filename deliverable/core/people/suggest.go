@@ -62,6 +62,8 @@ func nameWordsAll(name string) []string {
 	if err != nil {
 		folded = name
 	}
+	// An apostrophe is part of its word: "Dave's" is one word, not "dave" and "s" (people.md).
+	folded = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "").Replace(folded)
 	fields := strings.FieldsFunc(strings.ToLower(folded), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var out []string
 	for _, f := range fields {
