@@ -205,6 +205,8 @@ data class HubFilter(
     val kinds: List<String> = emptyList(),
     val networks: List<String> = emptyList(),
     val unreadOnly: Boolean = false,
+    /** Only muted rows (views.md "Hub list", the Muted filter). */
+    val mutedOnly: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
@@ -222,6 +224,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
+        if (filter.mutedOnly) put("muted_only", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
