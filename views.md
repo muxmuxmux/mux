@@ -862,8 +862,12 @@ channel view. Email bubbles are not transcribed or translated.
 - The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
   Show original". Tapping it switches between the original and the translation.
 - When the message is already in the translation language, or its language cannot be recognized
-  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
-  and keeps the original.
+  or translated on the device, the bubble says so and keeps the original.
+- A translation made by OPUS-MT, the engine used for Mongolian (see
+  [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
+  translation (OPUS-MT)" in the line under it, so it is never mistaken for a reliable one.
+- The message's **Info** names the engine that translated it (Gemini Nano, ML Kit or OPUS-MT) and,
+  for a voice note, the speech model that transcribed it.
 - The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
   every incoming message with text in that conversation is shown translated, with the same toggle
   back to the original. The user's own messages are left as they are.
@@ -871,8 +875,9 @@ channel view. Email bubbles are not transcribed or translated.
 
 #### Translation models
 
-- Each language needs its own translation model, about 30 MB, downloaded once. English is always
-  needed, because translations go through English.
+- Each language needs its own translation model, downloaded once: about 30 MB per ML Kit language
+  (English is always needed, because translations go through English), and about 114 MB per
+  direction for Mongolian (OPUS-MT, Mongolian → English and English → Mongolian).
 - When a translation needs a model that is not installed, the app asks first, naming the languages
   and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
   downloaded before the user taps **Download**. The Voice and translation screen lists the
@@ -892,6 +897,7 @@ The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Tran
   latest incoming message. Detection never replaces a picked source, and the target is never
   swapped.
 - Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- An OPUS-MT preview carries the same "Low-quality translation (OPUS-MT)" label above the text.
 - **Send** is enabled only once a translation was made. The draft is never sent untranslated in its
   place: when the source and target are the same language, a language cannot be translated on the
   device ("Mongolian can't be translated on this device"), a model is missing or the engine fails,
@@ -911,7 +917,9 @@ The **Voice and translation** screen, from the hub's overflow menu, holds:
 - the speech model: installed or not, its size, **Download** and **Delete**;
 - **Auto-transcribe voice notes**, on or off;
 - the **translation language**;
-- the installed translation models, each with its size and **Delete**;
+- the installed translation models, each with its size and **Delete**, and the two OPUS-MT
+  Mongolian models with **Download** or **Delete**;
+- whether Gemini Nano is available on this phone;
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 

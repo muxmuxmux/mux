@@ -67,6 +67,12 @@ object NoSpeechEngine : SpeechEngine {
 /** The approximate size of one ML Kit translation model; ML Kit does not report exact sizes. */
 const val TRANSLATION_MODEL_BYTES = 30_000_000L
 
+/** A downloadable translation model: an ML Kit language, or one OPUS-MT direction. */
+data class TranslationModel(val id: String, val label: String, val sizeBytes: Long, val lowQuality: Boolean = false)
+
+/** A translation with the engine that made it ("mlkit", "opus-mt", "gemini-nano", "mlkit+opus-mt"). */
+data class Translated(val text: String, val engine: String, val lowQuality: Boolean = false)
+
 /** On-device translation and language identification. */
 interface TranslationEngine {
     val available: Boolean
@@ -77,15 +83,36 @@ interface TranslationEngine {
     /** The language of a text, or null when it can't be told. */
     suspend fun identify(text: String): String?
 
-    /** The languages whose translation models are downloaded. */
+    /** The IDs of the downloaded models (for ML Kit, language codes). */
     suspend fun installedModels(): Set<String>
 
-    /** Downloads the models of these languages. Only called after the user's tap. */
+    /** Downloads these models. Only called after the user's tap. */
     suspend fun download(langs: List<String>)
 
     suspend fun delete(lang: String)
 
     suspend fun translate(text: String, from: String, to: String): String
+
+    /** The engine's name, stored with what it translates. */
+    val name: String get() = "mlkit"
+
+    /** True when this engine can translate [from] into [to]. */
+    fun supports(from: String, to: String): Boolean = from in languages && to in languages
+
+    /** The models a translation from [from] into [to] still needs. ML Kit goes through English. */
+    suspend fun missingModels(from: String, to: String): List<String> {
+        val installed = installedModels()
+        return listOf(from, to, "en").distinct().filter { it !in installed }
+    }
+
+    /** What a model is, for asking before its download. */
+    fun modelInfo(id: String): TranslationModel = TranslationModel(id, "${languageName(id)} translation model", TRANSLATION_MODEL_BYTES)
+
+    /** The models this engine can download, for the settings screen; empty when they are per language. */
+    val offeredModels: List<TranslationModel> get() = emptyList()
+
+    /** Translates and says which engine did it. */
+    suspend fun translateDetailed(text: String, from: String, to: String): Translated = Translated(translate(text, from, to), name)
 }
 
 object NoTranslationEngine : TranslationEngine {
@@ -106,6 +133,10 @@ object LanguageTools {
 
     @Volatile
     var translation: TranslationEngine = NoTranslationEngine
+
+    /** Whether Gemini Nano is ready on this phone, for the settings screen. */
+    @Volatile
+    var geminiStatus: suspend () -> String = { "Not available on this device" }
 }
 
 /** The device's language code ("en", "sk"). */

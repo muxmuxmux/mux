@@ -235,3 +235,14 @@ Conclusion: the licence-clean small models (OPUS-MT, M2M-100) translate Mongolia
 NLLB-200, whose licence is non-commercial: acceptable for Matus's personal use, not for
 redistribution. Choosing between them is a user decision; any of them needs a CTranslate2 +
 SentencePiece JNI build like whisper.cpp's.
+
+**Decision (Matus, 2026-11-23):** OPUS-MT for Mongolian, plus Gemini Nano wherever the phone offers it,
+routed Gemini Nano → ML Kit → OPUS-MT. Per direction by Tatoeba BLEU among runnable public models:
+`opus-mt-mul-en` (13.5) for mn→en; for en→mn the dedicated `eng-mon` (10.2) beats `opus-mt-en-mul`
+(8.5) but is published only as a Marian model, so `opus-mt-en-mul` is used. Runtime: ONNX Runtime with
+the `Xenova/opus-mt-*` int8 ONNX exports, because the only CTranslate2 conversion of `en-mul`
+(`gaudi/opus-mt-en-mul-ctranslate2`) has no `model.bin`. A greedy-decoding check on the Mac with those
+exact files gave "Би чамайг хайрладаг." for "I love you." and "Та хаана байна уу?" for "Where are you?",
+but "Will you be a part of this future?" for "Сайн байна уу? Маргааш уулзъя." (translated as one
+input); sentence by sentence it gave "Is it okay?" and "See you in the next article." Hence the
+low-quality label.
