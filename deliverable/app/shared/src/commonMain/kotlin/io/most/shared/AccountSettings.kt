@@ -83,7 +83,10 @@ expect fun rememberOpenNotificationChannel(): (String) -> Unit
 
 /** The notification channel the app uses for an account (one per account when a network has several). */
 fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
-    if (accountsOnNetwork > 1) "messages_" + acc.id else "messages_" + acc.network
+    if (accountsOnNetwork > 1) MessageChannelPrefix + acc.id else MessageChannelPrefix + acc.network
+
+/** The prefix of message notification channel IDs (apps.md "Android notifications"). */
+const val MessageChannelPrefix = "msg2_"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -287,7 +290,7 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
             if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
 
             Section("Notifications")
-            TextButton(onClick = { openNotificationChannel("messages_$networkId") }) { Text("Sound and importance…") }
+            TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
             Text("Accounts on a network with several accounts each have their own channel, in the account's settings.",
                 style = MaterialTheme.typography.bodySmall)
 
