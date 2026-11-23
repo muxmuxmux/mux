@@ -490,6 +490,10 @@ private fun ThreadRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                    if (thread.githubReason.isNotBlank()) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                    }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
