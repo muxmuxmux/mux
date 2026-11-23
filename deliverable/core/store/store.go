@@ -765,8 +765,8 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 		beforeTS = 1<<62 - 1
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ?
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, limit)
+		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
 	if err != nil {
 		return nil, err
 	}

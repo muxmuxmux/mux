@@ -8,8 +8,8 @@ import (
 	"most/core/sources/devicecalendar"
 )
 
-// The phone calendar through the API: a sync, the Agenda, the Calendars… settings and event
-// reminders that fire once, with Join (calendar-meetings.md).
+// The phone calendar through the API: a sync, the calendar settings, and event reminders that are
+// off by default, turn on globally or per calendar, and fire once with Join (calendar-meetings.md).
 func TestCalendarAPI(t *testing.T) {
 	c, events := newBareCore(t)
 	now := time.Now().UnixMilli()
@@ -19,52 +19,27 @@ func TestCalendarAPI(t *testing.T) {
 		Calendars: []devicecalendar.Calendar{
 			{ID: "1", AccountName: "me@gmail.com", AccountType: "com.google", Name: "Personal", Owner: "me@gmail.com", Access: 700, Visible: true},
 			{ID: "2", AccountName: "me@gmail.com", AccountType: "com.google", Name: "Holidays", Access: 200, Visible: true},
+			{ID: "3", AccountName: "me@work.com", AccountType: "com.google", Name: "Work", Owner: "me@work.com", Access: 700, Visible: true},
 		},
 		Instances: []devicecalendar.Instance{
-			// In progress: started 10 minutes ago.
-			{EventID: "1", CalendarID: "1", Begin: now - 10*minute, End: now + 20*minute, Title: "Call with Nadja",
-				Location: "https://zoom.us/j/1234567890"},
 			// Starts in 5 minutes, with a 10-minute reminder (already due) and a 1-minute one.
 			{EventID: "2", CalendarID: "1", Begin: now + 5*minute, End: now + 35*minute, Title: "Team sync",
 				Description: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0"},
-			// Tomorrow evening: outside the Agenda's 24 hours only if asked for less.
-			{EventID: "3", CalendarID: "1", Begin: now + 30*60*minute, End: now + 31*60*minute, Title: "Dinner"},
 			// Declined: never reminds.
 			{EventID: "4", CalendarID: "1", Begin: now + 6*minute, End: now + 16*minute, Title: "Declined thing", SelfStatus: 2},
+			// On the work calendar, starting in 3 minutes with a 5-minute reminder.
+			{EventID: "5", CalendarID: "3", Begin: now + 3*minute, End: now + 30*minute, Title: "Standup"},
 		},
-		Attendees: map[string][]devicecalendar.Attendee{
-			"1": {{Name: "Nadja", Email: "nadja@example.com"}},
-		},
-		Reminders: map[string][]int{"2": {10, 1}, "4": {10}},
+		Reminders: map[string][]int{"2": {10, 1}, "4": {10}, "5": {5}},
 	}
 	var res devicecalendar.Result
-	if err := json.Unmarshal(call(t, c, "calendar.device_sync", req), &res); err != nil || res.Events != 4 {
+	if err := json.Unmarshal(call(t, c, "calendar.device_sync", req), &res); err != nil || res.Events != 3 {
 		t.Fatalf("sync: %+v %v", res, err)
-	}
-
-	var agenda []AgendaEntry
-	_ = json.Unmarshal(call(t, c, "calendar.agenda", map[string]any{"from_ts": now, "to_ts": now + 24*60*minute}), &agenda)
-	if len(agenda) != 3 || agenda[0].Title != "Call with Nadja" || agenda[1].Title != "Team sync" {
-		t.Fatalf("agenda: %+v", agenda)
-	}
-	var p devicecalendar.Payload
-	_ = json.Unmarshal(agenda[1].Item.Payload, &p)
-	if p.JoinKind != "teams" || p.JoinURL == "" {
-		t.Errorf("teams link: %+v", p)
-	}
-	// A profile that has nothing of the calendar's sees nothing.
-	var prof struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &prof)
-	_ = json.Unmarshal(call(t, c, "calendar.agenda", map[string]any{"from_ts": now, "to_ts": now + 24*60*minute, "profile_id": prof.ID}), &agenda)
-	if len(agenda) != 0 {
-		t.Errorf("an empty profile's agenda: %+v", agenda)
 	}
 
 	var settings CalendarSettings
 	_ = json.Unmarshal(call(t, c, "calendar.settings", nil), &settings)
-	if settings.Reminders || len(settings.Calendars) != 2 || !settings.Calendars[0].On || settings.Calendars[1].On {
+	if settings.Reminders || len(settings.Calendars) != 3 || !settings.Calendars[0].On || settings.Calendars[1].On || settings.Calendars[0].Notify {
 		t.Fatalf("settings: %+v", settings)
 	}
 	_ = json.Unmarshal(call(t, c, "calendar.set_calendar", map[string]any{"id": "2", "on": true}), &settings)
@@ -77,22 +52,16 @@ func TestCalendarAPI(t *testing.T) {
 	if n := countType(events(), "event.reminder"); n != 0 {
 		t.Fatalf("reminders while off: %d", n)
 	}
-	// Turned on, reminders start from now: the 10-minute one (due 5 minutes ago) does not fire.
-	_ = json.Unmarshal(call(t, c, "calendar.set_reminders", map[string]any{"on": true}), &settings)
-	if !settings.Reminders {
-		t.Fatal("reminders not on")
+	// Turned on for the work calendar only, from now: its 5-minute reminder (due 2 minutes ago)
+	// does not fire, and nothing of the personal calendar is due.
+	_ = json.Unmarshal(call(t, c, "calendar.set_notify", map[string]any{"id": "3", "on": true}), &settings)
+	if !settings.Calendars[2].Notify || settings.Calendars[0].Notify {
+		t.Fatalf("per-calendar notify: %+v", settings)
 	}
-	if next := c.nextCalendarDue(); next != now+4*minute {
-		t.Errorf("next due %d, want the 1-minute reminder at %d", next, now+4*minute)
+	if next := c.nextCalendarDue(); next != 0 {
+		t.Errorf("every event has surfaced and no reminder is still due: next %d", next)
 	}
-	c.fireCalendar()
-	if n := countType(events(), "event.reminder"); n != 0 {
-		t.Fatalf("reminders due before they were turned on fired: %d", n)
-	}
-	// Pretend the mark is 6 minutes old: the 10-minute reminder fires once, with its Join link;
-	// the declined event does not remind.
 	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
-	c.fireCalendar()
 	c.fireCalendar()
 	var fired []map[string]any
 	for _, e := range events() {
@@ -100,7 +69,27 @@ func TestCalendarAPI(t *testing.T) {
 			fired = append(fired, e)
 		}
 	}
-	if len(fired) != 1 || fired[0]["title"] != "Team sync" || fired[0]["join_kind"] != "teams" || fired[0]["minutes"] != float64(10) {
+	if len(fired) != 1 || fired[0]["title"] != "Standup" {
+		t.Fatalf("only the work calendar reminds: %+v", fired)
+	}
+
+	// Globally on, with the work calendar switched off: the personal 10-minute reminder fires once,
+	// with its Join link; the declined event does not remind.
+	_ = json.Unmarshal(call(t, c, "calendar.set_notify", map[string]any{"id": "3", "on": false}), &settings)
+	_ = json.Unmarshal(call(t, c, "calendar.set_reminders", map[string]any{"on": true}), &settings)
+	if !settings.Reminders || !settings.Calendars[0].Notify || settings.Calendars[2].Notify {
+		t.Fatalf("global reminders with a calendar off: %+v", settings)
+	}
+	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
+	c.fireCalendar()
+	c.fireCalendar()
+	fired = nil
+	for _, e := range events() {
+		if e["type"] == "event.reminder" {
+			fired = append(fired, e)
+		}
+	}
+	if len(fired) != 2 || fired[1]["title"] != "Team sync" || fired[1]["join_kind"] != "teams" || fired[1]["minutes"] != float64(10) {
 		t.Fatalf("fired: %+v", fired)
 	}
 }

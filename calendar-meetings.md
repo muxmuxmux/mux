@@ -1,8 +1,12 @@
 # Calendar and meetings
 
+**`most` is not a calendar app.** Calendar events only supplement conversations: an event appears in
+the conversation with the people in it, and enters the inbox shortly before it starts. `most` has no
+agenda, upcoming list, day grid or RSVP screens; the phone's calendar app does that.
+
 Calendar events and Zoom meetings become items that deduplicate into activities (see
 [dedup.md](dedup.md)). The phone's calendar is P1, pulled forward at the user's request. The Google
-Calendar API source and Zoom are P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan.
+Calendar API source and Zoom are P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, which is on hold.
 
 ## Phone calendar on Android (P1)
 
@@ -11,8 +15,8 @@ event instances, attendees and reminders). It covers every account the phone syn
 Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
 - **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
-  asked for only after the user taps **Use phone calendar** (on the Upcoming screen or the Accounts
-  screen), or was already granted for the attachment event picker. When access is turned off, the
+  asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
+  granted for the attachment event picker. When access is turned off, the
   calendar accounts say "Calendar access off" and nothing is read.
 - **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
   `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
@@ -21,8 +25,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   events can belong to Work.
 - **Which calendars.** By default `most` reads every visible calendar the user owns or can edit.
   Read-only calendars the user subscribed to (holidays, a colleague's shared calendar, birthdays)
-  are off by default. **Calendars…** on the Upcoming screen lists every calendar of every account
-  with a switch, and a change syncs at once.
+  are off by default. A calendar account's settings (Accounts, then the account) list its calendars,
+  each with a **Show** switch; a change syncs at once.
 - **Window.** Each sync reads every event instance from 30 days ago to 14 days ahead. Instances in
   that window that are no longer on the phone are removed; older instances stay as history. A
   calendar switched off, or an account removed from the phone, loses all its events.
@@ -35,14 +39,33 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Each event **series** is one conversation of kind `event`: a single event, or a recurring event
   with all its instances. Each instance in the window is one `event` item whose `ts` is its start.
 - An event's attendees are linked to its items as `email` identities (role `attendee`, the organizer
-  as `host`), so they group with the same people's email, chats and contact cards. The user's own
-  address (the calendar's owner) is left out.
-- The thread follows [views.md](views.md#threads): an event with exactly one other attendee joins
-  that person's thread; more than one makes a group thread named after the event; none makes a
-  standalone thread ("Dentist").
-- The hub sorts an event conversation by the start of its latest instance that has already started.
-  A series whose instances are all in the future is not a hub row yet; it shows in the Agenda and on
-  the Upcoming screen, and inside the person's or group's thread.
+  as `host`). They resolve to persons through their email keys, contact cards and the people graph,
+  so an attendee address lands on the same merged person as that person's other email addresses,
+  chats and Slack. The user's own addresses (the calendar's owner, and every identity of the user's
+  own person) are left out.
+- The thread is decided by the **exact set of other attendees**, as persons:
+  - exactly one other person: that person's thread, the same merged thread as their chats and
+    emails (the common case: a 1:1 with Dave appears in Dave's thread, between his emails and Slack
+    messages);
+  - exactly the other members of an existing group (a merged group's members together): that
+    group's thread. A single group an event joins becomes the anchor of its own thread, so the
+    group's timeline holds the chat and the event;
+  - anything else (no other attendee, or a set no group has): a standalone row titled after the
+    event ("Dentist", "Offsite planning").
+- Tapping the row opens that thread: the person view, the group, or for a standalone event its
+  channel view.
+- Profiles apply as to any conversation: an event follows its calendar account's profile, so a
+  person's thread in one profile does not show events of a calendar account that is in another.
+
+### Surfacing
+
+- An event instance **surfaces** (enters the inbox) one hour before it starts. An instance of a
+  daily series, and an all-day event, surfaces at the midnight its day starts, in the phone's time
+  zone. Other recurring series surface like single events, one hour before each instance.
+- Before it surfaces, an instance is invisible: it is not in the hub and not in any timeline.
+- An event conversation's hub time is the surface time of its latest surfaced instance, so the
+  thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
+  next surface time and re-sorts the hub.
 - Events never count as unread and never notify as messages.
 - Each item stores the instance's title, start, end, all-day flag, time zone, location, description
   (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the
@@ -82,28 +105,19 @@ the channel view:
 - the title (struck through when cancelled), when it is ("Tomorrow 14:00–15:00", "All day"), and
   where;
 - the calendar's colour as a small mark, with the calendar's name;
-- the attendees, up to three names and "+N", and the user's own RSVP (Going, Maybe, Declined, or
-  "Not answered");
+- the attendees, up to three names and "+N", and the user's own RSVP as a plain line (Going, Maybe,
+  Declined, or "Not answered"); answering is done in the calendar app;
 - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
   which opens the event in the phone's calendar app.
 
-### Agenda and Upcoming
-
-- The hub shows a pinned **Agenda** strip at the top while any event is in progress or starts in
-  the next 24 hours: up to three rows of time and title, each with **Join** when it has a link, and
-  "+N more" which opens Upcoming. Tapping a row opens the event's thread.
-- The **Upcoming** screen (in the hub's overflow menu) lists events from now to 14 days ahead,
-  grouped by day ("Today", "Tomorrow", "Thursday 27 Nov"), each row with its time, title, calendar
-  colour, place and **Join**. Tapping a row opens the event's thread.
-- Both follow the active profile, like the hub.
-- Upcoming offers **Use phone calendar** while access is not granted, and in its menu
-  **Calendars…** and **Event reminders**.
-
 ### Event reminders
 
-- **Event reminders** is off by default, because the phone's calendar app already reminds. When it
-  is on, `most` posts a reminder at each of the event's alert times ("Team sync in 10 min"), with
-  **Join** when the event has a link; tapping the notification opens the event's thread.
+- **Event reminders** are off by default, because the phone's calendar app already reminds. They
+  are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
+  switch per calendar that overrides it.
+- When a calendar reminds, `most` posts a reminder at each of the event's alert times ("Team sync ·
+  In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
+  conversation.
 - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
   [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
   next start if the event has not ended; nothing fires twice.

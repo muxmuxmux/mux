@@ -42,4 +42,18 @@ class ComposerTest {
         d.subject = ""
         assertEquals("hello there", stored.value)
     }
+
+    /** The send-later bar's date and time chips change only their own part (views.md "Composer"). */
+    @Test
+    fun dateAndTimeChipsChangeTheirOwnPart() {
+        val due = localTimeOf(nowMillis(), 1, 14, 0)
+        assertEquals("14:00", timeChipLabel(due))
+        val later = withTime(due, 9, 30)
+        assertEquals("09:30", timeChipLabel(later))
+        assertEquals(dateChipLabel(due), dateChipLabel(later))
+        val nextDay = localTimeOf(nowMillis(), 2, 0, 0)
+        val moved = withDate(due, localParts(nextDay).epochDay * 86_400_000L)
+        assertEquals("14:00", timeChipLabel(moved))
+        assertEquals(dateChipLabel(nextDay), dateChipLabel(moved))
+    }
 }
