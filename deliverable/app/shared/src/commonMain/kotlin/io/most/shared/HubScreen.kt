@@ -125,7 +125,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -181,6 +181,13 @@ fun HubScreen(
     val wide = maxWidth >= 600.dp
     // Back closes search first, then the rail (views.md "Search and filters").
     val searchClosable = query.isNotBlank() || (search.open && !searchPinned)
+    // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
+    // Inbox (views.md "Drafts").
+    val draftCount = allThreads.count { it.draft.isNotBlank() }
+    val draftsLoaded = threads != null
+    LaunchedEffect(draftCount, channel, draftsLoaded) {
+        if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
+    }
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
@@ -193,6 +200,7 @@ fun HubScreen(
             onAddAccount = onAccounts,
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
+            draftCount = draftCount,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {

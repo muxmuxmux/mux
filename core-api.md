@@ -25,7 +25,7 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 The API answers at least these queries:
 
-- the hub list (see [views.md](views.md))
+- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`)
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names

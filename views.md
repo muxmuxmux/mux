@@ -156,6 +156,8 @@ list) is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
   filter.
+- Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
+  to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account. A network with several accounts gets one entry per account.
   Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
@@ -346,6 +348,13 @@ Text typed in any composer is kept as a draft until it is sent.
 - Clearing the text in the composer deletes the draft.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
+- While any draft exists, the [channel rail](#channel-rail) shows a **Drafts** entry directly below
+  Inbox, with a badge counting the drafts. Tapping it filters the hub to the threads that have a
+  draft (the core's `has_draft` filter on the hub list); the top bar shows "Drafts". The entry
+  disappears when the last draft is sent or cleared, and the hub goes back to Inbox if it was
+  selected.
+- A draft of a new email that has no thread yet (a synced Gmail draft) also counts, and shows in
+  the Drafts list as its own row; tapping it opens the composer with the draft.
 
 ### Archive
 
