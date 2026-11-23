@@ -11,6 +11,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
+	"most/core/directory"
 	"most/core/networks"
 	"most/core/sources/gcontacts"
 	"most/core/sources/gmail"
@@ -25,8 +26,9 @@ type AccountPrefs struct {
 	Label string `json:"label,omitempty"`
 	// Muted turns off notifications from this account; messages still arrive.
 	Muted bool `json:"muted,omitempty"`
-	// ContactsSync is "off", "on_demand" or "weekly" for address books; "" keeps the source's own
-	// behaviour until the core offers the modes.
+	// ContactsSync is "off", "on_demand" or "weekly". For a chat account it is the account's
+	// directory sync mode (directory.md "Sync modes"); for an address book "" keeps the source's own
+	// behaviour.
 	ContactsSync string `json:"contacts_sync,omitempty"`
 }
 
@@ -56,6 +58,11 @@ func (c *Core) accountMuted(ctx context.Context, id string) bool {
 
 func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	v := &AccountView{Account: a, Prefs: c.accountPrefs(ctx, a.ID)}
+	if a.Kind == "chat" {
+		if st, err := directory.LoadState(ctx, c.Store, a.ID, a.Network); err == nil {
+			v.Prefs.ContactsSync = st.Mode
+		}
+	}
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
@@ -96,6 +103,14 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 		switch *contactsSync {
 		case "", "off", "on_demand", "weekly":
 			p.ContactsSync = *contactsSync
+			if acc.Kind == "chat" && *contactsSync != "" {
+				// The directory's own state is the source of truth for chat accounts.
+				if _, err = directory.SetModeFor(c.ctx, c.Store, acc.ID, acc.Network, *contactsSync); err != nil {
+					return nil, err
+				}
+				c.publishNextTimer()
+				c.publish(map[string]any{"type": "directory.changed"})
+			}
 		default:
 			return nil, fmt.Errorf("unknown contacts sync mode %q", *contactsSync)
 		}

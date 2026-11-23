@@ -39,6 +39,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   including Google Messages.
 - [email.md](email.md): Gmail, and later generic IMAP and POP3.
 - [contacts.md](contacts.md): Google Contacts and device address books.
+- [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
+  people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [imessage.md](imessage.md): iMessage on macOS.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.

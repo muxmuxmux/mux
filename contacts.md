@@ -61,3 +61,10 @@ account added with an app password has no contacts access.
 
 Contact names that networks provide, such as WhatsApp push names and Telegram contacts, are used
 only for merge suggestions, never for auto-merge.
+
+## Network directories and file imports
+
+Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google
+Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
+are imported as described in [directory.md](directory.md). An export is stored as contact cards, on
+the contacts networks `linkedinexport` and `fbexport`.

@@ -14,6 +14,10 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
 - The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
+- Each chat account's **directory** (its address book, contacts, friends, connections or workspace
+  members) is imported as identities without conversations (see [directory.md](directory.md)).
+  Directory identities group like any other identity: Telegram contacts and WhatsApp address-book
+  entries bring phone keys, so they auto-merge by phone.
 
 A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
 `maccontacts`), with the card's phones and emails as its identity keys (see
@@ -51,7 +55,8 @@ The rules apply in this order:
 3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
    least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
    is linked to that card automatically, but only when the match is unique: exactly one card has
-   that name, and no network has two identities with it. This is how keyless identities, such as
+   that name, and the identity is the only one with that name on its network. A network that has
+   two identities with the name links neither of them, without affecting other networks. This is how keyless identities, such as
    Messenger's, join the person their phone contact describes. A name that is only a phone number
    never counts.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
@@ -85,6 +90,33 @@ form the **self** person. It never appears in the hub as a person thread and is 
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
   not a contact.
 - A suggestion has a stable ID derived from its members, so it survives recomputation.
+
+### Tiers and directory identities
+
+Directories add thousands of identities, so persons have a **tier**:
+
+- `engaged`: the person has a conversation or an email with the user;
+- `card`: the person has a contact card but no conversation;
+- `directory`: the person has only directory, search or lookup identities (see
+  [directory.md](directory.md#provenance)).
+
+Suggestions treat directory identities as networks, but not as chats:
+
+- Two persons that are both `directory` are never suggested, like two card-only persons.
+- A `directory` person is suggested only against an `engaged` or `card` person.
+- When the shorter name is a single word, it must match exactly one `directory` person; otherwise
+  the match is too weak and is not suggested.
+- A person shows at most 3 open suggestions, the highest ranked.
+- Identities known only from a live search (`search` provenance) are never suggested.
+
+Suggestions are ranked, highest first, by:
+
+1. the names: a full-name match before a word-subset match;
+2. a contact card on either side;
+3. the directory relation: friends, connections and address-book entries before workspace members;
+4. the more recent activity of either person.
+
+The Suggestions list is sorted by this rank.
 
 ## Person name and picture
 
@@ -150,6 +182,9 @@ network and offers merge, split, rename and pin.
     in your contacts", by what the identity shares with the contact card (the card itself shows
     "In your contacts").
   A person with a single identity shows no link label.
+- Each identity also shows how it is known, from its provenance (see
+  [directory.md](directory.md#provenance)), for example "In your LinkedIn connections" or "Found by
+  search".
 
 ## Merge management
 
@@ -161,7 +196,10 @@ The **Merge contacts** screen opens from the hub's overflow menu, to merge any c
 starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
 merging and splitting.
 
-- A search field finds persons and identities across all networks by name, phone, email or handle.
+- A search field finds persons and identities across all networks by name, phone, email or handle,
+  including directory identities and live network results (see
+  [directory.md](directory.md#people-search)). A live result is stored as an identity before it is
+  merged.
 - The user selects several results and merges them into one person.
 - Opened from a person, the person is preselected, so the screen adds contacts to that person.
 

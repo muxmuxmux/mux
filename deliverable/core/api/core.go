@@ -79,7 +79,7 @@ type bridgeHandle struct {
 type Core struct {
 	cfg       Config
 	log       zerolog.Logger
-	logFile   *os.File
+	logFile   *closedSafeFile
 	baseLevel zerolog.Level
 	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
 	db        *dbutil.Database
@@ -95,6 +95,7 @@ type Core struct {
 	tgHashInSecrets bool
 	bridges         map[string]*bridgeHandle
 	logins          map[string]*loginSession
+	dir             dirRuntime
 	ready           bool
 	startWG         sync.WaitGroup
 
@@ -230,8 +231,10 @@ func (c *Core) openLog() error {
 	if err != nil {
 		return err
 	}
-	c.logFile = f
-	var w io.Writer = f
+	// Connector goroutines can still log while the core shuts down; after the file closes, their
+	// lines are dropped instead of failing (closedSafeFile).
+	c.logFile = &closedSafeFile{f: f}
+	var w io.Writer = c.logFile
 	if c.cfg.LogStderr {
 		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
 	}
@@ -345,7 +348,11 @@ func (c *Core) startAll() {
 	c.peopleWG.Add(1)
 	go c.blastLoop()
 	c.publishNextTimer()
-	go c.startScheduled()
+	c.peopleWG.Add(1)
+	go func() {
+		defer c.peopleWG.Done()
+		c.startScheduled()
+	}()
 }
 
 func (c *Core) startBridge(networkID string) error {

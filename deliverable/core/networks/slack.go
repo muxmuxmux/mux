@@ -3,13 +3,19 @@
 package networks
 
 import (
+	"context"
+	"errors"
+	"strconv"
 	"strings"
 
 	slackgo "github.com/slack-go/slack"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	slack "go.mau.fi/mautrix-slack/pkg/connector"
+	"go.mau.fi/mautrix-slack/pkg/slackid"
 	"gopkg.in/yaml.v3"
 	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/directory"
 )
 
 // SlackUserAgent is the desktop Chrome user agent of Slack's cookie steps and of the connector's
@@ -147,7 +153,64 @@ func init() {
 		RecommendReason: "Works with every workspace's sign-in",
 		AdjustLoginStep: adjustSlackStep,
 		AccountName:     slackWorkspaceName,
+		Directory:       slackMembers,
 	})
+}
+
+// slackMaxMembers caps a workspace's directory pass; everyone else is found by live search
+// (directory.md "Directory sources").
+const slackMaxMembers = 2000
+
+// slackMembers reads one page of the workspace's members through Slack's users.list, with the
+// connector's own session. The cursor is "<members so far>|<Slack cursor>".
+func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error) {
+	sc, ok := login.Client.(*slack.SlackClient)
+	if !ok || sc.Client == nil {
+		return nil, "", false, directory.ErrAuth
+	}
+	seen := 0
+	slackCursor := ""
+	if n, c, found := strings.Cut(cursor, "|"); found {
+		seen, _ = strconv.Atoi(n)
+		slackCursor = c
+	}
+	if size <= 0 || size > 200 {
+		size = 200
+	}
+	p := sc.Client.GetUsersPaginated(slackgo.GetUsersOptionLimit(size), slackgo.GetUsersOptionCursor(slackCursor), slackgo.GetUsersOptionTeamID(sc.TeamID))
+	p, err := p.Next(ctx)
+	if err != nil && !p.Done(err) {
+		var rl *slackgo.RateLimitedError
+		if errors.As(err, &rl) {
+			return nil, "", false, &directory.RateLimitError{Wait: rl.RetryAfter, Err: err}
+		}
+		return nil, "", false, directory.Classify(err)
+	}
+	out := make([]directory.Entry, 0, len(p.Users))
+	for _, u := range p.Users {
+		if u.Deleted || u.IsBot || u.IsAppUser || u.ID == sc.UserID || u.ID == "USLACKBOT" {
+			continue
+		}
+		e := directory.Entry{UserID: string(slackid.MakeUserID(sc.TeamID, u.ID))}
+		e.Network = "slack"
+		e.NativeID = e.UserID
+		e.Name = u.RealName
+		if e.Name == "" {
+			e.Name = u.Profile.DisplayName
+		}
+		if e.Name == "" {
+			e.Name = u.Name
+		}
+		e.Relation = "member"
+		e.Extra = map[string]string{"handle": u.Name, "title": u.Profile.Title}
+		if email := strings.ToLower(strings.TrimSpace(u.Profile.Email)); email != "" {
+			e.Keys = [][2]string{{"email", email}}
+		}
+		out = append(out, e)
+	}
+	seen += len(out)
+	done := p.Cursor == "" || seen >= slackMaxMembers
+	return out, strconv.Itoa(seen) + "|" + p.Cursor, done, nil
 }
 
 func adjustSlackStep(step *bridgev2.LoginStep) {

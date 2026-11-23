@@ -72,6 +72,7 @@ fun NewConversationScreen(
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onBrowsePeople: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
@@ -89,7 +90,13 @@ fun NewConversationScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) { caps = try { api.chatCapabilities() } catch (e: Exception) { e.rethrowCancellation(); emptyList() } }
+    LaunchedEffect(Unit) {
+        caps = try { api.chatCapabilities() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        // Opening New conversation may refresh stale directories (directory.md "Triggers").
+        try { api.triggerDirectory("new_conversation") } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    // Live network results under the contacts (directory.md "People search").
+    val (_, live) = rememberPeopleSearch(api, if (groupMode) "" else query, "new_conversation")
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         contacts = try {
@@ -167,6 +174,9 @@ fun NewConversationScreen(
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
+                    item(key = "browse-people") {
+                        TextButton(onClick = onBrowsePeople, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Browse all people") }
+                    }
                 }
                 if (contacts.isNotEmpty()) item { SectionLabel("Contacts") }
                 items(contacts, key = { "p${it.id}" }) { p ->
@@ -188,6 +198,10 @@ fun NewConversationScreen(
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
+                }
+                if (!groupMode && query.isNotBlank()) {
+                    liveSections(api, live, emptyList(), onOpenChannel = { id, title -> onOpenConversation(id, title) },
+                        onOpenPerson = onOpenPerson, onAddTo = onOpenPerson)
                 }
                 if (!groupMode) {
                     if (groups.isNotEmpty()) item { SectionLabel("Groups") }
@@ -273,8 +287,8 @@ private fun ReachOptions(d: PersonDetail, busy: Boolean, onOpen: (PersonChannel)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 NetworkIcon(o.network, 16)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(networkLabel(o.network))
-                    Text(if (o.available) o.handle else o.reason, style = MaterialTheme.typography.bodySmall,
+                    Text(networkLabel(o.network) + if (o.available) " · no conversation yet" else "")
+                    Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (o.available) Button(enabled = !busy, onClick = { onStart(o) }) { Text(if (busy) "Starting…" else "Start chat") }
