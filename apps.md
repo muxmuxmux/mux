@@ -79,8 +79,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 ### Reminders and alarms (Android)
 
-- The core tells the app the next time a reminder, snooze or send-later message is due (the
-  earliest of them). The app sets an exact alarm
+- The core tells the app the next time a reminder, snooze, send-later message or connection
+  keepalive (about every minute; see [chat-networks.md](chat-networks.md#telegram-keepalive)) is due,
+  the earliest of them. The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
   then asks the core to fire what is due.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.

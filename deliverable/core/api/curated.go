@@ -332,6 +332,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		if ready { // before that, the loop fires them once the UI listens
 			c.fireDueReminders()
 			c.runScheduled("alarm")
+			c.runKeepaliveIfDue("alarm")
 		}
 		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
@@ -362,8 +363,10 @@ func (c *Core) nextTimerDue() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if s := c.nextScheduledDue(); s > 0 && (next == 0 || s < next) {
-		next = s
+	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue()} {
+		if s > 0 && (next == 0 || s < next) {
+			next = s
+		}
 	}
 	return next, nil
 }
@@ -398,6 +401,7 @@ func (c *Core) reminderLoop() {
 		case <-timer.C:
 			c.fireDueReminders()
 			c.runScheduled("timer")
+			c.runKeepaliveIfDue("timer")
 		}
 	}
 }

@@ -78,8 +78,8 @@ func deviceName(s *Settings) string {
 	return "most"
 }
 
-func wakeWhatsApp(ctx context.Context, client bridgev2.NetworkAPI) WakeResult {
-	wc, ok := client.(*whatsapp.WhatsAppClient)
+func wakeWhatsApp(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
 	if !ok {
 		return WakeResult{}
 	}

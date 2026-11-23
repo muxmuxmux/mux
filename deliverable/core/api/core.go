@@ -100,10 +100,11 @@ type Core struct {
 
 	emit atomic.Pointer[func([]byte)]
 
-	device deviceTracker
-	tgDiag *tgDiag
-	calls  callTracker
-	sched  scheduler
+	device    deviceTracker
+	tgDiag    *tgDiag
+	keepalive keepaliveState
+	calls     callTracker
+	sched     scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}

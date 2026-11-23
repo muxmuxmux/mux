@@ -3,19 +3,28 @@
 package networks
 
 import (
+	"context"
 	"fmt"
+	"reflect"
+	"time"
+	"unsafe"
 
 	telegram "go.mau.fi/mautrix-telegram/pkg/connector"
+	gotd "go.mau.fi/mautrix-telegram/pkg/gotd/telegram"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
 func init() {
-	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds})
+	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram})
 }
 
-// Telegram keepalive (chat-networks.md): disconnect_delay is their sum, 300 s.
+// Telegram keepalive (chat-networks.md, "Telegram keepalive"). gotd's own ping loop sends
+// ping_delay_disconnect, which makes Telegram close the socket interval + timeout seconds after the
+// last one; gotd's timer stops while the phone's CPU sleeps, so any such deadline is missed. The
+// interval is therefore so long that gotd never sends it, and most keeps the connection alive
+// itself with a plain ping on every wake-up (wakeTelegram), under Telegram's ~115 s idle timeout.
 const (
-	TelegramPingInterval = 270
+	TelegramPingInterval = 10 * 365 * 24 * 60 * 60 // ten years: effectively never
 	TelegramPingTimeout  = 30
 )
 
@@ -57,4 +66,46 @@ func newTelegram(s *Settings) (bridgev2.NetworkConnector, error) {
 		return nil, err
 	}
 	return connector, nil
+}
+
+// gotdClient returns the gotd client inside the connector's TelegramClient. The field is unexported
+// and the connector offers no ping, so it is read by reflection; TestTelegramClientField guards it
+// against an upstream rename. Upstream code is not changed.
+func gotdClient(tc *telegram.TelegramClient) *gotd.Client {
+	if tc == nil {
+		return nil
+	}
+	f := reflect.ValueOf(tc).Elem().FieldByName("client")
+	if !f.IsValid() || f.Type() != reflect.TypeOf((*gotd.Client)(nil)) {
+		return nil
+	}
+	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Interface().(*gotd.Client)
+}
+
+// telegramPingWait is how long a wake-up ping may go unanswered before the connection restarts.
+const telegramPingWait = 8 * time.Second
+
+// wakeTelegram sends one plain MTProto ping, which counts as activity for Telegram's idle timeout
+// without setting a disconnect deadline. If it goes unanswered, the connection is restarted.
+func wakeTelegram(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
+	tc, ok := login.Client.(*telegram.TelegramClient)
+	if !ok || !tc.IsLoggedIn() {
+		return WakeResult{}
+	}
+	cli := gotdClient(tc)
+	if cli == nil {
+		return WakeResult{}
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, telegramPingWait)
+	err := cli.Ping(pingCtx)
+	cancel()
+	if err == nil || ctx.Err() != nil {
+		// Answered, or the whole check ran out of time (the phone went back to sleep): try next time.
+		return WakeResult{Checked: true}
+	}
+	go func() {
+		tc.Disconnect()
+		tc.Connect(login.Log.WithContext(login.Bridge.BackgroundCtx))
+	}()
+	return WakeResult{Checked: true, Reset: true}
 }
