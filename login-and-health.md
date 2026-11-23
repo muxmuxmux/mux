@@ -34,6 +34,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
   If the promise rejects, the login shows the error.
 - A cookie step's `initial_cookies` are set before its URL loads.
+- A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
+  instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
 
