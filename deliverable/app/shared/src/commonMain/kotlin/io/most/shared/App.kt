@@ -41,6 +41,7 @@ sealed interface Screen {
     data object VoiceSettings : Screen
     data object People : Screen
     data object Profiles : Screen
+    data object Upcoming : Screen
     data class ProfileEdit(val profileId: String) : Screen
 }
 
@@ -92,6 +93,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
                     onPeople = { push(Screen.People) },
+                    onUpcoming = { push(Screen.Upcoming) },
+                    onOpenAgenda = { push(agendaScreen(it)) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     profileSwipe = profiles.swipe())
@@ -147,7 +150,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) }, onDoctor = { push(Screen.Doctor) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
-                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
+                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
+                    onLogs = { push(Screen.LogsFor(it)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -164,6 +168,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
+                Screen.Upcoming -> UpcomingScreen(api, onBack = { pop() }, onOpen = { push(agendaScreen(it)) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })

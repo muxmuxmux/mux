@@ -76,6 +76,25 @@ The login UI renders every part of a step that `most`'s connectors use:
 - When a phone site leaves required values missing, a note under the count suggests the desktop
   site.
 
+## Login errors
+
+A login never fails silently. Whatever goes wrong is shown on the login screen, above the step's
+fields or web page, in an error block whose text can be selected and copied:
+
+- an error from starting a login, from Continue (`login.submit`), from Back, or from a step that
+  waits (QR code, pairing code, emoji, Google's or GitHub's browser step), including one that arrives
+  while the step waits;
+- a step that comes back after Continue: the core marks the answer `repeated` and puts what the
+  network added to the step's text in `error` (for example "That token was refused"). When the
+  network added nothing, the block says "That didn't work. The network didn't say why. Check the
+  value and try again.";
+- a cookie step whose submit fails, above the web page, and an `extract_js` error inside it.
+
+The block's **Details** shows the raw text behind the message (the full error or the step's
+instructions), **Copy** copies both, and **View logs** opens the diagnostic log filtered to the
+network. A call that takes more than 45 seconds says it is taking longer than usual, with the same
+link to the logs.
+
 ## Several accounts per network
 
 One network can have several accounts on one device, for example two WhatsApp numbers or two

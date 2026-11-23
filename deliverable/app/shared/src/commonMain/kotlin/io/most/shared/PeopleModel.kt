@@ -39,6 +39,8 @@ data class Thread(
     val labels: List<Long> = emptyList(),
     /** owner/name of the thread's GitHub conversations. */
     val githubRepos: List<String> = emptyList(),
+    /** GitHub's reason label for a GitHub row ("Review", "Mention"…), or blank. */
+    val githubReason: String = "",
 )
 
 @Serializable

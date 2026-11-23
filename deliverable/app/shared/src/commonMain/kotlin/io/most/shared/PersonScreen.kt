@@ -286,6 +286,8 @@ fun PersonScreen(
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                                 EmailBubble(api, item, channel?.title.orEmpty(), images = emailImages)
                             }
+                        } else if (item.kind == "event") {
+                            CalendarEventCard(api, item, onOpenConversation)
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
                     }

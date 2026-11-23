@@ -219,6 +219,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
+                        else if (item.kind == "event") CalendarEventCard(api, item)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
@@ -243,6 +244,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             translateSend.Sheet()
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
+            // A calendar event has nothing to send to (calendar-meetings.md).
+            if (conv?.kind == "event") return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},

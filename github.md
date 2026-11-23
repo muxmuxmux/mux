@@ -113,7 +113,9 @@ again"), and polling stops until the user signs in again. An expired classic tok
 - **Reason:** GitHub's `reason` becomes a small label on the thread: `review_requested` → "Review",
   `mention` and `team_mention` → "Mention", `assign` → "Assigned", `author` → "Author", `comment` →
   "Commented", `state_change` → "State", `ci_activity` → "CI", `subscribed` and `manual` → "Watching",
-  `security_alert` → "Security", `invitation` → "Invite", anything else → "Activity".
+  `security_alert` → "Security", `invitation` → "Invite", anything else → "Activity". The label
+  shows as a small chip on the thread's hub row (see [views.md](views.md#hub-list)) and in its
+  header.
 - **Read state** syncs both ways: a notification GitHub reports read clears the conversation's
   unread count at the next poll, and opening a thread in `most` marks its notification read on
   GitHub (`PATCH /notifications/threads/{id}`). A thread's unread count is 1 while its notification
