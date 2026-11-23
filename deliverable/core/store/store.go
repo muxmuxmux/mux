@@ -494,6 +494,18 @@ type Reaction struct {
 	Key    string `json:"key"`
 	Count  int    `json:"count"`
 	FromMe bool   `json:"from_me"`
+	// MyEventID is the user's own reaction event, which removing the reaction redacts.
+	MyEventID string `json:"my_event_id,omitempty"`
+}
+
+// ReplyPreview is what a reply quotes: the target's sender and text.
+type ReplyPreview struct {
+	NativeID   string `json:"native_id"`
+	Found      bool   `json:"found"`
+	FromMe     bool   `json:"from_me,omitempty"`
+	SenderName string `json:"sender_name,omitempty"`
+	Summary    string `json:"summary,omitempty"`
+	Redacted   bool   `json:"redacted,omitempty"`
 }
 
 type Item struct {
@@ -520,6 +532,8 @@ type Item struct {
 	Edited    bool       `json:"edited,omitempty"`
 	Redacted  bool       `json:"redacted,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
+	// Reply is the quoted message when this item replies to one (data-model.md).
+	Reply *ReplyPreview `json:"reply,omitempty"`
 }
 
 // InsertItem stores an item unless one with the same native ID exists. Timeline items (no relation)
@@ -611,14 +625,51 @@ func (s *Store) ItemByNativeID(ctx context.Context, nativeID string) (*Item, err
 	return it, err
 }
 
+// statusRank orders the statuses that only move forward: sent, delivered, read.
+func statusRank(expr string) string {
+	return `(CASE ` + expr + ` WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 ELSE 0 END)`
+}
+
+// SetItemSendStatus records a send status. A success never moves back from delivered or read to an
+// earlier status (a late "sent" or "pending" after "read"), except to failed; it reports 0 when
+// nothing changed.
 func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg string) (int64, error) {
 	var convID int64
-	err := s.DB.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?, send_error = ? WHERE native_id = ? RETURNING conversation_id`,
-		status, errMsg, nativeID).Scan(&convID)
+	err := s.DB.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?, send_error = ? WHERE native_id = ?
+		AND NOT (? <> 'failed' AND `+statusRank("send_status")+` > `+statusRank("?")+`)
+		RETURNING conversation_id`,
+		status, errMsg, nativeID, status, status).Scan(&convID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	return convID, err
+}
+
+// MarkOwnMessagesRead marks the user's messages up to upToTS as read by the other side. It returns
+// the newest message it changed, or "" when none changed.
+func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (string, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		UPDATE most_item SET send_status = 'read', send_error = ''
+		WHERE conversation_id = ? AND from_me = 1 AND relation_type = '' AND ts <= ?
+			AND send_status IN ('', 'sent', 'delivered')
+		RETURNING native_id, ts`, convID, upToTS)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var newest string
+	var newestTS int64 = -1
+	for rows.Next() {
+		var nativeID string
+		var ts int64
+		if err = rows.Scan(&nativeID, &ts); err != nil {
+			return "", err
+		}
+		if ts > newestTS {
+			newest, newestTS = nativeID, ts
+		}
+	}
+	return newest, rows.Err()
 }
 
 // LatestItemNativeID returns the newest timeline item of a conversation, used for read receipts.
@@ -682,8 +733,9 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT r.relates_to, r.relation_type, r.summary, r.from_me, r.native_id,
-			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction')
-		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) ORDER BY r.ts, r.id`, args...)
+			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction'
+				AND x.send_status <> 'failed')
+		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
 	if err != nil {
 		return err
 	}
@@ -714,18 +766,85 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			found := false
 			for i := range it.Reactions {
 				if it.Reactions[i].Key == summary {
+					if fromMe && it.Reactions[i].FromMe {
+						// The user reacted twice with one emoji (an echo from another device).
+						found = true
+						break
+					}
 					it.Reactions[i].Count++
-					it.Reactions[i].FromMe = it.Reactions[i].FromMe || fromMe
+					if fromMe {
+						it.Reactions[i].FromMe, it.Reactions[i].MyEventID = true, nativeID
+					}
 					found = true
 					break
 				}
 			}
 			if !found {
-				it.Reactions = append(it.Reactions, Reaction{Key: summary, Count: 1, FromMe: fromMe})
+				r := Reaction{Key: summary, Count: 1, FromMe: fromMe}
+				if fromMe {
+					r.MyEventID = nativeID
+				}
+				it.Reactions = append(it.Reactions, r)
 			}
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return s.fillReplies(ctx, items)
+}
+
+// replyTarget reads the event a message replies to from its Matrix content.
+func replyTarget(payload json.RawMessage) string {
+	var c struct {
+		RelatesTo *struct {
+			InReplyTo *struct {
+				EventID string `json:"event_id"`
+			} `json:"m.in_reply_to"`
+		} `json:"m.relates_to"`
+	}
+	if len(payload) == 0 || json.Unmarshal(payload, &c) != nil || c.RelatesTo == nil || c.RelatesTo.InReplyTo == nil {
+		return ""
+	}
+	return c.RelatesTo.InReplyTo.EventID
+}
+
+// fillReplies attaches the quoted message to every reply, from the store (edits and deletes of the
+// quoted message applied).
+func (s *Store) fillReplies(ctx context.Context, items []*Item) error {
+	var targets []*Item
+	for _, it := range items {
+		if it.Kind != "message" || it.Redacted {
+			continue
+		}
+		if target := replyTarget(it.Payload); target != "" {
+			it.Reply = &ReplyPreview{NativeID: target}
+			targets = append(targets, it)
+		}
+	}
+	for _, it := range targets {
+		target := it.Reply.NativeID
+		var fromMe, redacted bool
+		var sender, summary string
+		err := s.DB.QueryRowContext(ctx, `
+			SELECT q.from_me, COALESCE(si.display_name, ''),
+				COALESCE((SELECT e.summary FROM most_item e WHERE e.relates_to = q.native_id AND e.relation_type = 'edit'
+					AND e.send_status <> 'failed' ORDER BY e.ts DESC, e.id DESC LIMIT 1), q.summary),
+				EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = q.native_id AND d.relation_type = 'redaction'
+					AND d.send_status <> 'failed')
+			FROM most_item q LEFT JOIN most_identity si ON si.id = q.sender_identity_id
+			WHERE q.native_id = ?`, target).Scan(&fromMe, &sender, &summary, &redacted)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		it.Reply = &ReplyPreview{NativeID: target, Found: true, FromMe: fromMe, SenderName: sender, Summary: summary, Redacted: redacted}
+		if redacted {
+			it.Reply.Summary = ""
+		}
+	}
+	return nil
 }
 
 // ---- search ----

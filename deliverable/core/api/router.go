@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
-	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
@@ -278,6 +276,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return map[string]string{"path": path}, nil
 
 	default:
+		if result, ok, err := c.handleMessages(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
@@ -307,14 +308,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	if err != nil {
 		return nil, err
 	}
-	content := &event.MessageEventContent{MsgType: event.MsgText, Body: text}
-	if replyTo != "" {
-		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
-	}
-	evt := &event.Event{
-		ID: localmx.RandomEventID(), RoomID: id.RoomID(conv.NativeID), Sender: localmx.OwnerMXID,
-		Type: event.EventMessage, Timestamp: time.Now().UnixMilli(), Content: event.Content{Parsed: content},
-	}
+	evt := localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo))
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return nil, err
@@ -336,7 +330,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	return it, nil
 }
 
-// markRead clears the unread count and, unless disabled, tells the network the chat was read.
+// markRead clears the unread count and, unless disabled or Incognito, tells the network the chat was read.
 func (c *Core) markRead(convID int64) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil {
@@ -352,31 +346,7 @@ func (c *Core) markRead(convID int64) error {
 		}
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
-	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
-		return nil
-	}
-	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
-	if err != nil || latest == "" {
-		return err
-	}
-	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
-	if !ok {
-		return nil
-	}
-	h, err := c.bridge(bridgeID)
-	if err != nil {
-		return nil // the network is down; the local unread count is still cleared
-	}
-	receipt := event.ReceiptEventContent{}
-	receipt.Set(id.EventID(latest), event.ReceiptTypeRead, localmx.OwnerMXID, event.ReadReceipt{Timestamp: time.Now()})
-	// bridgev2 routes receipts by EventSource; without the ephemeral flag it treats one as a
-	// message event with no sender and panics.
-	evt := &event.Event{
-		Type: event.EphemeralEventReceipt, RoomID: id.RoomID(conv.NativeID), Content: event.Content{Parsed: &receipt},
-	}
-	evt.Mautrix.EventSource = event.SourceEphemeral
-	h.br.QueueMatrixEvent(c.ctx, evt)
-	return nil
+	return c.sendReadReceipt(convID)
 }
 
 type searchResult struct {

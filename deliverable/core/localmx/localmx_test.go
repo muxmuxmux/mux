@@ -87,6 +87,13 @@ type recordingSink struct {
 	notified []bool
 	changed  int
 	states   []*status.BridgeState
+	typing   []Typing
+}
+
+func (r *recordingSink) Typing(_ context.Context, t Typing) {
+	r.mu.Lock()
+	r.typing = append(r.typing, t)
+	r.mu.Unlock()
 }
 
 func (r *recordingSink) ItemAdded(_ context.Context, it *store.Item, notify bool) {

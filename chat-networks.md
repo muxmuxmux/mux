@@ -49,8 +49,8 @@ Inbound, `localmx` keeps what the connectors report:
 - **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
   message to `delivered`.
 - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
-  messages up to that point as `read`. Telegram reports them only in 1:1 chats, and Google Messages
-  groups only approximately.
+  messages up to that point as `read`; in a group, the first member's receipt does. Telegram
+  reports them only in 1:1 chats, and Google Messages groups only approximately.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 

@@ -17,6 +17,8 @@ type Settings struct {
 		APIHash string `json:"api_hash"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
+	// Incognito withholds read receipts and typing from every network (chat-networks.md).
+	Incognito bool `json:"incognito,omitempty"`
 }
 
 // Network is one linked chat network.
