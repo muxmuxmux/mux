@@ -260,6 +260,8 @@ fun PersonScreen(
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -341,7 +343,6 @@ fun PersonScreen(
                     contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
-                    onMakeDefault = { t -> act { api.setDefaultChannel(p.id, t) } },
                     leading = {
                         val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
                         ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },

@@ -13,10 +13,10 @@ exactly one thread:
 | A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person | the **person thread** for that person, with all channels merged into one row | "Nadja" (her WhatsApp + Messenger + emails + 1:1 calls and events) |
 | A group chat with more than one other participant | a **group thread**, one per group | "Fords Adam Nadja Eve" |
 | An email thread with more than one other participant | a **group thread** | "Re: Christmas plans" (Nadja, Marta, you) |
-| An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
+| An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
-| An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
+| An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
 - "Other participants" are the participant identities resolved to persons, excluding the user's own
@@ -94,9 +94,9 @@ The hub list is the first screen.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
-- For events and meetings, the sort key is the start time once it is in the past.
-- Events and meetings in progress or starting in the next 24 hours also show in a pinned **Agenda**
-  strip at the top of the hub (see [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)).
+- An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
+  the midnight of its day), and sorts by that time (see
+  [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
@@ -128,8 +128,7 @@ The hub list is the first screen.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Upcoming** (see
-  [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)), **Accounts**,
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
   **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
@@ -157,6 +156,8 @@ list) is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
   filter.
+- Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
+  to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account. A network with several accounts gets one entry per account.
   Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
@@ -347,6 +348,13 @@ Text typed in any composer is kept as a draft until it is sent.
 - Clearing the text in the composer deletes the draft.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
+- While any draft exists, the [channel rail](#channel-rail) shows a **Drafts** entry directly below
+  Inbox, with a badge counting the drafts. Tapping it filters the hub to the threads that have a
+  draft (the core's `has_draft` filter on the hub list); the top bar shows "Drafts". The entry
+  disappears when the last draft is sent or cleared, and the hub goes back to Inbox if it was
+  selected.
+- A draft of a new email that has no thread yet (a synced Gmail draft) also counts, and shows in
+  the Drafts list as its own row; tapping it opens the composer with the draft.
 
 ### Archive
 
@@ -631,11 +639,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
      the most recently active 1:1 channel.
-- **Default send channel.** Each dropdown entry offers **Make default** (a pin icon on the entry), and
-  the contact profile shows and changes it. It can be a specific 1:1 (network and account) or an
-  email address. The Send chip marks the default with a small dot; **Clear default** removes it. If
-  the default channel no longer exists, the composer silently falls back to the next rule and shows
-  that channel. Group merges get the same later; for now it is per person.
+- **Default send channel.** It is set only on the [contact profile](#contact-profile), which shows
+  it and offers **Change** (a menu of the person's 1:1 channels and email addresses) and **Clear
+  default**. It can be a specific 1:1 (network and account) or an email address. The Send dropdown
+  only lists the channels, with no default controls or markers; the default just preselects its
+  channel. If the default channel no longer exists, the composer silently falls back to the next
+  rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
@@ -657,24 +666,34 @@ The same composer serves the channel view, the person view and the merged group 
 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
-  microphone. Only what the chat's network supports shows. "+" appears only when not every action fits
+  microphone. The icons are plain, on the screen's background, with no container or tint behind
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
-- **Send.** The Send button sits to the right of the field and carries the dropdown chip (the
-  network glyph, plus the default-channel dot). The dropdown lists the channels, then **Send
-  later…** and **Translate…** and the other features' entries. A chat with one channel still has the
-  dropdown when it offers those.
+- **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
+  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
+  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
+  features' entries. A chat with one channel still has the dropdown when it offers those.
+- **One pill.** The field and the Send button join into one connected pill: the field's outer
+  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
+  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
+  field grows, the Send button stays anchored at the bottom.
+- **Space above the composer.** The timeline keeps about 10 dp of space between the last message
+  and the composer, in the channel, person and group views.
 - **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
-  While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
-  message instead of sending it.
-- **Translate mode.** Translate… shows a bar above the field with the language pair (the
-  conversation's stored pair by default; tap to pick the source, or detection, and the target; an
-  explicit source is never overridden by detection) and a live preview of the translation as the
-  user types; its × leaves the mode. Send
+  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
+  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
+  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
+  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
+  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
+  "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
+  or **Detect**; the right chip picks the target. An explicit source is never overridden by
+  detection. The live preview of the translation follows below as the user types; its × leaves the
+  mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
@@ -683,8 +702,8 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
-  not a line.
+- The composer sits on the screen's background, with no tinted or raised surface and no line; the
+  field and the Send pill carry the only fills.
 
 ### Query
 
@@ -697,6 +716,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Default send channel.** The profile shows the person's default send channel (or "last used")
+  with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
+  This is the only place it is set (see [Reply channel](#reply-channel)).
 - **Remote images.** When the person is approved for remote images in emails (see
   [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
 - **Identities per network.** Each identity is one row under its network's heading (glyph and

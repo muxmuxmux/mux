@@ -83,12 +83,20 @@ func (s *Store) DeleteEmptyConversations(ctx context.Context, accountID string) 
 	return int(n), nil
 }
 
-// RefreshEventActivity sets every event conversation's last activity to the start of its latest
-// instance that has started by now, or 0 while all are in the future (calendar-meetings.md "Events
-// in threads"). It returns how many conversations changed.
+// eventSurface is an event item's surface time: when it enters the inbox (calendar-meetings.md
+// "Surfacing"), stored by the calendar source, else one hour before its start.
+const eventSurface = `COALESCE(json_extract(it.payload, '$.surface_at'), it.ts - 3600000)`
+
+// EventSurfacedSQL keeps an item unless it is a calendar event that has not surfaced yet; it takes
+// the current time as its one argument.
+const EventSurfacedSQL = `(it.kind <> 'event' OR ` + eventSurface + ` <= ?)`
+
+// RefreshEventActivity sets every event conversation's last activity to the surface time of its
+// latest instance that has surfaced by now, or 0 while none has (calendar-meetings.md "Surfacing").
+// It returns how many conversations changed.
 func (s *Store) RefreshEventActivity(ctx context.Context, now int64) (int, error) {
-	const latest = `COALESCE((SELECT MAX(it.ts) FROM most_item it WHERE it.conversation_id = most_conversation.id
-		AND it.relation_type = '' AND it.ts <= ?), 0)`
+	const latest = `COALESCE((SELECT MAX(` + eventSurface + `) FROM most_item it WHERE it.conversation_id = most_conversation.id
+		AND it.relation_type = '' AND ` + eventSurface + ` <= ?), 0)`
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = `+latest+`
 		WHERE kind = ? AND last_activity_ts <> `+latest, now, ConversationKindEvent, now)
 	if err != nil {
@@ -98,12 +106,12 @@ func (s *Store) RefreshEventActivity(ctx context.Context, now int64) (int, error
 	return int(n), nil
 }
 
-// NextEventStart is the start of the next event instance after now, or 0 when there is none.
-func (s *Store) NextEventStart(ctx context.Context, now int64) (int64, error) {
+// NextEventSurface is the next time an event instance surfaces after now, or 0 when none will.
+func (s *Store) NextEventSurface(ctx context.Context, now int64) (int64, error) {
 	var ts sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT MIN(it.ts) FROM most_conversation c
+	err := s.DB.QueryRowContext(ctx, `SELECT MIN(`+eventSurface+`) FROM most_conversation c
 		CROSS JOIN most_item it ON it.conversation_id = c.id
-		WHERE c.kind = ? AND it.relation_type = '' AND it.ts > ?`, ConversationKindEvent, now).Scan(&ts)
+		WHERE c.kind = ? AND it.relation_type = '' AND `+eventSurface+` > ?`, ConversationKindEvent, now).Scan(&ts)
 	if errors.Is(err, sql.ErrNoRows) || !ts.Valid {
 		return 0, nil
 	}

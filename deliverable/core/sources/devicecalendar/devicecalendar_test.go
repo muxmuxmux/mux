@@ -51,7 +51,10 @@ func count(t *testing.T, s *store.Store, q string, args ...any) int {
 	return n
 }
 
-const day = int64(24 * time.Hour / time.Millisecond)
+const (
+	day  = int64(24 * time.Hour / time.Millisecond)
+	hour = int64(time.Hour / time.Millisecond)
+)
 
 func request(now int64) *Request {
 	return &Request{
@@ -139,15 +142,15 @@ func TestSync(t *testing.T) {
 	if coffee.ThreadKind != "person" || coffee.ThreadPersonID == nil || *coffee.ThreadPersonID != nadjaPerson {
 		t.Errorf("a 1:1 event joins the person's thread: %+v (Nadja is %d)", coffee, nadjaPerson)
 	}
-	if coffee.LastActivityTS != now-2*day {
-		t.Errorf("a past event sorts by its start: %d", coffee.LastActivityTS)
+	if coffee.LastActivityTS != now-2*day-hour {
+		t.Errorf("a past event sorts by its surface time, an hour before its start: %d", coffee.LastActivityTS)
 	}
 	standup := convByTitle(t, s, "Standup (moved)") // the series takes its latest instance's title
-	if standup.ThreadKind != "group" {
-		t.Errorf("an event with two other attendees is a group thread: %+v", standup)
+	if standup.ThreadKind != "standalone" {
+		t.Errorf("an event with two other attendees and no such group stands alone: %+v", standup)
 	}
-	if standup.LastActivityTS != now-6*day {
-		t.Errorf("a series sorts by its latest started instance: %d", standup.LastActivityTS)
+	if standup.LastActivityTS != now-6*day-hour {
+		t.Errorf("a weekly series sorts by its latest surfaced instance: %d", standup.LastActivityTS)
 	}
 	dentist := convByTitle(t, s, "Dentist")
 	if dentist.ThreadKind != "standalone" || dentist.LastActivityTS != 0 {
@@ -198,7 +201,7 @@ func TestSync(t *testing.T) {
 	if err != nil || len(entries) != 3 || entries[0].Title != "Standup (moved)" || entries[1].Title != "Dentist" {
 		t.Fatalf("upcoming: %+v, %v", entries, err)
 	}
-	if next, _ := s.NextEventStart(ctx, now); next != now+day {
+	if next, _ := s.NextEventSurface(ctx, now); next != now+day-hour {
 		t.Errorf("next event start: %d", next)
 	}
 
@@ -288,7 +291,7 @@ func TestRefreshEventActivity(t *testing.T) {
 	if n, err := s.RefreshEventActivity(ctx, now+3*day+3600_000); err != nil || n < 1 {
 		t.Fatalf("refresh: %d, %v", n, err)
 	}
-	if c := convByTitle(t, s, "Dentist"); c.LastActivityTS != now+3*day {
+	if c := convByTitle(t, s, "Dentist"); c.LastActivityTS != now+3*day-hour {
 		t.Errorf("dentist after it started: %d", c.LastActivityTS)
 	}
 	if n, _ := s.RefreshEventActivity(ctx, now+3*day+3600_000); n != 0 {
