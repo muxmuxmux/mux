@@ -193,6 +193,34 @@ the parent portal `-12`.
   reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
 - bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
   real thread. It is harmless upstream behaviour, and `most` leaves it alone.
+- Marketplace offers ("Saber offered you CA$250"), shipping updates, "marked as sold" and other
+  system cards arrive from mautrix-meta as XMA cards. Their text is in the event's
+  `com.beeper.meta.full_post_title` and `com.beeper.meta.caption_body_text` fields, and the body
+  holds the listing photo's file name or the card's link. `localmx` uses the card's title and
+  caption as the item's text, so the card is shown, searched and notified like a message.
+- Accept, Decline and other card buttons work only in Messenger itself: mautrix-meta does not bridge
+  them, and `most` never accepts or declines anything. A card shows its title and caption with
+  **Open in Messenger**, which opens the chat at `https://www.messenger.com/t/<thread>/`; an offer
+  says "Open in Messenger to accept or decline".
+- Messenger admin messages without a card (people joining or leaving) are dropped by mautrix-meta
+  itself and never reach `most`. Notices that do arrive (`m.notice`) are stored and shown like
+  messages.
+
+## Notifications
+
+One policy decides whether an incoming item notifies, whatever path bridgev2 delivered it on: a live
+message, a forward batch, the first messages of a new chat (bridgev2 backfills them when it creates
+the portal and drops the live copy), or the catch-up after a reconnect.
+
+- It notifies when it is from someone else, unread (the network did not report it read), not
+  history from before the conversation's oldest message, and less than an hour old.
+- Backward history and anything older than an hour never notify. A message already stored never
+  notifies again.
+- Only the user's mute silences a chat: a mute set in `most`, or the chat's own mute on the network.
+  Archiving in `most` does not silence it, because a new message unarchives the thread (see
+  [views.md](views.md#archive)).
+- A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
+  the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 
 ## Building connectors
 
