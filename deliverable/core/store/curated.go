@@ -451,7 +451,12 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 	if err != nil {
 		return err
 	}
+	labels, err := s.ThreadLabels(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range threads {
+		t.Labels = labels[t.ID]
 		if d, ok := drafts[t.ID]; ok {
 			t.Draft = d.Text
 		}
@@ -467,4 +472,15 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 		}
 	}
 	return nil
+}
+
+func hasAnyLabel(have, want []int64) bool {
+	for _, h := range have {
+		for _, w := range want {
+			if h == w {
+				return true
+			}
+		}
+	}
+	return false
 }

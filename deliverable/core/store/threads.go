@@ -35,6 +35,7 @@ type Thread struct {
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
 	Reminder *Reminder `json:"reminder,omitempty"`
+	Labels   []int64   `json:"labels,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
@@ -46,6 +47,8 @@ type HubFilter struct {
 	IncludeArchived bool     `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
+	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
+	LabelIDs []int64 `json:"label_ids,omitempty"`
 	Limit        int  `json:"limit,omitempty"`
 }
 
@@ -184,6 +187,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			continue
 		}
 		if len(f.Kinds) > 0 && !containsStr(f.Kinds, t.Kind) {
+			continue
+		}
+		if len(f.LabelIDs) > 0 && !hasAnyLabel(t.Labels, f.LabelIDs) {
 			continue
 		}
 		if f.UnreadOnly && t.UnreadCount == 0 {

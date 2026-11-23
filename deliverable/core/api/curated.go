@@ -151,6 +151,7 @@ type threadState struct {
 	ThreadID string          `json:"thread_id"`
 	Archived bool            `json:"archived"`
 	Reminder *store.Reminder `json:"reminder,omitempty"`
+	Labels   []int64         `json:"labels"`
 }
 
 func (c *Core) threadState(tid string) (*threadState, error) {
@@ -160,7 +161,10 @@ func (c *Core) threadState(tid string) (*threadState, error) {
 		return nil, err
 	}
 	if t != nil {
-		st.Archived, st.Reminder = t.Archived, t.Reminder
+		st.Archived, st.Reminder, st.Labels = t.Archived, t.Reminder, t.Labels
+	}
+	if st.Labels == nil {
+		st.Labels = []int64{}
 	}
 	return st, nil
 }
@@ -271,6 +275,53 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			}
 		}
 		c.remindersChanged()
+		st, err := c.threadState(tid)
+		return st, ok, err
+
+	case "labels.list":
+		labels, err := c.Store.ListLabels(ctx)
+		return map[string]any{"labels": labels, "colors": store.LabelColors}, ok, err
+
+	case "labels.create", "labels.update", "labels.delete":
+		p, err := parse[struct {
+			ID    int64  `json:"id"`
+			Name  string `json:"name"`
+			Color string `json:"color"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var res any
+		switch method {
+		case "labels.create":
+			res, err = c.Store.CreateLabel(ctx, p.Name, p.Color)
+		case "labels.update":
+			err = c.Store.UpdateLabel(ctx, p.ID, p.Name, p.Color)
+		default:
+			err = c.Store.DeleteLabel(ctx, p.ID)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		return res, ok, nil
+
+	case "thread.set_labels":
+		p, err := parse[struct {
+			threadParams
+			LabelIDs []int64 `json:"label_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p.threadParams)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.SetThreadLabels(ctx, tid, p.LabelIDs); err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
 		st, err := c.threadState(tid)
 		return st, ok, err
 
