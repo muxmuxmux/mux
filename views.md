@@ -614,8 +614,10 @@ The same composer serves the channel view, the person view and the merged group 
   with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
   While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
   message instead of sending it.
-- **Translate mode.** Translate… shows a bar above the field with the target language (tap to pick
-  another) and a live preview of the translation as the user types; its × leaves the mode. Send
+- **Translate mode.** Translate… shows a bar above the field with the language pair (the
+  conversation's stored pair by default; tap to pick the source, or detection, and the target; an
+  explicit source is never overridden by detection) and a live preview of the translation as the
+  user types; its × leaves the mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
