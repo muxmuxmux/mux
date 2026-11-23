@@ -738,6 +738,33 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 	return items, nil
 }
 
+// RecentStickerItems lists stickers and GIFs stored on this device since sinceTS, newest first, one
+// per file (chat-networks.md "Sending media").
+func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64) ([]*Item, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.id IN (
+			SELECT MAX(x.id) FROM most_item x
+			WHERE x.blob_ref <> '' AND x.relation_type = '' AND x.ts >= ?
+				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message'
+					AND CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'))
+				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = x.native_id AND d.relation_type = 'redaction')
+			GROUP BY x.blob_ref)
+		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*Item{}
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
 func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	byNative := make(map[string]*Item, len(items))
 	args := make([]any, 0, len(items))

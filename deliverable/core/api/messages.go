@@ -39,6 +39,8 @@ type Features struct {
 	NetworkDeleteChat bool `json:"network_delete_chat"`
 	// Chat is false for email threads and other conversations without chat actions.
 	Chat bool `json:"chat"`
+	// Media is what the network takes for sending (chat-networks.md "Sending media").
+	Media *MediaFeatures `json:"media,omitempty"`
 }
 
 // chatRoom is a bridge conversation with its running bridge, portal and login.
@@ -127,6 +129,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.NetworkMute = canMute
 	f.NetworkMarkUnread = canUnread
 	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
+	f.Media = mediaFeatures(caps)
 	return f, nil
 }
 

@@ -245,6 +245,37 @@ func TestChatActionsReachConnector(t *testing.T) {
 	nextEvent[*bridgev2.MatrixDeleteChat](t, fb)
 }
 
+// TestMediaReachesConnector: a photo stored as a blob reaches the connector, which can read the
+// file back; a kind the network does not take is rejected by bridgev2.
+func TestMediaReachesConnector(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	room := fb.dm(t, "msg1", "hello")
+	hash, err := fb.mx.Blobs.Put([]byte("not really a jpeg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := &event.MessageEventContent{MsgType: event.MsgImage, Body: "nice view", FileName: "view.jpg",
+		URL: fb.mx.Blobs.URI(hash), Info: &event.FileInfo{MimeType: "image/jpeg", Size: 17}}
+	if res := fb.br.QueueMatrixEvent(ctx, MessageEvent(room, photo, false)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	msg := <-fb.net.sent
+	if msg.Content.MsgType != event.MsgImage || msg.Content.URL != photo.URL {
+		t.Fatalf("connector got %+v", msg.Content)
+	}
+	data, err := fb.mx.BotIntent().DownloadMedia(ctx, msg.Content.URL, nil)
+	if err != nil || string(data) != "not really a jpeg" {
+		t.Fatalf("download = %q, %v", data, err)
+	}
+
+	voice := &event.MessageEventContent{MsgType: event.MsgAudio, Body: "Voice message.ogg", URL: photo.URL,
+		MSC3245Voice: &event.MSC3245Voice{}, Info: &event.FileInfo{MimeType: "audio/ogg"}}
+	if res := fb.br.QueueMatrixEvent(ctx, MessageEvent(room, voice, false)); res.Error == nil {
+		t.Fatal("a voice note went to a network without voice notes")
+	}
+}
+
 func TestForwardContentDropsRelations(t *testing.T) {
 	c := ForwardContent([]byte(`{"msgtype":"m.image","body":"cat.jpg","url":"mxc://most.local/x","m.relates_to":{"m.in_reply_to":{"event_id":"$a"}}}`))
 	if c == nil || c.RelatesTo != nil || c.URL != "mxc://most.local/x" {
