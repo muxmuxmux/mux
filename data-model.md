@@ -214,8 +214,10 @@ kind.
 Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 
 - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
-- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
-  `translate.target` (the translation language, a BCP-47 code).
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
+  `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
+  channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
+  `acct:<account id>` or `label:<label id>`; absent for Inbox).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` (the last language translate-and-send used there).
