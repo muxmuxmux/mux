@@ -1,6 +1,5 @@
 package io.most.shared
 
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -73,34 +72,76 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
 @Composable
 fun rememberUnreadOpener(key: Any?, scope: CoroutineScope): UnreadOpener = remember(key) { UnreadOpener(scope) }
 
+/** Where a reverse-layout list should rest: its bottom-most visible row and how far that row hangs below the edge. */
+data class ListAnchor(val index: Int, val offset: Int)
+
 /**
- * Scrolls a reverse-layout list so row [row] sits at the top of the viewport, with newer rows below
- * it, or as far up as the content allows. It waits until the row exists, then keeps it there while
- * pictures and emails take their final size, for [settleMs] after the last change, until the user
- * drags the list.
+ * The position that puts the top of row [row] at the top of a reverse-layout viewport [viewport]
+ * pixels tall, with the rows below it (0 until row, newest at 0) filling the screen. [height] gives a
+ * row's height: measured, or an estimate for rows not laid out yet. When everything from row 0 up to
+ * [row] fits, the list rests at the bottom, the newest message in view.
+ *
+ * Pure, so the result never depends on a layout that is a frame behind; openAtRow applies it in one
+ * scrollToItem call and plans again once the rows below the divider have their real heights.
  */
-suspend fun LazyListState.openAtRow(row: Int, settleMs: Long = 1500) {
-    withTimeoutOrNull(3_000) { snapshotFlow { layoutInfo.totalItemsCount }.first { it > row } } ?: return
-    suspend fun place() {
-        scrollToItem(row)
+fun planDividerAtTop(row: Int, viewport: Int, height: (Int) -> Int): ListAnchor {
+    if (row <= 0 || viewport <= 0) return ListAnchor(0, 0)
+    var covered = 0
+    for (j in row downTo 0) {
+        covered += height(j).coerceAtLeast(0)
+        if (covered >= viewport) return ListAnchor(j, covered - viewport)
+    }
+    return ListAnchor(0, 0)
+}
+
+/**
+ * Scrolls a reverse-layout list so row [row] sits at the top of the viewport with newer rows below
+ * it, or rests at the newest message when they all fit. It waits for the row to exist, plans with the
+ * heights it can measure, applies the plan in one scrollToItem, waits for that layout, and plans
+ * again until the plan holds. It keeps doing so while rows take their final size (pictures, emails),
+ * until nothing has changed for [settleMs] or the user drags the list.
+ */
+suspend fun LazyListState.openAtRow(row: Int, settleMs: Long = 2_500, maxMs: Long = 15_000) {
+    withTimeoutOrNull(5_000) { snapshotFlow { layoutInfo.totalItemsCount }.first { it > row } } ?: return
+    val known = HashMap<Int, Int>()
+    fun learn() {
+        for (it in layoutInfo.visibleItemsInfo) known[it.index] = it.size
+    }
+    fun estimate(): Int = if (known.isEmpty()) 160 else known.values.sum() / known.size
+
+    /** Plans with what is measured and applies it; true when the list already rests there. */
+    suspend fun place(): Boolean {
+        learn()
         val info = layoutInfo
         val viewport = info.viewportEndOffset - info.viewportStartOffset
-        val size = info.visibleItemsInfo.firstOrNull { it.index == row }?.size ?: return
-        // In a reverse layout, scrolling backwards brings newer rows in below and moves the row up.
-        if (viewport > size) scrollBy(-(viewport - size).toFloat())
+        if (viewport <= 0) return false
+        val avg = estimate()
+        val plan = planDividerAtTop(row, viewport) { known[it] ?: avg }
+        if (firstVisibleItemIndex == plan.index && firstVisibleItemScrollOffset == plan.offset) return true
+        scrollToItem(plan.index, plan.offset)
+        // Wait for the layout of that position before reading heights again.
+        withTimeoutOrNull(1_000) { snapshotFlow { layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it == plan.index } }
+        return false
     }
-    place()
+
     coroutineScope {
         var userMoved = false
         val watcher = launch {
             interactionSource.interactions.first { it is DragInteraction.Start }
             userMoved = true
         }
-        while (!userMoved) {
-            val changed = withTimeoutOrNull(settleMs) {
-                snapshotFlow { layoutInfo.visibleItemsInfo.map { it.key to it.size } }.drop(1).first()
-            } ?: break
-            if (!userMoved && changed.isNotEmpty()) place()
+        withTimeoutOrNull(maxMs) {
+            // Converge: each pass measures the rows the last one brought into view.
+            var passes = 0
+            while (passes++ < 6 && !userMoved && !place()) Unit
+            while (!userMoved) {
+                val changed = withTimeoutOrNull(settleMs) {
+                    snapshotFlow { layoutInfo.visibleItemsInfo.map { it.key to it.size } }.drop(1).first()
+                } ?: break
+                if (userMoved) break
+                var again = 0
+                if (changed.isNotEmpty()) while (again++ < 3 && !userMoved && !place()) Unit
+            }
         }
         watcher.cancel()
     }
