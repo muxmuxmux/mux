@@ -53,7 +53,13 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 	}
 	if extra != nil && extra.MessageMeta != nil && evtType != event.EventReaction {
 		_, key, _ := ParseRoomID(roomID)
-		evt.ID = DeterministicEventID(roomID, key, extra.MessageMeta.ID, extra.MessageMeta.PartID)
+		msgID := extra.MessageMeta.ID
+		if evtType == event.EventRedaction {
+			// bridgev2 passes the redacted part as the meta; the redaction needs an ID of its own,
+			// or it would collide with the message and never be stored.
+			msgID = "redaction:" + msgID
+		}
+		evt.ID = DeterministicEventID(roomID, key, msgID, extra.MessageMeta.PartID)
 	} else {
 		evt.ID = RandomEventID()
 	}

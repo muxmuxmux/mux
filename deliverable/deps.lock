@@ -13,6 +13,7 @@ go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
 go.mau.fi/mautrix-slack      v0.2611.0  2a84859bad1d4486069795b3e75b83f5859db6ae  https://github.com/mautrix/slack
+go.mau.fi/mautrix-signal     v0.2611.0  77aef41f75c98fc67e8d0d65e5d11797944ed005  https://github.com/mautrix/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
@@ -29,6 +30,14 @@ github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----
+# The Signal connector's Rust libsignal-ffi (chat-networks.md "Signal"), at exactly the libsignal
+# that mautrix-signal v0.2611.0 pins (its pkg/libsignalgo/libsignal submodule and
+# signalversion.Version). scripts/build-libsignal.sh downloads the tag's tarball, checks its SHA-256
+# (9287efdd196eb4ebb0f9b41e0e232ec1b7202e7b40a2f5b8846097cf1865b5be), and builds it with
+# `cargo --locked` (crates from libsignal's own Cargo.lock) and libsignal's pinned toolchain
+# (rust-toolchain 1.98.1, through rustup), for aarch64-linux-android with NDK 27.1 and for the host.
+# bump-release.sh stops when a new mautrix-signal needs another libsignal.
+github.com/signalapp/libsignal  v0.106.1  904c8dc8216073b078a5f2f5090e3da8382e6a92  https://github.com/signalapp/libsignal
 # On-device transcription (apps.md "On-device language tools"), built from source by
 # app/android/src/main/cpp/CMakeLists.txt, which checks the release tarball's SHA-256
 # (ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720).
