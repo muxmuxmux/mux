@@ -172,6 +172,8 @@ func (c *Core) openLog() error {
 	if c.cfg.LogStderr {
 		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
 	}
+	// Every line passes the redactor: the log never holds secrets or message text.
+	w = redactWriter{w}
 	level, err := zerolog.ParseLevel(c.cfg.LogLevel)
 	if err != nil || c.cfg.LogLevel == "" {
 		level = zerolog.InfoLevel
