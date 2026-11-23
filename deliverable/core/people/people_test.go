@@ -963,6 +963,39 @@ func TestDefaultSendChannel(t *testing.T) {
 	}
 }
 
+// Hub order (views.md "Hub list"): pinned, unmuted unread, muted unread, then the rest by recency;
+// a muted account mutes its rows.
+func TestHubMutedOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "wa", Kind: "chat", Network: "whatsapp"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "tg", Kind: "chat", Network: "telegram"})
+	mk := func(native, acc string, ts int64, unread bool) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, acc, "group")
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: acc, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: ts, Summary: "x"}, unread)
+		return id
+	}
+	readNew := mk("!read-new", "wa", 400, false)
+	mutedUnread := mk("!muted-unread", "tg", 300, true)
+	unread := mk("!unread", "wa", 100, true)
+	readOld := mk("!read-old", "tg", 50, false)
+	f.recompute()
+	threads, err := f.s.ListThreads(ctx, store.HubFilter{MutedAccounts: map[string]bool{"tg": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, th := range threads {
+		got = append(got, th.ConversationID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]int64{unread, mutedUnread, readNew, readOld}) {
+		t.Errorf("order = %v", got)
+	}
+	if !threads[1].Muted || threads[0].Muted {
+		t.Errorf("muted flags: %+v", threads[:2])
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)
