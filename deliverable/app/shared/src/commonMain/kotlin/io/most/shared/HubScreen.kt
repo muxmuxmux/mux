@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +81,7 @@ fun HubScreen(
     onSuggestions: () -> Unit,
     onLogs: () -> Unit,
     onMergePerson: (Long) -> Unit,
+    onNewConversation: () -> Unit,
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -177,6 +179,10 @@ fun HubScreen(
                 }
             }
         })
+    }, floatingActionButton = {
+        FloatingActionButton(onClick = onNewConversation) {
+            Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+        }
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             BackgroundHealthCard()

@@ -1,0 +1,221 @@
+package io.most.shared
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/**
+ * One row of the contact profile: the identities of one network that are the same account. A
+ * WhatsApp phone JID and the LID paired with it share a phone key, so they are one row (views.md).
+ */
+data class IdentityRow(val network: String, val identities: List<IdentityInfo>) {
+    val name: String get() = identities.firstNotNullOfOrNull { it.displayName.ifBlank { null } } ?: handles.firstOrNull() ?: ""
+    val handles: List<String> get() = identities.flatMap { it.phones + it.emails }.distinct()
+        .ifEmpty { identities.map { it.nativeId.removePrefix("lid-") }.take(1) }
+}
+
+/** Groups a person's identities per network, joining identities on one network that share a phone. */
+fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
+    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal")
+    val out = mutableListOf<IdentityRow>()
+    for ((network, idents) in all.groupBy { it.network }) {
+        val rows = mutableListOf<MutableList<IdentityInfo>>()
+        for (ii in idents) {
+            val joined = rows.filter { row -> row.any { o -> o.phones.any { it in ii.phones } } }
+            if (joined.isEmpty()) rows += mutableListOf(ii)
+            else {
+                val first = joined.first()
+                first += ii
+                for (other in joined.drop(1)) { first += other; rows.remove(other) }
+            }
+        }
+        rows.forEach { out += IdentityRow(network, it) }
+    }
+    return out.sortedBy { r -> order.indexOf(r.network).let { if (it < 0) order.size else it } }
+}
+
+/** The plain-language link of a row: manual wins over contact cards, which win over automatic. */
+private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
+    if (identityRows(all).size <= 1) return null
+    val labels = row.identities.mapNotNull { ident -> linkLabel(all.filter { o -> o.id == ident.id || row.identities.none { it.id == o.id } }, ident) }
+    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it == "Linked by a contact card" } ?: labels.firstOrNull()
+}
+
+/** The contact profile (views.md): identities per network, merge, split, rename, pin, shared groups. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileScreen(
+    api: Api,
+    personId: Long,
+    onBack: () -> Unit,
+    onMessage: (Long) -> Unit,
+    onAllActivity: (Long) -> Unit,
+    onMergeWith: (Long) -> Unit,
+    onOpenConversation: (Long, String) -> Unit,
+) {
+    var person by remember { mutableStateOf<PersonDetail?>(null) }
+    var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var gone by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var splitting by remember { mutableStateOf(false) }
+    val splitSel = remember { mutableStateListOf<Int>() } // row indexes
+    val scope = rememberCoroutineScope()
+
+    suspend fun load() {
+        person = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
+        groups = try { api.personGroups(personId) } catch (e: Exception) { emptyList() }
+    }
+    LaunchedEffect(personId) {
+        load()
+        api.client.events.collect { if (it.isPeopleEvent()) load() }
+    }
+    fun act(block: suspend () -> Unit) {
+        scope.launch { try { block(); error = null; load() } catch (e: Exception) { error = e.message } }
+    }
+    if (gone) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    val p = person
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text("Contact") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+        )
+    }) { padding ->
+        if (p == null) {
+            Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
+            return@Scaffold
+        }
+        val rows = identityRows(p.identities)
+        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    Spacer(Modifier.height(10.dp))
+                    Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onMessage(p.id) }) { Text("Message") }
+                        FilledTonalButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
+                        OutlinedButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
+                            Text(if (p.pinned) "Unpin" else "Pin")
+                        }
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                HorizontalDivider()
+                SectionLabel("Identities")
+            }
+            items(rows.size) { i ->
+                val row = rows[i]
+                Row(
+                    Modifier.fillMaxWidth().let { m -> if (splitting) m.clickable { if (i in splitSel) splitSel.remove(i) else splitSel.add(i) } else m }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (splitting) Checkbox(checked = i in splitSel, onCheckedChange = { if (it) splitSel.add(i) else splitSel.remove(i) })
+                    NetworkGlyph(row.network, 20)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(networkLabel(row.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(row.handles.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        rowLinkLabel(p.identities, row)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (splitting) {
+                        Button(enabled = splitSel.isNotEmpty() && splitSel.size < rows.size, onClick = {
+                            val ids = splitSel.flatMap { rows[it].identities.map { ii -> ii.id } }
+                            splitting = false; splitSel.clear()
+                            act { api.split(p.id, ids) }
+                        }) { Text("Split off ${splitSel.size}") }
+                        TextButton(onClick = { splitting = false; splitSel.clear() }) { Text("Cancel") }
+                    } else {
+                        TextButton(onClick = { onMergeWith(p.id) }) { Text("Merge with…") }
+                        if (rows.size > 1) TextButton(onClick = { splitting = true; splitSel.clear() }) { Text("Split…") }
+                        TextButton(onClick = { renaming = true }) { Text("Rename") }
+                    }
+                }
+                HorizontalDivider()
+                SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")
+            }
+            items(groups, key = { "g${it.id}" }) { g ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenConversation(g.id, g.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(g.title, g.network, g.avatar, api, size = 36)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(formatTime(g.lastActivityTs), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+
+    if (renaming && p != null) {
+        var name by remember { mutableStateOf(p.displayName) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
+            confirmButton = { TextButton(onClick = { renaming = false; act { api.rename(p.id, name) } }) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { renaming = false; act { api.rename(p.id, "") } }) { Text("Automatic") }
+                    TextButton(onClick = { renaming = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+}

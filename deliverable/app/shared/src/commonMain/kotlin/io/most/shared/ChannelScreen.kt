@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -120,7 +121,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Column {
+                // In a 1:1, the header opens the other person's contact profile (views.md).
+                val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
+                Column(if (dmPerson != null) Modifier.clickable { onOpenProfile(dmPerson) } else Modifier) {
                     Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -142,7 +145,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    Bubble(api, item, showSender = conv?.kind != "dm")
+                    Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
+                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
+                    })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -173,7 +178,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
 }
 
 @Composable
-private fun Bubble(api: Api, item: Item, showSender: Boolean) {
+private fun Bubble(api: Api, item: Item, showSender: Boolean, onSender: (Long) -> Unit = {}) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -182,8 +187,10 @@ private fun Bubble(api: Api, item: Item, showSender: Boolean) {
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             if (showSender && !mine && item.senderName.isNotBlank()) {
+                val sender = item.senderIdentityId
                 Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary)
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = if (sender != null) Modifier.clickable { onSender(sender) } else Modifier)
             }
             if (item.blobRef.isNotBlank() && !item.redacted) {
                 val image by produceState<ImageBitmap?>(null, item.blobRef) {
