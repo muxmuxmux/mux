@@ -40,6 +40,29 @@ into Matrix events.
 - **Sending account:** for a new email to a contact, the default account is the Gmail account the
   user last sent to that address from; otherwise the primary account, the Gmail account added
   first. The user can pick another.
+- **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
+  - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
+    channel view's draft of the email thread). A draft of a new email is a standalone draft with its
+    account, To, Cc, Subject and body, which the Drafts view lists.
+  - **Export:** a draft typed in `most` is saved to Gmail 10 seconds after typing stops, never on
+    every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
+    moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
+    the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
+  - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
+    A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+  - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
+    version is kept and the `most` version is saved as a separate standalone draft, so no text is
+    lost.
+  - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
+    does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
+    drafts sync; chat drafts stay on the device.
+  - The person view's composer, while it targets **Email · <address>**, keeps the new email as a
+    standalone draft (recipient, subject and text, saved shortly after typing pauses). Returning to
+    the address continues that draft; sending removes it, and clearing the text and subject deletes
+    it.
+  - A **Reply** or **Reply all** started from an email bubble in the person view writes into that
+    email thread's draft, the same draft as the thread's channel view, so it syncs like any reply
+    draft. Closing the reply bar keeps that draft; sending removes it.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
@@ -198,6 +221,18 @@ with one of two methods. Either way the credential goes to the secret store (see
   viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
   inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
   away from the list, and scaling its picture blurs the text.
+- **Attachments** show under the email's body, one card each: a file-type icon, the file name and
+  its size. Images shown inside the HTML through `cid:` are not listed, unless the email also marks
+  them as attachments.
+  - **Previews:** an image attachment shows a thumbnail and a PDF its first page, but only when the
+    email's raw MIME is already cached on the device; otherwise the card shows the icon. Nothing is
+    downloaded for a preview.
+  - **Tap** opens the attachment in the system viewer. The core takes it from the cached raw MIME,
+    or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection,
+    streaming it to a file in the app's storage, up to 50 MB. The card shows the download's
+    progress and any error.
+  - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
+  - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 

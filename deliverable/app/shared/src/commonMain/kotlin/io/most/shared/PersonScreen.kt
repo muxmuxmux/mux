@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,10 +95,53 @@ fun PersonScreen(
     var sending by remember { mutableStateOf(false) }
     // The draft keeps an email's subject too (views.md "Composer").
     val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
-    var draft by draftParts::body
-    var subject by draftParts::subject
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
+    // A Reply or Reply all writes into the email thread's own draft, which syncs with Gmail (email.md).
+    val replyDraft = emailReply?.let { r -> key(r.conversationId) { rememberDraft(api, conversationId = r.conversationId) } }
+    val composerText = ComposerText(draftParts, replyDraft)
+    var draft by composerText::body
+    var subject by draftParts::subject
+    // While the target is "Email · <address>", the new email is also a standalone Gmail draft
+    // (email.md, Drafts): continued on return, sent with its ID so Gmail drops it.
+    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null }
+    var standaloneId by remember { mutableStateOf("") }
+    var standaloneReady by remember { mutableStateOf(false) }
+    LaunchedEffect(newEmailTo?.address) {
+        standaloneReady = false
+        standaloneId = ""
+        val addr = newEmailTo?.address ?: return@LaunchedEffect
+        val existing = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+            .filter { it.to.size == 1 && it.to[0].equals(addr, ignoreCase = true) && it.cc.isEmpty() }
+            .maxByOrNull { it.updatedTs }
+        if (existing != null) {
+            standaloneId = existing.id
+            if (draftParts.body.isBlank() && draftParts.subject.isBlank()) {
+                draftParts.subject = existing.subject
+                draftParts.body = existing.body
+            }
+        }
+        standaloneReady = true
+    }
+    LaunchedEffect(newEmailTo?.address, standaloneReady, draftParts.subject, draftParts.body) {
+        val to = newEmailTo ?: return@LaunchedEffect
+        if (!standaloneReady) return@LaunchedEffect
+        delay(800)
+        val subj = draftParts.subject
+        val body = draftParts.body
+        if (subj.isBlank() && body.isBlank()) {
+            val id = standaloneId
+            if (id.isNotBlank()) {
+                standaloneId = ""
+                try { api.emailDraftDelete(id) } catch (e: Exception) { e.rethrowCancellation() }
+            }
+            return@LaunchedEffect
+        }
+        try {
+            standaloneId = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = to.defaultAccountId,
+                to = listOf(to.address), subject = subj, body = body)).id
+        } catch (e: Exception) { e.rethrowCancellation() }
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -260,6 +304,8 @@ fun PersonScreen(
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -312,7 +358,12 @@ fun PersonScreen(
                     return sent
                 }
                 if (t is ReplyTarget.Email) {
-                    val sent = api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text)
+                    // The standalone draft goes with it, so Gmail drops it (email.md, Drafts).
+                    val draftId = standaloneId
+                    standaloneId = ""
+                    val sent = try {
+                        api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text, draftId)
+                    } catch (e: Exception) { standaloneId = draftId; throw e }
                     subject = ""
                     error = null
                     refresh.trySend(Unit)
@@ -341,7 +392,6 @@ fun PersonScreen(
                     contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
-                    onMakeDefault = { t -> act { api.setDefaultChannel(p.id, t) } },
                     leading = {
                         val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
                         ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
@@ -409,5 +459,15 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
         }
     }
+}
+
+/**
+ * The person view's composer text: the email thread's own draft while replying to an email, else
+ * the person thread's draft body (its subject stays in [parts]).
+ */
+private class ComposerText(private val parts: SubjectDraft, private val reply: DraftState?) {
+    var body: String
+        get() = reply?.value ?: parts.body
+        set(v) { if (reply != null) reply.value = v else parts.body = v }
 }
 

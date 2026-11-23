@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -55,7 +58,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack")
+    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -97,11 +100,15 @@ fun ProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // The person's email addresses, for the default send channel's Change menu.
+    var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    var defaultMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
         person = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         groups = try { api.personGroups(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
     }
     LaunchedEffect(personId) {
         load()
@@ -142,7 +149,7 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                // The default send channel (views.md "Reply channel"): set from the Send dropdown's pin.
+                // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val d = p.defaultChannel
                     val label = when {
@@ -153,10 +160,30 @@ fun ProfileScreen(
                             ?: "Default send channel: last used"
                     }
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    val accounts = LocalAccounts.current
+                    val targets = p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }.map { ReplyTarget.Existing(it) } +
+                        emails.map { ReplyTarget.Email(it) }
+                    if (targets.isNotEmpty()) Box {
+                        TextButton(onClick = { defaultMenu = true }) { Text("Change") }
+                        DropdownMenu(expanded = defaultMenu, onDismissRequest = { defaultMenu = false }) {
+                            for (t in targets) {
+                                val name = when (t) {
+                                    is ReplyTarget.Email -> "Email · ${t.option.address}"
+                                    is ReplyTarget.Existing -> networkWithAccount(accounts, t.channel.network, t.channel.accountId) +
+                                        if (p.channels.count { it.network == t.channel.network && it.accountId == t.channel.accountId } > 1 &&
+                                            t.channel.title.isNotBlank()) " · ${t.channel.title}" else ""
+                                    else -> ""
+                                }
+                                DropdownMenuItem(
+                                    leadingIcon = { NetworkIcon(t.network, 18) },
+                                    text = { Text(name + if (isDefault(d, t)) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { defaultMenu = false; act { api.setDefaultChannel(p.id, t) } },
+                                )
+                            }
+                        }
+                    }
                     if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
                 }
-                Text("Set it with the pin next to a channel in the Send menu.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
                 RemoteImagesProfileRow(api, p.id)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 SectionLabel("Identities")

@@ -343,8 +343,8 @@ func (a *Account) session(ctx context.Context) error {
 
 // mailboxes are the special-use mailboxes and user labels of an account.
 type mailboxes struct {
-	all, trash, junk string
-	labels           []string
+	all, trash, junk, drafts string
+	labels                   []string
 }
 
 // listMailboxes finds All Mail, Trash and Spam by their special-use attributes ("[Gmail]/All Mail"
@@ -371,6 +371,8 @@ func listMailboxes(c *client.Client) (mailboxes, error) {
 			out.trash = m.Name
 		case special == `\junk`:
 			out.junk = m.Name
+		case special == `\drafts`:
+			out.drafts = m.Name
 		case special == "" && !noselect && m.Name != "INBOX" && !strings.HasPrefix(m.Name, "[Gmail]") && !strings.HasPrefix(m.Name, "[Google Mail]"):
 			out.labels = append(out.labels, m.Name)
 		}

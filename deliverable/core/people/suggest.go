@@ -6,10 +6,6 @@ import (
 	"sort"
 	"strings"
 	"unicode"
-
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Suggestion proposes merging two persons that look like the same person (people.md).
@@ -30,12 +26,7 @@ type Suggestion struct {
 // nameWords splits a name into its comparable words: case-, accent- and punctuation-insensitive,
 // keeping words of at least three letters.
 func nameWords(name string) []string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	folded, _, err := transform.String(t, name)
-	if err != nil {
-		folded = name
-	}
-	folded = strings.ToLower(folded)
+	folded := strings.ToLower(stripAccents(name))
 	fields := strings.FieldsFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var out []string
 	seen := map[string]bool{}
@@ -56,16 +47,13 @@ func nameWords(name string) []string {
 	return out
 }
 
+var apostrophes = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "")
+
 // nameWordsAll folds a name like nameWords (case, accents, punctuation) but keeps every word that has
 // a letter, in order, for exact full-name comparison.
 func nameWordsAll(name string) []string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	folded, _, err := transform.String(t, name)
-	if err != nil {
-		folded = name
-	}
 	// An apostrophe is part of its word: "Dave's" is one word, not "dave" and "s" (people.md).
-	folded = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "").Replace(folded)
+	folded := apostrophes.Replace(stripAccents(name))
 	fields := strings.FieldsFunc(strings.ToLower(folded), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var out []string
 	for _, f := range fields {
