@@ -710,11 +710,16 @@ channel view. Email bubbles are not transcribed or translated.
 
 The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
 
-- It opens the translate-and-send sheet: the target language, which defaults to the language of the
-  conversation's latest incoming message, then the last language used in the conversation; the
-  translated text as a preview, which the user can still edit; and a choice between **Once** and
-  **Always for this conversation**.
+- It opens the translate-and-send sheet: the source language, detected from the draft and otherwise
+  the user's translation language, which the user can change; the target language, which defaults
+  to the language of the conversation's latest incoming message, then the last language used in the
+  conversation; the translated text as a preview, which the user can still edit; and a choice
+  between **Once** and **Always for this conversation**.
 - Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- **Send** is enabled only once a translation was made. The draft is never sent untranslated in its
+  place: when the source and target are the same language, a language cannot be translated on the
+  device ("Mongolian can't be translated on this device"), a model is missing or the engine fails,
+  the sheet says so and Send stays disabled.
 - **Always for this conversation** stores the language as a per-conversation setting. From then on,
   each tap on the composer's Send in that conversation opens the sheet with the translation preview
   first, and the dropdown offers **Stop translating** instead.
