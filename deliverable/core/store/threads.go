@@ -36,6 +36,8 @@ type Thread struct {
 	Archived bool      `json:"archived,omitempty"`
 	Reminder *Reminder `json:"reminder,omitempty"`
 	Labels   []int64   `json:"labels,omitempty"`
+	// GitHubRepos are the repositories ("owner/name") of the thread's GitHub conversations.
+	GitHubRepos []string `json:"github_repos,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
@@ -52,6 +54,9 @@ type HubFilter struct {
 	// ProfileID keeps only the profile's conversations (views.md "Profiles"); empty or
 	// "everything" keeps every conversation.
 	ProfileID string `json:"profile_id,omitempty"`
+	// Repos keeps only GitHub conversations of these repositories (github.md "Repositories"):
+	// repo:<account id>/<owner>/<name>, or <name> "*" for every repository of the owner.
+	Repos []string `json:"repos,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 }
 
@@ -139,6 +144,15 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	if len(f.Repos) > 0 {
+		kept := convs[:0]
+		for _, c := range convs {
+			if matchesRepoFilter(c, f.Repos) {
+				kept = append(kept, c)
+			}
+		}
+		convs = kept
+	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {
 		return nil, err
@@ -189,6 +203,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		if !containsStr(t.AccountIDs, c.AccountID) {
 			t.AccountIDs = append(t.AccountIDs, c.AccountID)
+		}
+		if c.GitHubRepo != "" && !containsStr(t.GitHubRepos, c.GitHubRepo) {
+			t.GitHubRepos = append(t.GitHubRepos, c.GitHubRepo)
 		}
 		if t.Avatar == "" && c.Avatar != "" {
 			t.Avatar = c.Avatar
