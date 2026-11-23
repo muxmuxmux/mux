@@ -113,3 +113,26 @@ func TestProfileAccounts(t *testing.T) {
 		t.Error("everything is not all accounts")
 	}
 }
+
+// TestImportFiresOnlyOnChange: importing the same page again does not ask for regrouping, so a
+// weekly pass or a repeated search over known people costs no recompute.
+func TestImportFiresOnlyOnChange(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	fired := 0
+	s.Hooks.IdentityChanged = func(int64) { fired++ }
+	page := []DirectoryEntry{{Network: "telegram", NativeID: "11", Name: "Eve Ford", Relation: "contact", Keys: [][2]string{{"phone", "+16135550001"}}}}
+	if _, err := s.ImportIdentities(ctx, "telegram:1", OriginDirectory, 1, page); err != nil || fired != 1 {
+		t.Fatalf("first import: fired %d, %v", fired, err)
+	}
+	if _, err := s.ImportIdentities(ctx, "telegram:1", OriginDirectory, 2, page); err != nil || fired != 1 {
+		t.Fatalf("same page again: fired %d, %v", fired, err)
+	}
+	page[0].Keys = append(page[0].Keys, [2]string{"email", "eve@example.com"})
+	if _, _ = s.ImportIdentities(ctx, "telegram:1", OriginDirectory, 3, page); fired != 2 {
+		t.Fatalf("new key: fired %d", fired)
+	}
+	if _, _ = s.ImportIdentities(ctx, "telegram:2", OriginDirectory, 1, page); fired != 3 {
+		t.Fatalf("new account: fired %d", fired)
+	}
+}
