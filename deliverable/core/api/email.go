@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -264,6 +265,99 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			return nil, true, err
 		}
 		return map[string]any{"html": html, "remote_images": remote}, true, nil
+
+	case "email.action":
+		// Sent only on the user's tap (email.md, Actions).
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ItemID         int64  `json:"item_id"`
+			Action         string `json:"action"`
+			Label          string `json:"label"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		convID := p.ConversationID
+		if p.ItemID != 0 {
+			it, err := c.Store.GetItem(c.ctx, p.ItemID)
+			if err != nil {
+				return nil, true, err
+			} else if it == nil {
+				return nil, true, errors.New("no such email")
+			}
+			convID = it.ConversationID
+		}
+		conv, err := c.Store.GetConversation(c.ctx, convID)
+		if err != nil {
+			return nil, true, err
+		}
+		acc := c.gmailAccount(conv)
+		if acc == nil {
+			return nil, true, errors.New("this is not a connected Gmail thread")
+		}
+		if err = acc.Action(c.ctx, convID, p.ItemID, p.Action, p.Label); err != nil {
+			return nil, true, err
+		}
+		return map[string]any{"ok": true}, true, nil
+
+	case "email.labels":
+		p, err := parse[struct {
+			AccountID      string `json:"account_id"`
+			ConversationID int64  `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		accountID := p.AccountID
+		if accountID == "" && p.ConversationID != 0 {
+			if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && conv != nil {
+				accountID = conv.AccountID
+			}
+		}
+		c.mu.Lock()
+		h := c.gmail[accountID]
+		c.mu.Unlock()
+		if h == nil {
+			return nil, true, errors.New("no such Gmail account")
+		}
+		return map[string]any{"labels": h.acc.Labels(), "actions": gmail.Actions}, true, nil
 	}
 	return nil, false, nil
+}
+
+// wakeGmail checks every Gmail connection after the device woke (email.md, Waking).
+func (c *Core) wakeGmail(ctx context.Context) (checked, reset int) {
+	c.mu.Lock()
+	accs := make([]*gmail.Account, 0, len(c.gmail))
+	for _, h := range c.gmail {
+		accs = append(accs, h.acc)
+	}
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, a := range accs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ch, rs := a.Wake(ctx)
+			mu.Lock()
+			if ch {
+				checked++
+			}
+			if rs {
+				reset++
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return checked, reset
+}
+
+// ConversationRemoved tells the UI a conversation is gone (an email thread whose messages were all
+// deleted).
+func (s *sink) ConversationRemoved(ctx context.Context, conversationID int64) {
+	c := s.core()
+	c.publish(map[string]any{"type": "conversation.removed", "conversation_id": conversationID})
+	c.publishHubChanged()
 }

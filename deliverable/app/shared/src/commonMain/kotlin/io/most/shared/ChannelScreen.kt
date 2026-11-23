@@ -140,7 +140,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); EmailThreadMenu(api, conv, onBack) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -150,7 +150,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty())
+                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
                     else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
                         scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
                     })
