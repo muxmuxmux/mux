@@ -16,10 +16,14 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Hub, person view, contact profile and All activity | feature |
 | **P1** | New conversation: start 1:1 chats and create groups | feature |
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
+| **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
-| **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
+| **P1** | Drafts in every composer, kept on the device | feature |
+| **P1** | Chat reminders ("Remind me") and snooze | feature |
+| **P1** | Archive and the Archived view (local only) | feature |
+| **P1** | User labels on chats and people, with label filters | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |

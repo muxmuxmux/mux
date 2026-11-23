@@ -25,10 +25,12 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 
 ## Incognito mode
 
-Incognito mode is a global toggle with per-conversation overrides.
+The global Incognito toggle is built and described in
+[chat-networks.md](chat-networks.md#incognito): while it is on, `most` never forwards read receipts
+or typing notifications to the network, and chats are marked read only locally. The rest of this
+section is P2:
 
-- While incognito is on, `most` never forwards read receipts or typing notifications to the network.
-  Chats are marked read only locally.
+- Per-conversation overrides of the global toggle.
 - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
   stay unsent.
 - The UI tells the user that sending a reply implicitly marks the chat read on most networks
@@ -50,7 +52,7 @@ Send later schedules one message in one conversation for a time the user picks.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.
 - On Android, the core's one wake-up timer covers send later as well as reminders (see
-  [apps.md](apps.md)): its next due time is the earliest of both, the app sets one exact alarm with
+  [apps.md](apps.md#reminders-and-alarms-android)): its next due time is the earliest of both, the app sets one exact alarm with
   `AlarmManager.setExactAndAllowWhileIdle` for it, and the alarm wakes the foreground service and
   the core even in Doze, which then sends what is due.
 - On macOS, a timer in the login-item helper fires the send.

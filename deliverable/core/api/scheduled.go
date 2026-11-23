@@ -25,7 +25,6 @@ const (
 
 type scheduler struct {
 	mu      sync.Mutex
-	timer   *time.Timer
 	retryAt time.Time
 	running sync.Mutex
 }
@@ -153,20 +152,15 @@ func (c *Core) nextScheduledDue() int64 {
 	return next
 }
 
-// scheduledChanged re-arms the in-process timer and tells the app the next due time, so it can set
-// its alarm.
+// scheduledChanged wakes the shared timer loop, tells the platform its next wake-up time (the
+// Android alarm), and tells the UI.
 func (c *Core) scheduledChanged() {
-	next := c.nextScheduledDue()
-	c.sched.mu.Lock()
-	if c.sched.timer != nil {
-		c.sched.timer.Stop()
-		c.sched.timer = nil
+	select {
+	case c.reminderWake <- struct{}{}:
+	default:
 	}
-	if next > 0 {
-		c.sched.timer = time.AfterFunc(time.Until(time.UnixMilli(next)), func() { c.runScheduled("timer") })
-	}
-	c.sched.mu.Unlock()
-	c.publish(map[string]any{"type": "scheduled.changed", "next_due_ts": next})
+	c.publishNextTimer()
+	c.publish(map[string]any{"type": "scheduled.changed", "next_due_ts": c.nextScheduledDue()})
 }
 
 // startScheduled runs once the networks have started: it fails messages a crash left half sent and

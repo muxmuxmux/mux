@@ -84,6 +84,8 @@ fun HubScreen(
     onMergePerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onMergeGroup: (Long) -> Unit,
+    onArchived: () -> Unit = {},
+    onLabels: () -> Unit = {},
     onScheduled: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
@@ -98,6 +100,7 @@ fun HubScreen(
     var channel by remember { mutableStateOf<RailChannel?>(null) }
     var railOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
+    var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
@@ -113,6 +116,7 @@ fun HubScreen(
                 threads = t
                 allThreads = if (effective == HubFilter()) t else api.threads()
                 accounts = api.accounts()
+                labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
@@ -135,6 +139,7 @@ fun HubScreen(
             try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
+    val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
 
     // Search and filters stay hidden until the user pulls the list down or taps search (views.md).
     var searchOpen by remember { mutableStateOf(false) }
@@ -171,6 +176,7 @@ fun HubScreen(
             if (c != null) Box(Modifier.clickable { railOpen = true }) { RailTitle(c) }
             else Box(Modifier.clickable { railOpen = true }) { Wordmark() }
         }, actions = {
+            IncognitoBadge(api)
             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
                     modifier = Modifier.size(22.dp))
@@ -191,9 +197,12 @@ fun HubScreen(
                         text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
                         onClick = { overflow = false; onSuggestions() },
                     )
+                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
+                    DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                    IncognitoMenuItem(api) { overflow = false }
                 }
             }
         })
@@ -211,19 +220,19 @@ fun HubScreen(
                     placeholder = { Text("Search people and messages") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                 )
-                if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted()) { filter = it }
+                if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted(), labels) { filter = it }
             } else if (filter != HubFilter()) {
                 Row(
                     Modifier.fillMaxWidth().clickable { searchOpen = true }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Filtered: ${filterSummary(filter)}", style = MaterialTheme.typography.labelMedium,
+                    Text("Filtered: ${filterSummary(filter, labels)}", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     Text("Clear", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { filter = HubFilter() }.padding(4.dp))
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            (error ?: threadActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads
             val pullable = Modifier.fillMaxSize().nestedScroll(pullToSearch)
             when {
@@ -243,7 +252,11 @@ fun HubScreen(
                             }
                             ThreadRow(
                                 thread, api,
-                                onClick = { onOpenThread(thread) },
+                                onClick = {
+                                    // Opening a thread whose reminder came due clears its mark (views.md).
+                                    if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
+                                    onOpenThread(thread)
+                                },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
@@ -262,6 +275,8 @@ fun HubScreen(
                                 },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
+                                menuExtras = { dismiss -> threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss) },
+                                labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
                             HorizontalDivider(thickness = 0.5.dp)
                         } }
@@ -270,26 +285,27 @@ fun HubScreen(
             }
         }
     }
+    threadActions.Dialogs()
     if (railOpen) {
         ChannelRail(
-            channels = railChannels(accounts) + listOfNotNull(
-                RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace").takeIf { allThreads.any { it.kind == "marketplace" } }),
+            channels = railChannels(accounts),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { channel = it; railOpen = false },
             onClose = { railOpen = false },
+            labels = labelRailChannels(labels),
         )
     }
     }
 }
 
 @Composable
-private fun HubFilters(filter: HubFilter, networks: List<String>, onChange: (HubFilter) -> Unit) {
+private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<Label> = emptyList(), onChange: (HubFilter) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val kinds = listOf("person" to "People", "group" to "Groups", "marketplace" to "Marketplace", "standalone" to "Other")
+        val kinds = listOf("person" to "People", "group" to "Groups", "standalone" to "Other")
         FilterChip(selected = filter.kinds.isEmpty(), onClick = { onChange(filter.copy(kinds = emptyList())) }, label = { Text("All") })
         for ((kind, label) in kinds) {
             FilterChip(selected = kind in filter.kinds, label = { Text(label) }, onClick = {
@@ -303,6 +319,11 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, onChange: (Hub
                     onChange(filter.copy(networks = if (n in filter.networks) filter.networks - n else filter.networks + n))
                 })
             }
+        }
+        for (l in labels) {
+            FilterChip(selected = l.id in filter.labelIds, leadingIcon = { LabelDot(l.color) }, label = { Text(l.name) }, onClick = {
+                onChange(filter.copy(labelIds = if (l.id in filter.labelIds) filter.labelIds - l.id else filter.labelIds + l.id))
+            })
         }
     }
 }
@@ -390,8 +411,9 @@ private fun HubSectionHeader(text: String) {
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp))
 }
 
-private fun filterSummary(f: HubFilter): String {
+private fun filterSummary(f: HubFilter, labels: List<Label> = emptyList()): String {
     val parts = mutableListOf<String>()
+    f.labelIds.forEach { id -> labels.firstOrNull { it.id == id }?.let { parts += it.name } }
     f.kinds.forEach { parts += hubKindLabel(it) }
     if (f.unreadOnly) parts += "Unread"
     f.networks.forEach { parts += networkLabel(it) }
@@ -417,6 +439,8 @@ private fun ThreadRow(
     onMove: (Int) -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
+    labelColors: List<String> = emptyList(),
 ) {
     val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
     val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
@@ -447,7 +471,11 @@ private fun ThreadRow(
                         thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
                         else -> ""
                     }
-                    Text(prefix + thread.preview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (thread.draft.isNotBlank()) {
+                        Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
                     if (thread.muted) Text(" muted", style = MaterialTheme.typography.labelSmall)
@@ -458,7 +486,10 @@ private fun ThreadRow(
                         }
                     }
                 }
-                NetworkBadges(thread.networks)
+                Row(verticalAlignment = Alignment.CenterVertically) { NetworkBadges(thread.networks); LabelDots(labelColors) }
+                reminderLabel(thread.reminder)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -470,6 +501,7 @@ private fun ThreadRow(
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
             if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
+            menuExtras { menu = false }
         }
     }
 }

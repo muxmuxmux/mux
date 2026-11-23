@@ -90,7 +90,9 @@ A conversation is a container for items, always within one account. It is one of
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
 or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
-[Pins](#pins)).
+[Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
+chat the network removed); the user's archive in `most` is stored separately (see
+[Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
 connector calls `CreateRoom`.
@@ -108,6 +110,12 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+  One that the network rejected keeps `send_status = failed` and is not applied.
+- A reply keeps its target in the Matrix content (`m.relates_to.m.in_reply_to`); the channel view
+  reads the target's sender and summary from the store when it lists the reply.
+- The user's own messages carry a `send_status`: `pending`, `retrying`, `failed`, `sent`,
+  `delivered` or `read`. Status only moves forward from `sent`: a late "sent" never undoes
+  `delivered` or `read`.
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
@@ -154,6 +162,34 @@ one row per thread the user ever pinned.
 - When a split moves a pin's anchor identity off the person, the pin is re-anchored to an identity
   that stayed.
 
+## Drafts
+
+Composer drafts (see [views.md](views.md#drafts)) are stored in `draft(thread_key, text,
+updated_ts)`, one row per draft.
+
+- `thread_key` uses the pin keys (see [Pins](#pins)): `conv:<native_id>` for a channel view's
+  draft, which is also a group or standalone thread's, and `person:<network>/<native_id>` for a
+  person view's.
+- An empty draft deletes its row.
+
+## Archive, reminders and labels
+
+These are user-curated state keyed by the same stable thread keys as pins, so they can later sync
+between devices (see [sync.md](sync.md)). A key names a whole thread: archiving or labelling a
+person thread covers all of the person's 1:1 channels.
+
+- `archive(thread_key, archived, archived_ts, updated_ts)`: a thread is archived while `archived =
+  1` and it has no activity after `archived_ts`. A newer message unarchives it with no write, and
+  unarchiving keeps the row with `archived = 0`. This is separate from the conversation's own
+  archive flag, which holds what the network reports (see [Conversation](#conversation)).
+- `reminder(thread_key, due_ts, notify, archive, created_ts, fired_ts)`: one per thread. `notify`
+  is 1 for Remind me and 0 for a snooze; `archive` says whether the thread is hidden until it fires.
+  `fired_ts` is NULL until it fires; a fired row stays, so the hub keeps the row at the top, until
+  the user opens the thread or clears it.
+- `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
+  added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
+  Deleting a label deletes its `label_thread` rows.
+
 ## Outbound tables (P2)
 
 - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
@@ -163,7 +199,9 @@ one row per thread the user ever pinned.
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
-- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.
+- `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
+  Incognito setting is not a row; it lives in the core's settings (see
+  [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
 [outbound.md](outbound.md) describes these features.

@@ -70,12 +70,6 @@ suspend fun Api.scheduleCancel(id: Long) {
 suspend fun Api.scheduleSendNow(id: Long): ScheduledSend =
     client.request("scheduled.send_now", buildJsonObject { put("id", id) })
 
-/** Milliseconds for a picked calendar day (UTC midnight, as DatePicker reports it) at a local time. */
-expect fun localDateTimeMillis(utcDayMillis: Long, hour: Int, minute: Int): Long
-
-/** The current time in milliseconds. */
-expect fun sendLaterNow(): Long
-
 /**
  * Picks a date and then a time. [onPicked] gets the local time in milliseconds; a time in the past
  * is refused.
@@ -85,7 +79,7 @@ expect fun sendLaterNow(): Long
 fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
     var day by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val start = initialMillis ?: (sendLaterNow() + 60 * 60 * 1000)
+    val start = initialMillis ?: (nowMillis() + 60 * 60 * 1000)
     val dateState = rememberDatePickerState(initialSelectedDateMillis = start)
     val picked = day
     if (picked == null) {
@@ -107,8 +101,8 @@ fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked:
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val due = localDateTimeMillis(picked, timeState.hour, timeState.minute)
-                    if (due <= sendLaterNow()) error = "Pick a time in the future." else onPicked(due)
+                    val due = localDateTime(picked, timeState.hour, timeState.minute)
+                    if (due <= nowMillis()) error = "Pick a time in the future." else onPicked(due)
                 }) { Text("Schedule") }
             },
             dismissButton = { TextButton(onClick = { day = null }) { Text("Back") } },
