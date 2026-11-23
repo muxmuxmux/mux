@@ -522,6 +522,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "slack" -> Glyphs.Slack
     "gmail", "email", "imap" -> Glyphs.Gmail
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }

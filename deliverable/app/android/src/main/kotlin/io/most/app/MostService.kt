@@ -41,6 +41,8 @@ class MostService : Service() {
         if (watcher == null) {
             watcher = DeviceWatcher(this, scope).also { it.start() }
         }
+        // The phone calendar syncs while the service runs, not only while the app is open.
+        PhoneCalendar.start(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -50,6 +52,7 @@ class MostService : Service() {
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
                         "account.changed" -> Notifications.onAccountsChanged()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
+                        "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
