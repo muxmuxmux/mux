@@ -208,10 +208,17 @@ fun GroupScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
+                (target as? ReplyTarget.Existing)?.let { t ->
+                    api.send(t.channel.id, text).also { refresh.trySend(Unit); listState.scrollToItem(0) }
+                }
+            }
+            translateSend.Sheet()
             if (g != null && target is ReplyTarget.Existing) {
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    extraEntries = listOf(later.entry(draft, target.channel.id)), onSend = {
+                    extraEntries = listOf(later.entry(draft, target.channel.id)) + translateSend.entries(), onSend = {
+                    if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
                     sending = true

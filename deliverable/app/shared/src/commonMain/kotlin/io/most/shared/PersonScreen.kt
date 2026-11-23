@@ -239,26 +239,34 @@ fun PersonScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
+            suspend fun sendOn(t: ReplyTarget, text: String): Item {
+                val conv = when (t) {
+                    is ReplyTarget.Existing -> t.channel.id
+                    is ReplyTarget.New -> api.startChat(t.option.identityId, t.option.accountId).id
+                }
+                val sent = api.send(conv, text)
+                reply = ReplyTarget.Existing(PersonChannel(id = conv, network = t.network))
+                error = null
+                refresh.trySend(Unit)
+                listState.scrollToItem(0)
+                return sent
+            }
+            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
+                target?.let { sendOn(it, text) }
+            }
             if (p != null && target != null) {
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)), onSend = {
+                    extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)) + translateSend.entries(), onSend = {
+                    if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
                     sending = true
                     scope.launch {
                         try {
-                            // A "new chat" channel starts the 1:1 first; the Send tap is the explicit action.
-                            val conv = when (target) {
-                                is ReplyTarget.Existing -> target.channel.id
-                                is ReplyTarget.New -> api.startChat(target.option.identityId, target.option.accountId).id
-                            }
-                            api.send(conv, text)
-                            reply = ReplyTarget.Existing(PersonChannel(id = conv, network = target.network))
-                            error = null
-                            refresh.trySend(Unit)
-                            listState.scrollToItem(0)
-                        } catch (e: Exception) { e.rethrowCancellation();
+                            sendOn(target, text)
+                        } catch (e: Exception) { e.rethrowCancellation()
                             error = e.message
                             draft = text
                         } finally {
@@ -267,6 +275,7 @@ fun PersonScreen(
                     }
                 })
             }
+            translateSend.Sheet()
         }
     }
 }

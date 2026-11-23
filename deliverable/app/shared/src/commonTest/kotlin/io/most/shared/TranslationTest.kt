@@ -1,0 +1,168 @@
+package io.most.shared
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A translator over a tiny phrasebook; detection goes by a word list. Nothing leaves the test. */
+class FakeTranslation : TranslationEngine {
+    val installed = mutableSetOf<String>()
+    val downloads = mutableListOf<List<String>>()
+    val translations = mutableListOf<Triple<String, String, String>>()
+    override val available = true
+    override val languages = listOf("en", "sk", "cs", "de")
+    override suspend fun identify(text: String): String? = when {
+        text.contains("Ahoj") -> "sk"
+        text.contains("Сайн") -> "mn"
+        text.contains("Hello") -> "en"
+        else -> null
+    }
+    override suspend fun installedModels() = installed.toSet()
+    override suspend fun download(langs: List<String>) { downloads += langs; installed += langs }
+    override suspend fun delete(lang: String) { installed -= lang }
+    override suspend fun translate(text: String, from: String, to: String): String {
+        translations += Triple(text, from, to)
+        return "[$from→$to] $text"
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TranslationTest {
+    @AfterTest
+    fun reset() {
+        LanguageTools.translation = NoTranslationEngine
+    }
+
+    private fun TestScope.setup(): Triple<FakeCore, ItemTextState, FakeTranslation> {
+        val tr = FakeTranslation()
+        LanguageTools.translation = tr
+        val core = FakeCore()
+        return Triple(core, ItemTextState(Api(core), CoroutineScope(StandardTestDispatcher(testScheduler))), tr)
+    }
+
+    @Test
+    fun aReceivedMessageNeedsModelsThenTranslatesAndToggles() = runTest {
+        val (core, st, tr) = setup()
+        core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "en")
+        st.loadGlobal(); advanceUntilIdle()
+        val item = textMessage(1, "Ahoj, ako sa máš")
+
+        st.translateItem(item); advanceUntilIdle()
+        assertEquals(listOf("sk", "en"), st.needModels[1], "missing models are asked for, never downloaded on their own")
+        assertTrue(tr.downloads.isEmpty())
+
+        st.downloadTranslationModels(listOf("sk", "en")) { st.translateItem(item) }
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("sk", "en")), tr.downloads)
+        val saved = core.texts[1L to "translation"]
+        assertEquals("[sk→en] Ahoj, ako sa máš", saved?.text)
+        assertEquals("sk", saved?.sourceLang)
+        assertEquals("en", saved?.lang)
+        assertNull(st.needModels[1])
+
+        val shown = st.shownText(item, item.summary)
+        assertEquals("[sk→en] Ahoj, ako sa máš", shown.text)
+        assertEquals("Translated from Slovak · Show original", shown.note)
+        shown.toggle!!()
+        assertEquals("Ahoj, ako sa máš", st.shownText(item, item.summary).text)
+    }
+
+    @Test
+    fun untranslatableMessagesSaySo() = runTest {
+        val (core, st, tr) = setup()
+        tr.installed += listOf("en", "sk")
+        st.loadGlobal(); advanceUntilIdle()
+        st.translateItem(textMessage(1, "Сайн байна уу")); advanceUntilIdle()
+        assertEquals("Mongolian can't be translated on this device", st.translateErrors[1])
+        st.translateItem(textMessage(2, "Hello there")); advanceUntilIdle()
+        assertEquals("Already in English", st.translateErrors[2])
+        st.translateItem(textMessage(3, "ok")); advanceUntilIdle()
+        assertEquals("The language wasn't recognized", st.translateErrors[3])
+        assertTrue(tr.translations.isEmpty())
+        assertTrue(core.texts.isEmpty())
+    }
+
+    @Test
+    fun alwaysTranslateIncomingSkipsOwnMessagesAndRunsOnce() = runTest {
+        val (core, st, tr) = setup()
+        tr.installed += listOf("en", "sk")
+        core.prefs[7] = mutableMapOf(TranslatePrefs.INCOMING to "1")
+        st.loadGlobal(); st.loadConversation(7)
+        val incoming = textMessage(1, "Ahoj")
+        val mine = textMessage(2, "Ahoj", fromMe = true)
+        st.load(1); st.load(2)
+        advanceUntilIdle()
+        st.autoTranslate(incoming); st.autoTranslate(mine); advanceUntilIdle()
+        assertEquals(1, tr.translations.size)
+        st.forget(1, "translation")
+        st.autoTranslate(incoming); advanceUntilIdle()
+        assertEquals(1, tr.translations.size, "auto-translate tries an item once per run")
+    }
+
+    @Test
+    fun aVoiceNoteIsTranslatedThroughItsTranscript() = runTest {
+        val (_, st, tr) = setup()
+        tr.installed += listOf("en", "sk")
+        val voice = voiceNote(5)
+        assertNull(translatableText(st, voice), "no transcript, nothing to translate")
+        st.remember(ItemText(5, "transcript", lang = "sk", text = "Ahoj z hlasovky"))
+        st.translateItem(voice); advanceUntilIdle()
+        assertEquals(Triple("Ahoj z hlasovky", "sk", "en"), tr.translations.single())
+    }
+
+    @Test
+    fun alwaysTranslateAndSendInterceptsSendAndOfferStop() = runTest {
+        val (core, st, _) = setup()
+        val api = Api(core)
+        var draft = "Hello"
+        val ctl = TranslateSend(st, api, 7, { draft }, { draft = it }, { text -> api.send(7, text) })
+        assertEquals(listOf("Translate and send…"), ctl.entries().map { it.label })
+        assertTrue(!ctl.interceptSend(), "a plain Send is not intercepted")
+
+        st.setConversation(7, TranslatePrefs.SEND, "sk"); advanceUntilIdle()
+        assertEquals(listOf("Translate and send → Slovak…", "Stop translating"), ctl.entries().map { it.label })
+        assertTrue(ctl.interceptSend(), "with Always on, Send opens the preview")
+        assertTrue(ctl.open)
+        assertTrue(core.sent.isEmpty(), "nothing is sent before the preview is confirmed")
+
+        ctl.entries()[1].onClick(); advanceUntilIdle()
+        assertNull(core.prefs[7]?.get(TranslatePrefs.SEND))
+        draft = ""
+        assertTrue(!ctl.interceptSend())
+    }
+
+    @Test
+    fun confirmingSendsTheTranslationAndKeepsTheOriginal() = runTest {
+        val (core, st, _) = setup()
+        val api = Api(core)
+        val ctl = TranslateSend(st, api, 7, { "Hello" }, {}, { text -> api.send(7, text) })
+        ctl.confirm("Ahoj", "Hello ", "en", "sk", always = true)
+        advanceUntilIdle()
+        assertEquals(listOf(7L to "Ahoj"), core.sent, "the network gets the translation")
+        val original = core.texts.values.single { it.kind == "original" }
+        assertEquals("Hello", original.text)
+        assertEquals("en", original.lang)
+        assertEquals("sk", core.prefs[7]?.get(TranslatePrefs.SEND))
+        assertEquals("sk", core.prefs[7]?.get(TranslatePrefs.SEND_LAST))
+        val sentItem = Item(id = original.itemId, conversationId = 7, fromMe = true, summary = "Ahoj")
+        assertEquals("Translated from English · Show original", st.shownText(sentItem, "Ahoj").note)
+
+        ctl.confirm("Ahoj", "Hello", "en", "sk", always = false)
+        advanceUntilIdle()
+        assertNull(core.prefs[7]?.get(TranslatePrefs.SEND), "Once clears Always")
+    }
+
+    @Test
+    fun modelPhrases() {
+        assertEquals("Slovak translation model, about 30 MB", modelsPhrase(listOf("sk")))
+        assertEquals("Slovak and English translation models, about 30 MB each", modelsPhrase(listOf("sk", "en")))
+    }
+}

@@ -1,0 +1,464 @@
+package io.most.shared
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Translation of received and sent messages, on the device only (views.md "Translating what the
+// user receives", "Translating what the user sends").
+
+object TranslatePrefs {
+    /** Global: the translation language for received messages. */
+    const val TARGET = "translate.target"
+    /** Per conversation: "1" while Always translate incoming is on. */
+    const val INCOMING = "translate.incoming"
+    /** Per conversation: the target language while Always for this conversation is on. */
+    const val SEND = "translate.send"
+    /** Per conversation: the last language translate-and-send used. */
+    const val SEND_LAST = "translate.send_last"
+}
+
+/** The text of a message that can be translated: its body for text messages, a voice note's transcript. */
+fun translatableText(st: ItemTextState, item: Item): String? {
+    if (item.kind != "message" || item.redacted) return null
+    if (isVoiceNote(item)) return st.text(item.id, "transcript")?.text
+    val msgtype = ((item.payload as? JsonObject)?.get("msgtype") as? JsonPrimitive)?.content
+    if (msgtype != null && msgtype !in setOf("m.text", "m.notice", "m.emote")) return null
+    return item.summary.takeIf { it.isNotBlank() }
+}
+
+/** The translation language: the setting, else the device's language when translatable, else English. */
+fun ItemTextState.translationTarget(): String {
+    val tr = LanguageTools.translation
+    globalPrefs?.get(TranslatePrefs.TARGET)?.takeIf { it in tr.languages }?.let { return it }
+    return deviceLanguage().takeIf { it in tr.languages } ?: "en"
+}
+
+/** The models a translation between two languages needs that are not installed yet. */
+suspend fun missingTranslationModels(from: String, to: String): List<String> {
+    val installed = LanguageTools.translation.installedModels()
+    return listOf(from, to, "en").distinct().filter { it !in installed }
+}
+
+/**
+ * Translates a received message (or a voice note's transcript) into the translation language and
+ * stores it. When models are missing, it records them in [ItemTextState.needModels] instead; the
+ * bubble asks before downloading.
+ */
+fun ItemTextState.translateItem(item: Item) {
+    val source = translatableText(this, item) ?: return
+    if (translating.containsKey(item.id)) return
+    val target = translationTarget()
+    translating[item.id] = true
+    translateErrors.remove(item.id)
+    needModels.remove(item.id)
+    launch {
+        try {
+            val tr = LanguageTools.translation
+            val from = tr.identify(source)
+            when {
+                from == null -> translateErrors[item.id] = "The language wasn't recognized"
+                from == target -> translateErrors[item.id] = "Already in ${languageName(target)}"
+                from !in tr.languages -> translateErrors[item.id] = "${languageName(from)} can't be translated on this device"
+                else -> {
+                    val missing = missingTranslationModels(from, target)
+                    if (missing.isNotEmpty()) {
+                        needModels[item.id] = missing
+                    } else {
+                        val text = tr.translate(source, from, target)
+                        val saved = ItemText(item.id, "translation", lang = target, sourceLang = from, text = text, engine = "mlkit")
+                        api.putItemText(saved)
+                        remember(saved)
+                        showOriginal.remove(item.id)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            translateErrors[item.id] = e.message ?: "Translation failed"
+        } finally {
+            translating.remove(item.id)
+        }
+    }
+}
+
+/** Always translate incoming: once per item per run, never downloading on its own. */
+fun ItemTextState.autoTranslate(item: Item) {
+    if (item.fromMe || !LanguageTools.translation.available) return
+    if (conversationPrefs[item.conversationId]?.get(TranslatePrefs.INCOMING) != "1") return
+    val loaded = texts[item.id] ?: return
+    if (loaded.containsKey("translation") || translatableText(this, item) == null || !autoTranslated.add(item.id)) return
+    translateItem(item)
+}
+
+/** Downloads translation models after the user's tap, then runs [then]. */
+fun ItemTextState.downloadTranslationModels(langs: List<String>, then: () -> Unit) {
+    if (translationDownload != null) return
+    translationDownload = langs
+    launch {
+        try {
+            LanguageTools.translation.download(langs)
+            translationModels = LanguageTools.translation.installedModels()
+            translationDownload = null
+            then()
+        } catch (e: CancellationException) {
+            translationDownload = null
+            throw e
+        } catch (e: Exception) {
+            translationDownload = null
+            translationError = e.message ?: "Download failed"
+        }
+    }
+}
+
+fun ItemTextState.refreshTranslationModels() {
+    launch { try { translationModels = LanguageTools.translation.installedModels() } catch (_: Exception) {} }
+}
+
+fun ItemTextState.deleteTranslationModel(lang: String) {
+    launch {
+        try { LanguageTools.translation.delete(lang) } catch (_: Exception) {}
+        translationModels = LanguageTools.translation.installedModels()
+    }
+}
+
+/** "Slovak and English translation models, about 30 MB each". */
+fun modelsPhrase(langs: List<String>): String {
+    val names = langs.map { languageName(it) }
+    val list = if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
+    return if (langs.size == 1) "$list translation model, about ${formatSize(TRANSLATION_MODEL_BYTES)}"
+    else "$list translation models, about ${formatSize(TRANSLATION_MODEL_BYTES)} each"
+}
+
+/** Asks before downloading translation models, naming them and their size (views.md "Translation models"). */
+@Composable
+fun TranslationModelDialog(st: ItemTextState, langs: List<String>, onDismiss: () -> Unit, onInstalled: () -> Unit) {
+    val running = st.translationDownload != null
+    AlertDialog(
+        onDismissRequest = { if (!running) onDismiss() },
+        title = { Text("Download translation models?") },
+        text = {
+            Column {
+                Text("Download the ${modelsPhrase(langs)}? Translation runs on this phone; message text never leaves it.")
+                if (running) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Downloading…")
+                }
+                st.translationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !running, onClick = { st.translationError = null; st.downloadTranslationModels(langs, onInstalled) }) { Text("Download") }
+        },
+        dismissButton = { TextButton(enabled = !running, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---- the bubble side ----
+
+/** The text a bubble shows: the translation unless the user switched back to the original. */
+class ShownText(val text: String, val note: String?, val toggle: (() -> Unit)?)
+
+/**
+ * What a message bubble shows for [shown] (its body or transcript): a translation of a received
+ * message, or for the user's own translate-and-send message, its original on demand.
+ */
+fun ItemTextState.shownText(item: Item, shown: String): ShownText {
+    val original = text(item.id, "original")
+    if (original != null) {
+        val showing = showOriginal[item.id] == true
+        val from = languageName(original.lang)
+        return if (showing) ShownText(original.text, "Original · Show what was sent") { showOriginal.remove(item.id) }
+        else ShownText(shown, "Translated from $from · Show original") { showOriginal[item.id] = true }
+    }
+    val tl = text(item.id, "translation") ?: return ShownText(shown, null, null)
+    val from = languageName(tl.sourceLang)
+    return if (showOriginal[item.id] == true) ShownText(shown, "Original · Show translation") { showOriginal.remove(item.id) }
+    else ShownText(tl.text, "Translated from $from · Show original") { showOriginal[item.id] = true }
+}
+
+/** The translation entries of a bubble's long-press menu. */
+@Composable
+fun TranslateMenuItems(st: ItemTextState, item: Item, close: () -> Unit) {
+    if (!LanguageTools.translation.available || item.kind != "message") return
+    if (translatableText(st, item) != null && st.text(item.id, "original") == null) {
+        val has = st.text(item.id, "translation") != null
+        DropdownMenuItem(text = { Text(if (has) "Translate again" else "Translate") }, onClick = { close(); st.translateItem(item) })
+    }
+    val on = st.conversationPrefs[item.conversationId]?.get(TranslatePrefs.INCOMING) == "1"
+    DropdownMenuItem(
+        text = { Text("Always translate incoming") },
+        trailingIcon = { if (on) Text("✓") },
+        onClick = { close(); st.setConversation(item.conversationId, TranslatePrefs.INCOMING, if (on) "" else "1") },
+    )
+}
+
+/** The note under a translated bubble, and what a translation of it needs or why it failed. */
+@Composable
+fun TranslationNote(st: ItemTextState, item: Item, bt: ShownText) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var ask by remember { mutableStateOf<List<String>?>(null) }
+    bt.note?.let { note ->
+        Text(note, style = MaterialTheme.typography.labelSmall, color = muted,
+            modifier = Modifier.clickable { bt.toggle?.invoke() }.padding(top = 2.dp))
+    }
+    if (st.translating.containsKey(item.id)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Translating…", style = MaterialTheme.typography.labelSmall, color = muted)
+        }
+    }
+    st.translateErrors[item.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted) }
+    st.needModels[item.id]?.let { langs ->
+        Text("Translating needs the ${modelsPhrase(langs)} · Download", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { ask = langs }.padding(top = 2.dp))
+    }
+    ask?.let { langs ->
+        TranslationModelDialog(st, langs, onDismiss = { ask = null }, onInstalled = { ask = null; st.translateItem(item) })
+    }
+}
+
+// ---- translate and send (views.md "Translating what the user sends") ----
+
+/**
+ * The composer side of translate-and-send for one conversation. A host screen adds [MenuItems] to
+ * its Send dropdown, asks [interceptSend] before sending, and places [Sheet] in its composition.
+ * [send] sends a text on the current channel and returns the sent item.
+ */
+class TranslateSend internal constructor(
+    private val st: ItemTextState,
+    private val api: Api,
+    val conversationId: Long?,
+    private val draft: () -> String,
+    private val onDraft: (String) -> Unit,
+    private val send: suspend (String) -> Item?,
+) {
+    internal var open by mutableStateOf(false)
+    internal var presetAlways by mutableStateOf(false)
+
+    internal val alwaysLang: String?
+        get() = conversationId?.let { st.conversationPrefs[it]?.get(TranslatePrefs.SEND) }
+
+    /** Opens the preview sheet instead of sending when the conversation always translates. */
+    fun interceptSend(): Boolean {
+        if (!LanguageTools.translation.available || alwaysLang == null || draft().isBlank()) return false
+        presetAlways = true
+        open = true
+        return true
+    }
+
+    /** The Send dropdown's entries (ReplyComposer's extraEntries). */
+    fun entries(): List<ComposerEntry> {
+        if (!LanguageTools.translation.available) return emptyList()
+        val always = alwaysLang
+        val out = mutableListOf(ComposerEntry(
+            label = if (always != null) "Translate and send → ${languageName(always)}…" else "Translate and send…",
+            enabled = draft().isNotBlank(),
+            onClick = { presetAlways = always != null; open = true },
+        ))
+        if (always != null && conversationId != null) {
+            out += ComposerEntry(label = "Stop translating", onClick = { st.setConversation(conversationId, TranslatePrefs.SEND, "") })
+        }
+        return out
+    }
+
+    /**
+     * Sends the previewed [text] after the user's tap, remembers the language (and Always), and keeps
+     * the user's [original] on the sent item.
+     */
+    internal suspend fun confirm(text: String, original: String, from: String, to: String, always: Boolean) {
+        val item = send(text)
+        conversationId?.let { conv ->
+            st.setConversation(conv, TranslatePrefs.SEND_LAST, to)
+            st.setConversation(conv, TranslatePrefs.SEND, if (always) to else "")
+        }
+        if (item != null && text != original.trim()) {
+            val saved = ItemText(item.id, "original", lang = from, text = original.trim(), engine = "mlkit")
+            try { api.putItemText(saved); st.remember(saved) } catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+
+    @Composable
+    fun Sheet() {
+        if (open) TranslateSendSheet(this, st, api, draft(), onClose = { open = false }, onSent = { onDraft("") })
+    }
+
+    internal val lastLang: String?
+        get() = conversationId?.let { st.conversationPrefs[it]?.get(TranslatePrefs.SEND_LAST) }
+}
+
+@Composable
+fun rememberTranslateSend(api: Api, conversationId: Long?, draft: String, onDraft: (String) -> Unit, send: suspend (String) -> Item?): TranslateSend {
+    val st = api.itemTextState
+    LaunchedEffect(conversationId) { conversationId?.let { st.loadConversation(it) }; st.loadGlobal() }
+    val current = remember { mutableStateOf(draft) }
+    current.value = draft
+    val onDraftState = remember { mutableStateOf(onDraft) }
+    onDraftState.value = onDraft
+    val sendState = remember { mutableStateOf(send) }
+    sendState.value = send
+    return remember(conversationId) {
+        TranslateSend(st, api, conversationId, { current.value }, { onDraftState.value(it) }, { sendState.value(it) })
+    }
+}
+
+/** The language of the conversation's latest incoming message with text, detected on the device. */
+private suspend fun latestIncomingLanguage(api: Api, conversationId: Long): String? {
+    val items = try { api.items(conversationId, limit = 30) } catch (_: Exception) { return null }
+    val st = api.itemTextState
+    val text = items.asReversed().firstOrNull { !it.fromMe && translatableText(st, it) != null }?.let { translatableText(st, it) } ?: return null
+    return LanguageTools.translation.identify(text)?.takeIf { it in LanguageTools.translation.languages }
+}
+
+@Composable
+private fun TranslateSendSheet(
+    ctl: TranslateSend, st: ItemTextState, api: Api, original: String,
+    onClose: () -> Unit, onSent: () -> Unit,
+) {
+    val tr = LanguageTools.translation
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf<String?>(ctl.alwaysLang) }
+    var from by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var missing by remember { mutableStateOf<List<String>>(emptyList()) }
+    var always by remember { mutableStateOf(ctl.presetAlways && ctl.conversationId != null) }
+    var pickLang by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        // views.md: the language of the latest incoming message, then the last one used here.
+        if (target == null) target = ctl.conversationId?.let { latestIncomingLanguage(api, it) } ?: ctl.lastLang ?: "en"
+        from = tr.identify(original)?.takeIf { it in tr.languages } ?: st.translationTarget()
+    }
+    LaunchedEffect(target, from, attempt) {
+        val to = target ?: return@LaunchedEffect
+        val src = from ?: return@LaunchedEffect
+        error = null
+        missing = emptyList()
+        if (src == to) { preview = original; return@LaunchedEffect }
+        working = true
+        try {
+            val need = missingTranslationModels(src, to)
+            if (need.isNotEmpty()) missing = need else preview = tr.translate(original, src, to)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Translation failed"
+        } finally {
+            working = false
+        }
+    }
+
+    val running = st.translationDownload != null
+    AlertDialog(
+        onDismissRequest = { if (!working && !running) onClose() },
+        title = { Text("Translate and send") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("From ${from?.let { languageName(it) } ?: "…"} to ", style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.foundation.layout.Box {
+                        Text(target?.let { languageName(it) } ?: "…", color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { pickLang = true })
+                        DropdownMenu(expanded = pickLang, onDismissRequest = { pickLang = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                            val first = listOfNotNull(ctl.alwaysLang, ctl.lastLang, "sk", "en").distinct()
+                            val rest = tr.languages.filter { it !in first }.sortedBy { languageName(it) }
+                            for (l in first.filter { it in tr.languages } + rest) {
+                                DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pickLang = false; target = l })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.size(8.dp))
+                when {
+                    missing.isNotEmpty() -> {
+                        Text("Translating needs the ${modelsPhrase(missing)}.")
+                        if (running) Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Downloading…")
+                        } else TextButton(onClick = { st.translationError = null; st.downloadTranslationModels(missing) { attempt++ } }) { Text("Download") }
+                        st.translationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                    working -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Translating…")
+                    }
+                    else -> OutlinedTextField(value = preview, onValueChange = { preview = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Will be sent") }, maxLines = 8)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Spacer(Modifier.size(8.dp))
+                Text("Your original stays on this device.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().clickable { always = false }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = !always, onClick = { always = false })
+                    Text("Once")
+                }
+                Row(Modifier.fillMaxWidth().clickable(enabled = ctl.conversationId != null) { always = true }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = always, enabled = ctl.conversationId != null, onClick = { always = true })
+                    Text("Always for this conversation",
+                        color = if (ctl.conversationId != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !working && missing.isEmpty() && preview.isNotBlank() && target != null, onClick = {
+                val to = target ?: return@TextButton
+                val text = preview.trim()
+                working = true
+                scope.launch {
+                    try {
+                        ctl.confirm(text, original, from ?: "", to, always)
+                        onSent()
+                        onClose()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: "Sending failed"
+                    } finally {
+                        working = false
+                    }
+                }
+            }) { Text("Send") }
+        },
+        dismissButton = { TextButton(enabled = !working, onClick = onClose) { Text("Cancel") } },
+    )
+}
