@@ -86,6 +86,7 @@ fun HubScreen(
     onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
+    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
 ) {
@@ -205,6 +206,7 @@ fun HubScreen(
                     )
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
+                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })

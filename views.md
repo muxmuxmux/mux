@@ -92,9 +92,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts**, **Voice and translation** (see
-  [Voice notes and translation](#voice-notes-and-translation)), **Logs** and **Incognito**. The overflow button shows a small
-  dot while suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.

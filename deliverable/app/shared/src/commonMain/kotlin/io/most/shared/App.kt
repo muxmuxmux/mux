@@ -32,6 +32,9 @@ sealed interface Screen {
     data object Doctor : Screen
     data object Archived : Screen
     data object Labels : Screen
+    data object Blasts : Screen
+    data object NewBlast : Screen
+    data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
 }
 
@@ -63,6 +66,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onArchived = { push(Screen.Archived) },
                     onLabels = { push(Screen.Labels) },
+                    onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -113,6 +117,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
+                Screen.Blasts -> BlastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBlast) }, onOpen = { push(Screen.Blast(it)) })
+                Screen.NewBlast -> NewBlastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Blast(it)) })
+                is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
             }

@@ -49,7 +49,7 @@ type HubFilter struct {
 	ArchivedOnly bool `json:"archived_only,omitempty"`
 	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
 	LabelIDs []int64 `json:"label_ids,omitempty"`
-	Limit        int  `json:"limit,omitempty"`
+	Limit    int     `json:"limit,omitempty"`
 }
 
 type personInfo struct {
