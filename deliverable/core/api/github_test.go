@@ -77,6 +77,10 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	if len(hub) != 1 || hub[0].Title != "initech/api#12 Login loops" || len(hub[0].GitHubRepos) != 1 {
 		t.Fatalf("hub = %+v", hub)
 	}
+	// The row carries GitHub's reason label for its chip (views.md "Hub list").
+	if hub[0].GitHubReason != "Review" {
+		t.Errorf("github_reason = %q", hub[0].GitHubReason)
+	}
 	var thread GitHubThread
 	_ = json.Unmarshal(call(t, core, "github.thread", map[string]any{"conversation_id": convID}), &thread)
 	if thread.ReasonLabel != "Review" || thread.State != "open" || thread.Repo != "initech/api" {
