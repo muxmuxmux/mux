@@ -102,7 +102,7 @@ fun HubScreen(api: Api, onOpen: (Conversation) -> Unit, onAccounts: () -> Unit) 
                 list.isEmpty() -> EmptyHub(accounts, onAccounts)
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { conv ->
-                        HubRow(conv, onClick = { onOpen(conv) })
+                        HubRow(conv, api, onClick = { onOpen(conv) })
                         HorizontalDivider(thickness = 0.5.dp)
                     }
                 }
@@ -143,26 +143,13 @@ private fun SearchResults(hits: List<SearchHit>, conversations: List<Conversatio
 }
 
 @Composable
-fun Avatar(title: String, network: String, size: Int = 44) {
-    Box(contentAlignment = Alignment.BottomEnd) {
-        Box(
-            Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", fontSize = (size / 2.4).sp, fontWeight = FontWeight.Bold)
-        }
-        Box(Modifier.size((size / 3.2).dp).clip(CircleShape).background(networkColor(network)))
-    }
-}
-
-@Composable
-private fun HubRow(conv: Conversation, onClick: () -> Unit) {
+private fun HubRow(conv: Conversation, api: Api, onClick: () -> Unit) {
     val title = conv.title.ifBlank { "Unnamed chat" }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(title, conv.network)
+        Avatar(title, conv.network, conv.avatar, api)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

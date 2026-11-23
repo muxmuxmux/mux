@@ -92,7 +92,10 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         TopAppBar(title = { Text("${networkLabel(network)}: $flowName") },
             navigationIcon = { TextButton(onClick = { cancelAndLeave() }) { Text("Cancel") } })
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        // A cookie step hosts a full-height web page, which cannot live inside a scrolling column.
+        val webStep = current?.step?.type == "cookies" && current?.done != true && !ended
+        val scroll = if (webStep) Modifier else Modifier.verticalScroll(rememberScrollState())
+        Column(Modifier.padding(padding).fillMaxSize().then(scroll).padding(if (webStep) 8.dp else 16.dp)) {
             val resp = current
             val step = resp?.step
             error?.let {

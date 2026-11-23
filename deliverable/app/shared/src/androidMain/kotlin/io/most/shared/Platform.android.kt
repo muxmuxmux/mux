@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -75,15 +76,22 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 @Composable
 actual fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
     val submitted = remember(params.url) { booleanArrayOf(false) }
-    Column {
+    Column(Modifier.fillMaxSize()) {
         Text("Log in below. most reads only the login cookies the network's bridge needs.", style = MaterialTheme.typography.bodySmall)
         AndroidView(
-            modifier = Modifier.fillMaxWidth().height(560.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
             factory = { ctx ->
                 CookieManager.getInstance().setAcceptCookie(true)
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    // Bridges ask for a desktop user agent, so the page is laid out wide: fit it to the
+                    // screen and allow pinch zoom, or its buttons end up off screen.
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
                     if (params.userAgent.isNotBlank()) settings.userAgentString = params.userAgent
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {

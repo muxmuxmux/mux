@@ -343,7 +343,8 @@ func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool
 }
 
 // conversationSelect yields hub rows. A conversation without a title (a DM whose name bridgev2 did not
-// set) falls back to its participants' names; the preview is the latest timeline item.
+// set) falls back to its participants' names, and a DM without a picture to its contact's picture; the
+// preview is the latest timeline item.
 const conversationSelect = `
 	SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind,
 		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
@@ -352,7 +353,11 @@ const conversationSelect = `
 				JOIN most_identity i ON i.id = ci.identity_id
 				WHERE ci.conversation_id = c.id AND i.display_name <> '' LIMIT 4)
 		), '') END,
-		c.avatar, c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id,
+		CASE WHEN c.avatar <> '' OR c.kind <> 'dm' THEN c.avatar ELSE COALESCE((
+			SELECT i.avatar FROM most_conversation_identity ci
+			JOIN most_identity i ON i.id = ci.identity_id
+			WHERE ci.conversation_id = c.id AND i.avatar <> '' LIMIT 1), '') END,
+		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id,
 		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, '')
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
