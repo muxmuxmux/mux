@@ -185,6 +185,13 @@ func BaseSubject(s string) string {
 // div.gmail_quote (and blockquotes) in HTML, otherwise an email_reply_parser pass over the plain text,
 // which also drops signatures.
 func Strip(plain, htmlBody string) (text, quoted string) {
+	if looksLikeHTML(plain) {
+		// Some senders put HTML in the text/plain part.
+		if htmlBody == "" {
+			htmlBody = plain
+		}
+		plain = ""
+	}
 	if htmlBody != "" && (strings.Contains(htmlBody, "gmail_quote") || plain == "") {
 		text, quoted = stripHTML(htmlBody)
 		if strings.TrimSpace(quoted) != "" || plain == "" {
@@ -220,6 +227,7 @@ func stripPlain(plain string) (text, quoted string) {
 
 func tidy(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = invisible.Replace(s)
 	s = strings.ReplaceAll(s, " ", " ")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
@@ -248,13 +256,17 @@ func stripHTML(src string) (text, quoted string) {
 			return
 		case html.ElementNode:
 			switch n.DataAtom {
-			case atom.Script, atom.Style, atom.Head, atom.Title, atom.Img:
+			case atom.Script, atom.Style, atom.Head, atom.Title, atom.Img, atom.Noscript, atom.Svg, atom.Object, atom.Template:
 				return
 			case atom.Br:
 				out.WriteString("\n")
 				return
 			}
-			if hasClass(n, "gmail_quote") || n.DataAtom == atom.Blockquote {
+			if isHidden(n) {
+				// Preheaders and other text the email hides from readers.
+				return
+			}
+			if marker, _ := isQuoteMarker(n); marker || hasClass(n, "gmail_quote") || n.DataAtom == atom.Blockquote {
 				if out == &main {
 					for c := n.FirstChild; c != nil; c = c.NextSibling {
 						walk(c, &rest)
@@ -324,6 +336,69 @@ func isBlock(a atom.Atom) bool {
 		return true
 	}
 	return false
+}
+
+// invisible removes the zero-width and soft characters newsletters pad their preheaders with.
+var invisible = strings.NewReplacer("\u200b", "", "\u200c", "", "\u200d", "", "\u2060", "", "\ufeff", "", "\u034f", "", "\u00ad", "")
+
+var (
+	// Only real HTML tags count: plain text legitimately holds <https://…> links and <name@host> addresses.
+	tagRe = regexp.MustCompile(`(?is)<(script|style|head|title)\b.*?</(script|style|head|title)\s*>|<!--.*?-->|<!doctype[^>]*>|` +
+		`</?(a|abbr|b|big|blockquote|body|br|center|code|col|colgroup|div|em|font|h[1-6]|head|hr|html|i|img|li|link|meta|ol|p|pre|` +
+		`s|small|span|strike|strong|sub|sup|table|tbody|td|tfoot|th|thead|title|tr|u|ul|section|article|header|footer|nav|main|` +
+		`style|script|o:p|v:[a-z]+|w:[a-z]+)\b[^>]*>`)
+	// <https://…> and <name@host> in plain text: the brackets go, the link or address stays. A link cut
+	// off by truncation has no closing bracket.
+	bracketedRe = regexp.MustCompile(`<+((?:https?://|mailto:)[^\s<>]*|[^\s<>@]+@[^\s<>]+)>*`)
+	htmlLikeRe  = regexp.MustCompile(`(?i)<(html|body|div|table|p|br|span|td|a)\b[^>]*>`)
+	hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|max-height\s*:\s*0|font-size\s*:\s*0|opacity\s*:\s*0|mso-hide\s*:\s*all)`)
+)
+
+// looksLikeHTML reports text that is really HTML markup.
+func looksLikeHTML(s string) bool {
+	return len(htmlLikeRe.FindAllStringIndex(s, 3)) >= 2
+}
+
+func isHidden(n *html.Node) bool {
+	for _, a := range n.Attr {
+		switch strings.ToLower(a.Key) {
+		case "hidden":
+			return true
+		case "style":
+			if hiddenStyle.MatchString(a.Val) {
+				return true
+			}
+		case "aria-hidden":
+			if strings.EqualFold(a.Val, "true") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CleanText makes sure a text has no markup left: tags, comments, style and script blocks go,
+// entities are decoded and invisible characters removed.
+func CleanText(s string) string {
+	if strings.ContainsAny(s, "<&") {
+		s = html.UnescapeString(tagRe.ReplaceAllString(s, " "))
+	}
+	return invisible.Replace(s)
+}
+
+// EmailSummary is an email's one-line text for notifications, hub previews and search (email.md,
+// Rendering): "Subject — first lines", plain text only.
+func EmailSummary(subject, text string) string {
+	subject = strings.Join(strings.Fields(CleanText(subject)), " ")
+	body := Summary(bracketedRe.ReplaceAllString(CleanText(text), " $1 "), 280)
+	switch {
+	case subject == "":
+		return body
+	case body == "":
+		return subject
+	default:
+		return Summary(subject+" — "+body, 320)
+	}
 }
 
 // Summary is the one-line form of a body for list rows and search.

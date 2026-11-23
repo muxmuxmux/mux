@@ -166,6 +166,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
     var confirmDeleteForMe by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
+    var raw by remember { mutableStateOf(false) }
     var reactionPicker by remember { mutableStateOf(false) }
     val hasMedia = (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val shape = RoundedCornerShape(16.dp)
@@ -177,10 +178,12 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
             if (hasMedia) BubbleMedia(api, item)
+            if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
+            if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
             if (item.hasFileChip()) FileChip(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                BubbleText(item, hasMedia || item.hasFileChip(), api)
+                BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                 if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
                 BubbleMeta(item, badge)
             }
@@ -188,7 +191,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
             extra = { close -> LanguageMenuItems(api, item, close) },
             onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
-            onInfo = { menu = false; info = true }, onMoreReactions = { menu = false; reactionPicker = true })
+            onInfo = { menu = false; info = true }, onRaw = { menu = false; raw = true }, onMoreReactions = { menu = false; reactionPicker = true })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -212,6 +215,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
         ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
     }
     if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
+    if (raw) RawDataDialog(item) { raw = false }
     if (reactionPicker) {
         EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
             onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })
@@ -230,7 +234,8 @@ fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
         item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
         hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
         item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
-        else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+        else -> Text("Unsupported message (${item.msgType().ifBlank { item.eventType.ifBlank { item.kind } }})", fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -316,6 +321,7 @@ private fun MessageMenu(
     onForward: () -> Unit = {},
     onDeleteForMe: () -> Unit = {},
     onInfo: () -> Unit = {},
+    onRaw: () -> Unit = {},
     onMoreReactions: () -> Unit = {},
 ) {
     val f = actions.features
@@ -355,6 +361,7 @@ private fun MessageMenu(
             DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
         }
         DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
+        DropdownMenuItem(text = { Text("View raw data") }, onClick = onRaw)
         if (!sent && item.sendStatus == "failed") {
             DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }

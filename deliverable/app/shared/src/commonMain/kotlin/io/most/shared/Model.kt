@@ -74,10 +74,27 @@ data class Account(
     val stateError: String = "",
     val stateMessage: String = "",
     val updatedTs: Long = 0,
+    val createdTs: Long = 0,
+    val bridgeId: String = "",
+    val loginId: String = "",
+    val prefs: AccountPrefs = AccountPrefs(),
+    val canRemove: Boolean = false,
+    val canReconnect: Boolean = false,
 )
 
+/** The user's settings for one account (login-and-health.md "Account settings"). */
 @Serializable
-data class LoginFlow(val id: String, val name: String = "", val description: String = "")
+data class AccountPrefs(val label: String = "", val muted: Boolean = false, val contactsSync: String = "")
+
+@Serializable
+data class LoginFlow(
+    val id: String,
+    val name: String = "",
+    val description: String = "",
+    /** The method most suggests for this network, with a one-line reason (login-and-health.md). */
+    val recommended: Boolean = false,
+    val reason: String = "",
+)
 
 @Serializable
 data class NetworkInfo(

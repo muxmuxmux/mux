@@ -105,16 +105,41 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 | Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
 | Audio file | `m.audio` | the picked file |
 | Document or file | `m.file` | the picked file |
-| Sticker | `m.sticker` | a sticker the user received before, or a picked WebP |
-| Location | `m.location` with `geo:` URI | the current position, or a point the user enters |
+| Sticker | `m.sticker` | a sticker the user received before |
+| Location | `m.location` with `geo:` URI, the place's name or address in `body` | the current position, or a point picked on a map |
 | Contact card | `m.file`, `text/vcard` | a `.vcf` built from one picked phone contact |
-| Calendar event | `m.file`, `text/calendar` | the picked `.ics` file |
+| Calendar event | `m.file`, `text/calendar` | an `.ics` built from a calendar event or the quick form |
 
 - No connector sends a native contact or calendar message from Matrix, so contact cards and
   calendar events arrive as files.
-- A picked point is entered as coordinates or pasted as a map link; there is no map in the app.
-- Stickers and GIFs the user has received are offered again in the sticker and GIF picker, newest
-  first, so they can be sent without a file. Sending one points at the same stored file.
+- Stickers and GIFs the user has received are offered again in the picker, newest first, so they
+  can be sent without a file. Sending one points at the same stored file. bridgev2 has no API for a
+  network's sticker packs, so only received stickers are offered.
+- A received GIF is a looping video marked `fi.mau.gif`, `fi.mau.loop` or `fi.mau.autoplay`, or an
+  image of type `image/gif`.
+
+### Maps
+
+Locations use OpenStreetMap, with no account, key or cost:
+
+- The map picker and the location previews draw OpenStreetMap's standard raster tiles
+  (`tile.openstreetmap.org`) in the app's own small map view. Following the tile usage policy, every
+  request sends a `User-Agent` naming the app, tiles are cached on the device for at least seven
+  days, and nothing is downloaded ahead of what is on screen. This suits one person's use. For
+  heavier use, a tile provider's free tier (MapTiler or Stadia Maps) would need a key that the user
+  creates; none is used now.
+- Address search and the address of a picked point use Android's built-in `Geocoder` (on the
+  device, through Google Play services, free). Where it has no result, Nominatim
+  (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same
+  `User-Agent`, and only when the user searches or stops moving the map.
+- The Google Maps SDK would need an API key and a cloud project, so it is not used.
+
+### GIF search
+
+GIF search is optional. It appears in the picker's GIFs tab once the user enters a Giphy API key
+there; the key is kept in the core's settings. Without a key, the tab offers the GIFs the user
+has received. To get a key, the user signs in at developers.giphy.com, creates an "API" app, and
+copies its key; the free tier is enough for one person. The core never creates one.
 - Voice notes stay under the network's maximum duration; recording stops at it.
 
 ## Incognito
@@ -223,6 +248,34 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 
+### Profiles and notifications
+
+A message that passes the rules above is then delivered by the profiles its conversation is in (see
+[views.md](views.md#profile-notifications)):
+
+1. Each of the conversation's profiles (usually one; two or more while it is ambiguous) has a level
+   right now, from its setting, its timed mute and its schedule: **loud**, **silent**, **summary**
+   (held for the profile's summary) or **off**.
+2. **The most permissive level wins:** loud, then silent, then summary, then off. A colleague who is
+   also a friend still rings in the evening when Personal allows it, even though Work is outside its
+   hours.
+3. **Quiet hours are a ceiling** over the result: during quiet hours a message is at most silent, or
+   held for the quiet-hours summary, or off, as the quiet-hours setting says.
+4. The profile whose level won owns the notification (its channel, stack, colour and name). On a tie
+   the earliest profile wins, in the order Global, then the custom profiles in the user's order.
+5. Messages delivered silently stay silent: nothing re-alerts when a schedule opens or quiet hours
+   end.
+
+- **Summaries.** At the start of a profile's next schedule window, or at the end of quiet hours, the
+  core announces a summary: the profile (or quiet hours) and its conversations that got messages
+  while held and are still unread, with how many. Nothing is announced when they were all read
+  meanwhile. A summary is announced once, even across restarts.
+- Reminders the user set always notify; they are explicit requests.
+- **Incoming calls** ignore schedules and quiet hours but follow **Off** and timed mutes: outside a
+  schedule a call is delivered silently, so it is seen but not heard.
+- Schedules and quiet hours are wall-clock times in the phone's current time zone, which the app
+  tells the core at start and whenever it changes.
+
 ## Building connectors
 
 - Bridges build with the `goolm` tag, so no libolm is needed.
@@ -270,7 +323,10 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
-  - **Email and password (may not work)**, the user's choice. The user types their LinkedIn email or phone number
+  - **Cookies** (recommended: most reliable), in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+  - **Email and password (may not work)**, listed second. The user types their LinkedIn email or phone number
     and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
     verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
     likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
@@ -289,9 +345,6 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
     The password is used only for that sign-in. It is never stored or logged, by `most` or by the
     connector, which keeps only the session cookies and browser headers LinkedIn returns.
-  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
-    two-step verification or security check LinkedIn shows, and the step is submitted when the
-    feed loads.
 - The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
   current, so the connector's later requests carry the browser headers it expects. LinkedIn's
   sign-in page is responsive and shows the same email-and-password form with the phone's own user
@@ -334,15 +387,21 @@ app and no workspace admin.
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
   - **Browser**, a cookie step in the embedded webview. The user signs in on `slack.com/signin` the
-    way they would in a desktop browser: email code, password, or the workspace's single sign-on.
-    When Slack offers to open the desktop app, the step continues in the browser instead. The step
-    is submitted once the Slack web client has loaded the workspace. It collects:
+    way they would in a desktop browser: email code, password, Google, or the workspace's single
+    sign-on. When Slack then shows its "Launching <workspace>" page (`/ssb/redirect`), which offers
+    the desktop app, the step continues in the browser by itself: it follows the page's "use Slack
+    in your browser" link, else opens `app.slack.com/client/<team>` with the workspace ID found in
+    the page, else `app.slack.com/client`. Links to the `slack:` app scheme are ignored. The step is
+    submitted once the Slack web client has loaded the workspace. It collects:
     - the workspace's `xoxc-` session token, from the web client's `localConfig_v2` in local
-      storage, for the workspace whose ID is in the page's `/client/<team>` address;
+      storage, for the workspace whose ID is in the page's `/client/<team>` address, or else from a
+      page's `boot_data`;
     - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
   - **Email code**, in `most`'s own form. The user types their Slack email address and the
     six-character code Slack emails them, in a text field because the code has letters, then picks
-    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`: the
+    connector covers the page with the reCAPTCHA, and solving it continues the flow, so the user
+    does not sign in on that page;
     a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
     sign-on or a browser sign-in continues as the Browser step above.
   - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud

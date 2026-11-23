@@ -206,6 +206,10 @@ func (e *Engine) reanchorPins(ctx context.Context, off, from []Ref) error {
 			return err
 		}
 	}
+	// Profile members, assignments and exclusions stay with the person too (people.md "Profiles").
+	if len(from) > 0 {
+		return e.s.ReanchorProfileKeys(ctx, offKeys, store.PersonPinKey(from[0].Network, from[0].NativeID))
+	}
 	return nil
 }
 
