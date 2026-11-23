@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,6 +14,7 @@ import (
 
 	"most/core/directory"
 	"most/core/people"
+	"most/core/sources/fileimport"
 	"most/core/store"
 )
 
@@ -250,6 +253,39 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		}
 		c.refreshPerson(p.PersonID)
 		return map[string]bool{"ok": true}, ok, nil
+
+	case "directory.import":
+		p, err := parse[struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		data, err := os.ReadFile(p.Path)
+		if err != nil {
+			return nil, ok, fmt.Errorf("couldn't read the file: %w", err)
+		}
+		res, err := fileimport.Import(c.ctx, c.Store, p.Kind, data)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.markPeopleDirty()
+		c.publish(map[string]any{"type": "account.changed"})
+		return res, ok, nil
+
+	case "directory.remove_import":
+		p, err := parse[struct {
+			Kind string `json:"kind"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := fileimport.Remove(c.ctx, c.Store, p.Kind)
+		if err == nil {
+			c.markPeopleDirty()
+		}
+		return res, ok, err
 
 	case "directory.live":
 		return map[string]bool{"on": c.liveSearchOn()}, ok, nil

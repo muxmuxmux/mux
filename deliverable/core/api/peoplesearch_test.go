@@ -146,3 +146,43 @@ func TestBridgeTargetEntries(t *testing.T) {
 		t.Errorf("search: %+v", found)
 	}
 }
+
+// TestPeopleDirectory: the People directory lists people the user talks to, everyone on request,
+// and filters by how people are known.
+func TestPeopleDirectory(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	blastPerson(t, c, "Eve Roe", "eve", false)
+	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_eve:most.local"); id != nil {
+		_ = c.Store.SetIdentityName(ctx, id.ID, "Eve Roe")
+	}
+	_, _ = c.Store.ImportIdentities(ctx, "linkedin:me", store.OriginDirectory, 1, []store.DirectoryEntry{
+		{Network: "linkedin", NativeID: "ACoAA1", Name: "Nadja Ford", Relation: "connection"},
+		{Network: "linkedin", NativeID: "ACoAA2", Name: "Dirk Bell", Relation: "connection"},
+	})
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list := func(params map[string]any) []DirectoryRow {
+		var rows []DirectoryRow
+		if err := json.Unmarshal(call(t, c, "people.directory", params), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if rows := list(map[string]any{}); len(rows) != 1 || rows[0].DisplayName != "Eve Roe" {
+		t.Errorf("default: %+v", rows)
+	}
+	if rows := list(map[string]any{"everyone": true}); len(rows) != 3 || rows[0].DisplayName != "Eve Roe" {
+		t.Errorf("everyone: %d", len(rows))
+	}
+	if rows := list(map[string]any{"everyone": true, "origins": []string{"connections"}}); len(rows) != 2 {
+		t.Errorf("connections: %d", len(rows))
+	}
+	if rows := list(map[string]any{"everyone": true, "networks": []string{"linkedin"}, "query": "nadja"}); len(rows) != 1 || rows[0].DisplayName != "Nadja Ford" {
+		t.Errorf("query: %+v", rows)
+	}
+	if rows := list(map[string]any{"everyone": true, "limit": 1, "offset": 1}); len(rows) != 1 {
+		t.Errorf("paging: %d", len(rows))
+	}
+}

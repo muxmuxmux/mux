@@ -81,6 +81,13 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 			return nil, ok, err
 		}
 		return c.searchNetworkNow(p.SearchID, p.AccountID, p.Query)
+	case "people.directory":
+		p, err := parse[directoryQuery](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.peopleDirectory(p)
+		return res, ok, err
 	case "search.add_identity":
 		p, err := parse[struct {
 			AccountID string `json:"account_id"`
@@ -258,4 +265,141 @@ func SourceText(s *store.IdentitySource, network string) string {
 		return "In your " + name + " directory"
 	}
 	return ""
+}
+
+// directoryQuery filters the People directory (views.md "People directory").
+type directoryQuery struct {
+	Query      string   `json:"query"`
+	Networks   []string `json:"networks"`
+	AccountIDs []string `json:"account_ids"`
+	// Origins keeps people known in these ways: chat, card, address_book, connections (friends,
+	// connections and contacts), workspace, email, search.
+	Origins []string `json:"origins"`
+	// Everyone includes directory-only people; otherwise only people the user talks to or has a
+	// card for.
+	Everyone bool `json:"everyone"`
+	Offset   int  `json:"offset"`
+	Limit    int  `json:"limit"`
+}
+
+// DirectoryRow is a People directory row with its open suggestion count.
+type DirectoryRow struct {
+	*PeopleRow
+	Suggestions int `json:"suggestions,omitempty"`
+}
+
+// originFilters turns the directory's "how they are known" chips into SQL over identity_source.
+var originFilters = map[string]string{
+	"chat":         `s.origin = 'chat'`,
+	"address_book": `s.origin = 'directory' AND s.relation = 'address_book'`,
+	"connections":  `s.origin = 'directory' AND s.relation IN ('friend', 'connection', 'contact')`,
+	"workspace":    `s.origin = 'directory' AND s.relation = 'member'`,
+	"email":        `s.origin = 'email'`,
+	"search":       `s.origin IN ('search', 'lookup')`,
+}
+
+func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
+	if q.Limit <= 0 || q.Limit > 500 {
+		q.Limit = 100
+	}
+	where := []string{`p.is_self = 0`, `EXISTS (SELECT 1 FROM most_person_identity x WHERE x.person_id = p.id)`}
+	var args []any
+	if !q.Everyone {
+		where = append(where, `p.tier <> 'directory'`)
+	}
+	if strings.TrimSpace(q.Query) != "" {
+		found, err := c.people.Search(c.ctx, q.Query, 2000)
+		if err != nil {
+			return nil, err
+		}
+		if len(found) == 0 {
+			return []*DirectoryRow{}, nil
+		}
+		ph := make([]string, len(found))
+		for i, f := range found {
+			ph[i] = "?"
+			args = append(args, f.ID)
+		}
+		where = append(where, `p.id IN (`+strings.Join(ph, ",")+`)`)
+	}
+	if len(q.Networks) > 0 {
+		ph := make([]string, len(q.Networks))
+		for i, n := range q.Networks {
+			ph[i] = "?"
+			args = append(args, n)
+		}
+		where = append(where, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+			WHERE pi.person_id = p.id AND i.network IN (`+strings.Join(ph, ",")+`))`)
+	}
+	if len(q.AccountIDs) > 0 {
+		ph := make([]string, len(q.AccountIDs))
+		for i, a := range q.AccountIDs {
+			ph[i] = "?"
+			args = append(args, a)
+		}
+		where = append(where, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
+			WHERE pi.person_id = p.id AND s.account_id IN (`+strings.Join(ph, ",")+`))`)
+	}
+	if len(q.Origins) > 0 {
+		var ors []string
+		for _, o := range q.Origins {
+			if o == "card" {
+				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+					WHERE pi.person_id = p.id AND i.network IN ('gcontacts', 'androidcontacts', 'maccontacts', 'linkedinexport', 'fbexport'))`)
+			} else if f, ok := originFilters[o]; ok {
+				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
+					WHERE pi.person_id = p.id AND `+f+`)`)
+			}
+		}
+		if len(ors) > 0 {
+			where = append(where, `(`+strings.Join(ors, " OR ")+`)`)
+		}
+	}
+	args = append(args, q.Limit, q.Offset)
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT p.id FROM most_person p WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY CASE p.tier WHEN 'engaged' THEN 0 WHEN 'card' THEN 1 ELSE 2 END,
+			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC,
+			p.display_name COLLATE NOCASE, p.id
+		LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return []*DirectoryRow{}, nil
+	}
+	sums, err := c.people.Summaries(c.ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]*people.PersonSummary, 0, len(ids))
+	for _, id := range ids {
+		if s := sums[id]; s != nil {
+			ordered = append(ordered, s)
+		}
+	}
+	prs, err := c.peopleRows(ordered)
+	if err != nil {
+		return nil, err
+	}
+	open := map[int64]int{}
+	for _, s := range c.people.Suggestions() {
+		open[s.PersonIDs[0]]++
+		open[s.PersonIDs[1]]++
+	}
+	out := make([]*DirectoryRow, len(prs))
+	for i, r := range prs {
+		out[i] = &DirectoryRow{PeopleRow: r, Suggestions: open[r.ID]}
+	}
+	return out, nil
 }
