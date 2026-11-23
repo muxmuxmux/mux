@@ -85,7 +85,8 @@ fun ReplyComposer(
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
     extraEntries: List<ComposerEntry> = emptyList(),
-) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries)
+    leading: @Composable () -> Unit = {},
+) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading)
 
 /**
  * The composer over any set of channels: a person's 1:1s plus networks to start one on, or a merged
@@ -102,10 +103,13 @@ fun ReplyComposer(
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
     extraEntries: List<ComposerEntry> = emptyList(),
+    /** Buttons before the text field: attachments, emoji and voice (views.md "Attachments and emoji"). */
+    leading: @Composable () -> Unit = {},
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        leading()
         OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
             placeholder = { Text("Message on ${replyLabel(p, selected)}") }, maxLines = 5)
         Spacer(Modifier.width(8.dp))

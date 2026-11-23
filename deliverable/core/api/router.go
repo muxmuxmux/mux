@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
@@ -324,6 +325,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMessages(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleChatActions(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleMedia(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
@@ -379,6 +386,16 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
+	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))
+	if err == nil && clearDraft {
+		c.clearConversationDraft(convID)
+	}
+	return it, err
+}
+
+// sendChatEvent stores the user's new message as pending, then hands it to the connector. A message
+// the connector rejects stays, marked failed with its error, so the user can see it.
+func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store.Item, error) {
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return nil, errors.New("this conversation cannot be sent to")
@@ -387,22 +404,20 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	if err != nil {
 		return nil, err
 	}
-	evt := localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo))
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return nil, err
 	}
+	mapped, _ := localmx.MapEvent(evt.Type.Type, raw, "")
 	it := &store.Item{
 		AccountID: conv.AccountID, ConversationID: conv.ID, Kind: "message", NativeID: string(evt.ID),
-		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: text, Payload: raw, SendStatus: "pending",
+		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: mapped.Summary, Payload: raw,
+		BlobRef: localmx.BlobHash(mapped.MediaURL), SendStatus: "pending",
 	}
 	if _, err = c.Store.InsertItem(c.ctx, it, false); err != nil {
 		return nil, err
 	}
 	(*sink)(c).ItemAdded(c.ctx, it, false)
-	if clearDraft {
-		c.clearConversationDraft(convID)
-	}
 	res := h.br.QueueMatrixEvent(c.ctx, evt)
 	if res.Error != nil {
 		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
