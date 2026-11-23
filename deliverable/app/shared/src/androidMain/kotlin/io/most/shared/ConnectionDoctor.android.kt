@@ -12,6 +12,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +63,9 @@ private class DoctorCheck(
     val state: CheckState,
     val fixLabel: String,
     val fix: (Context) -> Unit,
+    /** A second way in, for when One UI opens a different page than [fix] aims for. */
+    val altFixLabel: String? = null,
+    val altFix: ((Context) -> Unit)? = null,
 )
 
 private const val DOCTOR_PREFS = "most_doctor"
@@ -87,15 +92,32 @@ private fun appDetails(context: Context) = Intent(Settings.ACTION_APPLICATION_DE
 private fun appBatteryPage(context: Context) =
     Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL", pkgUri(context))
 
+// One UI's Device care pages are not public API and their component names differ between One UI
+// versions, so each target tries several before falling back. [unverified on every One UI version]
+private const val SAMSUNG_DEVICE_CARE = "com.samsung.android.lool"
+
 /**
- * One UI's Battery → Background usage limits, where Never sleeping apps and "Put unused apps to
- * sleep" live. The component names differ between One UI versions and are not public API, so
- * several are tried before the battery summary. [unverified on every One UI version]
+ * Never sleeping apps. The checkable app list opens Sleeping apps by default; its activity_type
+ * extra picks the list, and 2 is Never sleeping apps. [unverified]
  */
+private fun samsungNeverSleeping(): Array<Intent> = arrayOf(
+    Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY").setPackage(SAMSUNG_DEVICE_CARE).putExtra("activity_type", 2),
+    Intent().setComponent(ComponentName(SAMSUNG_DEVICE_CARE, "com.samsung.android.sm.battery.ui.usage.CheckableAppListActivity"))
+        .putExtra("activity_type", 2),
+    *samsungBackgroundLimits(),
+)
+
+/** Battery → Background usage limits, where "Put unused apps to sleep" is; else the Battery page. */
 private fun samsungBackgroundLimits(): Array<Intent> = arrayOf(
-    Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.usage.CheckableAppListActivity")),
-    Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")),
-    Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")),
+    Intent().setComponent(ComponentName(SAMSUNG_DEVICE_CARE, "com.samsung.android.sm.battery.ui.setting.BackgroundUsageLimitActivity")),
+    Intent().setComponent(ComponentName(SAMSUNG_DEVICE_CARE, "com.samsung.android.sm.battery.ui.usage.BackgroundUsageLimitActivity")),
+    *samsungBatteryPage(),
+)
+
+/** Device care's Battery page, one tap away from Background usage limits. */
+private fun samsungBatteryPage(): Array<Intent> = arrayOf(
+    Intent().setComponent(ComponentName(SAMSUNG_DEVICE_CARE, "com.samsung.android.sm.battery.ui.BatteryActivity")),
+    Intent().setComponent(ComponentName(SAMSUNG_DEVICE_CARE, "com.samsung.android.sm.ui.battery.BatteryActivity")),
     Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
 )
 
@@ -129,10 +151,14 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
         title = if (samsung) "Battery is Unrestricted" else "Battery optimization is off",
         detail = when {
             batteryOk -> "most may keep its connections open in the background."
+            samsung -> (if (restricted) "Battery for most is Restricted, so One UI stops its connections." else "Battery for most is Optimized, so One UI pauses its connections.") +
+                "\n1. Tap Set Unrestricted." +
+                (if (!exempt) "\n2. If Android asks to let most always run in the background, tap Allow." else "") +
+                "\n${if (exempt) 2 else 3}. If most's Battery page opens instead, choose Unrestricted." +
+                "\nBy hand: Settings → Apps → most → Battery → Unrestricted."
             restricted -> "Background activity is restricted, so Android stops most's connections. " +
-                (if (samsung) "Set Battery to Unrestricted." else "Allow background activity and turn battery optimization off.")
-            else -> "Android may pause most's connections to save battery. " +
-                (if (samsung) "Set Battery to Unrestricted." else "Allow most to ignore battery optimization.")
+                "Open most's battery page and allow background activity."
+            else -> "Android may pause most's connections to save battery. Allow most to ignore battery optimization."
         },
         state = if (batteryOk) CheckState.Pass else CheckState.Fail,
         fixLabel = if (samsung) "Set Unrestricted" else "Allow",
@@ -143,20 +169,32 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
         checks += DoctorCheck(
             id = "samsung_never_sleeping",
             title = "most is in Never sleeping apps",
-            detail = "Settings → Battery → Background usage limits → Never sleeping apps → + → most. " +
-                "One UI does not let apps read this list, so check it and mark it done.",
+            detail = "One UI does not let apps read this list, so add most by hand and mark it done:" +
+                "\n1. Tap Open Never sleeping apps. If another page opens, go to Settings → Battery → " +
+                "Background usage limits → Never sleeping apps." +
+                "\n2. The list starts empty. Tap + (Add apps) at the top." +
+                "\n3. Find most, tick it and tap Add. most now shows in the list." +
+                "\n4. If most is in Sleeping apps or Deep sleeping apps, remove it there." +
+                "\n5. Come back here and tap Mark done.",
             state = manual("samsung_never_sleeping"),
-            fixLabel = "Open battery settings",
-            fix = { ctx -> openFirst(ctx, *samsungBackgroundLimits()) },
+            fixLabel = "Open Never sleeping apps",
+            fix = { ctx -> openFirst(ctx, *samsungNeverSleeping()) },
+            altFixLabel = "Open Battery",
+            altFix = { ctx -> openFirst(ctx, *samsungBatteryPage()) },
         )
         checks += DoctorCheck(
             id = "samsung_unused_sleep",
             title = "\"Put unused apps to sleep\" is off",
-            detail = "Settings → Battery → Background usage limits → turn off \"Put unused apps to sleep\" " +
-                "(or keep most in Never sleeping apps). One UI does not let apps read it, so check it and mark it done.",
+            detail = "One UI does not let apps read this switch, so check it by hand and mark it done:" +
+                "\n1. Tap Open Background usage limits. If another page opens, go to Settings → Battery → " +
+                "Background usage limits." +
+                "\n2. Turn off \"Put unused apps to sleep\". If you keep it on, most must be in Never sleeping apps." +
+                "\n3. Come back here and tap Mark done.",
             state = manual("samsung_unused_sleep"),
-            fixLabel = "Open battery settings",
+            fixLabel = "Open Background usage limits",
             fix = { ctx -> openFirst(ctx, *samsungBackgroundLimits()) },
+            altFixLabel = "Open Battery",
+            altFix = { ctx -> openFirst(ctx, *samsungBatteryPage()) },
         )
     }
 
@@ -257,7 +295,7 @@ actual fun BackgroundHealthCard(onOpenDoctor: (() -> Unit)?) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 actual fun ConnectionDoctorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -293,9 +331,13 @@ actual fun ConnectionDoctorScreen(onBack: () -> Unit) {
                             }
                         }
                         Text(c.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                        Row {
+                        FlowRow {
                             if (c.state != CheckState.Pass) {
                                 OutlinedButton(onClick = { c.fix(context) }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) { Text(c.fixLabel) }
+                                val alt = c.altFix
+                                if (alt != null && c.altFixLabel != null) {
+                                    TextButton(onClick = { alt(context) }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) { Text(c.altFixLabel) }
+                                }
                             }
                             if (c.state == CheckState.Manual || c.state == CheckState.ManualDone) {
                                 val done = c.state == CheckState.ManualDone
