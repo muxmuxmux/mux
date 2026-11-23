@@ -82,7 +82,7 @@ func TestSync(t *testing.T) {
 	if keys, _ := s.IdentityKeys(ctx, cards[2].ID); len(keys) != 1 || keys[0][1] != "+16135550100" {
 		t.Errorf("a number without a country code is read in the SIM's region: %v", keys)
 	}
-	if acc, _ := s.GetAccount(ctx, AccountID("androidcontacts")); acc == nil || acc.Kind != "contacts" {
+	if acc, _ := s.GetAccount(ctx, AccountID("androidcontacts")); acc == nil || acc.Kind != "contacts" || acc.State != StateSynced || acc.StateMessage != "Synced 3 contacts" {
 		t.Errorf("account: %+v", acc)
 	}
 
@@ -119,6 +119,13 @@ func TestSync(t *testing.T) {
 	}
 	if cards, _ = s.IdentitiesWithPrefix(ctx, "androidcontacts", "device/"); len(cards) != 2 {
 		t.Errorf("after delete: %d cards", len(cards))
+	}
+	// Access turned off is reported for the Accounts screen.
+	if err = SetState(ctx, s, "androidcontacts", StateAccessOff, "Contacts access off"); err != nil {
+		t.Fatal(err)
+	}
+	if acc, _ := s.GetAccount(ctx, AccountID("androidcontacts")); acc == nil || acc.State != StateAccessOff {
+		t.Errorf("state after access off: %+v", acc)
 	}
 }
 

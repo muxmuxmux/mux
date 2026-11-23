@@ -152,7 +152,10 @@ private fun AccountRow(acc: Account) {
                 Text(title, fontWeight = FontWeight.SemiBold)
                 if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
                 val since = if (acc.updatedTs > 0) " since " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
-                Text(health.label + since, style = MaterialTheme.typography.bodySmall, color = health.color)
+                // An address book shows when it last synced and how much (contacts.md), not "Connected since".
+                val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
+                Text(if (synced) acc.stateMessage + " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else health.label + since,
+                    style = MaterialTheme.typography.bodySmall, color = health.color)
                 if (health.level == HealthLevel.Bad) {
                     val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
                     if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -201,6 +204,7 @@ fun healthOf(state: String): Health = when (state) {
     "LOGGED_OUT" -> Health(HealthLevel.Bad, "Logged out", relogin = true)
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")
     "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
+    "CONTACTS_OFF" -> Health(HealthLevel.Bad, "Contacts access off")
     else -> Health(HealthLevel.Unknown, state.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
 }
 
