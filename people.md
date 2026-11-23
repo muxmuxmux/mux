@@ -36,6 +36,8 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
+  - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
+    profile email. A Slack identity joins a person by a name suggestion or a manual merge.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
 
 ## Merge rules

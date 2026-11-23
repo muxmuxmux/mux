@@ -147,7 +147,7 @@ Network identity is shown quietly:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+  Messages, LinkedIn, Slack and Gmail itself; other networks show a neutral generic glyph.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
