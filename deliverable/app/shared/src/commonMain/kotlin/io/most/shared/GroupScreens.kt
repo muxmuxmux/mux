@@ -185,8 +185,7 @@ fun GroupScreen(
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
                 }
-                ThreadPinButton(api, conversationId)
-                ThreadMenuButton(api, conversationId = conversationId)
+                ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss -> ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss) })
             },
         )
     }) { padding ->

@@ -210,10 +210,11 @@ fun PersonScreen(
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this contact", modifier = Modifier.size(22.dp))
                 }
                 if (p != null) {
-                    TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
-                        Text(if (p.pinned) "Unpin" else "Pin")
-                    }
-                    ThreadMenuButton(api, threadId = p.threadId)
+                    ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
+                        DropdownMenuItem(text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
+                            dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
+                        })
+                    })
                 }
             },
         )

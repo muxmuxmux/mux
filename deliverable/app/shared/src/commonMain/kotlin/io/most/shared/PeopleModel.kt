@@ -205,6 +205,9 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
     client.request("thread.get", buildJsonObject { put("conversation_id", conversationId) })
 
+suspend fun Api.threadInfo(threadId: String): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("thread_id", threadId) })
+
 suspend fun Api.pin(threadId: String): ThreadInfo =
     client.request("hub.pin", buildJsonObject { put("thread_id", threadId) })
 

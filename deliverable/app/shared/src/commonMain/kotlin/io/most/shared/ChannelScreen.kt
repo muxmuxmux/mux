@@ -166,9 +166,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
             actions = {
-                ThreadPinButton(api, conversationId)
-                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId,
-                    extra = { dismiss -> chatActions.HeaderItems(conv, features, dismiss) })
+                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
+                // button, as their menu is the email actions.
+                if (conv?.kind == "email_thread") ThreadPinButton(api, conversationId)
+                else ThreadMenuButton(api, conversationId = conversationId,
+                    extra = { dismiss ->
+                        ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                        chatActions.HeaderItems(conv, features, dismiss)
+                    })
                 EmailThreadMenu(api, conv, onBack)
             },
         )
