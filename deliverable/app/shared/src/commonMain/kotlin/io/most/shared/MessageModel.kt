@@ -34,6 +34,10 @@ data class ChatFeatures(
     val typing: Boolean = false,
     val incognito: Boolean = false,
     val unavailableReason: String = "",
+    val networkMute: Boolean = false,
+    val networkMarkUnread: Boolean = false,
+    val networkDeleteChat: Boolean = false,
+    val chat: Boolean = false,
 )
 
 suspend fun Api.features(conversationId: Long): ChatFeatures =

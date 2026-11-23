@@ -68,6 +68,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
+    val chatActions = rememberChatActions(api) { onBack() }
     var unread by remember { mutableStateOf<UnreadMark?>(null) }
 
     DisposableEffect(conversationId) {
@@ -157,7 +158,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
             actions = {
                 ThreadPinButton(api, conversationId)
-                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId)
+                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId,
+                    extra = { dismiss -> chatActions.HeaderItems(conv, features, dismiss) })
                 EmailThreadMenu(api, conv, onBack)
             },
         )
@@ -185,6 +187,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (index >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
+                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
+                    onDeleteForMe = { it -> scope.launch { error = runAction { api.deleteForMe(conversationId, it.nativeId) } } },
                 )
                 val reversed = items.asReversed()
                 reversed.forEachIndexed { i, item ->
@@ -195,8 +199,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             IncognitoChatNote(api)
+            chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && !IncognitoState.on)
             replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
             editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }

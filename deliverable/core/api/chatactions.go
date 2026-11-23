@@ -157,17 +157,30 @@ func (c *Core) forward(fromNativeID string, toConvID int64) (*store.Item, error)
 // handleChatActions routes the chat-action methods; ok is false for any other method.
 func (c *Core) handleChatActions(method string, params json.RawMessage) (result any, ok bool, err error) {
 	p, err := parse[struct {
-		ConversationID   int64  `json:"conversation_id"`
-		ToConversationID int64  `json:"to_conversation_id"`
-		NativeID         string `json:"native_id"`
-		Muted            bool   `json:"muted"`
+		ConversationID   int64   `json:"conversation_id"`
+		ConversationIDs  []int64 `json:"conversation_ids"`
+		ToConversationID int64   `json:"to_conversation_id"`
+		NativeID         string  `json:"native_id"`
+		Muted            bool    `json:"muted"`
 	}](params)
 	if err != nil {
 		return nil, true, err
 	}
 	switch method {
 	case "chat.mute":
-		return nil, true, c.muteChat(p.ConversationID, p.Muted)
+		if len(p.ConversationIDs) == 0 {
+			return nil, true, c.muteChat(p.ConversationID, p.Muted)
+		}
+		// A thread: every chat conversation of it; its email threads have no mute.
+		for _, convID := range p.ConversationIDs {
+			if _, err := c.chatConversation(convID); err != nil {
+				continue
+			}
+			if err := c.muteChat(convID, p.Muted); err != nil {
+				return nil, true, err
+			}
+		}
+		return nil, true, nil
 	case "chat.mark_unread":
 		return nil, true, c.markChatUnread(p.ConversationID)
 	case "chat.delete":

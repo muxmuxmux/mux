@@ -124,6 +124,10 @@ class MessageActions(
     val onDelete: (Item) -> Unit,
     val onQuoteTap: (String) -> Unit,
     val onSender: (Long) -> Unit,
+    /** Forwards a message to the picked conversation; null hides Forward. */
+    val onForward: ((Item, Long) -> Unit)? = null,
+    /** Removes a message from this device; null hides Delete for me. */
+    val onDeleteForMe: ((Item) -> Unit)? = null,
 )
 
 /**
@@ -171,6 +175,9 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDeleteForMe by remember { mutableStateOf(false) }
+    var forwarding by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
     val hasMedia = (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val shape = RoundedCornerShape(16.dp)
     Box {
@@ -187,7 +194,9 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
-            extra = { close -> LanguageMenuItems(api, item, close) })
+            extra = { close -> LanguageMenuItems(api, item, close) },
+            onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
+            onInfo = { menu = false; info = true })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -198,6 +207,19 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+    if (confirmDeleteForMe) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteForMe = false },
+            title = { Text("Delete for me?") },
+            text = { Text("The message is removed from this device only. Others in the chat still see it.") },
+            confirmButton = { TextButton(onClick = { confirmDeleteForMe = false; actions.onDeleteForMe?.invoke(item) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteForMe = false }) { Text("Cancel") } },
+        )
+    }
+    if (forwarding) {
+        ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
+    }
+    if (info) MessageInfoDialog(item) { info = false }
 }
 
 private fun networkOfAccount(accountId: String): String = accountId.substringBefore(':')
@@ -315,6 +337,9 @@ private fun MessageMenu(
     item: Item, expanded: Boolean, actions: MessageActions, onDismiss: () -> Unit, onDelete: () -> Unit,
     /** More entries, such as transcription and translation (views.md "Voice notes and translation"). */
     extra: @Composable (close: () -> Unit) -> Unit = {},
+    onForward: () -> Unit = {},
+    onDeleteForMe: () -> Unit = {},
+    onInfo: () -> Unit = {},
 ) {
     val f = actions.features
     val clipboard = LocalClipboardManager.current
@@ -343,7 +368,14 @@ private fun MessageMenu(
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
             DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }
+        if (actions.onForward != null && sent && !item.redacted) {
+            DropdownMenuItem(text = { Text("Forward…") }, onClick = onForward)
+        }
         extra(onDismiss)
+        if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
+            DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
+        }
+        DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
         if (!sent && item.sendStatus == "failed") {
             DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }
