@@ -94,6 +94,7 @@ fun GroupScreen(
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
+    val opener = rememberUnreadOpener(conversationId, scope)
 
     suspend fun reload() {
         val g = api.group(conversationId)
@@ -105,6 +106,16 @@ fun GroupScreen(
         val latest = api.groupTimeline(conversationId, TimelineQuery(networks = nets))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
+        // Open at the unread divider before marking read (views.md "Message bubbles").
+        opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
+            loadOlder = {
+                val first = entries.firstOrNull() ?: return@onLoaded false
+                val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = first.ts))
+                if (older.isEmpty()) hasOlder = false
+                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                older.isNotEmpty()
+            },
+            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
@@ -210,6 +221,9 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
+                    // The unread divider sits above the first unread message (views.md).
+                    Column {
+                    if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         if (item.kind == "message") {
@@ -220,6 +234,7 @@ fun GroupScreen(
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
+                    }
                     }
                 }
             }
