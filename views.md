@@ -38,6 +38,8 @@ own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
   conversations by `ts`. Each bubble carries its source badge and its sender's name.
+  Chat messages use the channel view's bubbles, sender names and long-press menu, as in the
+  [person view](#bubbles).
 - Its composer is the same Send button with a channel dropdown as the person view's (see
   [Reply channel](#reply-channel)). It lists the member conversations by network, and defaults to
   the one the user last sent in, otherwise the most recently active one.
@@ -307,6 +309,11 @@ the name or picture opens the [contact profile](#contact-profile).
 - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
   Tapping it opens that conversation's channel view.
 - Emails render as stripped bubbles that expand to the full HTML.
+- Chat messages use the channel view's bubbles and long-press menu (see
+  [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
+  badge before the time. Each message offers the actions of its own conversation's network. Reply
+  points the composer at that message's conversation; Edit puts the text into the composer. The
+  composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
 ### Reply channel
 
