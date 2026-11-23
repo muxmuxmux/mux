@@ -110,10 +110,13 @@ fun GroupScreen(
         opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = first.ts))
+                val asked = netsNow
+                val older = api.groupTimeline(conversationId, TimelineQuery(networks = asked, beforeTs = first.ts))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
@@ -303,7 +306,7 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
             }
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(network, 12)
-                Text(" " + formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

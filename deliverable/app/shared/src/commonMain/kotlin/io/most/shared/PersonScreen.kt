@@ -114,10 +114,13 @@ fun PersonScreen(
         opener.onLoaded(listState, p.channels.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = first.ts, limit = 60))
+                val asked = netsNow
+                val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = first.ts, limit = 60))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
@@ -342,7 +345,7 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
                     NetworkIcon(network, 12)
                 }
                 val meta = buildString {
-                    append(formatTime(item.ts, withTime = true))
+                    append(friendlyTime(item.ts, MinuteClock.now))
                     if (item.edited) append(" · edited")
                     if (mine && item.sendStatus == "failed") append(" · failed")
                     if (mine && item.sendStatus == "pending") append(" · sending")

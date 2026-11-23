@@ -151,7 +151,7 @@ private fun AccountRow(acc: Account) {
                 val (title, subtitle) = accountTitle(acc)
                 Text(title, fontWeight = FontWeight.SemiBold)
                 if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-                val since = if (acc.updatedTs > 0) " since " + formatTime(acc.updatedTs, withTime = true) else ""
+                val since = if (acc.updatedTs > 0) " since " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
                 Text(health.label + since, style = MaterialTheme.typography.bodySmall, color = health.color)
                 if (health.level == HealthLevel.Bad) {
                     val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")

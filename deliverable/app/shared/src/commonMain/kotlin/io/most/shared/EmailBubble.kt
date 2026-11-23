@@ -143,7 +143,7 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
             }
             if (email.calendar) Text("Calendar invitation", style = MaterialTheme.typography.labelSmall)
             val meta = buildString {
-                append(formatTime(item.ts, withTime = true))
+                append(friendlyTime(item.ts, MinuteClock.now))
                 if (mine) when (item.sendStatus) {
                     "pending" -> append(" · sending")
                     "failed" -> append(" · failed")
