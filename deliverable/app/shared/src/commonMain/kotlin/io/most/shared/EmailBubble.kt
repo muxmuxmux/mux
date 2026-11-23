@@ -141,10 +141,7 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
             } else {
                 PlainEmailBody(email.text, email.quoted)
             }
-            if (email.attachments.isNotEmpty()) {
-                Text(email.attachments.joinToString(", ", prefix = "Attachments: ") { it.name.ifBlank { it.type } },
-                    style = MaterialTheme.typography.labelSmall)
-            }
+            if (email.attachments.isNotEmpty()) EmailAttachmentCards(api, item.id)
             if (email.calendar) Text("Calendar invitation", style = MaterialTheme.typography.labelSmall)
             val meta = buildString {
                 append(friendlyTime(item.ts, MinuteClock.now))

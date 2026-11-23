@@ -231,6 +231,9 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			continue
 		}
 		maxUID = max(maxUID, m.uid)
+		if hasFlag(m.flags, imap.DraftFlag) || hasFlag(m.labels, `\Draft`) {
+			continue // drafts sync through the Drafts mailbox (email.md, Drafts), never as emails
+		}
 		fresh = append(fresh, m)
 	}
 	touched := map[int64]bool{}

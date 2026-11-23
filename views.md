@@ -346,6 +346,8 @@ Text typed in any composer is kept as a draft until it is sent.
   several drafts (its person view and one of its channel views), the newest is shown.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
 - Clearing the text in the composer deletes the draft.
+- Email drafts also sync with Gmail (see [email.md](email.md)): a reply draft of an email thread
+  is that thread's draft, and drafts of new emails are listed in the Drafts view.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
 - While any draft exists, the [channel rail](#channel-rail) shows a **Drafts** entry directly below
@@ -589,7 +591,8 @@ the name or picture opens the [contact profile](#contact-profile).
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content and as wide as the timeline, fitted to that width with no sideways
   scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
-  on an HTML email opens it full screen with zoom and pan.
+  on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
+  cards that open on tap (see [email.md](email.md#rendering)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
