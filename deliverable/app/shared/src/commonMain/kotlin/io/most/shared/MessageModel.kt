@@ -34,7 +34,32 @@ data class ChatFeatures(
     val typing: Boolean = false,
     val incognito: Boolean = false,
     val unavailableReason: String = "",
+    /** The chat in the network's own app, for cards whose buttons work only there. */
+    val openUrl: String = "",
+    val networkMute: Boolean = false,
+    val networkMarkUnread: Boolean = false,
+    val networkDeleteChat: Boolean = false,
+    val chat: Boolean = false,
+    val media: MediaFeatures? = null,
 )
+
+/** One kind of file the network takes (chat-networks.md "Sending media"). */
+@Serializable
+data class MediaKind(
+    val mimeTypes: Map<String, Int> = emptyMap(),
+    val caption: Boolean = false,
+    val maxSize: Long = 0,
+    val maxDurationS: Long = 0,
+) {
+    /** Whether a file of [mime] is taken: exactly, without parameters, or by its general type ("image/" plus any). */
+    fun takes(mime: String): Boolean {
+        val plain = mime.substringBefore(';').trim()
+        return mime in mimeTypes || plain in mimeTypes || (plain.substringBefore('/') + "/*") in mimeTypes
+    }
+}
+
+@Serializable
+data class MediaFeatures(val kinds: Map<String, MediaKind> = emptyMap(), val location: Boolean = false)
 
 suspend fun Api.features(conversationId: Long): ChatFeatures =
     client.request("channel.features", buildJsonObject { put("conversation_id", conversationId) })
@@ -84,9 +109,34 @@ fun Item.isVideo(): Boolean = msgType() == "m.video"
 /** The caption of a media message: its body when the body is not just the file name. */
 fun Item.caption(): String {
     val p = payload as? JsonObject ?: return ""
+    // A Meta card's text is its title and caption; its body is a file name or a link.
+    if (isCard()) return summary
     val body = (p["body"] as? JsonPrimitive)?.content.orEmpty()
     val name = (p["filename"] as? JsonPrimitive)?.content.orEmpty()
     return if (name.isNotEmpty() && body != name) body.trim() else ""
+}
+
+private fun Item.payloadObj(key: String): JsonObject? = (payload as? JsonObject)?.get(key) as? JsonObject
+
+/** The file type the message declares, or "". */
+fun Item.mime(): String = (payloadObj("info")?.get("mimetype") as? JsonPrimitive)?.content.orEmpty()
+
+/** The file name of a file message (its body when there is no separate name). */
+fun Item.fileName(): String {
+    val p = payload as? JsonObject ?: return ""
+    return ((p["filename"] ?: p["body"]) as? JsonPrimitive)?.content.orEmpty()
+}
+
+/** Whether the message is a GIF (sent as a looping video). */
+fun Item.isGif(): Boolean = (payloadObj("info")?.get("fi.mau.gif") as? JsonPrimitive)?.content == "true"
+
+/** A voice note's length in milliseconds and its waveform (0–1024), from MSC1767. */
+fun Item.voiceInfo(): Pair<Int, List<Int>> {
+    val audio = payloadObj("org.matrix.msc1767.audio")
+    val duration = (audio?.get("duration") as? JsonPrimitive)?.content?.toIntOrNull()
+        ?: (payloadObj("info")?.get("duration") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+    val wave = (audio?.get("waveform") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }.orEmpty()
+    return duration to wave
 }
 
 /** The text an edit starts from: the message's current text. */
@@ -98,3 +148,20 @@ val QuickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 /** Whether [ts] is still within a network's time limit ([maxAgeMs] 0 = no limit). */
 fun withinAge(ts: Long, maxAgeMs: Long, now: Long): Boolean = maxAgeMs <= 0 || now - ts <= maxAgeMs
 
+/** Whether the message is a Meta card (Marketplace offer, shipping update; chat-networks.md). */
+fun Item.isCard(): Boolean {
+    val p = payload as? JsonObject ?: return false
+    return listOf("com.beeper.meta.full_post_title", "com.beeper.meta.caption_body_text")
+        .any { (p[it] as? JsonPrimitive)?.content?.isNotBlank() == true }
+}
+
+/** Whether the card is a Marketplace offer, which is accepted or declined in Messenger. */
+fun Item.isOffer(): Boolean = isCard() && Regex("\\boffer(ed|s)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+
+/** The picture's width over height from the event's info, or null when it does not say. */
+fun Item.aspectRatio(): Float? {
+    val info = payloadObj("info") ?: return null
+    val w = (info["w"] as? JsonPrimitive)?.content?.toFloatOrNull() ?: return null
+    val h = (info["h"] as? JsonPrimitive)?.content?.toFloatOrNull() ?: return null
+    return if (w > 0f && h > 0f) w / h else null
+}

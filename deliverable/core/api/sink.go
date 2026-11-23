@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"time"
 
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"most/core/localmx"
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -23,7 +23,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	evt := map[string]any{
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
-		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
+		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
+		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
+		// An email thread out of the Inbox (archived on the server) stays silent.
+		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
 	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
@@ -84,12 +87,9 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		if d := c.lastDeviceState(); d != nil {
 			evt = evt.Bool("screen_on", d.ScreenOn).Bool("idle", d.Idle).Str("network_type", d.Network)
 		}
-		if t := c.tgDiag.lastPong.Load(); bridgeID == "telegram" && t > 0 {
-			evt = evt.Int64("since_last_pong_ms", time.Now().UnixMilli()-t)
-		}
 		evt.Msg("Connection dropped")
 	}
-	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
 		return
@@ -97,7 +97,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 	if !ok {
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
-		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	}
 	c.publishAccount(accountID)
 }

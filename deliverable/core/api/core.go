@@ -100,10 +100,10 @@ type Core struct {
 
 	emit atomic.Pointer[func([]byte)]
 
-	device deviceTracker
-	tgDiag *tgDiag
-	calls  callTracker
-	sched  scheduler
+	device    deviceTracker
+	keepalive keepaliveState
+	calls     callTracker
+	sched     scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -244,8 +244,7 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.tgDiag = &tgDiag{device: c.lastDeviceState}
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, tg: c.tgDiag}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -317,6 +316,15 @@ func (c *Core) startAll() {
 		}
 	}
 	c.mu.Unlock()
+	// Meta cards stored before localmx read their text show it now (chat-networks.md).
+	if n, err := c.Store.RefreshCardSummaries(c.ctx, func(evtType string, payload []byte) (string, bool) {
+		m, ok := localmx.MapEvent(evtType, payload, "")
+		return m.Summary, ok && m.RelationType == ""
+	}); err != nil {
+		c.log.Err(err).Msg("Failed to refresh card summaries")
+	} else if n > 0 {
+		c.log.Info().Int("items", n).Msg("Refreshed Meta card summaries")
+	}
 	for _, id := range ids {
 		if c.ctx.Err() != nil {
 			return
@@ -364,10 +372,6 @@ func (c *Core) startBridge(networkID string) error {
 		return err
 	}
 	log := c.log.With().Str("network", networkID).Logger()
-	if networkID == "telegram" {
-		// gotd's debug lines reach the writer, which keeps only connection deaths (tgdiag.go).
-		log = log.Level(zerolog.TraceLevel)
-	}
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {
@@ -404,7 +408,7 @@ func (c *Core) syncAccounts(networkID string, br *bridgev2.Bridge) {
 func (c *Core) upsertLoginAccount(networkID string, loginID networkid.UserLoginID, remoteName string) {
 	acc := &store.Account{
 		ID: localmx.AccountID(networkID, loginID), Kind: "chat", Network: networkID,
-		BridgeID: networkID, LoginID: string(loginID), RemoteName: remoteName,
+		BridgeID: networkID, LoginID: string(loginID), RemoteName: accountName(networkID, remoteName),
 	}
 	if err := c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		c.log.Err(err).Msg("Failed to save account")
@@ -465,4 +469,14 @@ func (c *Core) Shutdown() {
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
+}
+
+// accountName is the name most shows for a login of the network, such as a Slack workspace's name
+// (login-and-health.md "Several accounts per network").
+func accountName(networkID, remoteName string) string {
+	n, err := networks.Get(networkID)
+	if err != nil {
+		return remoteName
+	}
+	return n.AccountNameOf(remoteName)
 }

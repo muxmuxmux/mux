@@ -32,6 +32,18 @@ type Features struct {
 	Typing            bool     `json:"typing"`
 	Incognito         bool     `json:"incognito"`
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
+	// Chat actions: true when the network takes them, false when they stay on this device
+	// (chat-networks.md "Chat actions").
+	NetworkMute       bool `json:"network_mute"`
+	NetworkMarkUnread bool `json:"network_mark_unread"`
+	NetworkDeleteChat bool `json:"network_delete_chat"`
+	// OpenURL opens the chat in the network's own app, for cards whose buttons only work there
+	// (chat-networks.md "Facebook Marketplace").
+	OpenURL string `json:"open_url,omitempty"`
+	// Chat is false for email threads and other conversations without chat actions.
+	Chat bool `json:"chat"`
+	// Media is what the network takes for sending (chat-networks.md "Sending media").
+	Media *MediaFeatures `json:"media,omitempty"`
 }
 
 // chatRoom is a bridge conversation with its running bridge, portal and login.
@@ -90,6 +102,8 @@ func (c *Core) features(convID int64) (*Features, error) {
 		f.UnavailableReason = err.Error()
 		return f, nil
 	}
+	f.Chat = true
+	f.OpenURL = openURL(r.roomID)
 	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
 		return f, nil
@@ -113,6 +127,13 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
 	f.Typing = canType && caps.TypingNotifications
+	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
+	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
+	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
+	f.NetworkMute = canMute
+	f.NetworkMarkUnread = canUnread
+	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
+	f.Media = mediaFeatures(caps)
 	return f, nil
 }
 
@@ -347,4 +368,14 @@ func (c *Core) handleMessages(method string, params json.RawMessage) (result any
 		return c.settingsView(), true, nil
 	}
 	return nil, false, nil
+}
+
+// openURL is the chat's address in the network's own app, or "" when there is none. Messenger's
+// portal ID is the thread key, and the Messenger app opens messenger.com thread links.
+func openURL(roomID id.RoomID) string {
+	bridgeID, key, ok := localmx.ParseRoomID(roomID)
+	if !ok || bridgeID != "messenger" || key.ID == "" || strings.ContainsAny(string(key.ID), "/?#") {
+		return ""
+	}
+	return "https://www.messenger.com/t/" + string(key.ID) + "/"
 }

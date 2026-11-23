@@ -174,7 +174,7 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
             items(rows.size) { i ->
                 val row = rows[i]
                 CheckRow(i !in unlinked, onToggle = { if (i in unlinked) unlinked.remove(i) else unlinked.add(i) }) {
-                    NetworkGlyph(row.network, 20)
+                    NetworkIcon(row.network, 20)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -252,7 +252,7 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
         pinned = {
             items(convs, key = { "c${it.id}" }) { c ->
                 CheckRow(c.id !in unlinked, onToggle = { if (c.id in unlinked) unlinked.remove(c.id) else unlinked.add(c.id) }) {
-                    NetworkGlyph(c.network, 20)
+                    NetworkIcon(c.network, 20)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c.title.ifBlank { "Unnamed group" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

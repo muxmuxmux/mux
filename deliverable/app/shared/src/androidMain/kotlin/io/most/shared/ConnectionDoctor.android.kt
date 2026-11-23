@@ -249,10 +249,24 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
         fixLabel = "Allow background data",
         fix = { ctx -> openFirst(ctx, Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, pkgUri(ctx))) },
     )
+
+    // Phone contacts are opt-in (contacts.md), so this check never asks for attention on its own.
+    val contacts = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    checks += DoctorCheck(
+        id = CONTACTS_CHECK,
+        title = "Contacts access",
+        detail = if (contacts) "On. Your phone's contacts link SMS, WhatsApp and Telegram chats to the right person."
+        else "Off. Turn it on to link chats to people by the numbers in your phone's contacts. Optional.",
+        state = if (contacts) CheckState.Pass else CheckState.Fail,
+        fixLabel = "Use phone contacts",
+        fix = { _ -> PhoneContactsHook.request?.invoke() },
+    )
     return checks
 }
 
-private fun needsAttention(c: DoctorCheck) = c.state == CheckState.Fail || c.state == CheckState.Manual
+private const val CONTACTS_CHECK = "contacts"
+
+private fun needsAttention(c: DoctorCheck) = c.id != CONTACTS_CHECK && (c.state == CheckState.Fail || c.state == CheckState.Manual)
 
 /** Re-reads the settings each time the screen resumes, i.e. on return from a settings page. */
 @Composable

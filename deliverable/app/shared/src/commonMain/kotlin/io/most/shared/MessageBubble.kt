@@ -104,17 +104,6 @@ fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     }
 }
 
-/** "now", "5 min ago", "3 h ago" for the last day; "" beyond it. */
-fun relativeTime(ts: Long, now: Long = nowMillis()): String {
-    val minutes = (now - ts) / 60_000
-    return when {
-        minutes < 1 -> "now"
-        minutes < 60 -> "$minutes min ago"
-        minutes < 24 * 60 -> "${minutes / 60} h ago"
-        else -> ""
-    }
-}
-
 /** What the long-press menu and chips can do with one message. */
 class MessageActions(
     val features: ChatFeatures,
@@ -124,6 +113,10 @@ class MessageActions(
     val onDelete: (Item) -> Unit,
     val onQuoteTap: (String) -> Unit,
     val onSender: (Long) -> Unit,
+    /** Forwards a message to the picked conversation; null hides Forward. */
+    val onForward: ((Item, Long) -> Unit)? = null,
+    /** Removes a message from this device; null hides Delete for me. */
+    val onDeleteForMe: ((Item) -> Unit)? = null,
 )
 
 /**
@@ -131,7 +124,11 @@ class MessageActions(
  * the bubble, its reaction chips, and its sent time revealed by a swipe left.
  */
 @Composable
-fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions) {
+fun MessageRow(
+    api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
+    /** Shown before the time, such as the person view's source badge. */
+    badge: (@Composable () -> Unit)? = null,
+) {
     val mine = item.fromMe
     val shift = reveal.offset.value
     Box(Modifier.fillMaxWidth()) {
@@ -147,19 +144,14 @@ fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: Tim
                     modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
                         .then(if (sender != null) Modifier.clickable { actions.onSender(sender) } else Modifier))
             }
-            MessageBubble(api, item, actions)
+            MessageBubble(api, item, actions, badge)
             if (item.reactions.isNotEmpty() && !item.redacted) ReactionChips(item, actions)
         }
         if (shift < 0f) {
             val alpha = (-shift / with(LocalDensity.current) { TimeRevealWidth.toPx() }).coerceIn(0f, 1f)
             Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { this.alpha = alpha }
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                val rel = relativeTime(item.ts)
-                if (rel.isNotEmpty()) {
-                    Text(rel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
+                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -167,10 +159,14 @@ fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: Tim
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDeleteForMe by remember { mutableStateOf(false) }
+    var forwarding by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
+    var reactionPicker by remember { mutableStateOf(false) }
     val hasMedia = (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val shape = RoundedCornerShape(16.dp)
     Box {
@@ -181,13 +177,18 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
             if (hasMedia) BubbleMedia(api, item)
+            if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
+            if (item.hasFileChip()) FileChip(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                BubbleText(item, hasMedia, api)
-                BubbleMeta(item)
+                BubbleText(item, hasMedia || item.hasFileChip(), api)
+                if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
+                BubbleMeta(item, badge)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
-            extra = { close -> LanguageMenuItems(api, item, close) })
+            extra = { close -> LanguageMenuItems(api, item, close) },
+            onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
+            onInfo = { menu = false; info = true }, onMoreReactions = { menu = false; reactionPicker = true })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -197,6 +198,23 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
             confirmButton = { TextButton(onClick = { confirmDelete = false; actions.onDelete(item) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+    if (confirmDeleteForMe) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteForMe = false },
+            title = { Text("Delete for me?") },
+            text = { Text("The message is removed from this device only. Others in the chat still see it.") },
+            confirmButton = { TextButton(onClick = { confirmDeleteForMe = false; actions.onDeleteForMe?.invoke(item) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteForMe = false }) { Text("Cancel") } },
+        )
+    }
+    if (forwarding) {
+        ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
+    }
+    if (info) MessageInfoDialog(item) { info = false }
+    if (reactionPicker) {
+        EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
+            onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })
     }
 }
 
@@ -213,27 +231,6 @@ fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
         hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
         item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
         else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
-    }
-}
-
-/** Pictures fill the bubble edge to edge; videos show a placeholder until playback lands. */
-@Composable
-private fun BubbleMedia(api: Api, item: Item) {
-    if (item.isPicture()) {
-        val image by produceState<ImageBitmap?>(null, item.blobRef) {
-            value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { loadImageFile(it, 720) }
-        }
-        val img = image
-        if (img != null) {
-            Image(img, contentDescription = item.caption().ifBlank { item.summary }, contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
-        } else {
-            Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceDim))
-        }
-    } else {
-        Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.inverseSurface), contentAlignment = Alignment.Center) {
-            Text("▶  Video", color = MaterialTheme.colorScheme.inverseOnSurface)
-        }
     }
 }
 
@@ -261,15 +258,16 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** Time, "edited" and, for the user's own messages, the status ticks. */
+/** The bubble's foot: source badge, "edited" and, for the user's own messages, the status ticks.
+ * No time: swiping left shows it (views.md "Times"). */
 @Composable
-private fun BubbleMeta(item: Item) {
+private fun BubbleMeta(item: Item, badge: (@Composable () -> Unit)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val edited = item.edited && !item.redacted
+    if (badge == null && !edited && !item.fromMe) return
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(buildString {
-            append(formatTime(item.ts, withTime = true))
-            if (item.edited && !item.redacted) append(" · edited")
-        }, style = MaterialTheme.typography.labelSmall, color = muted)
+        badge?.invoke()
+        if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
         if (item.fromMe) {
             val (mark, color) = when (item.sendStatus) {
                 "pending", "retrying" -> "🕓" to muted
@@ -315,6 +313,10 @@ private fun MessageMenu(
     item: Item, expanded: Boolean, actions: MessageActions, onDismiss: () -> Unit, onDelete: () -> Unit,
     /** More entries, such as transcription and translation (views.md "Voice notes and translation"). */
     extra: @Composable (close: () -> Unit) -> Unit = {},
+    onForward: () -> Unit = {},
+    onDeleteForMe: () -> Unit = {},
+    onInfo: () -> Unit = {},
+    onMoreReactions: () -> Unit = {},
 ) {
     val f = actions.features
     val clipboard = LocalClipboardManager.current
@@ -330,6 +332,8 @@ private fun MessageMenu(
                         .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
                         .clickable { onDismiss(); actions.onReact(item, key) }.padding(6.dp))
                 }
+                Text("+", fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                    .clickable { onDismiss(); onMoreReactions() }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
             HorizontalDivider()
         }
@@ -343,7 +347,14 @@ private fun MessageMenu(
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
             DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }
+        if (actions.onForward != null && sent && !item.redacted) {
+            DropdownMenuItem(text = { Text("Forward…") }, onClick = onForward)
+        }
         extra(onDismiss)
+        if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
+            DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
+        }
+        DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
         if (!sent && item.sendStatus == "failed") {
             DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }
@@ -445,27 +456,6 @@ fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean
 
 /** Where the unread messages started when the chat opened; fixed while the chat stays open. */
 data class UnreadMark(val firstUnreadId: Long, val count: Int)
-
-/** The first of the last [unreadCount] incoming messages, or null when nothing is unread. */
-fun unreadMark(items: List<Item>, unreadCount: Int): UnreadMark? {
-    if (unreadCount <= 0) return null
-    val incoming = items.filter { !it.fromMe }
-    val first = incoming.takeLast(unreadCount).firstOrNull() ?: return null
-    return UnreadMark(first.id, unreadCount)
-}
-
-/** Scrolls so the unread divider sits near the top of the list (it stays at the bottom when all fits). */
-suspend fun scrollToUnread(listState: LazyListState, mark: UnreadMark, items: List<Item>) {
-    val pos = items.asReversed().indexOfFirst { it.id == mark.firstUnreadId }
-    if (pos < 0) return
-    val dividerIndex = pos + 2 // the typing line comes first, then the messages up to the divider
-    withTimeoutOrNull(2_000) {
-        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > dividerIndex }
-    } ?: return
-    listState.scrollToItem(dividerIndex)
-    val viewport = listState.layoutInfo.viewportSize.height
-    if (viewport > 0) listState.scrollBy(-(viewport * 0.85f))
-}
 
 /** Adds the reaction, or removes it when it is already the user's; returns an error message or null. */
 suspend fun toggleReaction(api: Api, conversationId: Long, item: Item, key: String): String? = runAction {

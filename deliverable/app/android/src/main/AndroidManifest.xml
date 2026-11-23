@@ -10,11 +10,17 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Phone contacts, read only after the user taps "Use phone contacts" (contacts.md). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Exact alarms wake the core for reminders and snoozes (apps.md). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Voice notes and sending the current location, asked for when first used. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
     <queries>
@@ -85,6 +91,13 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/most_files" />
+        </provider>
         <!-- ML Kit's usage metrics go out through Google's data-transport library; without its
              backend discovery service nothing is uploaded (apps.md "On-device language tools"). -->
         <service

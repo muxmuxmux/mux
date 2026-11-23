@@ -1,18 +1,23 @@
 #!/bin/sh
 # Move every connector to one new monthly release set together (they must share one mautrix-go),
-# keep mautrix-meta's req replace in sync, rebuild, test, and rewrite deps.lock.
+# keep mautrix-meta's req and mautrix-slack's slack-go replaces in sync, rebuild, test, and rewrite
+# deps.lock.
 # Usage: bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT/core"
-for r in whatsapp telegram meta gmessages linkedin; do
+for r in whatsapp telegram meta gmessages linkedin slack; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
 done
 # Replace directives in dependencies do not propagate; copy mautrix-meta's.
 go mod download "go.mau.fi/mautrix-meta@$TAG"
 REQ=$(sed -n 's#^replace github.com/imroc/req/v3 => github.com/beeper/req/v3 \(.*\)#\1#p' "$(go env GOMODCACHE)/cache/download/go.mau.fi/mautrix-meta/@v/$TAG.mod")
 [ -n "$REQ" ] && go mod edit -replace "github.com/imroc/req/v3=github.com/beeper/req/v3@$REQ"
+# And mautrix-slack's slack-go fork.
+go mod download "go.mau.fi/mautrix-slack@$TAG"
+SLACKGO=$(sed -n 's#^replace github.com/slack-go/slack => github.com/beeper/slackgo \(.*\)#\1#p' "$(go env GOMODCACHE)/cache/download/go.mau.fi/mautrix-slack/@v/$TAG.mod")
+[ -n "$SLACKGO" ] && go mod edit -replace "github.com/slack-go/slack=github.com/beeper/slackgo@$SLACKGO"
 go mod tidy
 go vet ./... && go test ./... && go build ./...
 
@@ -32,13 +37,16 @@ info() {
   echo "# release_set: $TAG"
   echo "# format: <module> <version> <git commit> <repository>"
   echo
-  for r in whatsapp telegram meta gmessages linkedin; do info "go.mau.fi/mautrix-$r"; done
+  for r in whatsapp telegram meta gmessages linkedin slack; do info "go.mau.fi/mautrix-$r"; done
   echo
   echo "# Shared libraries resolved by that release set:"
   for m in maunium.net/go/mautrix go.mau.fi/whatsmeow go.mau.fi/util github.com/mattn/go-sqlite3; do info "$m"; done
   echo
   echo "# Replace directive required by mautrix-meta:"
   echo "github.com/imroc/req/v3 => $(info github.com/imroc/req/v3)"
+  echo
+  echo "# Replace directive required by mautrix-slack:"
+  echo "github.com/slack-go/slack => $(info github.com/slack-go/slack)"
   echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
   if [ -n "$native" ]; then echo; echo "$native"; fi

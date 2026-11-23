@@ -74,17 +74,8 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(networkGlyph(network), contentDescription = networkLabel(network),
-                    tint = glyphTint(network), modifier = Modifier.size((badge * 0.62f).dp))
+                NetworkIcon(network, (badge * 0.62f).toInt())
             }
         }
     }
-}
-
-/** The badge glyph's tint: the network's colour, muted toward the neutral text colour. */
-@Composable
-private fun glyphTint(network: String): Color {
-    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
-    val brand = networkColor(network)
-    return if (brand == networkColor("")) neutral else lerp(neutral, brand, 0.7f)
 }

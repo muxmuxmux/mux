@@ -198,7 +198,7 @@ fun ReminderDialog(
                     for ((label, ts) in reminderPresets()) {
                         Row(Modifier.fillMaxWidth().combinedClick { onPick(ts, archive) }.padding(vertical = 10.dp)) {
                             Text(label, modifier = Modifier.weight(1f))
-                            Text(formatReminderTime(ts), style = MaterialTheme.typography.bodySmall,
+                            Text(friendlyTime(ts, MinuteClock.now), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -307,8 +307,8 @@ fun ThreadMenuButton(api: Api, threadId: String? = null, conversationId: Long = 
 fun reminderLabel(r: ReminderInfo?): String? = when {
     r == null -> null
     r.firedTs > 0 -> "Reminder"
-    r.notify -> "Reminder ${formatReminderTime(r.dueTs)}"
-    else -> "Snoozed until ${formatReminderTime(r.dueTs)}"
+    r.notify -> "Reminder ${friendlyTime(r.dueTs, MinuteClock.now)}"
+    else -> "Snoozed until ${friendlyTime(r.dueTs, MinuteClock.now)}"
 }
 
 // ---- the Archived view ----
@@ -349,7 +349,7 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                                 Column(Modifier.weight(1f)) {
                                     Row {
                                         Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Text(formatTime(t.lastActivityTs), style = MaterialTheme.typography.labelSmall)
+                                        FriendlyTime(t.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                                     }
                                     Text(reminderLabel(t.reminder) ?: t.preview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -359,7 +359,6 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                                 actions.MenuItems(t.id, 0, archived = true, reminder = t.reminder) { menu = false }
                             }
                         }
-                        HorizontalDivider(thickness = 0.5.dp)
                     }
                 }
             }

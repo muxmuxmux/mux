@@ -68,16 +68,18 @@ func (c *fakeClient) IsThisUser(_ context.Context, u networkid.UserID) bool { re
 func (c *fakeClient) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomFeatures {
 	return &event.RoomFeatures{
 		Reply: event.CapLevelFullySupported, Edit: event.CapLevelFullySupported, Delete: event.CapLevelFullySupported,
-		Reaction: event.CapLevelFullySupported, ReactionCount: 1, ReadReceipts: true, TypingNotifications: true,
+		Reaction: event.CapLevelFullySupported, ReactionCount: 1, ReadReceipts: true, TypingNotifications: true, DeleteChat: true, LocationMessage: event.CapLevelFullySupported,
+		File: event.FileFeatureMap{event.MsgImage: {MimeTypes: map[string]event.CapabilitySupportLevel{"image/jpeg": event.CapLevelFullySupported}, Caption: event.CapLevelFullySupported}},
 	}
 }
 func (c *fakeClient) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
 	return &bridgev2.UserInfo{Name: strPtr("Alice"), Identifiers: []string{"tel:+421900123456"}}, nil
 }
 func (c *fakeClient) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
-	if strings.HasPrefix(string(portal.ID), "group") {
+	if strings.HasPrefix(string(portal.ID), "group") || strings.HasPrefix(string(portal.ID), "market") {
+		// "market…" portals backfill on creation, as Messenger's Marketplace chats do.
 		return &bridgev2.ChatInfo{
-			Name: strPtr("Group"),
+			Name: strPtr("Group"), CanBackfill: strings.HasPrefix(string(portal.ID), "market"),
 			Members: &bridgev2.ChatMemberList{
 				IsFull: true,
 				MemberMap: bridgev2.ChatMemberMap{

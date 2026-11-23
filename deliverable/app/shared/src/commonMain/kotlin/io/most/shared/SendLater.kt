@@ -140,10 +140,10 @@ fun SendLaterButton(api: Api, conversationId: Long, draft: String, onScheduled: 
 }
 
 private fun statusLabel(m: ScheduledSend): String = when (m.status) {
-    "pending" -> if (m.error.isNotBlank()) "Retrying: ${m.error}" else "Scheduled for " + formatTime(m.dueTs, withTime = true)
+    "pending" -> if (m.error.isNotBlank()) "Retrying: ${m.error}" else "Scheduled " + friendlyTime(m.dueTs, MinuteClock.now)
     "sending" -> "Sending…"
-    "sent" -> "Sent " + formatTime(m.sentTs ?: m.dueTs, withTime = true)
-    "sent_late" -> "Sent late, " + formatTime(m.sentTs ?: m.dueTs, withTime = true)
+    "sent" -> "Sent " + friendlyTime(m.sentTs ?: m.dueTs, MinuteClock.now)
+    "sent_late" -> "Sent late, " + friendlyTime(m.sentTs ?: m.dueTs, MinuteClock.now)
     "cancelled" -> "Cancelled"
     "failed" -> "Not sent: " + m.error
     else -> m.status
@@ -238,7 +238,7 @@ private fun EditScheduled(m: ScheduledSend, onDismiss: () -> Unit, onSave: (Stri
                 OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), maxLines = 6)
                 Spacer(Modifier.height(8.dp))
                 Row {
-                    Text("Send " + formatTime(due, withTime = true), modifier = Modifier.padding(top = 12.dp))
+                    Text("Send " + friendlyTime(due, MinuteClock.now), modifier = Modifier.padding(top = 12.dp))
                     OutlinedButton(onClick = { picking = true }, modifier = Modifier.padding(start = 8.dp)) { Text("Change") }
                 }
             }

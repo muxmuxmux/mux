@@ -46,6 +46,15 @@ type Payload struct {
 	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
+	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
+	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
+}
+
+// ViewHeight is one measured rendering, in dp at a given width.
+type ViewHeight struct {
+	Width  int `json:"w"`
+	Height int `json:"h"`
 }
 
 // DecodePayload reads an email item's payload.
@@ -442,6 +451,13 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		if err != nil {
 			continue
 		}
+		if m.thrid != "" && p.GmThrID != m.thrid {
+			// A new email sent from most: it leaves its provisional conversation for the Gmail
+			// thread (email.md, New email).
+			if err = a.moveToThread(ctx, it, m.thrid, touched); err != nil {
+				return err
+			}
+		}
 		p.UID, p.UIDValidity, p.GmMsgID, p.GmThrID = m.uid, validity, m.msgid, m.thrid
 		p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
 		p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
@@ -457,6 +473,30 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		}
 		touched[it.ConversationID] = true
 	}
+	return nil
+}
+
+func (a *Account) moveToThread(ctx context.Context, it *store.Item, thrid string, touched map[int64]bool) error {
+	st := a.opts.Store
+	convID, created, err := st.EnsureConversation(ctx, a.convNativeID(thrid), a.opts.AccountID, "email_thread")
+	if err != nil {
+		return err
+	}
+	if convID == it.ConversationID {
+		return nil
+	}
+	if created {
+		if old, err := st.GetConversation(ctx, it.ConversationID); err == nil && old != nil {
+			_ = st.SetConversationTitle(ctx, convID, old.Title)
+		}
+	}
+	if err = st.MoveItem(ctx, it.ID, convID); err != nil {
+		return err
+	}
+	touched[it.ConversationID] = true
+	touched[convID] = true
+	it.ConversationID = convID
+	st.MarkThreadsDirty()
 	return nil
 }
 

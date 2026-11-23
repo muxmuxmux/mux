@@ -650,6 +650,16 @@ func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg 
 	return convID, err
 }
 
+// DeleteItemForMe removes a message from this device with its edits, reactions and redactions, and
+// the redactions of those reactions (chat-networks.md "Chat actions").
+func (s *Store) DeleteItemForMe(ctx context.Context, nativeID string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		DELETE FROM most_item WHERE native_id = ?1
+			OR relates_to = ?1
+			OR relates_to IN (SELECT native_id FROM most_item WHERE relates_to = ?1)`, nativeID)
+	return err
+}
+
 // MarkOwnMessagesRead marks the user's messages up to upToTS as read by the other side. It returns
 // the newest message it changed, or "" when none changed.
 func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (string, error) {
@@ -685,6 +695,51 @@ func (s *Store) LatestItemNativeID(ctx context.Context, convID int64) (string, e
 		return "", nil
 	}
 	return nativeID, err
+}
+
+// RefreshCardSummaries recomputes the summary of every stored message whose payload holds a Meta
+// card's text (chat-networks.md "Facebook Marketplace"), with summarize. It returns how many changed.
+func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventType string, payload []byte) (string, bool)) (int, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, event_type, payload, summary FROM most_item
+		WHERE relation_type = '' AND (CAST(payload AS TEXT) LIKE '%com.beeper.meta.full_post_title%'
+			OR CAST(payload AS TEXT) LIKE '%com.beeper.meta.caption_body_text%')`)
+	if err != nil {
+		return 0, err
+	}
+	type fix struct {
+		id      int64
+		summary string
+	}
+	var fixes []fix
+	for rows.Next() {
+		var id int64
+		var evtType, summary string
+		var payload []byte
+		if err = rows.Scan(&id, &evtType, &payload, &summary); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if next, ok := summarize(evtType, payload); ok && next != "" && next != summary {
+			fixes = append(fixes, fix{id, next})
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, f := range fixes {
+		if _, err = s.DB.ExecContext(ctx, `UPDATE most_item SET summary = ? WHERE id = ?`, f.summary, f.id); err != nil {
+			return 0, err
+		}
+	}
+	return len(fixes), nil
+}
+
+// OldestItemTS is the time of a conversation's oldest message, or 0 when it has none.
+func (s *Store) OldestItemTS(ctx context.Context, convID int64) (int64, error) {
+	var ts sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT MIN(ts) FROM most_item WHERE conversation_id = ? AND relation_type = ''`, convID).Scan(&ts)
+	return ts.Int64, err
 }
 
 // ListItems returns a page of a conversation's timeline, oldest first, ending before beforeTS (0 = newest).
@@ -726,6 +781,33 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 		return nil, err
 	}
 	return items, nil
+}
+
+// RecentStickerItems lists stickers and GIFs stored on this device since sinceTS, newest first, one
+// per file (chat-networks.md "Sending media").
+func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64) ([]*Item, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.id IN (
+			SELECT MAX(x.id) FROM most_item x
+			WHERE x.blob_ref <> '' AND x.relation_type = '' AND x.ts >= ?
+				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message'
+					AND CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'))
+				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = x.native_id AND d.relation_type = 'redaction')
+			GROUP BY x.blob_ref)
+		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*Item{}
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
 }
 
 func (s *Store) foldRelations(ctx context.Context, items []*Item) error {

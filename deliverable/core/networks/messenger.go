@@ -27,8 +27,8 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 
 // wakeMessenger checks the encrypted-chat (whatsmeow) connection; the main Messenger socket pings
 // itself.
-func wakeMessenger(ctx context.Context, client bridgev2.NetworkAPI) WakeResult {
-	mc, ok := client.(*meta.MetaClient)
+func wakeMessenger(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
+	mc, ok := login.Client.(*meta.MetaClient)
 	if !ok {
 		return WakeResult{}
 	}

@@ -226,8 +226,15 @@ func (c *Connector) GetMembers(ctx context.Context, roomID id.RoomID) (map[id.Us
 
 func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID id.UserID) (*event.MemberEventContent, error) {
 	st, err := c.Store.GetState(ctx, string(roomID), event.StateMember.Type, userID.String())
-	if err != nil || st == nil {
+	if err != nil {
 		return nil, err
+	} else if st == nil {
+		// Connectors read Membership without a nil check (deleting a WhatsApp or Messenger group).
+		// The owner is in every room it has; anyone else unknown is not.
+		if userID == OwnerMXID {
+			return &event.MemberEventContent{Membership: event.MembershipJoin}, nil
+		}
+		return &event.MemberEventContent{Membership: event.MembershipLeave}, nil
 	}
 	var m event.MemberEventContent
 	if err = json.Unmarshal(st.Content, &m); err != nil {
@@ -237,9 +244,20 @@ func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID 
 }
 
 // BatchSend stores backfilled history (and forward batches) in one go.
+//
+// Notifications follow one policy whatever the path (chat-networks.md "Notifications"): a message
+// notifies when it is unread (the batch does not mark the chat read), not history from before the
+// conversation's oldest message (backward backfill), and younger than notifyWindow. A message
+// already stored is never stored again, so it never notifies twice. bridgev2 sends the first
+// messages of a new chat, and the catch-up after a reconnect, as non-forward batches without
+// SendNotification and then drops the live copy as a duplicate, so the flags alone would lose them.
 func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
 	ids := make([]id.EventID, len(req.Events))
-	notify := req.Forward && req.SendNotification && req.MarkReadBy == ""
+	var oldestTS int64
+	if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
+		oldestTS, _ = c.Store.OldestItemTS(ctx, convID)
+	}
+	unread := req.MarkReadBy == ""
 	for i, evt := range req.Events {
 		if evt.ID == "" {
 			evt.ID = RandomEventID()
@@ -249,7 +267,11 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 			evt.Timestamp = time.Now().UnixMilli()
 		}
 		ids[i] = evt.ID
-		if _, err := c.saveEvent(ctx, evt, notify, req.Forward && req.MarkReadBy == ""); err != nil {
+		isNew := oldestTS == 0 || evt.Timestamp >= oldestTS
+		recent := time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
+		notify := unread && isNew && recent
+		bumpUnread := unread && isNew && (req.Forward || recent)
+		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread); err != nil {
 			return nil, err
 		}
 	}
@@ -370,6 +392,13 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	if fromMe {
 		notify = false
 	}
+	// A chat the network had deleted or moved away (bridgev2 DeleteRoom) comes back with its next
+	// message; the portal is re-created under the same room ID.
+	if conv, err := c.Store.GetConversation(ctx, convID); err == nil && conv != nil && conv.Archived {
+		if err = c.Store.SetConversationArchived(ctx, convID, false); err == nil {
+			c.Sink.ConversationChanged(ctx, convID)
+		}
+	}
 	full, err := c.Store.GetItem(ctx, it.ID)
 	if err == nil && full != nil {
 		it = full
@@ -377,6 +406,9 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	c.Sink.ItemAdded(ctx, it, notify)
 	return true, nil
 }
+
+// BlobHash is the blob a most.local media URI points at, or "".
+func BlobHash(uri string) string { return blobHash(uri) }
 
 func blobHash(uri string) string {
 	if uri == "" {

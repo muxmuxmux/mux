@@ -63,6 +63,12 @@ It also offers the actions the hub, person view and merge screens need:
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
+- email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
+  its quoted history split off and the Content-Security-Policy to render it under, and remembering
+  that a sender's remote images are always loaded
+- email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
+  subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
+  with its default sending account and the accounts it can be sent from
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
@@ -85,7 +91,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - delete the user's own message for everyone;
 - mark a conversation read (the read receipt goes out unless Incognito is on);
 - typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito)).
+- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- delete one message for me (this device only), and forward one message to another conversation;
+- mute or unmute a conversation, mark it unread, and delete it (see
+  [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
+  the network;
+- send a file the app has written to a temporary path, as a photo, video, GIF, voice note, audio,
+  file or sticker, with an optional caption and reply target; send a location; and list the
+  stickers and GIFs the user has received (see
+  [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
+  takes, with their file types and limits.
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.
@@ -101,3 +116,7 @@ Every change these actions cause reaches the UI as events, like any other change
 Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin
 code) delivers its data through `ingest`. An ingested item enters the store along the same native
 source path as email, so it is grouped into persons and deduplicated like any other item.
+
+Native address books arrive through `contacts.device_sync` (see [contacts.md](contacts.md)): the
+platform sends every contact (key, name, phones, emails, thumbnail) with the region its phone numbers
+are read in, and the core makes the contact cards match that list exactly, removing the rest.

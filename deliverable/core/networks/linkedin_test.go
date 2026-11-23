@@ -3,9 +3,11 @@
 package networks
 
 import (
+	"strings"
 	"testing"
 
 	linkedin "go.mau.fi/mautrix-linkedin/pkg/connector"
+	"maunium.net/go/mautrix/bridgev2"
 )
 
 func TestLinkedInRegistered(t *testing.T) {
@@ -34,11 +36,29 @@ func TestLinkedInRegistered(t *testing.T) {
 		t.Errorf("organization name = %q", got)
 	}
 	flows := n.Flows(connector)
-	if len(flows) != 1 || flows[0].ID != linkedin.FlowIDCookies {
+	if len(flows) != 2 || flows[0].ID != linkedin.FlowIDPassword || flows[0].Name != "Email and password (may not work)" || flows[1].ID != linkedin.FlowIDCookies {
 		t.Errorf("offered flows = %+v", flows)
 	}
-	if n.OffersFlow(linkedin.FlowIDPassword) || len(connector.GetLoginFlows()) < 2 {
-		t.Error("the password flow should be hidden, not missing upstream")
+	if !n.OffersFlow(linkedin.FlowIDPassword) || !n.OffersFlow(linkedin.FlowIDCookies) || n.OffersFlow("bogus") {
+		t.Error("OffersFlow disagrees with LoginFlows")
+	}
+
+	// The password step gets the risk hint once; a cookie step gets the desktop user agent.
+	pw := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: linkedin.PasswordLoginStepID, Instructions: "Enter your details."}
+	n.AdjustLoginStep(pw)
+	if pw.Instructions != "Enter your details. "+LinkedInPasswordHint || strings.Count(pw.Instructions, LinkedInPasswordHint) != 1 {
+		t.Errorf("password step instructions = %q", pw.Instructions)
+	}
+	code := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: linkedin.PasswordLoginEmailCodeStepID, Instructions: "Enter the code."}
+	n.AdjustLoginStep(code)
+	if code.Instructions != "Enter the code." {
+		t.Errorf("code step changed: %q", code.Instructions)
+	}
+	cookie := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, CookiesParams: &bridgev2.LoginCookiesParams{URL: "https://linkedin.com/login"}}
+	n.AdjustLoginStep(cookie)
+	ua := cookie.CookiesParams.UserAgent
+	if ua != LinkedInCookieUserAgent || !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Mobile") || strings.Contains(ua, "Android") {
+		t.Errorf("cookie step user agent = %q", ua)
 	}
 	pos := map[string]int{}
 	for i, id := range IDs() {

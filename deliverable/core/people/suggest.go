@@ -18,6 +18,9 @@ type Suggestion struct {
 	ID string `json:"id"`
 	// PersonIDs are the two persons, in person order.
 	PersonIDs [2]int64 `json:"person_ids"`
+	// Reason says why, in plain words: "Similar names", or "Name in your contacts" when a contact
+	// card's name matched (people.md "Suggestions").
+	Reason string `json:"reason"`
 	// refsA and refsB are the identities of the two persons, for the dismiss op.
 	refsA, refsB []Ref
 }
@@ -51,6 +54,29 @@ func nameWords(name string) []string {
 	return out
 }
 
+// nameWordsAll folds a name like nameWords (case, accents, punctuation) but keeps every word that has
+// a letter, in order, for exact full-name comparison.
+func nameWordsAll(name string) []string {
+	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	folded, _, err := transform.String(t, name)
+	if err != nil {
+		folded = name
+	}
+	// An apostrophe is part of its word: "Dave's" is one word, not "dave" and "s" (people.md).
+	folded = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "").Replace(folded)
+	fields := strings.FieldsFunc(strings.ToLower(folded), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	var out []string
+	for _, f := range fields {
+		for _, r := range f {
+			if unicode.IsLetter(r) {
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
 func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Suggestion {
@@ -59,36 +85,52 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		networks map[string]bool
 		names    [][]string
 		keys     map[string]bool
+		// cardNames are the names (joined words) that come from contact cards.
+		cardNames map[string]bool
+		// hasChat is true when the person has a chat or email identity, not only contact cards.
+		hasChat bool
 	}
 	cands := make([]*cand, len(plans))
 	index := map[string][]int{} // word → candidate indexes, ascending
 	for ci, p := range plans {
-		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}}
+		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}
 		cands[ci] = c
 		if p.self || snap.onlyInMarketplace(p.members) {
 			continue
 		}
 		seenName := map[string]bool{}
-		addName := func(name string) {
+		addName := func(name string, card bool) {
 			if looksLikePhone(name) {
 				return
 			}
 			words := nameWords(name)
 			key := strings.Join(words, " ")
-			if len(words) == 0 || seenName[key] {
+			if len(words) == 0 {
+				return
+			}
+			if card {
+				c.cardNames[key] = true
+			}
+			if seenName[key] {
 				return
 			}
 			seenName[key] = true
 			c.names = append(c.names, words)
 		}
-		addName(p.name)
+		addName(p.name, false)
 		for _, i := range p.members {
 			id := snap.idents[i]
-			c.networks[id.Ref.Network] = true
+			// Contact cards count as names, not as networks (people.md "Suggestions"), so a contact
+			// saved twice, or a card and a chat identity, can still be suggested.
+			card := IsContactNetwork(id.Ref.Network)
+			if !card {
+				c.hasChat = true
+				c.networks[id.Ref.Network] = true
+			}
 			for _, k := range id.Keys {
 				c.keys[k] = true
 			}
-			addName(id.Name)
+			addName(id.Name, card)
 		}
 		words := map[string]bool{}
 		for _, n := range c.names {
@@ -132,7 +174,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 					continue
 				}
 				b := cands[bi]
-				if !containsName(b.names, words) || !disjoint(a.networks, b.networks) || !disjoint(a.keys, b.keys) {
+				if (!a.hasChat && !b.hasChat) || !containsName(b.names, words) || !disjoint(a.networks, b.networks) || !disjoint(a.keys, b.keys) {
 					continue
 				}
 				seen[pk] = true
@@ -140,7 +182,10 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 					continue
 				}
 				first, second := cands[pk[0]].plan, cands[pk[1]].plan
-				s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}}
+				s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}, Reason: "Similar names"}
+				if a.cardNames[strings.Join(words, " ")] || cardHas(b.cardNames, words) {
+					s.Reason = "Name in your contacts"
+				}
 				for _, i := range first.members {
 					s.refsA = append(s.refsA, snap.idents[i].Ref)
 				}
@@ -159,6 +204,16 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		return out[i].PersonIDs[1] < out[j].PersonIDs[1]
 	})
 	return out
+}
+
+// cardHas reports whether one of a person's contact-card names contains every word.
+func cardHas(cardNames map[string]bool, words []string) bool {
+	for key := range cardNames {
+		if containsName([][]string{strings.Fields(key)}, words) {
+			return true
+		}
+	}
+	return false
 }
 
 func containsName(names [][]string, words []string) bool {
@@ -230,7 +285,7 @@ func sameSuggestions(a, b []*Suggestion) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].PersonIDs != b[i].PersonIDs {
+		if a[i].ID != b[i].ID || a[i].PersonIDs != b[i].PersonIDs || a[i].Reason != b[i].Reason {
 			return false
 		}
 	}

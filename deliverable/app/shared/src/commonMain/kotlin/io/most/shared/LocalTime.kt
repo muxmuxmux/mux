@@ -14,8 +14,5 @@ expect fun localDayOfWeek(ms: Long): Int
 /** A date picker's day ([utcDateMs], UTC midnight) at local [hour]:[minute]. */
 expect fun localDateTime(utcDateMs: Long, hour: Int, minute: Int): Long
 
-/** "tomorrow 9:00"-style text for a reminder time. */
-expect fun formatReminderTime(ms: Long): String
-
 /** The current time in milliseconds. */
 expect fun nowMillis(): Long

@@ -18,6 +18,8 @@ import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // Asked only after a "Use phone contacts" tap (contacts.md).
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +32,10 @@ class MainActivity : ComponentActivity() {
         }
         MostService.start(this)
         firstRunPrompts()
+        if (startError == null) {
+            io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
+            PhoneContacts.start(this)
+        }
         val start = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0).takeIf { it != 0L }?.let {
             Screen.Channel(it, intent.getStringExtra(Notifications.EXTRA_TITLE).orEmpty())
         }

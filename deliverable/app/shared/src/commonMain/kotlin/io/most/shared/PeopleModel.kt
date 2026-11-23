@@ -57,6 +57,14 @@ data class IdentityInfo(
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
 }
 
+/** Whether two display names are the same full name, ignoring case and punctuation (people.md rule 3). */
+fun sameFullName(a: String, b: String): Boolean {
+    // An apostrophe is part of its word ("Dave's" is one word), as in the core.
+    fun words(s: String) = s.lowercase().replace(Regex("['’ʼ`]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { w -> w.any { it.isLetter() } }
+    val wa = words(a)
+    return wa.size >= 2 && wa == words(b)
+}
+
 /**
  * Why an identity belongs to its person, in plain language (people.md "Contact profile"), or null
  * for a person with a single identity.
@@ -65,7 +73,17 @@ fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
     if (all.size <= 1) return null
     return when (ident.source) {
         "manual" -> "Linked by you"
-        "contacts" -> "Linked by a contact card"
+        "contacts" -> {
+            // Linked through a contact card (people.md "Contact profile"): say which key matched.
+            val cards = all.filter { it.network.endsWith("contacts") && it.id != ident.id }
+            when {
+                ident.network.endsWith("contacts") -> "In your contacts"
+                ident.phones.any { ph -> cards.any { ph in it.phones } } -> "Same phone number in your contacts"
+                ident.emails.any { em -> cards.any { c -> c.emails.any { it.equals(em, ignoreCase = true) } } } -> "Same email in your contacts"
+                cards.any { sameFullName(it.displayName, ident.displayName) } -> "Same name in your contacts"
+                else -> "Linked by a contact card"
+            }
+        }
         else -> {
             val others = all.filter { it.id != ident.id }
             when {
@@ -114,7 +132,24 @@ data class PersonDetail(
     val channels: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
+    val defaultChannel: DefaultChannel? = null,
 )
+
+/** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
+@Serializable
+data class DefaultChannel(val conversationId: Long = 0, val address: String = "", val accountId: String = "")
+
+/** Sets a person's default send channel to [target], or clears it when null. */
+suspend fun Api.setDefaultChannel(personId: Long, target: ReplyTarget?) {
+    client.call("person.set_default_channel", buildJsonObject {
+        put("person_id", personId)
+        when (target) {
+            is ReplyTarget.Existing -> put("conversation_id", target.channel.id)
+            is ReplyTarget.Email -> { put("address", target.option.address); put("account_id", target.option.defaultAccountId) }
+            else -> {}
+        }
+    })
+}
 
 /** A network a 1:1 with a person can be started on (views.md "Reply channel"). */
 @Serializable
@@ -155,7 +190,7 @@ data class TimelineEntry(
 )
 
 @Serializable
-data class SuggestionView(val id: String, val persons: List<PersonSummary> = emptyList())
+data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
 @Serializable
 data class MergeResult(val personId: Long = 0)
@@ -186,6 +221,9 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
     client.request("thread.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.threadInfo(threadId: String): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("thread_id", threadId) })
 
 suspend fun Api.pin(threadId: String): ThreadInfo =
     client.request("hub.pin", buildJsonObject { put("thread_id", threadId) })

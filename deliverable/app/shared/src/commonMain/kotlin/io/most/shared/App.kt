@@ -17,11 +17,11 @@ sealed interface Screen {
     data object Accounts : Screen
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
-    data class Person(val personId: Long, val network: String? = null) : Screen
+    data class Person(val personId: Long, val networks: List<String> = emptyList()) : Screen
     data class Profile(val personId: Long) : Screen
     data class Activity(val personId: Long) : Screen
     data object NewConversation : Screen
-    data class Group(val conversationId: Long, val network: String? = null) : Screen
+    data class Group(val conversationId: Long, val networks: List<String> = emptyList()) : Screen
     data class GroupProfile(val conversationId: Long) : Screen
     data class EditGroup(val conversationId: Long) : Screen
     data class EditPerson(val personId: Long) : Screen
@@ -42,18 +42,23 @@ sealed interface Screen {
 @Composable
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
+    MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
 
-    MostTheme {
+    val accounts = rememberAccounts(api)
+    // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
+    val hubChrome = rememberHubChrome(api)
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
-            when (val s = current) {
+            // Each stack entry gets its own state, so two person views in a row never share a filter.
+            androidx.compose.runtime.key(stack.size, current) { when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, network -> push(threadScreen(t, network)) },
+                    onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
@@ -67,8 +72,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onArchived = { push(Screen.Archived) },
                     onLabels = { push(Screen.Labels) },
                     onBlasts = { push(Screen.Blasts) },
-                    onVoiceSettings = { push(Screen.VoiceSettings) })
-                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
+                    onVoiceSettings = { push(Screen.VoiceSettings) },
+                    chrome = hubChrome)
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
@@ -80,7 +86,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetwork = s.network,
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
@@ -122,9 +128,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-            }
+            } }
         }
-    }
+    } }
 }
 
 @Composable
@@ -145,16 +151,17 @@ fun networkColor(network: String): Color = when (network) {
     "messenger" -> Color(0xFF8A5CF6)
     "gmessages" -> Color(0xFF1A73E8)
     "linkedin" -> Color(0xFF0A66C2)
+    "slack" -> Color(0xFF611F69)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread, network: String? = null): Screen {
+fun threadScreen(t: Thread, networks: List<String> = emptyList()): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person, network)
-        t.groupId != 0L -> Screen.Group(t.groupId, network)
+        t.kind == "person" && person != null -> Screen.Person(person, networks)
+        t.groupId != 0L -> Screen.Group(t.groupId, networks)
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }
