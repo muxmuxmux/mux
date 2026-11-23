@@ -20,6 +20,7 @@ sealed interface Screen {
     data class Person(val personId: Long) : Screen
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
+    data object Logs : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -58,9 +59,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onTelegramSetup = { push(Screen.TelegramSetup) })
+                    onTelegramSetup = { push(Screen.TelegramSetup) },
+                    onLogs = { push(Screen.Logs) })
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
+                Screen.Logs -> LogsScreen(api, onBack = { pop() })
             }
         }
     }

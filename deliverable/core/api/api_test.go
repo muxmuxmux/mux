@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 // nothing connects to a network) and exercises the request router.
 func TestCoreStartsLinkedNetworks(t *testing.T) {
 	dir := t.TempDir()
+	// New points TMPDIR (and HOME if unset) at the core's folders; restore them for later tests.
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
 	core, err := New(Config{DataDir: dir, LogLevel: "warn"})
 	if err != nil {
 		t.Fatal(err)
