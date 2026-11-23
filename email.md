@@ -27,6 +27,17 @@ into Matrix events.
 - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
+- **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
+  thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
+  except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
+  the account that received it.
+- **New email:** a new message with recipients, a subject and a body starts a new thread. It is
+  stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
+  sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
+  and the provisional conversation is removed.
+- **Sending account:** for a new email to a contact, the default account is the Gmail account the
+  user last sent to that address from; otherwise the primary account, the Gmail account added
+  first. The user can pick another.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.

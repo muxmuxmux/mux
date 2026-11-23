@@ -53,8 +53,13 @@ fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit) {
 fun EmailActionsMenu(
     api: Api, conversationId: Long, itemId: Long, starred: Boolean, archived: Boolean,
     labelsOfTarget: List<String>, onLeave: () -> Unit,
+    /** Reply (false) or Reply all (true) to this one message; only for a message menu. */
+    onReply: ((Boolean) -> Unit)? = null,
+    /** Lets the caller open the menu, for example on long-press. */
+    openState: androidx.compose.runtime.MutableState<Boolean>? = null,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val ownOpen = remember { mutableStateOf(false) }
+    var open by (openState ?: ownOpen)
     var picking by remember { mutableStateOf<String?>(null) } // "label", "unlabel" or "move"
     var labels by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -81,6 +86,10 @@ fun EmailActionsMenu(
         }) { Text("⋯") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
+            if (onReply != null) {
+                DropdownMenuItem(text = { Text("Reply") }, onClick = { open = false; onReply(false) })
+                DropdownMenuItem(text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
+            }
             if (archived) DropdownMenuItem(text = { Text("Move to Inbox") }, onClick = { run("inbox") })
             else DropdownMenuItem(text = { Text("Archive") }, onClick = { run("archive") })
             DropdownMenuItem(text = { Text("Delete $what") }, onClick = { run("delete") })

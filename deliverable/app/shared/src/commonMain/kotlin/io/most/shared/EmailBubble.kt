@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.Dp
@@ -96,9 +97,15 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
     val mine = item.fromMe
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val html = email.hasHtml && item.blobRef.isNotBlank()
+    val replyHook = LocalEmailReply.current
+    var replyDialog by remember(item.id) { mutableStateOf<EmailReplyTarget?>(null) }
+    val menuOpen = remember(item.id) { mutableStateOf(false) }
+    replyDialog?.let { EmailComposeDialog(api, it, onDismiss = { replyDialog = null }) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
             (if (html) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 340.dp)).clip(RoundedCornerShape(14.dp))
+                // Long-press opens the email's menu (Reply, Reply all and the actions).
+                .combinedClickable(onClick = {}, onLongClick = { menuOpen.value = true })
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
@@ -107,7 +114,15 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
                 if (email.starred) Text(" ★", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A100))
                 EmailActionsMenu(api, item.conversationId, item.id, starred = email.starred,
-                    archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave)
+                    archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave,
+                    onReply = { all ->
+                        val target = EmailReplyTarget(item.id, item.conversationId, all,
+                            label = if (all) (listOf(email.from) + email.to + email.cc).joinToString(", ") { it.label } else email.from.label,
+                            subject = email.subject)
+                        val hook = replyHook
+                        if (hook != null) hook(target) else replyDialog = target
+                    },
+                    openState = menuOpen)
             }
             val recipients = (email.to + email.cc).joinToString(", ") { it.label }
             if (recipients.isNotBlank()) {
