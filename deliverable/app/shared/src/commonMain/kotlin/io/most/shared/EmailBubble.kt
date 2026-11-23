@@ -1,6 +1,19 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Column
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,9 +76,18 @@ data class EmailPayload(
     val calendar: Boolean = false,
     val seen: Boolean = true,
     val starred: Boolean = false,
+    val viewHeights: Map<String, ViewHeight> = emptyMap(),
     val labels: List<String> = emptyList(),
     val truncated: Boolean = false,
 )
+
+/** A rendered height the app measured earlier, in dp at a width in dp. */
+@Serializable
+data class ViewHeight(val w: Int = 0, val h: Int = 0)
+
+suspend fun Api.emailViewHeight(itemId: Long, key: String, width: Int, height: Int) {
+    client.call("email.view_height", buildJsonObject { put("item_id", itemId); put("key", key); put("width", width); put("height", height) })
+}
 
 fun Item.emailPayload(): EmailPayload? =
     payload?.let { runCatching { MostJson.decodeFromJsonElement<EmailPayload>(it) }.getOrNull() }
@@ -75,9 +97,15 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
     val mine = item.fromMe
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val html = email.hasHtml && item.blobRef.isNotBlank()
+    val replyHook = LocalEmailReply.current
+    var replyDialog by remember(item.id) { mutableStateOf<EmailReplyTarget?>(null) }
+    val menuOpen = remember(item.id) { mutableStateOf(false) }
+    replyDialog?.let { EmailComposeDialog(api, it, onDismiss = { replyDialog = null }) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
             (if (html) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 340.dp)).clip(RoundedCornerShape(14.dp))
+                // Long-press opens the email's menu (Reply, Reply all and the actions).
+                .combinedClickable(onClick = {}, onLongClick = { menuOpen.value = true })
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
@@ -86,7 +114,15 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
                 if (email.starred) Text(" ★", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A100))
                 EmailActionsMenu(api, item.conversationId, item.id, starred = email.starred,
-                    archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave)
+                    archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave,
+                    onReply = { all ->
+                        val target = EmailReplyTarget(item.id, item.conversationId, all,
+                            label = if (all) (listOf(email.from) + email.to + email.cc).joinToString(", ") { it.label } else email.from.label,
+                            subject = email.subject)
+                        val hook = replyHook
+                        if (hook != null) hook(target) else replyDialog = target
+                    },
+                    openState = menuOpen)
             }
             val recipients = (email.to + email.cc).joinToString(", ") { it.label }
             if (recipients.isNotBlank()) {
@@ -171,11 +207,20 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
         PlainEmailBody(p.response.rendered.text, p.response.rendered.quotedText)
         return
     }
-    if (p != null && p.response.rendered.remoteImages && !remoteOn) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Remote images blocked", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            TextButton(onClick = { allowRemote = true }) { Text("Load", style = MaterialTheme.typography.labelMedium) }
+    error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+    val heights = remember(item.id, item.payload) { item.emailPayload()?.viewHeights.orEmpty() }
+    // Until the email is prepared the view is a placeholder of its stable height (email.md, Rendering).
+    InlineEmailView(api, item.id, "main", p?.body, remoteOn, heights) { link = it }
+    // One action row of constant height, so buttons appearing never move the thread.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        if (p?.quoted != null) {
+            TextButton(onClick = { showQuoted = !showQuoted }) {
+                Text(if (showQuoted) "Hide quoted text" else "Show quoted text", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        TextButton(onClick = { fullScreen = true }, enabled = p != null) { Text("Full screen", style = MaterialTheme.typography.labelMedium) }
+        if (p != null && p.response.rendered.remoteImages && !remoteOn) {
+            TextButton(onClick = { allowRemote = true }) { Text("Load images", style = MaterialTheme.typography.labelMedium) }
             TextButton(onClick = {
                 scope.launch {
                     runCatching { api.emailRemoteImages(item.id, true) }.onFailure { error = it.message }
@@ -184,19 +229,8 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
             }) { Text("Always for sender", style = MaterialTheme.typography.labelMedium) }
         }
     }
-    error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
-    if (p == null) {
-        Text(item.summary, maxLines = 3)
-        return
-    }
-    InlineEmailView(p.body, "${item.id}/main/$remoteOn", remoteOn) { link = it }
-    if (p.quoted != null) {
-        TextButton(onClick = { showQuoted = !showQuoted }) {
-            Text(if (showQuoted) "Hide quoted text" else "Show quoted text", style = MaterialTheme.typography.labelMedium)
-        }
-        if (showQuoted) InlineEmailView(p.quoted, "${item.id}/quoted/$remoteOn", remoteOn) { link = it }
-    }
-    TextButton(onClick = { fullScreen = true }) { Text("Full screen", style = MaterialTheme.typography.labelMedium) }
+    if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights) { link = it }
+    if (p == null) return
     if (fullScreen) {
         Dialog(onDismissRequest = { fullScreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
@@ -219,16 +253,72 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
     }
 }
 
-/** One inline web view, sized to its content; its height is remembered across recompositions. */
+/** The placeholder height of an email that was never measured. */
+private val PlaceholderHeight = 180.dp
+
+/** How long after the first measure the size settles, so image and font loads coalesce into one change. */
+private const val SETTLE_MS = 1200L
+
+/**
+ * One inline web view with a stable height (email.md, Rendering). The list sees the outer height:
+ * the height remembered for this email (this session, or stored in the core from an earlier render),
+ * else a placeholder. The web view inside grows to its content at once, clipped by the outer box;
+ * the outer height then changes once, animated, after the page settled, and afterwards only grows.
+ * [document] null shows the placeholder before the email is prepared.
+ */
 @Composable
-private fun InlineEmailView(document: String, key: String, allowRemote: Boolean, onLink: (String) -> Unit) {
-    var heightPx by remember(key) { mutableStateOf(EmailRenderCache.height(key)) }
-    val density = LocalDensity.current
-    val height = if (heightPx > 0) with(density) { heightPx.toDp() } else 24.dp
-    EmailWebView(
-        document, allowRemote, inline = true, heightPx = heightPx,
-        onHeight = { if (it != heightPx) { heightPx = it; EmailRenderCache.setHeight(key, it) } },
-        onLink = onLink,
-        modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp)),
-    )
+private fun InlineEmailView(
+    api: Api, itemId: Long, part: String, document: String?, allowRemote: Boolean,
+    stored: Map<String, ViewHeight>, onLink: (String) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widthDp = maxWidth.value.toInt()
+        val stateKey = "$itemId/$part"
+        val reportKey = "$part/$allowRemote"
+        val remembered = remember(stateKey) {
+            EmailRenderCache.height(stateKey, widthDp)
+                ?: (stored[reportKey] ?: stored["$part/false"])?.takeIf { it.w > 0 && it.h > 0 }?.let {
+                    // Measured at another width: text reflows roughly in proportion.
+                    if (kotlin.math.abs(it.w - widthDp) <= 24) it.h else it.h * it.w / widthDp.coerceAtLeast(1)
+                }
+        }
+        var settled by remember(stateKey) { mutableStateOf((remembered ?: PlaceholderHeight.value.toInt()).dp) }
+        var exact by remember(stateKey) { mutableStateOf(remembered != null) }
+        var innerPx by remember(stateKey) { mutableStateOf(0) }
+        val density = LocalDensity.current
+        val innerDp = with(density) { innerPx.toDp() }
+        val shown by animateDpAsState(settled, animationSpec = tween(220), label = "email height")
+        val scope = rememberCoroutineScope()
+
+        fun commit(h: Dp) {
+            settled = h
+            EmailRenderCache.setHeight(stateKey, widthDp, h.value.toInt())
+            scope.launch { runCatching { api.emailViewHeight(itemId, reportKey, widthDp, h.value.toInt()) } }
+        }
+
+        LaunchedEffect(stateKey, document) {
+            if (document == null) return@LaunchedEffect
+            snapshotFlow { innerPx }.first { it > 0 }
+            delay(SETTLE_MS)
+            val target = with(density) { innerPx.toDp() }
+            // A remembered height only grows; a placeholder settles once to the real height.
+            commit(if (exact) maxOf(settled, target) else target)
+            exact = true
+            snapshotFlow { innerPx }.collect { px ->
+                val d = with(density) { px.toDp() }
+                if (d > settled + 2.dp) commit(d)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(shown).clipToBounds().clip(RoundedCornerShape(8.dp)).background(Color.White)) {
+            if (document != null) {
+                EmailWebView(
+                    document, allowRemote, inline = true, heightPx = innerPx,
+                    onHeight = { if (it > innerPx) innerPx = it },
+                    onLink = onLink,
+                    // Measured at its natural height: it starts tiny so the page is not stretched.
+                    modifier = Modifier.fillMaxWidth().height(if (innerPx > 0) innerDp else 1.dp),
+                )
+            }
+        }
+    }
 }

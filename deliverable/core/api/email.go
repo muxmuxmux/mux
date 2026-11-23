@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -272,6 +273,103 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		return map[string]any{"rendered": r, "remote_allowed": allow, "always_remote": always != ""}, true, nil
 
+	case "email.view_height":
+		// The app reports a rendered email's settled height (email.md, Rendering).
+		p, err := parse[struct {
+			ItemID int64  `json:"item_id"`
+			Key    string `json:"key"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.Key == "" || len(p.Key) > 32 || p.Height <= 0 || p.Width <= 0 {
+			return nil, true, errors.New("invalid height")
+		}
+		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		if err != nil {
+			return nil, true, err
+		} else if it == nil || it.Kind != "email" {
+			return nil, true, errors.New("no such email")
+		}
+		payload, err := gmail.DecodePayload(it.Payload)
+		if err != nil {
+			return nil, true, err
+		}
+		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height {
+			return nil, true, nil
+		}
+		if payload.ViewHeights == nil {
+			payload.ViewHeights = map[string]gmail.ViewHeight{}
+		}
+		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, true, err
+		}
+		// No change event: the height only matters the next time the thread opens.
+		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
+
+	case "email.compose":
+		// Sent only on the user's tap (safety.md): a new email, or a Reply / Reply all to one email.
+		p, err := parse[struct {
+			AccountID     string   `json:"account_id"`
+			To            []string `json:"to"`
+			Cc            []string `json:"cc"`
+			Subject       string   `json:"subject"`
+			Body          string   `json:"body"`
+			ReplyToItemID int64    `json:"reply_to_item_id"`
+			ReplyAll      bool     `json:"reply_all"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.ReplyToItemID != 0 {
+			orig, err := c.Store.GetItem(c.ctx, p.ReplyToItemID)
+			if err != nil {
+				return nil, true, err
+			} else if orig == nil || orig.Kind != "email" {
+				return nil, true, errors.New("no such email")
+			}
+			acc := c.gmailByID(orig.AccountID)
+			if acc == nil {
+				return nil, true, errors.New("the account of that email is not connected")
+			}
+			it, err := acc.ReplyTo(c.ctx, p.ReplyToItemID, p.ReplyAll, p.Body)
+			return it, true, err
+		}
+		if len(p.To) == 0 {
+			return nil, true, errors.New("add a recipient")
+		}
+		accountID := p.AccountID
+		if accountID == "" {
+			accountID = c.defaultEmailAccount(p.To[0])
+		}
+		acc := c.gmailByID(accountID)
+		if acc == nil {
+			return nil, true, errors.New("no connected Gmail account to send from")
+		}
+		addrs := func(list []string) []gmail.Address {
+			out := make([]gmail.Address, 0, len(list))
+			for _, a := range list {
+				out = append(out, gmail.Address{Addr: strings.TrimSpace(a)})
+			}
+			return out
+		}
+		it, err := acc.SendNew(c.ctx, addrs(p.To), addrs(p.Cc), p.Subject, p.Body)
+		return it, true, err
+
+	case "email.addresses":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		out, err := c.personEmailAddresses(p.PersonID)
+		return out, true, err
+
 	case "email.remote_images":
 		// "Always for this sender" (email.md, Rendering); sent only on the user's tap.
 		p, err := parse[struct {
@@ -357,6 +455,106 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return map[string]any{"labels": h.acc.Labels(), "actions": gmail.Actions}, true, nil
 	}
 	return nil, false, nil
+}
+
+func (c *Core) gmailByID(accountID string) *gmail.Account {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if h := c.gmail[accountID]; h != nil {
+		return h.acc
+	}
+	return nil
+}
+
+// emailAccountInfo is one Gmail account a message can be sent from.
+type emailAccountInfo struct {
+	ID      string `json:"id"`
+	Address string `json:"address"`
+}
+
+// connectedGmail lists the running Gmail accounts, the primary (added first) first.
+func (c *Core) connectedGmail() []emailAccountInfo {
+	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
+	if err != nil {
+		return nil
+	}
+	out := []emailAccountInfo{}
+	for _, a := range accounts {
+		if c.gmailByID(a.ID) != nil {
+			out = append(out, emailAccountInfo{ID: a.ID, Address: a.LoginID})
+		}
+	}
+	return out
+}
+
+// defaultEmailAccount picks the sending account for an address (email.md, Sending account): the one
+// the user last sent to it from, else the primary account.
+func (c *Core) defaultEmailAccount(address string) string {
+	connected := c.connectedGmail()
+	if len(connected) == 0 {
+		return ""
+	}
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT it.account_id FROM most_item it
+		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
+		JOIN most_identity i ON i.id = ii.identity_id
+		WHERE it.kind = 'email' AND it.from_me = 1 AND i.network = ? AND i.native_id = ?
+		ORDER BY it.ts DESC LIMIT 20`, gmail.Network, people.NormalizeEmail(address))
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				for _, a := range connected {
+					if a.ID == id {
+						return id
+					}
+				}
+			}
+		}
+	}
+	return connected[0].ID
+}
+
+// emailAddress is one address of a person with the account a new email to it goes from by default.
+type emailAddress struct {
+	Address          string             `json:"address"`
+	DefaultAccountID string             `json:"default_account_id"`
+	DefaultAccount   string             `json:"default_account"`
+	Accounts         []emailAccountInfo `json:"accounts"`
+}
+
+// personEmailAddresses lists a person's email addresses for the composer's "Email · <address>" entries.
+func (c *Core) personEmailAddresses(personID int64) ([]emailAddress, error) {
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT DISTINCT k.value FROM most_person_identity pi
+		JOIN most_identity_key k ON k.identity_id = pi.identity_id
+		WHERE pi.person_id = ? AND k.type = 'email' ORDER BY k.value`, personID)
+	if err != nil {
+		return nil, err
+	}
+	var addrs []string
+	for rows.Next() {
+		var a string
+		if err = rows.Scan(&a); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		addrs = append(addrs, a)
+	}
+	rows.Close()
+	connected := c.connectedGmail()
+	out := []emailAddress{}
+	for _, a := range addrs {
+		e := emailAddress{Address: a, Accounts: connected, DefaultAccountID: c.defaultEmailAccount(a)}
+		for _, acc := range connected {
+			if acc.ID == e.DefaultAccountID {
+				e.DefaultAccount = acc.Address
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func remoteImagesKey(sender string) string {

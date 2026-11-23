@@ -364,6 +364,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
+  composes a new email with a Subject field, from the address's default sending account (see
+  [email.md](email.md)); it replaces listing each email thread separately.
+- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) set the composer's
+  target to that message, so the reply goes out with its threading headers without picking a
+  thread in the dropdown.
 - The dropdown also offers **Translate and send…** (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 
