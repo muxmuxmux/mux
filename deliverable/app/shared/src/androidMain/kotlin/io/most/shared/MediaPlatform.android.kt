@@ -131,10 +131,6 @@ actual fun rememberPicker(onPicked: (PickSource, PickedFile?) -> Unit, onError: 
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) onPicked(PickSource.File, null) else deliver(PickSource.File) { context.copyPicked(uri) }
     }
-    val event = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) onPicked(PickSource.Event, null)
-        else deliver(PickSource.Event) { context.copyPicked(uri, "text/calendar")?.let { it.copy(mime = "text/calendar") } }
-    }
     val contact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data
         if (uri == null) onPicked(PickSource.Contact, null) else deliver(PickSource.Contact) { context.contactCard(uri) }
@@ -149,7 +145,8 @@ actual fun rememberPicker(onPicked: (PickSource, PickedFile?) -> Unit, onError: 
                 }
                 PickSource.Gallery -> gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 PickSource.File -> file.launch(arrayOf("*/*"))
-                PickSource.Event -> event.launch(arrayOf("text/calendar", "application/ics", "text/x-vcalendar", "application/octet-stream"))
+                // Events come from the device calendar or the quick form (EventPicker), never a file picker.
+                PickSource.Event -> onPicked(PickSource.Event, null)
                 PickSource.Contact -> contact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
             }
         } catch (e: ActivityNotFoundException) {

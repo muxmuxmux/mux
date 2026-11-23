@@ -169,6 +169,10 @@ func summarize(evtType string, c *msgContent) string {
 		}
 		return strings.TrimSpace("File: " + oneLine(name))
 	case "m.location":
+		// The body is the place's name or address when the sender gave one.
+		if body := oneLine(c.Body); body != "" && body != "Location" && !strings.HasPrefix(body, "geo:") {
+			return "Location: " + body
+		}
 		return withCaption("Location")
 	default:
 		return oneLine(c.Body)

@@ -163,4 +163,4 @@ fun CardLink(item: Item, openUrl: String) {
 }
 
 /** Whether a bubble shows a file chip: files and audio that are not voice notes, stored here. */
-fun Item.hasFileChip(): Boolean = !redacted && blobRef.isNotBlank() && (msgType() == "m.file" || (msgType() == "m.audio" && !isVoiceNote(this)))
+fun Item.hasFileChip(): Boolean = !redacted && blobRef.isNotBlank() && !isEventFile() && (msgType() == "m.file" || (msgType() == "m.audio" && !isVoiceNote(this)))
