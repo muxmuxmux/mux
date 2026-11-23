@@ -105,6 +105,8 @@ fun AccountsScreen(
             }
             PhoneContactsCard(showWhenOn = false)
             PhoneCalendarCard()
+            // The opt-in Bluetooth mesh (bitchat.md).
+            BitchatCard(api)
             // Each chat account's directory and the live-search switch (views.md "Contact settings");
             // the per-account mode is in the account's settings.
             ContactDirectoriesCard(api)

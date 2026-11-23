@@ -202,6 +202,34 @@ object Glyphs {
     }
 
     /**
+     * Bitchat: most's own mesh mark, three nodes in a triangle joined by links, with a small
+     * radio arc above the top node. It is not Bitchat's logo.
+     */
+    val Bitchat: ImageVector = glyph("bitchat") {
+        filled {
+            moveTo(9.9f, 9.5f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.1f, 9.5f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.9f, 9.5f)
+            close()
+            moveTo(3.4f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.6f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3.4f, 18f)
+            close()
+            moveTo(16.4f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20.6f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.4f, 18f)
+            close()
+        }
+        stroked(1.8f) {
+            moveTo(10.9f, 11.4f); lineTo(6.6f, 16.2f)
+            moveTo(13.1f, 11.4f); lineTo(17.4f, 16.2f)
+            moveTo(8.1f, 18f); lineTo(15.9f, 18f)
+            moveTo(8.6f, 5.2f)
+            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.4f, 5.2f)
+        }
+    }
+
+    /**
      * Signal: most's own broadcast mark, a dot between two pairs of arcs, "((•))". It is not
      * Signal's logo.
      */
@@ -658,6 +686,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "reddit" -> Glyphs.Reddit
     "signal" -> Glyphs.Signal
     "discord" -> Glyphs.Discord
+    "bitchat" -> Glyphs.Bitchat
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact

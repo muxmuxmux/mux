@@ -20,6 +20,14 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // Asked only after a "Use phone contacts" tap (contacts.md).
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
+    // Asked only when the user turns Bitchat on (bitchat.md "Permissions").
+    private var bitchatResult: ((Boolean) -> Unit)? = null
+    private val bitchatPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted = BitchatRadio.granted(this)
+        bitchatResult?.invoke(granted)
+        bitchatResult = null
+        BitchatRadio.setAppVisible(this, true)
+    }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
@@ -39,6 +47,13 @@ class MainActivity : ComponentActivity() {
             PhoneContacts.start(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
+            io.most.shared.BitchatHook.requestPermissions = { onResult ->
+                if (BitchatRadio.granted(this)) onResult(true)
+                else {
+                    bitchatResult = onResult
+                    bitchatPermissions.launch(BitchatRadio.permissions())
+                }
+            }
         }
         // A cold start from a notification opens its conversation (or profile hub).
         if (startError == null) route(intent)
@@ -51,11 +66,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Notifications.appResumed = true
         tellAppVisible(true)
+        BitchatRadio.setAppVisible(this, true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
         tellAppVisible(false)
+        BitchatRadio.setAppVisible(this, false)
         super.onPause()
     }
 
