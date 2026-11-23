@@ -16,7 +16,7 @@ those accounts.
   the webview. Email and password is offered first because the user chose it, with a hint that
   LinkedIn may ask the user to verify it's them. The password is never stored or logged. `most` never sends connection
   requests or InMail, and reads from LinkedIn only what the connector needs for the conversations
-  it syncs.
+  it syncs, plus one search each time the user taps "Find on LinkedIn". It never lists connections.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never

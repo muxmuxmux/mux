@@ -178,6 +178,24 @@ identities checked, and everything else by search. In one save the user can:
 The save writes one `merge` op of everything checked, then one `split` op of the unchecked
 identities from the rest. The profile also renames the person.
 
+### Find on a network
+
+A network identity exists only once `most` has seen the person in a synced chat. On LinkedIn, a
+connection with no synced conversation therefore has no identity, and cannot be merged or messaged
+until one exists.
+
+- Under the search field of Merge contacts, Edit and New conversation, a **Find "…" on LinkedIn**
+  button searches the network for the typed text. It is offered for networks that allow on-demand
+  search, today only LinkedIn, and needs at least 2 letters.
+- Each tap runs one search, with at least 3 seconds between searches on a network. Nothing searches
+  in the background, and the typed text is not logged.
+- The results only show names. A result `most` already knows says **Use**; the others say **Add**.
+- **Add** makes an identity for that one result only, with its name and picture, in a person of its
+  own. Merge contacts and Edit then add that person to the selection, and New conversation opens it
+  to start a chat.
+- LinkedIn's search is the typeahead of its New message box (connections, people and coworkers),
+  the same request as typing a name there.
+
 ## Group merging
 
 The user merges the same group on several networks into one merged group (see

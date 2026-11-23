@@ -315,6 +315,17 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Chat sync** at login creates conversations for the 10 most recently active LinkedIn
   conversations; older ones appear when a new message arrives. Backfill follows the shared
   human-like limits.
+  - The connector already reads the whole conversation list at each sync (`update_limit: 0`). The
+    limit of 10 (`create_limit`) only decides which conversations become chats in `most`, and so
+    whose identities exist.
+  - People in older conversations, and connections with no conversation, have no identity until a
+    message arrives. They can be found and added one at a time with "Find on LinkedIn" (see
+    [people.md](people.md#find-on-a-network)).
+  - Raising the limit would bring in older conversations without new requests to list them, but each
+    new chat adds its own backfill requests. That trade-off is open; the limit stays at 10.
+- The connector does not list connections: its contact-listing support is turned off upstream. `most`
+  does not list them either, because paging through every connection is the bulk reading
+  LinkedIn watches for.
 - **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
   backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
   "log in again".
