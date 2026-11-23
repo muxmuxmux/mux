@@ -43,9 +43,6 @@ func (c *Core) live() *directory.Live {
 			Store: c.Store,
 			Fold:  people.Fold,
 			Emit: func(r directory.Result) {
-				if len(r.Hits) > 0 {
-					c.markPeopleDirty()
-				}
 				c.publish(map[string]any{"type": "search.results", "result": r})
 			},
 			PersonOf: func(ctx context.Context, identityID int64) int64 {
@@ -62,10 +59,11 @@ func (c *Core) dirSync() *directory.Sync {
 	defer c.dir.mu.Unlock()
 	if c.dir.sync == nil {
 		c.dir.sync = &directory.Sync{
-			Store:    c.Store,
-			Targets:  c.directoryTargets,
-			Ready:    c.directoryReady,
-			Imported: c.markPeopleDirty,
+			Store:   c.Store,
+			Targets: c.directoryTargets,
+			Ready:   c.directoryReady,
+			// Grouping is recomputed through the store's identity hook, only when a page changed
+			// something, so nothing is marked here.
 		}
 	}
 	return c.dir.sync
@@ -120,11 +118,7 @@ func (c *Core) searchNetworkNow(searchID, accountID, query string) (any, bool, e
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
 	defer cancel()
-	res := c.live().RunNow(ctx, searchID, t, query, nil)
-	if len(res.Hits) > 0 {
-		c.markPeopleDirty()
-	}
-	return res, true, nil
+	return c.live().RunNow(ctx, searchID, t, query, nil), true, nil
 }
 
 // addLiveIdentity marks a live result the user picked as used (a lookup of the account) and

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"most/core/store"
 )
@@ -82,6 +83,9 @@ type Change struct {
 	Activities bool
 	// SuggestionsChanged is true when the set of open suggestions changed.
 	SuggestionsChanged bool
+	// Identities and the phase durations, for the startup log.
+	Identities                     int
+	Load, Write, Classify, Suggest time.Duration
 }
 
 // Empty reports whether nothing changed.
@@ -370,16 +374,19 @@ func (e *Engine) Recompute(ctx context.Context) (*Change, error) {
 }
 
 func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
+	t0 := time.Now()
 	snap, err := e.load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load people: %w", err)
 	}
+	tLoad := time.Since(t0)
 	g := group(snap.members, snap.ops)
 	plans, err := e.plan(ctx, snap, g)
 	if err != nil {
 		return nil, err
 	}
-	change := &Change{}
+	change := &Change{Identities: len(snap.idents)}
+	t1 := time.Now()
 	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
 		return nil, fmt.Errorf("write persons: %w", err)
 	}
@@ -393,6 +400,8 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 			selfPersons[p.id] = true
 		}
 	}
+	change.Write = time.Since(t1)
+	t1 = time.Now()
 	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
 		return nil, fmt.Errorf("classify threads: %w", err)
 	}
@@ -405,7 +414,11 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 		return nil, fmt.Errorf("marketplace identities: %w", err)
 	}
 	e.marketplaceOnly = snap.marketplaceOnly
+	change.Classify = time.Since(t1)
+	t1 = time.Now()
 	sugg := e.suggest(snap, g, plans)
+	change.Suggest = time.Since(t1)
+	change.Load = tLoad
 	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
 	e.suggestions = sugg
 	e.groupSuggestions = groupSugg
