@@ -151,14 +151,17 @@ does it.
     [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
-- **New group** switches the list to selection: the user selects contacts, picks a network and
-  optionally enters a name, then taps **Create group**.
+- Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
+  list. Long-pressing a contact, or tapping the checkbox next to it, also switches straight into
+  selection with that contact selected.
+  - Selected contacts show as removable chips at the top.
+  - **Next** leads to the second step: the network and an optional name.
   - Only networks on which every selected contact has an identity, the user has a logged-in account,
-    and the connector can create groups are offered.
-  - The network's limits are explained before the button is enabled, for example "Messenger groups
-    need at least 2 other people" or "Telegram groups need a name". Contacts missing on a network are
-    named next to it.
+    and the connector can create groups are offered. Each other network is listed disabled with why,
+    for example "Sofia isn't on Telegram", "Not logged in to Telegram", "Messenger groups need at
+    least 2 other people" or "Telegram groups need a name".
   - Tapping **Create group** creates the group through the connector and opens its channel view.
+    Nothing is created before that tap.
 
 ### Pinning
 

@@ -229,6 +229,29 @@ object Glyphs {
         }
     }
 
+    /** A group: two people. */
+    val Group: ImageVector = glyph("group") {
+        filled {
+            moveTo(9f, 4.5f)
+            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 10.9f)
+            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 4.5f)
+            close()
+            moveTo(2.5f, 19.5f)
+            curveTo(2.8f, 15.6f, 5.5f, 13.2f, 9f, 13.2f)
+            curveTo(12.5f, 13.2f, 15.2f, 15.6f, 15.5f, 19.5f)
+            close()
+            moveTo(16.2f, 6f)
+            arcTo(2.7f, 2.7f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.2f, 11.4f)
+            arcTo(2.7f, 2.7f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.2f, 6f)
+            close()
+            moveTo(17.2f, 19.5f)
+            curveTo(17.1f, 16.9f, 16.2f, 14.9f, 14.7f, 13.6f)
+            curveTo(15.2f, 13.5f, 15.7f, 13.4f, 16.2f, 13.4f)
+            curveTo(19.2f, 13.4f, 21.3f, 15.6f, 21.5f, 19.5f)
+            close()
+        }
+    }
+
     /** Marketplace: a price tag. */
     val Tag: ImageVector = glyph("tag") {
         stroked(2f) {
