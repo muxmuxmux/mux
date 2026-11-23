@@ -92,17 +92,24 @@ fun HubScreen(
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var peopleHits by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     var filter by remember { mutableStateOf(HubFilter()) }
+    // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
+    var channel by remember { mutableStateOf<RailChannel?>(null) }
+    var railOpen by remember { mutableStateOf(false) }
+    var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter) {
+    LaunchedEffect(api, filter, channel) {
         launch {
             api.client.events.collect { evt -> if (evt.type() in HubEvents) refresh.trySend(Unit) }
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
             try {
-                threads = api.threads(filter)
+                val effective = channel?.apply(filter) ?: filter
+                val t = api.threads(effective)
+                threads = t
+                allThreads = if (effective == HubFilter()) t else api.threads()
                 accounts = api.accounts()
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
@@ -151,10 +158,17 @@ fun HubScreen(
         }
     }
     fun closeSearch() { searchOpen = false; query = "" }
-    PlatformBackHandler(enabled = searchOpen) { closeSearch() }
+    PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
+    PlatformBackHandler(enabled = railOpen) { railOpen = false }
+    val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
-        TopAppBar(title = { Text("most") }, actions = {
+        TopAppBar(title = {
+            val c = channel
+            if (c != null) Box(Modifier.clickable { railOpen = true }) { RailTitle(c) }
+            else Box(Modifier.clickable { railOpen = true }) { Wordmark() }
+        }, actions = {
             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
                     modifier = Modifier.size(22.dp))
@@ -185,7 +199,7 @@ fun HubScreen(
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize().swipeRightToOpen(swipeThreshold) { railOpen = true }) {
             BackgroundHealthCard()
             if (searchOpen) {
                 LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
@@ -252,6 +266,16 @@ fun HubScreen(
                 }
             }
         }
+    }
+    if (railOpen) {
+        ChannelRail(
+            channels = railChannels(accounts),
+            selected = channel,
+            unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
+            onPick = { channel = it; railOpen = false },
+            onClose = { railOpen = false },
+        )
+    }
     }
 }
 

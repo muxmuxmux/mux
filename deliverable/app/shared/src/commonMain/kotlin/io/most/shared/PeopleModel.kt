@@ -161,6 +161,7 @@ data class HubFilter(
     val kinds: List<String> = emptyList(),
     val networks: List<String> = emptyList(),
     val unreadOnly: Boolean = false,
+    val accountIds: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -171,6 +172,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         put("limit", limit)
         if (filter.kinds.isNotEmpty()) put("kinds", strings(filter.kinds))
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
+        if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
     })
 
