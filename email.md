@@ -50,6 +50,10 @@ into Matrix events.
     the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
   - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
     A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+  - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
+    does not show a just-saved draft at once, the `Message-ID` still finds it: the next import learns
+    its UID, and a draft deleted in Gmail before its UID was known is still recognised as deleted,
+    so no draft is left orphaned or saved twice.
   - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
     version is kept and the `most` version is saved as a separate standalone draft, so no text is
     lost.
