@@ -64,7 +64,7 @@ func TestLinkedInLoginFlow(t *testing.T) {
 	if li == nil || !li.Running || li.DisplayName != "LinkedIn" || li.NeedsConfig != "" {
 		t.Fatalf("linkedin not running: %+v", li)
 	}
-	if len(li.Flows) != 2 || li.Flows[0].ID != "password" || li.Flows[0].Name != "Email and password" || li.Flows[1].ID != "cookies" {
+	if len(li.Flows) != 2 || li.Flows[0].ID != "password" || li.Flows[0].Name != "Email and password (may not work)" || li.Flows[1].ID != "cookies" {
 		t.Fatalf("linkedin should offer email and password, then cookies: %+v", li.Flows)
 	}
 
