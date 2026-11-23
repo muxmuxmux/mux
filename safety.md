@@ -113,7 +113,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
-| Google OAuth policy | Email, contacts or calendar login breaks | Own GCP project in production; app-password fallback for mail |
+| Google app-password policy | Gmail login breaks if Google removes app passwords | Google contacts and calendars come through the phone; Gmail would then need an own OAuth client, deferred |
 | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
 | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
 | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |

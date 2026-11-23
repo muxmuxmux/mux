@@ -6,10 +6,8 @@ Every account logs in through one generic, step-based login UI.
 
 - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
   defined by bridgev2's `login-step.schema.json`.
-- OAuth flows for Google and Zoom map onto the same generic steps. Google sign-in is a user input
-  step for the OAuth client ID and secret, whose instructions explain how to create the client, then
-  a wait step that offers to open Google's consent page in the system browser and waits for the
-  redirect.
+- OAuth flows (GitHub's device flow, and Zoom later) map onto the same generic steps. There is no
+  Google sign-in; Gmail uses an app password.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
   GitHub's token login is one user input step (the token) whose instructions explain how to create
@@ -156,8 +154,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Reddit | Browser | The only method; sign in on Reddit's own page |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
-| Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
-| Google Contacts | Sign in with Google | The only method |
+| Gmail | App password, the only method | No Google Cloud project needed |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
 The sheet repeats the network's warnings and notes (the Meta pacing rule, the Google Messages

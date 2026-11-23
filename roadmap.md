@@ -10,7 +10,6 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | WhatsApp | chat |
 | **P1** | Telegram | chat |
 | **P1** | Gmail, several accounts | email |
-| **P1** | Google Contacts | contacts |
 | **P1** | Person grouping and dedup | feature |
 | **P1** | Google Messages: SMS, MMS and RCS | chat |
 | **P1** | Hub, person view, contact profile and All activity | feature |
@@ -71,7 +70,7 @@ The measurements are reported to the user before any later phase starts.
 
 - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
 - `localmx` complete, as in [chat-networks.md](chat-networks.md).
-- The `gmail`, `gcontacts` and `github` sources.
+- The `gmail` and `github` sources.
 - The `people` component.
 - The schema-first API with its event stream and required queries.
 - Login flows and account health.
@@ -108,8 +107,9 @@ user's own token (see [github.md](github.md)), so it needs no connector and no m
 
 The user also asked for calendar integration, so the phone's calendar on Android is built now (see
 [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)). It reads the calendars
-the phone already syncs, so it needs no sign-in, scope or cloud setup. The Google Calendar API and
-Zoom stay P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, on hold.
+the phone already syncs, so it needs no sign-in, scope or cloud setup. Google Contacts is dropped:
+phone contacts carry the Google contacts the phone syncs (see [contacts.md](contacts.md)). The Google
+Calendar API is deferred indefinitely, since it would need an own OAuth client, and Zoom stays P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, on hold.
 
 The user also asked for Bitchat. It is a native peer on the Bluetooth mesh (see
 [bitchat.md](bitchat.md)): a Go protocol core and a Kotlin radio helper, with no account, server or
