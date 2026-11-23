@@ -75,6 +75,13 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).
+- Every message channel (per source, per account, per profile, Global) and the Reminders channel
+  alert: high importance, the default sound and the default vibration, so a message is noticed with
+  the phone on vibrate. Facebook Marketplace chats use the Messenger channel like any Messenger chat.
+- Android keeps a channel's settings once it exists, so channels made before vibration was on are
+  replaced once, at start: each old `messages_…` channel becomes a `msg2_…` channel (and
+  `reminders` becomes `reminders2`) with the same name and group, keeping the importance and sound
+  the user chose, with vibration on; the old channel is then deleted.
 - Message notifications are grouped under one summary, so many conversations collapse into one
   stack.
 - Each notification has two actions:
