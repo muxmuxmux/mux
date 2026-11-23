@@ -55,7 +55,8 @@ It also offers the actions the hub, person view and merge screens need:
   a thread's labels, and the hub list filtered by label
 - profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
   settings and unread thread counts (and Everything's count); create, update (name, icon, colour,
-  notification settings), delete and reorder a profile; add or remove an account or person member;
+  notification settings), delete and reorder a profile; add or remove an account, person or
+  repository member;
   assign a thread to a profile, return it to automatic, exclude it from a profile or undo an
   exclusion; the profiles a thread is in and why; a profile's matches with their reasons and
   ambiguities; the hub list, the Archived list, message search and person search scoped to a
@@ -88,6 +89,11 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
+  action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
+  seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
+  through the usual send request, with the replied-to item quoted. Hub requests take a repository
+  filter, and profiles take repository members
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and

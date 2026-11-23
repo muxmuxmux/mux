@@ -87,6 +87,9 @@ chat sync. These are `most`'s own limits, below anything the networks are known 
 | Slack | 200 | 10 s | 50 per workspace | 6 h | 2, 400 ms | 10, 200 | 50 |
 | Messenger | no paging | — | 0 | — | 3, 900 ms | 4, 40 | 20 |
 | LinkedIn | no paging | — | 0 | — | 3, 1,000 ms | 3, 25 | 10 |
+| GitHub | no directory | — | 0 | — | no search | — | — |
+
+GitHub logins are found only through the threads the user is notified about; its own request limits are in [github.md](github.md#rate-limits).
 
 Rules for every network:
 
