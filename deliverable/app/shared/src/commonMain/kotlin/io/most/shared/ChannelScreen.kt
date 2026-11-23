@@ -56,7 +56,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, conversationId = conversationId)
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -155,7 +155,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId); EmailThreadMenu(api, conv, onBack) },
+            actions = {
+                ThreadPinButton(api, conversationId)
+                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId)
+                EmailThreadMenu(api, conv, onBack)
+            },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -201,7 +205,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message") }, maxLines = 5,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
+                SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
                 Button(enabled = draft.isNotBlank(), onClick = {
                     val text = draft.trim()
                     draft = ""

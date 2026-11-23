@@ -74,7 +74,7 @@ fun GroupScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, threadId = "c:$conversationId")
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -141,7 +141,7 @@ fun GroupScreen(
                 }
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); ThreadMenuButton(api, conversationId = conversationId) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -152,7 +152,7 @@ fun GroupScreen(
             ) {
                 items(entries.asReversed(), key = { "i${it.item?.id}" }) { e ->
                     val item = e.item ?: return@items
-                    GroupBubble(item, e.network,
+                    GroupBubble(api, item, e.network,
                         onBadge = { onOpenConversation(item.conversationId, "") },
                         onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
                 }
@@ -160,7 +160,9 @@ fun GroupScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             if (g != null && target is ReplyTarget.Existing) {
-                ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it }, onSend = {
+                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    extraEntries = listOf(later.entry(draft, target.channel.id)), onSend = {
                     val text = draft.trim()
                     draft = ""
                     sending = true
@@ -184,7 +186,7 @@ fun GroupScreen(
 }
 
 @Composable
-private fun GroupBubble(item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
+private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -200,7 +202,7 @@ private fun GroupBubble(item: Item, network: String, onBadge: () -> Unit, onSend
             }
             when {
                 item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> Text(item.summary)
+                item.summary.isNotBlank() -> MessageText(api, item)
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }

@@ -90,7 +90,9 @@ A conversation is a container for items, always within one account. It is one of
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
 or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
-[Pins](#pins)).
+[Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
+chat the network removed); the user's archive in `most` is stored separately (see
+[Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
 connector calls `CreateRoom`.
@@ -159,6 +161,65 @@ one row per thread the user ever pinned.
   last-writer-wins per `thread_key` by `updated_ts`.
 - When a split moves a pin's anchor identity off the person, the pin is re-anchored to an identity
   that stayed.
+
+## Drafts
+
+Composer drafts (see [views.md](views.md#drafts)) are stored in `draft(thread_key, text,
+updated_ts)`, one row per draft.
+
+- `thread_key` uses the pin keys (see [Pins](#pins)): `conv:<native_id>` for a channel view's
+  draft, which is also a group or standalone thread's, and `person:<network>/<native_id>` for a
+  person view's.
+- An empty draft deletes its row.
+
+## Archive, reminders and labels
+
+These are user-curated state keyed by the same stable thread keys as pins, so they can later sync
+between devices (see [sync.md](sync.md)). A key names a whole thread: archiving or labelling a
+person thread covers all of the person's 1:1 channels.
+
+- `archive(thread_key, archived, archived_ts, updated_ts)`: a thread is archived while `archived =
+  1` and it has no activity after `archived_ts`. A newer message unarchives it with no write, and
+  unarchiving keeps the row with `archived = 0`. This is separate from the conversation's own
+  archive flag, which holds what the network reports (see [Conversation](#conversation)).
+- `reminder(thread_key, due_ts, notify, archive, created_ts, fired_ts)`: one per thread. `notify`
+  is 1 for Remind me and 0 for a snooze; `archive` says whether the thread is hidden until it fires.
+  `fired_ts` is NULL until it fires; a fired row stays, so the hub keeps the row at the top, until
+  the user opens the thread or clears it.
+- `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
+  added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
+  Deleting a label deletes its `label_thread` rows.
+## Item texts
+
+Text the device derives from an item, for voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)), is stored in
+`item_text(item_native_id, kind, lang, source_lang, text, engine, updated_ts)`, one row per item and
+kind.
+
+- `kind` is one of:
+  - `transcript`: a voice note's transcript; `lang` is the language it was heard in;
+  - `translation`: a received message (or its transcript) translated; `lang` is the target and
+    `source_lang` the detected source language;
+  - `original`: the user's own text before translate-and-send; `lang` is its language and
+    `source_lang` is empty. The item itself holds the translation that was sent.
+- `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
+  `mlkit`.
+- Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
+  device. A new transcript or translation of the same kind replaces the old one.
+- These rows are local caches of on-device work, except `original`, which only this device has.
+  They are never sent to a network or a cloud service.
+
+## Preferences
+
+Small user settings are stored in `pref(scope, key, value, updated_ts)`.
+
+- `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
+  `translate.target` (the translation language, a BCP-47 code).
+- Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
+  `translate.send` (the target language while Always for this conversation is on) and
+  `translate.send_last` (the last language translate-and-send used there).
+- Removing a setting deletes its row.
 
 ## Outbound tables (P2)
 

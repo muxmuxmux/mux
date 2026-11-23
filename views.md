@@ -79,14 +79,21 @@ The hub list is the first screen.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
+  [Drafts](#drafts)).
+- Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
+  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  [Reminders and snooze](#reminders-and-snooze)).
 
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Accounts**, **Logs** and **Incognito**. The overflow button shows a
-  small dot while suggestions are open.
+  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
+  [Labels](#labels)), **Accounts**, **Voice and translation** (see
+  [Voice notes and translation](#voice-notes-and-translation)), **Logs** and **Incognito**. The overflow button shows a small
+  dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.
@@ -102,11 +109,14 @@ narrow panel on the left with one icon per channel.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
   have no entry of their own; they are under Messenger.
+- Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
+  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
+  the hub to the threads with that label, and the top bar shows the label's name.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
   it, and a badge with the number of unread threads on that channel.
 - Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
-  network, the account for a Gmail account. The top bar then shows the channel's glyph and name in
-  place of the wordmark.
+  network, the account for a Gmail account, the label for a label. The top bar then shows the
+  channel's glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left, tapping outside the rail or Back closes
   it without changing the filter.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
@@ -116,8 +126,9 @@ narrow panel on the left with one icon per channel.
 - Search and the filters are hidden by default, so the list starts right under the top bar.
 - They appear when the user pulls the list down from its top, or taps the search action.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, unread only, and thread kind (people, groups or
-  standalone). Marketplace chats have no filter of their own; they show under Messenger.
+  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
+  thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
+  show under Messenger.
 - Closing search clears the query and hides the panel again. While a filter is active, a one-line
   summary of it stays visible and reopens the panel.
 
@@ -138,6 +149,10 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
+- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
+  reminder** while one is set or has come due.
+- **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
+- **Labels…** (see [Labels](#labels)).
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
@@ -194,6 +209,83 @@ The user pins the chats and groups they care about to the top of the hub.
   pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
   pinned become the initial hub pins.
 
+### Drafts
+
+Text typed in any composer is kept as a draft until it is sent.
+
+- Every composer keeps its draft: the channel view's (chats and email replies) per conversation,
+  and the person view's and a merged group's per thread.
+- The core saves the draft as the user types, a moment after typing pauses, so it survives closing
+  the app or the phone restarting. Reopening the conversation or thread restores the text.
+- The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
+  several drafts (its person view and one of its channel views), the newest is shown.
+- Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
+- Clearing the text in the composer deletes the draft.
+- Drafts are user-curated state, stored by a stable thread key like pins (see
+  [data-model.md](data-model.md#drafts)).
+
+### Archive
+
+Archive hides a chat from the hub without leaving or deleting it.
+
+- **Archive** on a hub row's long-press menu hides the whole thread: for a person thread, every 1:1
+  channel of the person.
+- Archive is local to `most`. It never reaches the networks: the chat stays where it was in
+  WhatsApp, Telegram or Gmail.
+- A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
+  activity. Messages older than the archive (history arriving later) do not.
+- The **Archived** view, from the top bar's overflow menu, lists the archived threads newest first,
+  each with **Unarchive** on its long-press menu. Opening one works as from the hub.
+- Archived threads are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
+  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
+  Archived view.
+
+### Labels
+
+The user sorts chats and people with their own labels, such as "Family" or "Climbing".
+
+- A label has a name and a colour from a fixed palette of eight.
+- The **Labels** screen, from the top bar's overflow menu, lists the labels with how many threads
+  each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
+  from every thread; it never deletes a chat.
+- **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
+  header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
+  so labelling a person thread labels the person on every network. A thread can have several
+  labels.
+- A labelled row shows its labels as small coloured dots after its network glyphs.
+- The hub filters by label from the filter panel or the channel rail's Labels section (see
+  [Channel rail](#channel-rail)).
+- A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
+- Labels are local to `most`; they never reach the networks, and a Gmail label is not a user label.
+  They are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
+
+### Reminders and snooze
+
+**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
+set time, or until a new message arrives.
+
+- Both are on a hub row's long-press menu and in the header of the person view, the channel view
+  and a merged group, and apply to the whole thread.
+- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
+  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
+- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
+  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
+- At the due time:
+  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
+  - a snoozed chat returns to the hub without a notification;
+  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
+    user opens it or taps **Clear reminder**.
+- A hidden thread also comes back early when a new message arrives, like any archived thread. That
+  ends a snooze; a reminder still fires at its time.
+- A thread has at most one reminder or snooze; setting a new one replaces it.
+- Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
+  the due time, even in Doze. Anything that came due while the device was off fires when the core
+  next starts.
+- Reminders are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
+
 ## Person view
 
 Clicking a person opens the person view: the person's 1:1 conversation across every network, merged
@@ -206,7 +298,8 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name, and a pin action (see [Pinning](#pinning)). Tapping
+The header shows the person's picture and name, a pin action (see [Pinning](#pinning)) and a menu
+with Remind me…, Snooze… and Archive (see [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
@@ -234,6 +327,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- The dropdown also offers **Translate and send…** (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
@@ -371,6 +466,92 @@ group, "You will leave the group." After a delete the view closes.
   is on.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
   seconds without typing or when the message is sent, unless Incognito is on.
+
+## Voice notes and translation
+
+Voice notes can be transcribed and messages translated. Both run **on the device only**: no message
+text or audio is ever sent to a cloud service for them. The engines and their language coverage are
+in [apps.md](apps.md#on-device-language-tools).
+
+They work in every timeline that shows chat bubbles: the person view, a merged group and the
+channel view. Email bubbles are not transcribed or translated.
+
+### Transcribing voice notes
+
+- A voice note's bubble (an audio message the network marks as a voice message) shows a
+  **Transcribe** action. Other audio files and videos have no Transcribe action.
+- Tapping Transcribe transcribes the note on the device and shows the text inside the bubble under
+  the voice-note label, with the language it was heard in ("Transcript · Slovak").
+- The language is detected automatically. The bubble's long-press menu offers **Transcribe again
+  as** English, Slovak, Mongolian or Auto, for when detection picked the wrong language.
+- While it runs, the bubble shows "Transcribing…". A failure shows its reason and **Retry**.
+- A transcript is stored locally per item (see [data-model.md](data-model.md#item-texts)), so it is
+  done once and shows immediately the next time.
+- **Auto-transcribe** is a setting, off by default. When it is on and a speech model is installed,
+  every voice note is transcribed without a tap as soon as it is shown in a timeline.
+
+#### Speech model
+
+- Transcription needs a speech model that is not part of the app. The first Transcribe tap, or the
+  **Voice and translation** screen, offers the models with their download sizes:
+  - **Base**, about 60 MB: faster, good for English;
+  - **Small**, about 190 MB: slower, noticeably better for Slovak and Mongolian.
+- Nothing is downloaded until the user taps **Download** for a model. The download shows its
+  progress and can be cancelled. The file is checked against its known SHA-256 and kept in the app's
+  private files. The Voice and translation screen shows the installed model and can delete it.
+
+### Translating what the user receives
+
+- A long-press on a message bubble with text opens a small menu with **Translate**.
+- Translate detects the message's language on the device and translates it into the **translation
+  language**, a setting that defaults to the device's language when it can be translated into, and
+  English otherwise.
+- The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
+  Show original". Tapping it switches between the original and the translation.
+- When the message is already in the translation language, or its language cannot be recognized
+  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
+  and keeps the original.
+- The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
+  every incoming message with text in that conversation is shown translated, with the same toggle
+  back to the original. The user's own messages are left as they are.
+- Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Translation models
+
+- Each language needs its own translation model, about 30 MB, downloaded once. English is always
+  needed, because translations go through English.
+- When a translation needs a model that is not installed, the app asks first, naming the languages
+  and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
+  downloaded before the user taps **Download**. The Voice and translation screen lists the
+  installed models and can delete them.
+
+### Translating what the user sends
+
+The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
+
+- It opens the translate-and-send sheet: the target language, which defaults to the language of the
+  conversation's latest incoming message, then the last language used in the conversation; the
+  translated text as a preview, which the user can still edit; and a choice between **Once** and
+  **Always for this conversation**.
+- Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- **Always for this conversation** stores the language as a per-conversation setting. From then on,
+  each tap on the composer's Send in that conversation opens the sheet with the translation preview
+  first, and the dropdown offers **Stop translating** instead.
+- Sending on a channel with no conversation yet (a "new chat" channel) offers only Once.
+- The message the network receives is the translation. The user's original text is kept locally
+  on the sent item, and its bubble says "Translated from English · Show original".
+- The channel view's plain Send button follows the conversation's Always setting in the same way.
+
+### Voice and translation settings
+
+The **Voice and translation** screen, from the hub's overflow menu, holds:
+
+- the speech model: installed or not, its size, **Download** and **Delete**;
+- **Auto-transcribe voice notes**, on or off;
+- the **translation language**;
+- the installed translation models, each with its size and **Delete**;
+- a line saying that transcription and translation run on the device and never send message text or
+  audio anywhere.
 
 ## Search
 
