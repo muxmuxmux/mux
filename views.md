@@ -159,7 +159,8 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen. Above it is room
+- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen (see
+  [login-and-health.md](login-and-health.md#accounts-page)). Above it is room
   for the profile switcher.
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected

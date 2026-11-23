@@ -127,7 +127,23 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 }
 
 // gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
-func gmailNetworkInfo() *NetworkInfo {
+// gmailNetworkInfo recommends Google sign-in once an OAuth client is saved, else the app password
+// (login-and-health.md "Sign-in methods").
+func (c *Core) gmailNetworkInfo() *NetworkInfo {
+	info := gmailNetworkInfoBase()
+	_, hasClient := c.googleClient()
+	for i := range info.Flows {
+		switch {
+		case hasClient && info.Flows[i].ID == "oauth":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "Fewer steps; your Google client is already set up"
+		case !hasClient && info.Flows[i].ID == "app_password":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "No Google Cloud project needed"
+		}
+	}
+	return info
+}
+
+func gmailNetworkInfoBase() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{

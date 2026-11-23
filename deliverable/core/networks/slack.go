@@ -67,6 +67,8 @@ func init() {
 			slack.LoginFlowIDAuthToken: "Browser",
 			slack.LoginFlowIDEmail:     "Email code",
 		},
+		Recommended:     slack.LoginFlowIDAuthToken,
+		RecommendReason: "Works with every workspace's sign-in",
 		AdjustLoginStep: adjustSlackStep,
 		AccountName:     slackWorkspaceName,
 	})
@@ -140,6 +142,9 @@ func newSlack(s *Settings) (bridgev2.NetworkConnector, error) {
 	// most's settings, applied as YAML because the connector parses its templates while reading it.
 	if err = yaml.Unmarshal([]byte(slackOverrides), cfg); err != nil {
 		return nil, err
+	}
+	if s != nil && s.Slack.UnmuteChannels {
+		cfg.MuteChannelsByDefault = false
 	}
 	slackgo.BrowserUserAgent = SlackUserAgent
 	return connector, nil

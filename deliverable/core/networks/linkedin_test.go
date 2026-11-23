@@ -37,8 +37,10 @@ func TestLinkedInRegistered(t *testing.T) {
 		t.Errorf("organization name = %q", got)
 	}
 	flows := n.Flows(connector)
-	if len(flows) != 2 || flows[0].ID != linkedin.FlowIDPassword || flows[0].Name != "Email and password (may not work)" || flows[1].ID != linkedin.FlowIDCookies {
-		t.Errorf("offered flows = %+v", flows)
+	// Cookies first and recommended, then email and password (login-and-health.md "Sign-in methods").
+	if len(flows) != 2 || flows[0].ID != linkedin.FlowIDCookies || flows[1].ID != linkedin.FlowIDPassword ||
+		flows[1].Name != "Email and password (may not work)" || n.Recommended != linkedin.FlowIDCookies {
+		t.Errorf("offered flows = %+v, recommended %q", flows, n.Recommended)
 	}
 	if !n.OffersFlow(linkedin.FlowIDPassword) || !n.OffersFlow(linkedin.FlowIDCookies) || n.OffersFlow("bogus") {
 		t.Error("OffersFlow disagrees with LoginFlows")

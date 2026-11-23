@@ -295,7 +295,10 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
-  - **Email and password (may not work)**, the user's choice. The user types their LinkedIn email or phone number
+  - **Cookies** (recommended: most reliable), in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+  - **Email and password (may not work)**, listed second. The user types their LinkedIn email or phone number
     and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
     verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
     likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
@@ -314,9 +317,6 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
     The password is used only for that sign-in. It is never stored or logged, by `most` or by the
     connector, which keeps only the session cookies and browser headers LinkedIn returns.
-  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
-    two-step verification or security check LinkedIn shows, and the step is submitted when the
-    feed loads.
 - The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
   current, so the connector's later requests carry the browser headers it expects. LinkedIn's
   sign-in page is responsive and shows the same email-and-password form with the phone's own user
