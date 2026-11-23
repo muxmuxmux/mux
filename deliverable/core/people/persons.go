@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/text/runes"
@@ -173,8 +174,27 @@ func fold(s string) string {
 	}), " ")
 }
 
+// accentStrippers reuses the accent-stripping transformer: building one allocates several
+// kilobytes of buffers, which made grouping allocate megabytes per run.
+var accentStrippers = sync.Pool{New: func() any {
+	return transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+}}
+
+// stripAccents removes combining marks ("Nádjá" → "Nadja"). ASCII text, most names, is returned as is.
 func stripAccents(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	t := accentStrippers.Get().(transform.Transformer)
+	defer accentStrippers.Put(t)
+	t.Reset()
 	if out, _, err := transform.String(t, s); err == nil {
 		return out
 	}

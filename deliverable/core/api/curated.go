@@ -65,6 +65,7 @@ func (c *Core) getDraft(key string) (string, error) {
 
 // setDraft records a draft. Empty text deletes it at once; other text is written after draftDelay.
 func (c *Core) setDraft(key, text string) error {
+	c.emailDraftTouched(key) // email thread drafts also go to Gmail (email.md, Drafts)
 	d := &c.drafts
 	d.mu.Lock()
 	if t := d.timers[key]; t != nil {

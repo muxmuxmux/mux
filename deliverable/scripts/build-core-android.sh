@@ -14,6 +14,9 @@ BIN=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST/bin
 OUT=$ROOT/build/core-android
 mkdir -p "$OUT/jniLibs/arm64-v8a" "$OUT/include"
 
+# The Signal connector links the Rust libsignal-ffi; core/networks/signal_link.go finds it.
+"$ROOT/scripts/build-libsignal.sh" android
+
 cd "$ROOT/core"
 # goolm: no libolm. sqlite_fts5: the FTS5 index. The soname keeps the JNI shim's DT_NEEDED portable;
 # 16 KB page alignment keeps the library loadable on 16 KB-page devices.

@@ -1,4 +1,6 @@
-# Zoom integration plan (P2, not started)
+# Zoom integration plan (P2, on hold)
+
+**On hold:** Matus is thinking about it. Nothing here is being built.
 
 What Zoom in `most` can be with no `most` server, which Zoom API options it needs, and a
 recommended scope. This is a plan, not a requirement; [calendar-meetings.md](../calendar-meetings.md)
@@ -10,7 +12,7 @@ holds the behaviour that is built.
   `zoom.us/j/…`, `zoom.us/w/…`, `zoom.us/my/…` and `zoommtg://` links in an event's location and
   description; the Gmail source finds Zoom ids in `text/calendar` invitations (`dedup` keys
   `zoom_id` + occurrence start).
-- **Join** on event cards, the hub's Agenda strip, Upcoming and event reminders opens the link,
+- **Join** on event cards and event reminders opens the link,
   which Android hands to the Zoom app.
 - **One activity**: the invitation email, the calendar event and (later) the Zoom meeting are
   merged on `zoom_id` + start, so a meeting appears once.

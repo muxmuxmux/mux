@@ -53,7 +53,13 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 	}
 	if extra != nil && extra.MessageMeta != nil && evtType != event.EventReaction {
 		_, key, _ := ParseRoomID(roomID)
-		evt.ID = DeterministicEventID(roomID, key, extra.MessageMeta.ID, extra.MessageMeta.PartID)
+		msgID := extra.MessageMeta.ID
+		if evtType == event.EventRedaction {
+			// bridgev2 passes the redacted part as the meta; the redaction needs an ID of its own,
+			// or it would collide with the message and never be stored.
+			msgID = "redaction:" + msgID
+		}
+		evt.ID = DeterministicEventID(roomID, key, msgID, extra.MessageMeta.PartID)
 	} else {
 		evt.ID = RandomEventID()
 	}
@@ -266,6 +272,23 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 
 func (i *Intent) SetProfile(ctx context.Context, data any) error { return nil }
 
+// bridgeInfo returns the m.bridge content among a new room's initial state, or nil.
+func bridgeInfo(state []*event.Event) *event.BridgeEventContent {
+	for _, evt := range state {
+		if evt == nil || evt.Type != event.StateBridge {
+			continue
+		}
+		if info, ok := evt.Content.Parsed.(*event.BridgeEventContent); ok {
+			return info
+		}
+		var info event.BridgeEventContent
+		if len(evt.Content.VeryRaw) > 0 && json.Unmarshal(evt.Content.VeryRaw, &info) == nil {
+			return &info
+		}
+	}
+	return nil
+}
+
 // CreateRoom creates the conversation of a portal and saves its initial state and members.
 func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
 	roomID := req.BeeperLocalRoomID
@@ -285,6 +308,11 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 		if convID != 0 {
 			if err = i.c.Store.SetConversationKind(ctx, convID, kind); err != nil {
 				return "", err
+			}
+			if i.c.StartMuted != nil && i.c.StartMuted(bridgeInfo(req.InitialState)) {
+				if err = i.c.Store.SetConversationMuted(ctx, convID, true); err != nil {
+					return "", err
+				}
 			}
 		}
 	}

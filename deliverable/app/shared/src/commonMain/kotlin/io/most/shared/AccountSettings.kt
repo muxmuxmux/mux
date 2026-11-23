@@ -153,8 +153,10 @@ fun AccountSettingsScreen(
                 Button(onClick = { act("Label saved") { api.setAccountLabel(acc.id, label); labelDraft = null } }) { Text("Save label") }
             }
 
-            Section("Notifications")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // A phone calendar account: its calendars and event reminders (calendar-meetings.md).
+            if (acc.kind == "calendar") CalendarAccountSection(api, acc.id)
+            if (acc.kind != "calendar") Section("Notifications")
+            if (acc.kind != "calendar") Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
                     Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
@@ -162,7 +164,7 @@ fun AccountSettingsScreen(
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
             }
-            if (acc.kind != "contacts") {
+            if (acc.kind != "contacts" && acc.kind != "calendar") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
                     Text("Sound and importance…")
                 }
@@ -186,6 +188,12 @@ fun AccountSettingsScreen(
                         Text(name)
                     }
                 }
+            }
+
+            if (acc.network == "discord") {
+                // The guilds the connector bridges (login-and-health.md "Account settings").
+                Section("Servers")
+                DiscordServersSection(api, acc.id)
             }
 
             Section("Info")

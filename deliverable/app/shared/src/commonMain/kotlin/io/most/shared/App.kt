@@ -41,7 +41,6 @@ sealed interface Screen {
     data object VoiceSettings : Screen
     data object People : Screen
     data object Profiles : Screen
-    data object Upcoming : Screen
     data class ProfileEdit(val profileId: String) : Screen
 }
 
@@ -93,8 +92,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
                     onPeople = { push(Screen.People) },
-                    onUpcoming = { push(Screen.Upcoming) },
-                    onOpenAgenda = { push(agendaScreen(it)) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     profileSwipe = profiles.swipe())
@@ -168,7 +165,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
-                Screen.Upcoming -> UpcomingScreen(api, onBack = { pop() }, onOpen = { push(agendaScreen(it)) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
@@ -196,6 +192,9 @@ fun networkColor(network: String): Color = when (network) {
     "gmessages" -> Color(0xFF1A73E8)
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
+    "reddit" -> Color(0xFFFF4500)
+    "signal" -> Color(0xFF3A76F0)
+    "discord" -> Color(0xFF5865F2)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }

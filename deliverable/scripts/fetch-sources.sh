@@ -6,10 +6,17 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
-for r in whatsapp telegram meta gmessages linkedin slack; do
+for r in whatsapp telegram meta gmessages linkedin slack signal; do
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
   git -C "$dir" fetch -q --tags
   git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
   echo "mautrix-$r $(git -C "$dir" rev-parse HEAD)"
 done
+# Discord is a branch-commit pin (deps.lock "branch_pin"), not part of the release set.
+DISCORD=$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
+dir="$ROOT/third_party/mautrix-discord"
+[ -d "$dir" ] || git clone -q "https://github.com/mautrix/discord" "$dir"
+git -C "$dir" fetch -q origin megadiscord
+git -C "$dir" -c advice.detachedHead=false checkout -q "$DISCORD"
+echo "mautrix-discord $(git -C "$dir" rev-parse HEAD)"

@@ -91,8 +91,6 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
     onPeople: () -> Unit = {},
-    onUpcoming: () -> Unit = {},
-    onOpenAgenda: (AgendaEntry) -> Unit = {},
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -127,7 +125,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -183,23 +181,32 @@ fun HubScreen(
     val wide = maxWidth >= 600.dp
     // Back closes search first, then the rail (views.md "Search and filters").
     val searchClosable = query.isNotBlank() || (search.open && !searchPinned)
+    // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
+    // Inbox (views.md "Drafts").
+    val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
+    val draftCount = allThreads.count { it.draft.isNotBlank() } + emailDrafts.size
+    val draftsLoaded = threads != null
+    LaunchedEffect(draftCount, channel, draftsLoaded) {
+        if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
+    }
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel), allThreads, channel),
+            channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel), allThreads, channel), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
             onAddAccount = onAccounts,
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
+            draftCount = draftCount,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
         TopAppBar(title = {
-            val c = channel
+            val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {
@@ -232,7 +239,6 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
-                    DropdownMenuItem(text = { Text("Upcoming") }, onClick = { overflow = false; onUpcoming() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
@@ -270,8 +276,6 @@ fun HubScreen(
             }) {
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            // The pinned Agenda strip (calendar-meetings.md "Agenda and Upcoming").
-            if (query.isBlank()) AgendaStrip(api, profileId, onOpen = onOpenAgenda, onMore = onUpcoming)
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {
@@ -288,6 +292,8 @@ fun HubScreen(
                 }
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
+                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
+                    Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
                 }
@@ -298,6 +304,7 @@ fun HubScreen(
                     val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
                         else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
+                        if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,

@@ -148,6 +148,10 @@ func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
 	return out, nil
 }
 
+// noBlastNetwork never gets blasts: Discord treats bulk messages from a user account as self-bot
+// use (safety.md).
+const noBlastNetwork = "discord"
+
 // blastRecipient resolves one recipient thread: its channels, the chosen one, the text, and
 // whether a blast may go there (outbound.md "Recipients and channels", "Ban safety").
 func (c *Core) blastRecipient(ctx context.Context, tid string, t *store.Thread, body string, chosen int64) (*blastPreviewRecipient, error) {
@@ -213,9 +217,14 @@ func (c *Core) blastRecipient(ctx context.Context, tid string, t *store.Thread, 
 		r.Text = strings.ReplaceAll(body, "{first_name}", "everyone")
 	}
 	var def *store.Conversation
+	onDiscord := false
 	for _, cv := range convs {
 		r.Channels = append(r.Channels, blastChannel{ConversationID: cv.ID, Network: cv.Network, AccountID: cv.AccountID,
 			Kind: cv.Kind, Title: cv.Title, LastActivityTS: cv.LastActivityTS, LastSentTS: lastSent[cv.ID]})
+		if cv.Network == noBlastNetwork {
+			onDiscord = true
+			continue
+		}
 		if def == nil || lastSent[cv.ID] > lastSent[def.ID] {
 			def = cv // the last sent on; with none, the most recently active (convs are newest first)
 		}
@@ -232,6 +241,10 @@ func (c *Core) blastRecipient(ctx context.Context, tid string, t *store.Thread, 
 			r.Reason = "That channel is not one of this recipient's chats"
 			return r, nil
 		}
+	}
+	if pick != nil && pick.Network == noBlastNetwork || pick == nil && onDiscord {
+		r.Reason = "Discord chats never get blasts"
+		return r, nil
 	}
 	if pick == nil {
 		r.Reason = "No existing chat; a blast never starts a new one"

@@ -119,6 +119,7 @@ type Core struct {
 	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+	emailDrafts  emailDraftSync
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
@@ -388,7 +389,12 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
-	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
+	mx.StartMuted = h.net.StartMuted
+	bcfg := networks.BridgeConfig("!" + networkID)
+	if h.net.AdjustBridge != nil {
+		h.net.AdjustBridge(bcfg)
+	}
+	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)

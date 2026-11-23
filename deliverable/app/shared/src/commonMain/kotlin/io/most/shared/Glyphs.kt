@@ -142,6 +142,88 @@ object Glyphs {
         }
     }
 
+    /**
+     * Discord: a pair of headphones, for its voice channels and gaming roots. The app's own mark, not
+     * Discord's logo.
+     */
+    val Discord: ImageVector = glyph("discord") {
+        stroked(2f) {
+            moveTo(4.5f, 14.5f)
+            lineTo(4.5f, 12f)
+            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.5f, 12f)
+            lineTo(19.5f, 14.5f)
+        }
+        filled {
+            moveTo(4.5f, 13f); lineTo(6.5f, 13f)
+            curveTo(7.3f, 13f, 8f, 13.7f, 8f, 14.5f); lineTo(8f, 19f)
+            curveTo(8f, 19.8f, 7.3f, 20.5f, 6.5f, 20.5f); lineTo(4.5f, 20.5f)
+            curveTo(3.7f, 20.5f, 3f, 19.8f, 3f, 19f); lineTo(3f, 14.5f)
+            curveTo(3f, 13.7f, 3.7f, 13f, 4.5f, 13f)
+            close()
+            moveTo(17.5f, 13f); lineTo(19.5f, 13f)
+            curveTo(20.3f, 13f, 21f, 13.7f, 21f, 14.5f); lineTo(21f, 19f)
+            curveTo(21f, 19.8f, 20.3f, 20.5f, 19.5f, 20.5f); lineTo(17.5f, 20.5f)
+            curveTo(16.7f, 20.5f, 16f, 19.8f, 16f, 19f); lineTo(16f, 14.5f)
+            curveTo(16f, 13.7f, 16.7f, 13f, 17.5f, 13f)
+            close()
+        }
+    }
+
+    /**
+     * Reddit: the app's own mark, not Reddit's logo: a chat bubble with an up arrow in it, for chats
+     * where posts are upvoted.
+     */
+    val Reddit: ImageVector = glyph("reddit") {
+        stroked(2f) {
+            moveTo(6f, 4f)
+            lineTo(18f, 4f)
+            curveTo(19.7f, 4f, 21f, 5.3f, 21f, 7f)
+            lineTo(21f, 14f)
+            curveTo(21f, 15.7f, 19.7f, 17f, 18f, 17f)
+            lineTo(11f, 17f)
+            lineTo(6.5f, 20.5f)
+            lineTo(6.5f, 17f)
+            lineTo(6f, 17f)
+            curveTo(4.3f, 17f, 3f, 15.7f, 3f, 14f)
+            lineTo(3f, 7f)
+            curveTo(3f, 5.3f, 4.3f, 4f, 6f, 4f)
+            close()
+        }
+        filled {
+            moveTo(12f, 6.8f)
+            lineTo(16.2f, 11.2f)
+            lineTo(13.6f, 11.2f)
+            lineTo(13.6f, 14.6f)
+            lineTo(10.4f, 14.6f)
+            lineTo(10.4f, 11.2f)
+            lineTo(7.8f, 11.2f)
+            close()
+        }
+    }
+
+    /**
+     * Signal: most's own broadcast mark, a dot between two pairs of arcs, "((•))". It is not
+     * Signal's logo.
+     */
+    val Signal: ImageVector = glyph("signal") {
+        filled {
+            moveTo(9.8f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.2f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.8f, 12f)
+            close()
+        }
+        stroked(2f) {
+            moveTo(8.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 8.5f, 15.6f)
+            moveTo(15.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.5f, 15.6f)
+            moveTo(5.8f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.8f, 18.5f)
+            moveTo(18.2f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.2f, 18.5f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -432,6 +514,14 @@ object Glyphs {
         }
     }
 
+    /** Send: a paper plane pointing right. */
+    val SendPlane: ImageVector = glyph("send_plane") {
+        stroked(1.8f) {
+            moveTo(3.5f, 4.5f); lineTo(20.5f, 12f); lineTo(3.5f, 19.5f); lineTo(6f, 12f); close()
+            moveTo(6f, 12f); lineTo(13f, 12f)
+        }
+    }
+
     val Clock: ImageVector = glyph("clock") {
         stroked(1.9f) {
             moveTo(12f, 3.5f)
@@ -565,6 +655,9 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "gmessages" -> Glyphs.GoogleMessages
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
+    "reddit" -> Glyphs.Reddit
+    "signal" -> Glyphs.Signal
+    "discord" -> Glyphs.Discord
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
