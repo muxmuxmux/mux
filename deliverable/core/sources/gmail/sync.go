@@ -1,0 +1,686 @@
+package gmail
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/emersion/go-imap"
+	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-message"
+	"github.com/emersion/go-message/mail"
+	"github.com/emersion/go-message/textproto"
+
+	"most/core/dedup"
+	"most/core/people"
+	"most/core/store"
+)
+
+// Payload is the JSON payload of an email item (data-model.md, Item).
+type Payload struct {
+	MessageID   string       `json:"message_id"`
+	GmMsgID     string       `json:"gm_msgid,omitempty"`
+	GmThrID     string       `json:"gm_thrid,omitempty"`
+	UID         uint32       `json:"uid,omitempty"`
+	UIDValidity uint32       `json:"uid_validity,omitempty"`
+	Subject     string       `json:"subject"`
+	From        Address      `json:"from"`
+	To          []Address    `json:"to,omitempty"`
+	Cc          []Address    `json:"cc,omitempty"`
+	ReplyTo     []Address    `json:"reply_to,omitempty"`
+	InReplyTo   string       `json:"in_reply_to,omitempty"`
+	References  []string     `json:"references,omitempty"`
+	Text        string       `json:"text"`
+	Quoted      string       `json:"quoted,omitempty"`
+	HasHTML     bool         `json:"has_html,omitempty"`
+	RemoteImgs  bool         `json:"remote_images,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	Calendar    bool         `json:"calendar,omitempty"`
+	Seen        bool         `json:"seen"`
+	Labels      []string     `json:"labels,omitempty"`
+	Truncated   bool         `json:"truncated,omitempty"`
+}
+
+// DecodePayload reads an email item's payload.
+func DecodePayload(raw json.RawMessage) (*Payload, error) {
+	var p Payload
+	if len(raw) == 0 {
+		return &p, nil
+	}
+	err := json.Unmarshal(raw, &p)
+	return &p, err
+}
+
+// meta is what the first fetch pass learns about a message.
+type meta struct {
+	uid       uint32
+	seq       uint32
+	flags     []string
+	labels    []string
+	thrid     string
+	msgid     string
+	size      uint32
+	date      time.Time
+	messageID string
+}
+
+var msgIDSection = &imap.BodySectionName{
+	BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier, Fields: []string{"MESSAGE-ID"}},
+	Peek:         true,
+}
+
+var metaItems = []imap.FetchItem{
+	imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size,
+	"X-GM-THRID", "X-GM-MSGID", "X-GM-LABELS", msgIDSection.FetchItem(),
+}
+
+func (a *Account) convNativeID(thrid string) string { return a.opts.AccountID + "/thread/" + thrid }
+
+func (a *Account) itemNativeID(messageID, gmMsgID string) string {
+	if messageID == "" {
+		messageID = "gm-" + gmMsgID
+	}
+	return a.opts.AccountID + "/msg/" + messageID
+}
+
+func rawString(v interface{}) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case imap.RawString:
+		return string(v)
+	case uint32:
+		return strconv.FormatUint(uint64(v), 10)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func rawList(v interface{}) []string {
+	list, _ := v.([]interface{})
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		if s := rawString(x); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func toMeta(m *imap.Message) *meta {
+	out := &meta{uid: m.Uid, seq: m.SeqNum, flags: m.Flags, size: m.Size, date: m.InternalDate}
+	out.thrid = rawString(m.Items["X-GM-THRID"])
+	out.msgid = rawString(m.Items["X-GM-MSGID"])
+	out.labels = rawList(m.Items["X-GM-LABELS"])
+	if body := m.GetBody(msgIDSection); body != nil {
+		if h, err := textproto.ReadHeader(bufio.NewReader(body)); err == nil {
+			mh := mail.Header{Header: message.Header{Header: h}}
+			out.messageID, _ = mh.MessageID()
+		}
+	}
+	return out
+}
+
+func fetchMeta(c *client.Client, byUID bool, set *imap.SeqSet) ([]*meta, error) {
+	ch := make(chan *imap.Message, 32)
+	errc := make(chan error, 1)
+	go func() {
+		if byUID {
+			errc <- c.UidFetch(set, metaItems, ch)
+		} else {
+			errc <- c.Fetch(set, metaItems, ch)
+		}
+	}()
+	var out []*meta
+	for m := range ch {
+		out = append(out, toMeta(m))
+	}
+	if err := <-errc; err != nil {
+		return nil, fmt.Errorf("fetch: %w", err)
+	}
+	return out, nil
+}
+
+func hasFlag(list []string, flag string) bool {
+	for _, f := range list {
+		if f == flag {
+			return true
+		}
+	}
+	return false
+}
+
+// sync fetches new messages and, on a full pass, refreshes the flags and labels of recent ones.
+func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
+	st := a.opts.Store
+	mb := c.Mailbox()
+	if mb == nil {
+		return fmt.Errorf("no mailbox selected")
+	}
+	a.mu.Lock()
+	a.uidValidity = mb.UidValidity
+	a.newMail = false
+	seqs := a.flagSeqs
+	a.flagSeqs = nil
+	a.mu.Unlock()
+
+	validity, err := st.SourceState(ctx, a.opts.AccountID, "uidvalidity")
+	if err != nil {
+		return err
+	}
+	lastRaw, err := st.SourceState(ctx, a.opts.AccountID, "last_uid")
+	if err != nil {
+		return err
+	}
+	last, _ := strconv.ParseUint(lastRaw, 10, 32)
+	if validity != strconv.FormatUint(uint64(mb.UidValidity), 10) {
+		// The server renumbered the mailbox: start over; messages already stored are matched by
+		// Message-ID and only get their new UIDs.
+		last = 0
+		if err = st.SetSourceState(ctx, a.opts.AccountID, "uidvalidity", strconv.FormatUint(uint64(mb.UidValidity), 10)); err != nil {
+			return err
+		}
+	}
+	initial := last == 0
+	var metas []*meta
+	if initial {
+		if mb.Messages > 0 {
+			from := uint32(1)
+			if mb.Messages > initialMessages {
+				from = mb.Messages - initialMessages + 1
+			}
+			set := new(imap.SeqSet)
+			set.AddRange(from, mb.Messages)
+			if metas, err = fetchMeta(c, false, set); err != nil {
+				return err
+			}
+		}
+	} else {
+		set := new(imap.SeqSet)
+		set.AddRange(uint32(last)+1, 0)
+		if metas, err = fetchMeta(c, true, set); err != nil {
+			return err
+		}
+	}
+	var fresh []*meta
+	maxUID := uint32(last)
+	for _, m := range metas {
+		if m.uid == 0 || (!initial && m.uid <= uint32(last)) {
+			continue
+		}
+		maxUID = max(maxUID, m.uid)
+		fresh = append(fresh, m)
+	}
+	touched := map[int64]bool{}
+	if len(fresh) > 0 {
+		if initial {
+			a.setState(ctx, "BACKFILLING", "")
+		}
+		if err = a.storeNew(ctx, c, fresh, initial, mb.UidValidity, touched); err != nil {
+			return err
+		}
+	}
+	if maxUID > uint32(last) {
+		if err = st.SetSourceState(ctx, a.opts.AccountID, "last_uid", strconv.FormatUint(uint64(maxUID), 10)); err != nil {
+			return err
+		}
+	}
+	if !initial {
+		// Flags of the messages just stored are current; refresh the older ones.
+		if full {
+			if err = a.refreshRecentFlags(ctx, c, mb.UidValidity, touched); err != nil {
+				return err
+			}
+		} else if len(seqs) > 0 {
+			set := new(imap.SeqSet)
+			for _, s := range seqs {
+				if s <= mb.Messages {
+					set.AddNum(s)
+				}
+			}
+			if !set.Empty() {
+				ms, err := fetchMeta(c, false, set)
+				if err != nil {
+					return err
+				}
+				if err = a.applyFlags(ctx, ms, mb.UidValidity, touched); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return a.finishConversations(ctx, touched)
+}
+
+func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
+	crit := imap.NewSearchCriteria()
+	crit.Since = time.Now().Add(-flagWindow)
+	uids, err := c.UidSearch(crit)
+	if err != nil {
+		return fmt.Errorf("search: %w", err)
+	}
+	if len(uids) == 0 {
+		return nil
+	}
+	set := new(imap.SeqSet)
+	set.AddNum(uids...)
+	ms, err := fetchMeta(c, true, set)
+	if err != nil {
+		return err
+	}
+	return a.applyFlags(ctx, ms, validity, touched)
+}
+
+// applyFlags updates stored items whose \Seen flag, labels or UID changed on the server.
+func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
+	st := a.opts.Store
+	for _, m := range ms {
+		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		if err != nil {
+			return err
+		} else if it == nil || it.AccountID != a.opts.AccountID {
+			continue
+		}
+		p, err := DecodePayload(it.Payload)
+		if err != nil {
+			continue
+		}
+		seen := hasFlag(m.flags, imap.SeenFlag)
+		if p.Seen == seen && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
+			continue
+		}
+		p.Seen, p.Labels, p.UID, p.UIDValidity = seen, m.labels, m.uid, validity
+		if err = a.savePayload(ctx, it, p); err != nil {
+			return err
+		}
+		touched[it.ConversationID] = true
+	}
+	return nil
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Account) savePayload(ctx context.Context, it *store.Item, p *Payload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if err = a.opts.Store.SetItemPayload(ctx, it.ID, raw); err != nil {
+		return err
+	}
+	it.Payload = raw
+	if a.opts.Sink != nil {
+		a.opts.Sink.ItemChanged(ctx, it.ConversationID, it.NativeID)
+	}
+	return nil
+}
+
+// storeNew downloads and stores messages not stored yet; ones already stored (a reply sent from
+// most, or a renumbered mailbox) only get their server fields.
+func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, initial bool, validity uint32, touched map[int64]bool) error {
+	st := a.opts.Store
+	var small, large []*meta
+	var known []*meta
+	for _, m := range ms {
+		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		if err != nil {
+			return err
+		}
+		switch {
+		case it != nil:
+			known = append(known, m)
+		case m.size > largeMessage:
+			large = append(large, m)
+		default:
+			small = append(small, m)
+		}
+	}
+	if err := a.applyKnown(ctx, known, validity, touched); err != nil {
+		return err
+	}
+	// Oldest first, so a thread's title comes from its first message and notifications are in order.
+	sort.Slice(small, func(i, j int) bool { return small[i].uid < small[j].uid })
+	sort.Slice(large, func(i, j int) bool { return large[i].uid < large[j].uid })
+	whole := &imap.BodySectionName{Peek: true}
+	header := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier}, Peek: true}
+	text := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.TextSpecifier}, Peek: true, Partial: []int{0, partialBytes}}
+	for _, group := range []struct {
+		ms       []*meta
+		sections []*imap.BodySectionName
+	}{{small, []*imap.BodySectionName{whole}}, {large, []*imap.BodySectionName{header, text}}} {
+		for start := 0; start < len(group.ms); start += bodyBatch {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			batch := group.ms[start:min(start+bodyBatch, len(group.ms))]
+			byUID := map[uint32]*meta{}
+			set := new(imap.SeqSet)
+			for _, m := range batch {
+				byUID[m.uid] = m
+				set.AddNum(m.uid)
+			}
+			items := []imap.FetchItem{imap.FetchUid}
+			for _, s := range group.sections {
+				items = append(items, s.FetchItem())
+			}
+			ch := make(chan *imap.Message, bodyBatch)
+			errc := make(chan error, 1)
+			go func() { errc <- c.UidFetch(set, items, ch) }()
+			type got struct {
+				m         *meta
+				raw       []byte
+				truncated bool
+			}
+			var bodies []got
+			for msg := range ch {
+				m := byUID[msg.Uid]
+				if m == nil {
+					continue
+				}
+				var buf bytes.Buffer
+				for _, s := range group.sections {
+					if lit := msg.GetBody(s); lit != nil {
+						_, _ = io.Copy(&buf, lit)
+					}
+				}
+				bodies = append(bodies, got{m, buf.Bytes(), len(group.sections) > 1})
+			}
+			if err := <-errc; err != nil {
+				return fmt.Errorf("fetch bodies: %w", err)
+			}
+			sort.Slice(bodies, func(i, j int) bool { return bodies[i].m.uid < bodies[j].m.uid })
+			for _, b := range bodies {
+				convID, err := a.storeMessage(ctx, b.m, b.raw, b.truncated, initial, validity)
+				if err != nil {
+					a.log.Warn().Err(err).Uint32("uid", b.m.uid).Msg("Failed to store an email")
+					continue
+				}
+				if convID != 0 {
+					touched[convID] = true
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
+	st := a.opts.Store
+	for _, m := range ms {
+		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		if err != nil || it == nil {
+			continue
+		}
+		p, err := DecodePayload(it.Payload)
+		if err != nil {
+			continue
+		}
+		p.UID, p.UIDValidity, p.GmMsgID, p.GmThrID = m.uid, validity, m.msgid, m.thrid
+		p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
+		p.Labels = m.labels
+		if err = a.savePayload(ctx, it, p); err != nil {
+			return err
+		}
+		if it.SendStatus == "pending" || it.SendStatus == "failed" {
+			// The server has the message we sent: it went out.
+			if _, err = st.SetItemSendStatus(ctx, it.NativeID, "sent", ""); err == nil && a.opts.Sink != nil {
+				a.opts.Sink.ItemChanged(ctx, it.ConversationID, it.NativeID)
+			}
+		}
+		touched[it.ConversationID] = true
+	}
+	return nil
+}
+
+type identityCache map[string]int64
+
+// identity returns the gmail identity of an address (email.md, Participants), creating it with its
+// email key.
+func (a *Account) identity(ctx context.Context, cache identityCache, addr Address) (int64, error) {
+	norm := people.NormalizeEmail(addr.Addr)
+	if norm == "" {
+		return 0, nil
+	}
+	if id, ok := cache[norm]; ok {
+		return id, nil
+	}
+	st := a.opts.Store
+	id, _, err := st.EnsureIdentity(ctx, Network, norm, "")
+	if err != nil {
+		return 0, err
+	}
+	if name := addr.Name; name != "" && people.NormalizeEmail(name) == "" {
+		if ident, err := st.GetIdentity(ctx, id); err == nil && ident != nil && ident.DisplayName == "" {
+			if err = st.SetIdentityName(ctx, id, name); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err = st.AddIdentityKey(ctx, id, "email", norm); err != nil {
+		return 0, err
+	}
+	cache[norm] = id
+	return id, nil
+}
+
+func (a *Account) isMe(addr string) bool {
+	return addr != "" && people.MatchEmail(addr) == people.MatchEmail(a.opts.Address)
+}
+
+// storeMessage parses and stores one message as an email item in its thread's conversation.
+func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncated, initial bool, validity uint32) (int64, error) {
+	st := a.opts.Store
+	parsed, err := Parse(raw)
+	if err != nil {
+		return 0, fmt.Errorf("parse: %w", err)
+	}
+	if parsed.MessageID == "" {
+		parsed.MessageID = m.messageID
+	}
+	thrid := m.thrid
+	if thrid == "" {
+		thrid = "msg-" + m.msgid
+	}
+	convID, created, err := st.EnsureConversation(ctx, a.convNativeID(thrid), a.opts.AccountID, "email_thread")
+	if err != nil {
+		return 0, err
+	}
+	title := BaseSubject(parsed.Subject)
+	if title == "" {
+		title = "(no subject)"
+	}
+	if created {
+		if err = st.SetConversationTitle(ctx, convID, title); err != nil {
+			return 0, err
+		}
+	} else if conv, err := st.GetConversation(ctx, convID); err == nil && conv != nil && conv.Title == "" {
+		_ = st.SetConversationTitle(ctx, convID, title)
+	}
+
+	text, quoted := Strip(parsed.PlainText, parsed.HTML)
+	from := Address{}
+	if len(parsed.From) > 0 {
+		from = parsed.From[0]
+	}
+	fromMe := a.isMe(from.Addr) || hasFlag(m.labels, `\Sent`)
+	p := &Payload{
+		MessageID: parsed.MessageID, GmMsgID: m.msgid, GmThrID: m.thrid, UID: m.uid, UIDValidity: validity,
+		Subject: parsed.Subject, From: from, To: parsed.To, Cc: parsed.Cc, ReplyTo: parsed.ReplyTo,
+		InReplyTo: parsed.InReplyTo, References: parsed.References, Text: text, Quoted: quoted,
+		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
+		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Labels: m.labels,
+		Truncated: truncated,
+	}
+	payload, err := json.Marshal(p)
+	if err != nil {
+		return 0, err
+	}
+	blobRef := ""
+	if !truncated && a.opts.Blobs != nil {
+		// The raw MIME is only a cache (data-model.md): the full HTML view reads it.
+		if blobRef, err = a.opts.Blobs.Put(raw); err != nil {
+			a.log.Warn().Err(err).Msg("Failed to keep raw email")
+			blobRef = ""
+		}
+	}
+	ids := identityCache{}
+	senderID, err := a.identity(ctx, ids, from)
+	if err != nil {
+		return 0, err
+	}
+	ts := parsed.Date
+	if ts.IsZero() || (!m.date.IsZero() && ts.After(m.date.Add(24*time.Hour))) {
+		ts = m.date
+	}
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	summary := Summary(text, 600)
+	if summary == "" {
+		summary = Summary(title, 600)
+	}
+	it := &store.Item{
+		AccountID: a.opts.AccountID, ConversationID: convID, Kind: "email",
+		NativeID: a.itemNativeID(parsed.MessageID, m.msgid), FromMe: fromMe, TS: ts.UnixMilli(),
+		Summary: summary, Payload: payload, BlobRef: blobRef,
+	}
+	if senderID != 0 {
+		it.SenderIdentityID = &senderID
+	}
+	inserted, err := st.InsertItem(ctx, it, false)
+	if err != nil {
+		return 0, err
+	}
+	if !inserted {
+		return convID, a.applyKnown(ctx, []*meta{m}, validity, map[int64]bool{})
+	}
+	for role, list := range map[string][]Address{"to": parsed.To, "cc": parsed.Cc} {
+		for _, addr := range list {
+			id, err := a.identity(ctx, ids, addr)
+			if err != nil {
+				return 0, err
+			}
+			if id != 0 {
+				if err = st.AddItemIdentity(ctx, it.ID, id, role); err != nil {
+					return 0, err
+				}
+			}
+		}
+	}
+	st.MarkThreadsDirty()
+	for _, ics := range parsed.Calendars {
+		keys := dedup.KeysFromICS(ics)
+		if len(keys) == 0 {
+			continue
+		}
+		var start int64
+		if evs := dedup.ParseICS(ics); len(evs) > 0 && !evs[0].Start.IsZero() {
+			start = evs[0].Start.UnixMilli()
+		}
+		if _, err = dedup.Attach(ctx, st, it.ID, title, start, keys); err != nil {
+			a.log.Warn().Err(err).Msg("Failed to attach an invitation to its activity")
+		}
+	}
+	if a.opts.Sink != nil {
+		a.opts.Sink.ItemAdded(ctx, it, !initial && !p.Seen && !fromMe)
+	}
+	return convID, nil
+}
+
+// finishConversations recomputes the unread count and archive state of threads that changed
+// (email.md: unread is the number of unseen messages; archived when no message is in the Inbox and
+// the latest is not the user's own).
+func (a *Account) finishConversations(ctx context.Context, touched map[int64]bool) error {
+	st := a.opts.Store
+	for convID := range touched {
+		items, err := st.ConversationItems(ctx, convID)
+		if err != nil {
+			return err
+		}
+		unread, inbox := 0, false
+		for _, it := range items {
+			if it.Kind != "email" {
+				continue
+			}
+			p, err := DecodePayload(it.Payload)
+			if err != nil {
+				continue
+			}
+			if !it.FromMe && !p.Seen {
+				unread++
+			}
+			if hasFlag(p.Labels, `\Inbox`) {
+				inbox = true
+			}
+		}
+		archived := !inbox && (len(items) == 0 || !items[len(items)-1].FromMe)
+		if err = st.SetConversationUnreadCount(ctx, convID, unread); err != nil {
+			return err
+		}
+		if err = st.SetConversationArchived(ctx, convID, archived); err != nil {
+			return err
+		}
+		if a.opts.Sink != nil {
+			a.opts.Sink.ConversationChanged(ctx, convID)
+		}
+	}
+	return nil
+}
+
+// MarkThreadSeen marks a thread's unseen messages read, locally now and on Gmail at the next chance
+// (email.md, Read state).
+func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
+	st := a.opts.Store
+	items, err := st.ConversationItems(ctx, convID)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	validity := a.uidValidity
+	a.mu.Unlock()
+	var uids []uint32
+	for _, it := range items {
+		if it.Kind != "email" || it.AccountID != a.opts.AccountID {
+			continue
+		}
+		p, err := DecodePayload(it.Payload)
+		if err != nil || p.Seen {
+			continue
+		}
+		p.Seen = true
+		if err = a.savePayload(ctx, it, p); err != nil {
+			return err
+		}
+		if p.UID != 0 && (validity == 0 || p.UIDValidity == validity) {
+			uids = append(uids, p.UID)
+		}
+	}
+	if err = st.SetConversationUnreadCount(ctx, convID, 0); err != nil {
+		return err
+	}
+	if len(uids) > 0 {
+		a.mu.Lock()
+		a.pendingSeen = append(a.pendingSeen, uids...)
+		a.mu.Unlock()
+		a.Kick()
+	}
+	return nil
+}

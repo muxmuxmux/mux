@@ -28,6 +28,8 @@ type loginSession struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	endOnce sync.Once
+	// native is set for a native source's login (Gmail), which saves its own account.
+	native bool
 
 	mu   sync.Mutex // one step at a time
 	step *bridgev2.LoginStep
@@ -46,6 +48,12 @@ type LoginStepResponse struct {
 var errLoginGone = errors.New("this login has ended; start it again")
 
 func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) {
+	if proc, ok, err := c.nativeLogin(networkID, flowID); ok {
+		if err != nil {
+			return nil, err
+		}
+		return c.startLoginSession(networkID, proc, c.ctx, true)
+	}
 	h, err := c.bridge(networkID)
 	if err != nil {
 		return nil, err
@@ -65,8 +73,13 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 	if err != nil {
 		return nil, err
 	}
-	sctx, cancel := context.WithTimeout(h.br.BackgroundCtx, loginTimeout)
-	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel}
+	return c.startLoginSession(networkID, proc, h.br.BackgroundCtx, false)
+}
+
+func (c *Core) startLoginSession(networkID string, proc bridgev2.LoginProcess, parent context.Context, native bool) (*LoginStepResponse, error) {
+	var err error
+	sctx, cancel := context.WithTimeout(parent, loginTimeout)
+	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel, native: native}
 	s.ctx = c.log.With().Str("login_session", s.id).Str("network", networkID).Logger().WithContext(sctx)
 	c.mu.Lock()
 	c.logins[s.id] = s
@@ -192,7 +205,7 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 	resp := &LoginStepResponse{LoginID: s.id, Network: s.network, Step: step}
 	if step.Type == bridgev2.LoginStepTypeComplete {
 		resp.Done = true
-		if step.CompleteParams != nil {
+		if step.CompleteParams != nil && !s.native {
 			name := ""
 			if step.CompleteParams.UserLogin != nil {
 				name = step.CompleteParams.UserLogin.RemoteName

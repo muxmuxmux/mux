@@ -142,7 +142,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    Bubble(api, item, showSender = conv?.kind != "dm")
+                    if (item.kind == "email") EmailBubble(item, conv?.title.orEmpty())
+                    else Bubble(api, item, showSender = conv?.kind != "dm")
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
