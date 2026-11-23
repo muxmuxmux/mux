@@ -110,3 +110,14 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	c.log.Debug().Str("reason", reason).Int("checked", checked).Int("reset", reset).Msg("Wake check done")
 	return checked, reset
 }
+
+// lastDeviceState is the phone's last reported state, or nil.
+func (c *Core) lastDeviceState() *DeviceState {
+	c.device.mu.Lock()
+	defer c.device.mu.Unlock()
+	if c.device.state == nil {
+		return nil
+	}
+	st := *c.device.state
+	return &st
+}
