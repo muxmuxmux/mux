@@ -40,11 +40,13 @@ type Thread struct {
 
 // HubFilter narrows the hub list. Empty fields do not filter.
 type HubFilter struct {
-	Networks        []string `json:"networks,omitempty"`
-	AccountIDs      []string `json:"account_ids,omitempty"`
-	Kinds           []string `json:"kinds,omitempty"`
-	UnreadOnly      bool     `json:"unread_only,omitempty"`
-	IncludeArchived bool     `json:"include_archived,omitempty"`
+	Networks   []string `json:"networks,omitempty"`
+	AccountIDs []string `json:"account_ids,omitempty"`
+	Kinds      []string `json:"kinds,omitempty"`
+	UnreadOnly bool     `json:"unread_only,omitempty"`
+	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
+	MutedOnly       bool `json:"muted_only,omitempty"`
+	IncludeArchived bool `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
 	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
@@ -221,6 +223,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if f.UnreadOnly && t.UnreadCount == 0 {
 			continue
 		}
+		if f.MutedOnly && !t.Muted {
+			continue
+		}
 		sort.Strings(t.Networks)
 		out = append(out, t)
 	}
@@ -232,9 +237,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if a.Pinned {
 			return a.PinPosition < b.PinPosition
 		}
-		// Unread first: unmuted, then muted; then everything else by recency (views.md "Hub list").
-		if ra, rb := unreadRank(a), unreadRank(b); ra != rb {
-			return ra < rb
+		// Unmuted rows, then muted rows, each by last message time (views.md "Hub list").
+		if a.Muted != b.Muted {
+			return !a.Muted
 		}
 		return a.sortTS() > b.sortTS()
 	})
@@ -242,17 +247,6 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		out = out[:f.Limit]
 	}
 	return out, nil
-}
-
-// unreadRank orders unpinned hub rows: 0 unmuted with unread, 1 muted with unread, 2 the rest.
-func unreadRank(t *Thread) int {
-	switch {
-	case t.UnreadCount > 0 && !t.Muted:
-		return 0
-	case t.UnreadCount > 0:
-		return 1
-	}
-	return 2
 }
 
 // GetThread returns one hub row by its local thread ID, or nil when it has no active conversation.
