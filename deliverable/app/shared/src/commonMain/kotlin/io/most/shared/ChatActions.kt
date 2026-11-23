@@ -167,7 +167,7 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
 
 /** What the store knows about one message (views.md "Message actions"). */
 @Composable
-fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
+fun MessageInfoDialog(item: Item, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}) {
     val status = when (item.sendStatus) {
         "pending" -> "Sending"
         "retrying" -> "Retrying"
@@ -187,6 +187,7 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")
                 if (item.edited) Text("Edited")
+                extra()
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },

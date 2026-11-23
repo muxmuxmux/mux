@@ -211,7 +211,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
     if (forwarding) {
         ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
     }
-    if (info) MessageInfoDialog(item) { info = false }
+    if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
     if (reactionPicker) {
         EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
             onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })

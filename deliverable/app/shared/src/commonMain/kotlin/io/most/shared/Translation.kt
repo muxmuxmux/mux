@@ -68,10 +68,8 @@ fun ItemTextState.translationTarget(): String {
 }
 
 /** The models a translation between two languages needs that are not installed yet. */
-suspend fun missingTranslationModels(from: String, to: String): List<String> {
-    val installed = LanguageTools.translation.installedModels()
-    return listOf(from, to, "en").distinct().filter { it !in installed }
-}
+suspend fun missingTranslationModels(from: String, to: String): List<String> =
+    LanguageTools.translation.missingModels(from, to)
 
 /**
  * Translates a received message (or a voice note's transcript) into the translation language and
@@ -92,14 +90,15 @@ fun ItemTextState.translateItem(item: Item) {
             when {
                 from == null -> translateErrors[item.id] = "The language wasn't recognized"
                 from == target -> translateErrors[item.id] = "Already in ${languageName(target)}"
-                from !in tr.languages -> translateErrors[item.id] = "${languageName(from)} can't be translated on this device"
+                from !in tr.languages || !tr.supports(from, target) ->
+                    translateErrors[item.id] = "${languageName(from)} can't be translated on this device"
                 else -> {
                     val missing = missingTranslationModels(from, target)
                     if (missing.isNotEmpty()) {
                         needModels[item.id] = missing
                     } else {
-                        val text = tr.translate(source, from, target)
-                        val saved = ItemText(item.id, "translation", lang = target, sourceLang = from, text = text, engine = "mlkit")
+                        val r = tr.translateDetailed(source, from, target)
+                        val saved = ItemText(item.id, "translation", lang = target, sourceLang = from, text = r.text, engine = r.engine)
                         api.putItemText(saved)
                         remember(saved)
                         showOriginal.remove(item.id)
@@ -156,13 +155,26 @@ fun ItemTextState.deleteTranslationModel(lang: String) {
     }
 }
 
-/** "Slovak and English translation models, about 30 MB each". */
+/**
+ * "Slovak and English translation models, about 30 MB each" for ML Kit languages;
+ * "Mongolian → English model (OPUS-MT, low quality), 114 MB" for the others.
+ */
 fun modelsPhrase(langs: List<String>): String {
-    val names = langs.map { languageName(it) }
-    val list = if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
-    return if (langs.size == 1) "$list translation model, about ${formatSize(TRANSLATION_MODEL_BYTES)}"
-    else "$list translation models, about ${formatSize(TRANSLATION_MODEL_BYTES)} each"
+    val infos = langs.map { LanguageTools.translation.modelInfo(it) }
+    fun join(names: List<String>) = if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
+    val plain = infos.filter { it.sizeBytes == TRANSLATION_MODEL_BYTES && it.label.endsWith(" translation model") }
+    val parts = ArrayList<String>()
+    if (plain.isNotEmpty()) {
+        val list = join(plain.map { it.label.removeSuffix(" translation model") })
+        parts += if (plain.size == 1) "$list translation model, about ${formatSize(TRANSLATION_MODEL_BYTES)}"
+        else "$list translation models, about ${formatSize(TRANSLATION_MODEL_BYTES)} each"
+    }
+    infos.filter { it !in plain }.forEach { parts += "${it.label}, ${formatSize(it.sizeBytes)}" }
+    return join(parts)
 }
+
+/** The label under OPUS-MT translations, so a weak translation is never mistaken for a reliable one. */
+const val LOW_QUALITY_LABEL = "Low-quality translation (OPUS-MT)"
 
 /** Asks before downloading translation models, naming them and their size (views.md "Translation models"). */
 @Composable
@@ -204,13 +216,16 @@ fun ItemTextState.shownText(item: Item, shown: String): ShownText {
         val showing = showOriginal[item.id] == true
         val from = languageName(original.lang)
         return if (showing) ShownText(original.text, "Original · Show what was sent") { showOriginal.remove(item.id) }
-        else ShownText(shown, "Translated from $from · Show original") { showOriginal[item.id] = true }
+        else ShownText(shown, translatedNote(from, original.engine)) { showOriginal[item.id] = true }
     }
     val tl = text(item.id, "translation") ?: return ShownText(shown, null, null)
     val from = languageName(tl.sourceLang)
     return if (showOriginal[item.id] == true) ShownText(shown, "Original · Show translation") { showOriginal.remove(item.id) }
-    else ShownText(tl.text, "Translated from $from · Show original") { showOriginal[item.id] = true }
+    else ShownText(tl.text, translatedNote(from, tl.engine)) { showOriginal[item.id] = true }
 }
+
+private fun translatedNote(from: String, engine: String): String =
+    if (isLowQualityEngine(engine)) "$LOW_QUALITY_LABEL from $from · Show original" else "Translated from $from · Show original"
 
 /** The translation entries of a bubble's long-press menu. */
 @Composable
@@ -259,7 +274,7 @@ fun TranslationNote(st: ItemTextState, item: Item, bt: ShownText) {
 /** The outcome of translating a draft for sending. Only [Ready] may be sent. */
 sealed interface TranslatePreview {
     /** The translation of the draft; [from] is the draft's language. */
-    data class Ready(val text: String, val from: String, val to: String) : TranslatePreview
+    data class Ready(val text: String, val from: String, val to: String, val engine: String = "", val lowQuality: Boolean = false) : TranslatePreview
     /** These languages' models must be downloaded first, after the user's tap. */
     data class NeedsModels(val langs: List<String>, val from: String, val to: String) : TranslatePreview
     /** Translation can't be done; [reason] is shown to the user and nothing is sent. [from] is the source, when known. */
@@ -287,29 +302,34 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
     if (from == target) {
         return TranslatePreview.Failed("The message already looks like ${languageName(target)}. Pick the language you wrote in, or another target.", from)
     }
+    if (!tr.supports(from, target)) {
+        return TranslatePreview.Failed("${languageName(from)} → ${languageName(target)} can't be translated on this device", from)
+    }
     val missing = try { missingTranslationModels(from, target) } catch (e: Exception) {
         e.rethrowCancellation(); return TranslatePreview.Failed(e.message ?: "Translation failed")
     }
     if (missing.isNotEmpty()) return TranslatePreview.NeedsModels(missing, from, target)
-    val out = try { tr.translate(draft, from, target).trim() } catch (e: Exception) {
+    val out = try { tr.translateDetailed(draft, from, target) } catch (e: Exception) {
         e.rethrowCancellation(); return TranslatePreview.Failed(e.message ?: "Translation failed")
     }
-    if (out.isEmpty()) return TranslatePreview.Failed("The translation came back empty")
-    return TranslatePreview.Ready(out, from, target)
+    if (out.text.isBlank()) return TranslatePreview.Failed("The translation came back empty")
+    return TranslatePreview.Ready(out.text.trim(), from, target, out.engine, out.lowQuality || isLowQualityEngine(out.engine))
 }
 
 /**
  * After a translated send: keeps the user's [original] on the [sent] item, and remembers the
  * language (and Always) for the conversation.
  */
-suspend fun ItemTextState.recordTranslatedSend(sent: Item?, original: String, from: String, to: String, conversationId: Long?, always: Boolean) {
+suspend fun ItemTextState.recordTranslatedSend(
+    sent: Item?, original: String, from: String, to: String, conversationId: Long?, always: Boolean, engine: String = "",
+) {
     conversationId?.let { conv ->
         setConversation(conv, TranslatePrefs.SEND_LAST, to)
         setConversation(conv, TranslatePrefs.SEND_FROM, from)
         setConversation(conv, TranslatePrefs.SEND, if (always) to else "")
     }
     if (sent != null) {
-        val saved = ItemText(sent.id, "original", lang = from, text = original.trim(), engine = "mlkit")
+        val saved = ItemText(sent.id, "original", lang = from, text = original.trim(), engine = engine)
         try { api.putItemText(saved); remember(saved) } catch (e: Exception) { e.rethrowCancellation() }
     }
 }
@@ -364,9 +384,9 @@ class TranslateSend internal constructor(
      * Sends the previewed [text] after the user's tap, remembers the language (and Always), and keeps
      * the user's [original] on the sent item.
      */
-    internal suspend fun confirm(text: String, original: String, from: String, to: String, always: Boolean) {
+    internal suspend fun confirm(text: String, original: String, from: String, to: String, always: Boolean, engine: String = "") {
         val item = send(text)
-        st.recordTranslatedSend(item, original, from, to, conversationId, always)
+        st.recordTranslatedSend(item, original, from, to, conversationId, always, engine)
     }
 
     @Composable
@@ -493,8 +513,11 @@ private fun TranslateSendSheet(
                         st.translationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                     r is TranslatePreview.Failed -> Text(r.reason, color = MaterialTheme.colorScheme.error)
-                    r is TranslatePreview.Ready -> OutlinedTextField(value = preview, onValueChange = { preview = it }, modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Will be sent") }, maxLines = 8)
+                    r is TranslatePreview.Ready -> Column {
+                        if (r.lowQuality) Text(LOW_QUALITY_LABEL, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                        OutlinedTextField(value = preview, onValueChange = { preview = it }, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Will be sent") }, maxLines = 8)
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.size(8.dp))
@@ -519,7 +542,7 @@ private fun TranslateSendSheet(
                 working = true
                 scope.launch {
                     try {
-                        ctl.confirm(text, original, ok.from, ok.to, always)
+                        ctl.confirm(text, original, ok.from, ok.to, always, ok.engine)
                         onSent()
                         onClose()
                     } catch (e: CancellationException) {
@@ -550,5 +573,19 @@ private fun LanguagePicker(current: String?, first: List<String>, onPick: (Strin
                 DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { open = false; onPick(l) })
             }
         }
+    }
+}
+
+/** What the message's Info says about its transcript and translation (views.md). */
+@Composable
+fun LanguageInfoLines(api: Api, item: Item) {
+    val st = api.itemTextState
+    st.text(item.id, "transcript")?.let { Text("Transcribed on this device by ${it.engine.replace("whisper/", "whisper.cpp, ")} (${languageName(it.lang)})") }
+    st.text(item.id, "translation")?.let {
+        Text("Translated on this device by ${engineLabel(it.engine)}, ${languageName(it.sourceLang)} → ${languageName(it.lang)}")
+        if (isLowQualityEngine(it.engine)) Text(LOW_QUALITY_LABEL, color = MaterialTheme.colorScheme.error)
+    }
+    st.text(item.id, "original")?.let {
+        Text("Sent as a translation from ${languageName(it.lang)}" + (if (it.engine.isNotBlank()) " by ${engineLabel(it.engine)}" else ""))
     }
 }

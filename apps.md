@@ -237,7 +237,8 @@ The engine that made a translation is stored with it and shown in the message's 
 - ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's native
   library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about 1.3 MB), and
   their Java code with Google Play services' base libraries.
-- ONNX Runtime (arm64 only) and the GenAI Prompt API library add to the APK as well.
+- ONNX Runtime adds about 36 MB to the APK (`libonnxruntime.so`, arm64 only), and the GenAI Prompt
+  API about 1 MB of code.
 - OPUS-MT models: about 114 MB per direction, downloaded on demand. While a model is loaded it uses
   about 250 MB of memory; it is released after a few minutes without use.
 
