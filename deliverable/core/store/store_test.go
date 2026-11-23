@@ -218,6 +218,20 @@ func TestRepliesFailedRelationsAndReads(t *testing.T) {
 	if n, _ := s.SetItemSendStatus(ctx, "$orphan", "failed", "boom"); n == 0 {
 		t.Fatal("failed did not apply")
 	}
+
+	// Delete for me removes the message with its edit and reactions, and nothing else.
+	insert(&Item{NativeID: "$unreact", TS: 2500, FromMe: true, RelatesTo: "$myreact", RelationType: "redaction"})
+	if err = s.DeleteItemForMe(ctx, "$a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"$a", "$ae", "$myreact", "$unreact"} {
+		if it, _ := s.ItemByNativeID(ctx, gone); it != nil {
+			t.Fatalf("%s survived delete for me", gone)
+		}
+	}
+	if it, _ := s.ItemByNativeID(ctx, "$me"); it == nil {
+		t.Fatal("delete for me removed another message")
+	}
 }
 
 func TestState(t *testing.T) {

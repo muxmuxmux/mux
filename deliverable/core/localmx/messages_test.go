@@ -201,3 +201,56 @@ func TestTheirReceiptsAndTyping(t *testing.T) {
 		return len(fb.sink.typing) == 1 && fb.sink.typing[0].Typing && fb.sink.typing[0].ConversationID == convID
 	})
 }
+
+func (c *fakeClient) HandleMute(_ context.Context, msg *bridgev2.MatrixMute) error {
+	c.net.events <- msg
+	return nil
+}
+
+func (c *fakeClient) HandleMarkedUnread(_ context.Context, msg *bridgev2.MatrixMarkedUnread) error {
+	c.net.events <- msg
+	return nil
+}
+
+func (c *fakeClient) HandleMatrixDeleteChat(_ context.Context, msg *bridgev2.MatrixDeleteChat) error {
+	c.net.events <- msg
+	return nil
+}
+
+// TestChatActionsReachConnector: mute, mark unread and delete chat reach the connector as the owner.
+func TestChatActionsReachConnector(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	room := fb.message(t, "group1", "g1", "hello group")
+
+	if res := fb.br.QueueMatrixEvent(ctx, MuteEvent(room, true)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if m := nextEvent[*bridgev2.MatrixMute](t, fb); !m.Content.IsMuted() {
+		t.Fatal("mute arrived unmuted")
+	}
+	if res := fb.br.QueueMatrixEvent(ctx, MarkedUnreadEvent(room, true)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if u := nextEvent[*bridgev2.MatrixMarkedUnread](t, fb); !u.Content.Unread {
+		t.Fatal("marked unread arrived as read")
+	}
+	// Connectors read the owner's membership without a nil check.
+	if m, err := fb.mx.GetMemberInfo(ctx, "!unknown:"+ServerName, OwnerMXID); err != nil || m == nil || m.Membership != event.MembershipJoin {
+		t.Fatalf("owner member info = %v, %v", m, err)
+	}
+	if res := fb.br.QueueMatrixEvent(ctx, DeleteChatEvent(room)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	nextEvent[*bridgev2.MatrixDeleteChat](t, fb)
+}
+
+func TestForwardContentDropsRelations(t *testing.T) {
+	c := ForwardContent([]byte(`{"msgtype":"m.image","body":"cat.jpg","url":"mxc://most.local/x","m.relates_to":{"m.in_reply_to":{"event_id":"$a"}}}`))
+	if c == nil || c.RelatesTo != nil || c.URL != "mxc://most.local/x" {
+		t.Fatalf("forward content = %+v", c)
+	}
+	if ForwardContent([]byte(`{"body":"no type"}`)) != nil {
+		t.Fatal("content without msgtype forwarded")
+	}
+}

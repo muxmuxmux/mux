@@ -32,6 +32,13 @@ type Features struct {
 	Typing            bool     `json:"typing"`
 	Incognito         bool     `json:"incognito"`
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
+	// Chat actions: true when the network takes them, false when they stay on this device
+	// (chat-networks.md "Chat actions").
+	NetworkMute       bool `json:"network_mute"`
+	NetworkMarkUnread bool `json:"network_mark_unread"`
+	NetworkDeleteChat bool `json:"network_delete_chat"`
+	// Chat is false for email threads and other conversations without chat actions.
+	Chat bool `json:"chat"`
 }
 
 // chatRoom is a bridge conversation with its running bridge, portal and login.
@@ -90,6 +97,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 		f.UnavailableReason = err.Error()
 		return f, nil
 	}
+	f.Chat = true
 	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
 		return f, nil
@@ -113,6 +121,12 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
 	f.Typing = canType && caps.TypingNotifications
+	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
+	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
+	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
+	f.NetworkMute = canMute
+	f.NetworkMarkUnread = canUnread
+	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
 	return f, nil
 }
 

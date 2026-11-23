@@ -650,6 +650,16 @@ func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg 
 	return convID, err
 }
 
+// DeleteItemForMe removes a message from this device with its edits, reactions and redactions, and
+// the redactions of those reactions (chat-networks.md "Chat actions").
+func (s *Store) DeleteItemForMe(ctx context.Context, nativeID string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		DELETE FROM most_item WHERE native_id = ?1
+			OR relates_to = ?1
+			OR relates_to IN (SELECT native_id FROM most_item WHERE relates_to = ?1)`, nativeID)
+	return err
+}
+
 // MarkOwnMessagesRead marks the user's messages up to upToTS as read by the other side. It returns
 // the newest message it changed, or "" when none changed.
 func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (string, error) {
