@@ -64,16 +64,19 @@ func TestLinkedInLoginFlow(t *testing.T) {
 	if li == nil || !li.Running || li.DisplayName != "LinkedIn" || li.NeedsConfig != "" {
 		t.Fatalf("linkedin not running: %+v", li)
 	}
-	if len(li.Flows) != 2 || li.Flows[0].ID != "password" || li.Flows[0].Name != "Email and password (may not work)" || li.Flows[1].ID != "cookies" {
-		t.Fatalf("linkedin should offer email and password, then cookies: %+v", li.Flows)
+	// Cookies first and recommended; email and password second, marked "(may not work)"
+	// (login-and-health.md "Sign-in methods").
+	if len(li.Flows) != 2 || li.Flows[0].ID != "cookies" || !li.Flows[0].Recommended ||
+		li.Flows[1].ID != "password" || li.Flows[1].Name != "Email and password (may not work)" || li.Flows[1].Recommended {
+		t.Fatalf("linkedin should offer cookies (recommended), then email and password: %+v", li.Flows)
 	}
 
 	if resp := call(`{"method":"login.start","params":{"network":"linkedin","flow_id":"bogus"}}`, nil); resp.OK {
 		t.Fatal("an unknown flow started")
 	}
 
-	// The default flow is email and password: most's own form, with the risk hint once. Starting it
-	// makes no request to LinkedIn.
+	// Email and password is most's own form, with the risk hint once. Starting it makes no request
+	// to LinkedIn.
 	var pw struct {
 		LoginID string `json:"login_id"`
 		Step    struct {
@@ -88,7 +91,7 @@ func TestLinkedInLoginFlow(t *testing.T) {
 			} `json:"user_input"`
 		} `json:"step"`
 	}
-	if resp := call(`{"method":"login.start","params":{"network":"linkedin"}}`, &pw); !resp.OK {
+	if resp := call(`{"method":"login.start","params":{"network":"linkedin","flow_id":"password"}}`, &pw); !resp.OK {
 		t.Fatalf("login.start: %s", resp.Error)
 	}
 	if pw.Step.Type != "user_input" || pw.Step.StepID != "fi.mau.linkedin.login.credentials" {

@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Sending an event from the device calendar, asked for when first used. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
     <queries>
@@ -102,6 +104,12 @@
              backend discovery service nothing is uploaded (apps.md "On-device language tools"). -->
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+        <!-- ONNX Runtime (OPUS-MT) starts an HTTP telemetry client at launch through this provider;
+             most never phones home (safety.md), so it is removed. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
             tools:node="remove" />
     </application>
 </manifest>

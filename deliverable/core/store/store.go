@@ -78,16 +78,17 @@ func (s *Store) Upgrade(ctx context.Context) error {
 	} else {
 		s.fts5 = hasFTS5
 	}
-	fts := ftsFour
+	fts, idFTS := ftsFour, idFTSFour
 	if s.fts5 {
-		fts = ftsFive
+		fts, idFTS = ftsFive, idFTSFive
 	}
+	fill := strings.NewReplacer("{{FTS}}", fts, "{{IDFTS}}", idFTS)
 	for v := version; v < len(upgrades); v++ {
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, strings.Replace(upgrades[v], "{{FTS}}", fts, 1)); err != nil {
+		if _, err = tx.ExecContext(ctx, fill.Replace(upgrades[v])); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
 		}
@@ -297,6 +298,8 @@ type Conversation struct {
 	Preview       string `json:"preview"`
 	PreviewFromMe bool   `json:"preview_from_me"`
 	PreviewSender string `json:"preview_sender,omitempty"`
+	// GitHubRepo is "owner/name" of a GitHub conversation (github.md "Repositories").
+	GitHubRepo string `json:"github_repo,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -373,7 +376,16 @@ func (s *Store) SetConversationPinned(ctx context.Context, id int64, pinned bool
 }
 
 func (s *Store) AddConversationIdentity(ctx context.Context, convID, identityID int64) error {
-	return s.execMembersChange(ctx, convID, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID)
+	if err := s.execMembersChange(ctx, convID, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID); err != nil {
+		return err
+	}
+	// The account now knows the identity from a chat (directory.md "Provenance").
+	ts := now()
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_identity_source (identity_id, account_id, origin, first_seen, last_seen)
+		SELECT ?, account_id, 'chat', ?, ? FROM most_conversation WHERE id = ?
+		ON CONFLICT (identity_id, account_id, origin) DO NOTHING`, identityID, ts, ts, convID)
+	return err
 }
 
 func (s *Store) RemoveConversationIdentity(ctx context.Context, convID, identityID int64) error {
@@ -457,6 +469,7 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	if personID.Valid {
 		c.ThreadPersonID = &personID.Int64
 	}
+	c.GitHubRepo = GitHubRepoOf(&c)
 	return &c, err
 }
 
@@ -790,8 +803,11 @@ func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64
 		WHERE it.id IN (
 			SELECT MAX(x.id) FROM most_item x
 			WHERE x.blob_ref <> '' AND x.relation_type = '' AND x.ts >= ?
-				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message'
-					AND CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'))
+				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message' AND (
+					CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.loop":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.autoplay":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"mimetype":"image/gif"%')))
 				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = x.native_id AND d.relation_type = 'redaction')
 			GROUP BY x.blob_ref)
 		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)

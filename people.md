@@ -14,6 +14,10 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
 - The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
+- Each chat account's **directory** (its address book, contacts, friends, connections or workspace
+  members) is imported as identities without conversations (see [directory.md](directory.md)).
+  Directory identities group like any other identity: Telegram contacts and WhatsApp address-book
+  entries bring phone keys, so they auto-merge by phone.
 
 A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
 `maccontacts`), with the card's phones and emails as its identity keys (see
@@ -51,7 +55,8 @@ The rules apply in this order:
 3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
    least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
    is linked to that card automatically, but only when the match is unique: exactly one card has
-   that name, and no network has two identities with it. This is how keyless identities, such as
+   that name, and the identity is the only one with that name on its network. A network that has
+   two identities with the name links neither of them, without affecting other networks. This is how keyless identities, such as
    Messenger's, join the person their phone contact describes. A name that is only a phone number
    never counts.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
@@ -85,6 +90,33 @@ form the **self** person. It never appears in the hub as a person thread and is 
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
   not a contact.
 - A suggestion has a stable ID derived from its members, so it survives recomputation.
+
+### Tiers and directory identities
+
+Directories add thousands of identities, so persons have a **tier**:
+
+- `engaged`: the person has a conversation or an email with the user;
+- `card`: the person has a contact card but no conversation;
+- `directory`: the person has only directory, search or lookup identities (see
+  [directory.md](directory.md#provenance)).
+
+Suggestions treat directory identities as networks, but not as chats:
+
+- Two persons that are both `directory` are never suggested, like two card-only persons.
+- A `directory` person is suggested only against an `engaged` or `card` person.
+- When the shorter name is a single word, it must match exactly one `directory` person; otherwise
+  the match is too weak and is not suggested.
+- A person shows at most 3 open suggestions, the highest ranked.
+- Identities known only from a live search (`search` provenance) are never suggested.
+
+Suggestions are ranked, highest first, by:
+
+1. the names: a full-name match before a word-subset match;
+2. a contact card on either side;
+3. the directory relation: friends, connections and address-book entries before workspace members;
+4. the more recent activity of either person.
+
+The Suggestions list is sorted by this rank.
 
 ## Person name and picture
 
@@ -150,6 +182,9 @@ network and offers merge, split, rename and pin.
     in your contacts", by what the identity shares with the contact card (the card itself shows
     "In your contacts").
   A person with a single identity shows no link label.
+- Each identity also shows how it is known, from its provenance (see
+  [directory.md](directory.md#provenance)), for example "In your LinkedIn connections" or "Found by
+  search".
 
 ## Merge management
 
@@ -161,7 +196,10 @@ The **Merge contacts** screen opens from the hub's overflow menu, to merge any c
 starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
 merging and splitting.
 
-- A search field finds persons and identities across all networks by name, phone, email or handle.
+- A search field finds persons and identities across all networks by name, phone, email or handle,
+  including directory identities and live network results (see
+  [directory.md](directory.md#people-search)). A live result is stored as an identity before it is
+  merged.
 - The user selects several results and merges them into one person.
 - Opened from a person, the person is preselected, so the screen adds contacts to that person.
 
@@ -170,10 +208,27 @@ merging and splitting.
 The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsApp) and Nadia Nadja
 (Messenger) look like the same person".
 
-- **Approve** merges the suggestion with one tap.
-- **Edit** opens the proposed group: the user can remove members, add more contacts by search, and
-  then approve the edited group.
-- **Dismiss** hides the suggestion for good.
+- **One card per anchor.** When one person has several candidates ("Matt" could be "Matt A" or
+  "Matt B"), they form one matching card: "Is Matt (WhatsApp) the same as…", with the candidates
+  listed beneath. Each candidate shows its picture, name, networks, how it is known (its identities)
+  and the reason. A `directory` candidate says how it is known in plain words, for example "In
+  your LinkedIn connections" (see [directory.md](directory.md#provenance)).
+  - The anchor is the person of the higher [tier](#tiers-and-directory-identities) (`engaged`, then
+    `card`, then `directory`); within a tier, the person in the most suggestions; on a tie, the
+    more recently active one. Each person anchors at most one card. The core's ranking (see
+    [Tiers and directory identities](#tiers-and-directory-identities)) orders the cards and the
+    candidates.
+  - The user checks the candidate to merge, or several if they are truly one person, then taps
+    **Merge**: the checked candidates are merged into the anchor and the unchecked ones are
+    dismissed for this pair. **Dismiss all** dismisses every candidate; **Skip** hides the card until
+    the screen is opened again.
+- A suggestion with a single candidate keeps the simple card:
+  - **Approve** merges the suggestion with one tap.
+  - **Edit** opens the proposed group: the user can remove members, add more contacts by search,
+    and then approve the edited group.
+  - **Dismiss** hides the suggestion for good.
+- Group suggestions (see [Group merging](#group-merging)) are grouped the same way, around the
+  group with the most suggestions: "Is Fords (WhatsApp) the same group as…".
 
 ### Editing a person
 
@@ -215,3 +270,14 @@ decides.
 - Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
   from its conversations' native IDs, so it survives recomputation.
 - Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.
+
+## Profiles
+
+A person can be a member of a profile (see [views.md](views.md#profiles)). The membership names one
+of the person's identities, like a pin, so it follows the person:
+
+- When two persons merge, the merged person is a member of every profile either was a member of.
+- When a split moves the named identity off the person, the membership is re-anchored to an
+  identity that stayed, so the person keeps it and the split-off identities do not.
+- A person member claims only the person's own thread (their 1:1 chats, 1:1 emails and 1:1 events),
+  never the groups they are in.

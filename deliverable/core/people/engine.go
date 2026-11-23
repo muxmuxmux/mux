@@ -8,13 +8,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"most/core/store"
 )
 
 // Contact-card networks (data-model.md). A card glues identities and names the person; it never
 // takes part in a conversation.
-var contactNetworks = map[string]int{"gcontacts": 0, "androidcontacts": 1, "maccontacts": 2}
+var contactNetworks = map[string]int{"gcontacts": 0, "androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
@@ -82,6 +83,11 @@ type Change struct {
 	Activities bool
 	// SuggestionsChanged is true when the set of open suggestions changed.
 	SuggestionsChanged bool
+	// Identities and the phase durations, for the startup log.
+	Identities                     int
+	Load, Write, Classify, Suggest time.Duration
+	// Threads and Groups split Classify: thread kinds, then merged groups and group suggestions.
+	Threads, Groups time.Duration
 }
 
 // Empty reports whether nothing changed.
@@ -92,6 +98,15 @@ func (c *Change) Empty() bool {
 type identRow struct {
 	member
 	Name, Avatar string
+	// dirOnly is true for an identity known only from directories, searches or lookups: it has
+	// provenance, none of it a chat, an email or a card, and it is in no conversation
+	// (people.md "Tiers and directory identities").
+	dirOnly bool
+	// searchOnly is true for a dirOnly identity known only from live searches.
+	searchOnly bool
+	// relation is the strongest directory relation: 2 for friends, connections, contacts and
+	// address-book entries, 1 for workspace members and correspondents, 0 for none.
+	relation int
 }
 
 type snapshot struct {
@@ -177,6 +192,9 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	if err = loadProvenance(ctx, db, snap); err != nil {
+		return nil, err
+	}
 	addNameKeys(snap.idents)
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
@@ -199,6 +217,41 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	}
 	rows.Close()
 	return snap, rows.Err()
+}
+
+// loadProvenance marks directory-only and search-only identities and their relation strength.
+func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
+	rows, err := db.QueryContext(ctx, `
+		SELECT src.identity_id,
+			SUM(src.origin IN ('chat', 'email', 'card')),
+			SUM(src.origin <> 'search'),
+			MAX(CASE WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book') THEN 2
+				WHEN src.relation IN ('member', 'correspondent') THEN 1 ELSE 0 END),
+			EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = src.identity_id)
+		FROM most_identity_source src GROUP BY src.identity_id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var strong, nonSearch, relation int
+		var inConv bool
+		if err = rows.Scan(&id, &strong, &nonSearch, &relation, &inConv); err != nil {
+			return err
+		}
+		i, ok := snap.byID[id]
+		if !ok {
+			continue
+		}
+		r := &snap.idents[i]
+		r.relation = relation
+		if strong == 0 && !inConv && !IsContactNetwork(r.Ref.Network) {
+			r.dirOnly = true
+			r.searchOnly = nonSearch == 0
+		}
+	}
+	return rows.Err()
 }
 
 // nameKeyPrefix marks the match key of a unique full name shared with a contact card.
@@ -241,16 +294,14 @@ func addNameKeys(idents []identRow) {
 		if len(cs) != 1 || len(others[n]) == 0 {
 			continue
 		}
+		// A network with two identities of the name links neither; other networks still link.
 		var linked []int
-		unique := true
 		for _, ids := range others[n] {
-			if len(ids) != 1 {
-				unique = false
-				break
+			if len(ids) == 1 {
+				linked = append(linked, ids[0])
 			}
-			linked = append(linked, ids[0])
 		}
-		if !unique {
+		if len(linked) == 0 {
 			continue
 		}
 		key := nameKeyPrefix + n
@@ -289,6 +340,31 @@ type personPlan struct {
 	name    string
 	avatar  string
 	self    bool
+	tier    string
+}
+
+// Person tiers (people.md "Tiers and directory identities").
+const (
+	TierEngaged   = "engaged"
+	TierCard      = "card"
+	TierDirectory = "directory"
+)
+
+// planTier is a person's tier from its members.
+func planTier(snap *snapshot, members []int) string {
+	card := false
+	for _, i := range members {
+		id := snap.idents[i]
+		if IsContactNetwork(id.Ref.Network) {
+			card = true
+		} else if !id.dirOnly {
+			return TierEngaged
+		}
+	}
+	if card {
+		return TierCard
+	}
+	return TierDirectory
 }
 
 // Recompute regroups every identity into persons, refreshes names and pictures, reclassifies every
@@ -300,16 +376,19 @@ func (e *Engine) Recompute(ctx context.Context) (*Change, error) {
 }
 
 func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
+	t0 := time.Now()
 	snap, err := e.load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load people: %w", err)
 	}
+	tLoad := time.Since(t0)
 	g := group(snap.members, snap.ops)
 	plans, err := e.plan(ctx, snap, g)
 	if err != nil {
 		return nil, err
 	}
-	change := &Change{}
+	change := &Change{Identities: len(snap.idents)}
+	t1 := time.Now()
 	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
 		return nil, fmt.Errorf("write persons: %w", err)
 	}
@@ -323,10 +402,16 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 			selfPersons[p.id] = true
 		}
 	}
+	change.Write = time.Since(t1)
+	t1 = time.Now()
+	tc := time.Now()
 	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
 		return nil, fmt.Errorf("classify threads: %w", err)
 	}
+	tThreads := time.Since(tc)
+	tc = time.Now()
 	groupChanged, groupSugg, err := e.groupThreads(ctx, snap, personOf, selfPersons)
+	tGroups := time.Since(tc)
 	if err != nil {
 		return nil, fmt.Errorf("merge groups: %w", err)
 	}
@@ -335,7 +420,13 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 		return nil, fmt.Errorf("marketplace identities: %w", err)
 	}
 	e.marketplaceOnly = snap.marketplaceOnly
+	change.Classify = time.Since(t1)
+	change.Threads = tThreads
+	change.Groups = tGroups
+	t1 = time.Now()
 	sugg := e.suggest(snap, g, plans)
+	change.Suggest = time.Since(t1)
+	change.Load = tLoad
 	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
 	e.suggestions = sugg
 	e.groupSuggestions = groupSugg
@@ -419,6 +510,7 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 			p.name = name
 		}
 		p.avatar = pickAvatar(snap, p.members)
+		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
 			if snap.selfRefs[snap.idents[i].Ref] {
 				p.self = true
@@ -518,18 +610,18 @@ func looksLikePhone(name string) bool {
 // and persons that no longer hold any identity deleted.
 func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan) (bool, error) {
 	type personRow struct {
-		name, avatar string
-		self         bool
+		name, avatar, tier string
+		self               bool
 	}
 	existing := map[int64]personRow{}
-	rows, err := e.s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self FROM most_person`)
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self, tier FROM most_person`)
 	if err != nil {
 		return false, err
 	}
 	for rows.Next() {
 		var id int64
 		var r personRow
-		if err = rows.Scan(&id, &r.name, &r.avatar, &r.self); err != nil {
+		if err = rows.Scan(&id, &r.name, &r.avatar, &r.self, &r.tier); err != nil {
 			rows.Close()
 			return false, err
 		}
@@ -571,19 +663,19 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 	keep := map[int64]bool{}
 	for _, p := range plans {
 		if p.id == 0 {
-			res, err := tx.ExecContext(ctx, `INSERT INTO most_person (display_name, avatar, is_self) VALUES (?, ?, ?)`, p.name, p.avatar, p.self)
+			res, err := tx.ExecContext(ctx, `INSERT INTO most_person (display_name, avatar, is_self, tier) VALUES (?, ?, ?, ?)`, p.name, p.avatar, p.self, p.tier)
 			if err != nil {
 				return false, err
 			}
 			p.id, _ = res.LastInsertId()
 			changed = true
-		} else if old := existing[p.id]; old.name != p.name || old.avatar != p.avatar || old.self != p.self {
+		} else if old := existing[p.id]; old.name != p.name || old.avatar != p.avatar || old.self != p.self || old.tier != p.tier {
 			if old.name != p.name {
 				if _, err = tx.ExecContext(ctx, `UPDATE most_person SET display_name = ? WHERE id = ?`, p.name, p.id); err != nil {
 					return false, err
 				}
 			}
-			if _, err = tx.ExecContext(ctx, `UPDATE most_person SET avatar = ?, is_self = ? WHERE id = ?`, p.avatar, p.self, p.id); err != nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_person SET avatar = ?, is_self = ?, tier = ? WHERE id = ?`, p.avatar, p.self, p.tier, p.id); err != nil {
 				return false, err
 			}
 			changed = true

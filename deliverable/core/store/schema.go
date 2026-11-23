@@ -4,13 +4,17 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 7
+const schemaVersion = 9
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
 const (
 	ftsFive = `CREATE VIRTUAL TABLE most_fts USING fts5(text, kind UNINDEXED, ref UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');`
 	ftsFour = `CREATE VIRTUAL TABLE most_fts USING fts4(text, kind, ref, notindexed=kind, notindexed=ref, tokenize=unicode61);`
+
+	// The identity index (directory.md "Local search"): one row per identity, rowid = identity ID.
+	idFTSFive = `CREATE VIRTUAL TABLE IF NOT EXISTS most_identity_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');`
+	idFTSFour = `CREATE VIRTUAL TABLE IF NOT EXISTS most_identity_fts USING fts4(text, tokenize=unicode61);`
 )
 
 var upgrades = []string{
@@ -255,6 +259,69 @@ CREATE TABLE IF NOT EXISTS most_pref (
 	updated_ts INTEGER NOT NULL,
 	PRIMARY KEY (scope, key)
 );
+`,
+	// v8: profiles (data-model.md "Profiles"). New tables only, each IF NOT EXISTS, so it may be
+	// renumbered at merge. Global always exists.
+	`
+CREATE TABLE IF NOT EXISTS most_profile (
+	id          TEXT PRIMARY KEY,
+	name        TEXT NOT NULL,
+	icon        TEXT NOT NULL DEFAULT '',
+	color       TEXT NOT NULL DEFAULT '',
+	position    INTEGER NOT NULL,
+	notify      TEXT NOT NULL DEFAULT 'on',
+	muted_until INTEGER NOT NULL DEFAULT 0,
+	schedule    TEXT NOT NULL DEFAULT '',
+	outside     TEXT NOT NULL DEFAULT 'mute',
+	summary_ts  INTEGER NOT NULL DEFAULT 0,
+	created_ts  INTEGER NOT NULL,
+	updated_ts  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_profile_member (
+	profile_id TEXT NOT NULL REFERENCES most_profile(id) ON DELETE CASCADE,
+	member_key TEXT NOT NULL,
+	mode       TEXT NOT NULL DEFAULT 'include',
+	added_ts   INTEGER NOT NULL,
+	PRIMARY KEY (profile_id, member_key, mode)
+);
+CREATE INDEX IF NOT EXISTS most_profile_member_key_idx ON most_profile_member(member_key);
+INSERT OR IGNORE INTO most_profile (id, name, icon, color, position, created_ts, updated_ts)
+	VALUES ('global', 'Global', 'global', '', 0, 0, 0);
+`,
+	// v9: contact directories (directory.md, data-model.md "Identity sources"): how each account knows
+	// an identity, identity extras, person tiers and the identity search index. Self-contained, so it
+	// may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_identity_source (
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	account_id  TEXT    NOT NULL,
+	origin      TEXT    NOT NULL,
+	relation    TEXT    NOT NULL DEFAULT '',
+	first_seen  INTEGER NOT NULL,
+	last_seen   INTEGER NOT NULL,
+	sync_gen    INTEGER NOT NULL DEFAULT 0,
+	uses        INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (identity_id, account_id, origin)
+);
+CREATE INDEX IF NOT EXISTS most_identity_source_account_idx ON most_identity_source(account_id, origin);
+ALTER TABLE most_identity ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE most_person ADD COLUMN tier TEXT NOT NULL DEFAULT 'engaged';
+INSERT OR IGNORE INTO most_identity_source (identity_id, account_id, origin, first_seen, last_seen)
+	SELECT ci.identity_id, c.account_id, 'chat', COALESCE(MIN(c.last_activity_ts), 0), COALESCE(MAX(c.last_activity_ts), 0)
+	FROM most_conversation_identity ci JOIN most_conversation c ON c.id = ci.conversation_id
+	GROUP BY ci.identity_id, c.account_id;
+{{IDFTS}}
+INSERT INTO most_identity_fts(rowid, text) SELECT id, display_name || ' ' || COALESCE(json_extract(extra, '$.handle'), '') FROM most_identity;
+CREATE TRIGGER IF NOT EXISTS most_identity_fts_ai AFTER INSERT ON most_identity BEGIN
+	INSERT INTO most_identity_fts(rowid, text) VALUES (new.id, new.display_name || ' ' || COALESCE(json_extract(new.extra, '$.handle'), ''));
+END;
+CREATE TRIGGER IF NOT EXISTS most_identity_fts_au AFTER UPDATE OF display_name, extra ON most_identity BEGIN
+	DELETE FROM most_identity_fts WHERE rowid = old.id;
+	INSERT INTO most_identity_fts(rowid, text) VALUES (new.id, new.display_name || ' ' || COALESCE(json_extract(new.extra, '$.handle'), ''));
+END;
+CREATE TRIGGER IF NOT EXISTS most_identity_fts_ad AFTER DELETE ON most_identity BEGIN
+	DELETE FROM most_identity_fts WHERE rowid = old.id;
+END;
 `,
 }
 

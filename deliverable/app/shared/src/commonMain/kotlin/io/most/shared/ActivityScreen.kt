@@ -169,7 +169,8 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                         }
                         Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                            ActivityBubble(item, e.network, e.group, onOpen = {
+                            if (item.kind == "event") CalendarEventCard(api, item, onOpenConversation)
+                            else ActivityBubble(item, e.network, e.group, onOpen = {
                                 val g = e.group
                                 if (g != null) onOpenConversation(g.id, g.title) else onOpenConversation(item.conversationId, "")
                             })

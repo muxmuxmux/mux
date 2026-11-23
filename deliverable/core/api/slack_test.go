@@ -102,7 +102,7 @@ func TestSlackLoginFlow(t *testing.T) {
 		t.Fatalf("unexpected first step: %+v", st)
 	}
 	c := st.Cookies
-	if !strings.Contains(c.URL, "slack.com/signin") || c.ExtractJS != networks.SlackTokenExtractJS {
+	if !strings.Contains(c.URL, "slack.com/signin") || c.ExtractJS != networks.SlackDOMReady(networks.SlackTokenExtractJS) {
 		t.Errorf("cookie step params: %+v", c)
 	}
 	if c.UserAgent != networks.SlackUserAgent {

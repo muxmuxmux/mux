@@ -29,6 +29,10 @@ The API answers at least these queries:
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
+- people search (see [directory.md](directory.md#people-search)): one request returns the local
+  Chats, People and Messages sections at once with a search ID; live network results arrive as
+  events per network and account (results, or limited, or error), and the UI cancels a search when
+  its query changes. A separate request runs the explicit "Search <network> for …" tap
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -49,10 +53,23 @@ It also offers the actions the hub, person view and merge screens need:
   queue itself, throttled, and never creates a blast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
+- profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
+  settings and unread thread counts (and Everything's count); create, update (name, icon, colour,
+  notification settings), delete and reorder a profile; add or remove an account, person or
+  repository member;
+  assign a thread to a profile, return it to automatic, exclude it from a profile or undo an
+  exclusion; the profiles a thread is in and why; a profile's matches with their reasons and
+  ambiguities; the hub list, the Archived list, message search and person search scoped to a
+  profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
+  how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
+  pushes each summary it announces
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
-  whether it can be used and why not
+  whether it can be used and why not, and each identity's provenance
+- contact directories (see [directory.md](directory.md)): the People directory list (filtered by
+  network, account, origin and tier, paged), each account's directory status and mode, setting the
+  mode, a profile refresh, removing an account's synced contacts, and importing an export file
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
@@ -72,6 +89,11 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
+  action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
+  seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
+  through the usual send request, with the replied-to item quoted. Hub requests take a repository
+  filter, and profiles take repository members
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and

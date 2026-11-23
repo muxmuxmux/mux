@@ -48,10 +48,20 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.
-- When the phone's network changes, when it leaves Doze and when the screen turns on, the core checks
-  each chat connection that can be checked with a keepalive, and reconnects the ones that do not
-  answer. WhatsApp and Messenger's encrypted-chat connection are checked this way; Telegram checks
-  itself with its own pings. A short wake lock keeps the phone awake while the check runs.
+- When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
+  a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, and
+  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)). A short wake
+  lock keeps the phone awake while the check runs.
+- A keepalive that goes unanswered reconnects that connection only if it has been connected for at
+  least 15 seconds. A connection that is connecting or has just reconnected, as after a network
+  change, is left to the network's own reconnect, so the two never race.
+- Reconnecting is serialized per account: while one reconnect runs, another request for the same
+  account does nothing. WhatsApp and Messenger's encrypted chat reconnect their own socket; any
+  other reconnect loads a fresh client and connects it, because a client that was disconnected
+  cannot always connect again (Telegram's cannot).
+- A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
+  automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects. A
+  sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
@@ -65,6 +75,13 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).
+- Every message channel (per source, per account, per profile, Global) and the Reminders channel
+  alert: high importance, the default sound and the default vibration, so a message is noticed with
+  the phone on vibrate. Facebook Marketplace chats use the Messenger channel like any Messenger chat.
+- Android keeps a channel's settings once it exists, so channels made before vibration was on are
+  replaced once, at start: each old `messages_…` channel becomes a `msg2_…` channel (and
+  `reminders` becomes `reminders2`) with the same name and group, keeping the importance and sound
+  the user chose, with vibration on; the old channel is then deleted.
 - Message notifications are grouped under one summary, so many conversations collapse into one
   stack.
 - Each notification has two actions:
@@ -72,6 +89,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
     sent automatically. The sent reply then shows in the notification, or why it failed.
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
+- **Tapping** a message, reminder or call notification opens its conversation on top of whatever
+  `most` shows, whether `most` was open, in the background or not running; tapping it again does
+  not open a second copy. A summary opens the hub in the summary's profile. The conversation's
+  launcher shortcut opens it the same way.
 - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
   shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
   the stored file, kept in the app's cache and shared with System UI through the app's
@@ -86,9 +107,26 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
   the network's glyph in a small chip at the lower right, like the hub's avatars.
-- **Profiles (planned):** the group key, the channel and a header badge are chosen per profile,
-  so that Work and Personal profiles can later group, ring and look apart. Until profiles exist,
-  every notification uses the one default profile, which behaves as described above.
+- **Profiles** (see [views.md](views.md#profiles)): the profile that owns a notification (see
+  [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.
+  - Each custom profile has its own notification **channel group**, named after the profile, with one
+    channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a
+    whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes
+    them. Global keeps the per-source channels above.
+  - Each custom profile's notifications stack under their own **summary**, titled with the profile's
+    name; Global's stack as before.
+  - The small icon stays the network's glyph. The header text names the profile before the network
+    ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
+    on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
+    text names the profile either way. Global's notifications carry Global's name and colour in the
+    same way while the user has a custom profile; without one they look as before profiles.
+  - A message delivered **silently** is posted on the same channel with no sound, vibration or
+    heads-up. A held message is not posted, but is kept in the conversation's notification, so the
+    next message that does notify shows it too.
+  - A **summary** the core announces is posted as one notification in the profile's stack: "Work · 12
+    messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.
+  - Calls keep the "Calls" channel and reminders the "Reminders" channel.
+- The app tells the core the phone's time zone at start and when it changes, for schedules.
 - The core decides which messages notify, the same way for every delivery path (see
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.
@@ -175,29 +213,89 @@ taps.
 - Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
   cores for a few seconds per minute of audio with the base model, and longer with small.
 
-### Translation: ML Kit
+### Translation: three engines, routed per language pair
 
-- The engine is Google **ML Kit on-device Translation** (`com.google.mlkit:translate`), with ML Kit
-  **Language ID** (`com.google.mlkit:language-id`) to detect the source language.
+Translation uses up to three on-device engines. For each source and target pair the first one that
+can do it is used:
+
+1. **Gemini Nano** through ML Kit GenAI's Prompt API (`com.google.mlkit:genai-prompt`), only when
+   the phone reports the on-device model as available. It runs in Android's AICore on the device;
+   `most` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+   the Galaxy S23 it is expected to be unavailable and is skipped. The app checks it at run time.
+2. **ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.
+3. **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
+   Mongolian → English and `opus-mt-en-mul` (target token `>>mon<<`) for English → Mongolian. A
+   pair such as Slovak → Mongolian pivots through English: ML Kit for Slovak → English, then
+   OPUS-MT.
+
+The engine that made a translation is stored with it and shown in the message's **Info**.
+
+#### No phone-home from the libraries
+
+The language libraries' own background components were audited in the merged manifest:
+
+- ML Kit's data-transport upload is disabled (see below). Its init provider and component discovery
+  only register ML Kit's local components.
+- ONNX Runtime's telemetry provider is removed (see OPUS-MT below).
+- The GenAI Prompt API (Gemini Nano) adds no components of its own; it talks to Android's AICore
+  service on the device.
+
+After a dependency upgrade, the merged manifest is checked again for new providers, services or
+receivers that send data.
+
+#### ML Kit
+
+- ML Kit **Language ID** (`com.google.mlkit:language-id`) detects the source language for every
+  engine.
 - ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
   send the input or its output to Google. Language ID's model ships inside the app; each translation
   model, about 30 MB, is downloaded from Google on the user's tap.
 - ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
   Google data-transport library. `most` removes that library's upload service from the app's
   manifest, so these metrics are not sent.
-- Language coverage:
+
+#### OPUS-MT
+
+- The models are the int8-quantized ONNX exports of `opus-mt-mul-en` and `opus-mt-en-mul` published
+  as `Xenova/opus-mt-mul-en` and `Xenova/opus-mt-en-mul` on Hugging Face: an encoder, a decoder,
+  the source SentencePiece model and the vocabulary, about 114 MB per direction. Each direction is
+  downloaded only on the user's tap with its size shown, from a pinned revision, checked file by file
+  against its SHA-256 (`deps.lock`), and kept in the app's private files.
+- They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
+  greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
+- ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
+  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
+  provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
+  before any model is loaded, so ONNX Runtime sends nothing.
+- Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
+  a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
+  dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
+  against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
+  server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
+  published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
+  directions.
+- **Quality is low.** Short, simple sentences come out usable; longer or colloquial ones often come
+  out wrong. Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
+  and in the translate-and-send preview.
+
+#### Coverage
 
 | | English | Slovak | Mongolian |
 |---|---|---|---|
-| ML Kit Translation (59 languages) | Yes | Yes | **No** |
+| ML Kit Translation (59 languages) | Yes | Yes | No |
+| OPUS-MT (`mul-en`, `en-mul`) | Yes | Through English | Yes, low quality |
+| Gemini Nano | Where available **[unverified]** | Where available **[unverified]** | Where available **[unverified]** |
 | ML Kit Language ID (over 100 languages) | Yes | Yes | Yes (Cyrillic) |
 
-  Mongolian messages are recognized as Mongolian but cannot be translated on the device; the bubble
-  says so. No on-device engine `most` can ship covers Mongolian translation, and cloud translation is
-  ruled out.
-- Cost: ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's
-  native library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about
-  1.3 MB), and their Java code with Google Play services' base libraries.
+#### Cost
+
+- ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's native
+  library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about 1.3 MB), and
+  their Java code with Google Play services' base libraries.
+- ONNX Runtime adds about 36 MB to the APK (`libonnxruntime.so`, arm64 only), and the GenAI Prompt
+  API about 1 MB of code.
+- OPUS-MT models: about 114 MB per direction, downloaded on demand. While a model is loaded it uses
+  about 250 MB of memory; it is released after a few minutes without use.
 
 ### macOS
 

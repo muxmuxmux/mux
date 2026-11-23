@@ -239,6 +239,8 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
+                        } else if (item.kind == "event") {
+                            CalendarEventCard(api, item, onOpenConversation)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }
@@ -246,15 +248,14 @@ fun GroupScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
                 (target as? ReplyTarget.Existing)?.let { t ->
-                    timeline.send(t.channel.id, text).also { refresh.trySend(Unit); listState.scrollToItem(0) }
+                    timeline.send(t.channel.id, text).also { refresh.trySend(Unit); toNewest() }
                 }
             }
             translateSend.Sheet()
             if (g != null && target is ReplyTarget.Existing) {
-                timeline.ContextBar(onCancelEdit = { draft = "" })
-                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
                         val f = timeline.featuresFor(target.channel.id)
@@ -262,7 +263,10 @@ fun GroupScreen(
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
-                    extraEntries = listOf(later.entry(draft, target.channel.id)) + translateSend.entries(), onSend = {
+                    onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
+                    translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
@@ -272,7 +276,7 @@ fun GroupScreen(
                             timeline.send(target.channel.id, text)
                             error = null
                             refresh.trySend(Unit)
-                            listState.scrollToItem(0)
+                            toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text

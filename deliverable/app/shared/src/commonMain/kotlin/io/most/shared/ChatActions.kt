@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -167,7 +168,7 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
 
 /** What the store knows about one message (views.md "Message actions"). */
 @Composable
-fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
+fun MessageInfoDialog(item: Item, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}) {
     val status = when (item.sendStatus) {
         "pending" -> "Sending"
         "retrying" -> "Retrying"
@@ -187,8 +188,33 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")
                 if (item.edited) Text("Edited")
+                extra()
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private val prettyJson = kotlinx.serialization.json.Json { prettyPrint = true }
+
+/** The message as stored: its event type, ids and the event's JSON, selectable and copyable. */
+@Composable
+fun RawDataDialog(item: Item, onDismiss: () -> Unit) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val text = remember(item.id) {
+        val head = "event_type: ${item.eventType}\nnative_id: ${item.nativeId}\naccount: ${item.accountId}\n\n"
+        head + (item.payload?.let { prettyJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), it) } ?: "(no stored event)")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Raw data") },
+        text = {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()))
+            }
+        },
+        confirmButton = { TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) }) { Text("Copy") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

@@ -161,6 +161,67 @@ class TranslationTest {
     }
 
     @Test
+    fun previewNeverReturnsTheDraftAsATranslation() = runTest {
+        val (_, st, tr) = setup()
+        st.loadGlobal(); advanceUntilIdle()
+        // The reported bug: "hi" to Nadja. Detection fails on "hi", the user's language (English) is
+        // assumed, and a target of English must fail rather than send "hi" as it is.
+        val same = st.translatePreview("hi", "en")
+        assertTrue(same is TranslatePreview.Failed, "same language must not pass the draft through: $same")
+        assertEquals("en", same.from)
+        val mongolian = st.translatePreview("hi", "mn")
+        assertEquals(TranslatePreview.Failed("Mongolian can't be translated on this device"), mongolian)
+        assertEquals(TranslatePreview.NeedsModels(listOf("en", "sk"), "en", "sk"), st.translatePreview("hi", "sk"))
+        tr.installed += listOf("en", "sk")
+        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk", "mlkit"), st.translatePreview(" hi ", "sk"))
+        assertEquals(TranslatePreview.Ready("[sk→en] Ahoj", "sk", "en", "mlkit"), st.translatePreview("Ahoj", "en"))
+        assertEquals(TranslatePreview.Ready("[sk→en] hi", "sk", "en", "mlkit"), st.translatePreview("hi", "en", source = "sk"), "an explicit source wins")
+        assertTrue(st.translatePreview("  ", "sk") is TranslatePreview.Failed)
+        assertTrue(tr.translations.none { it.second == it.third })
+    }
+
+    @Test
+    fun anExplicitPairIsUsedExactly() = runTest {
+        val (core, st, tr) = setup()
+        tr.installed += listOf("en", "sk")
+        // Matus's phone: his own language is Slovak, and "hi" can't be detected.
+        core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "sk")
+        st.loadGlobal(); advanceUntilIdle()
+        val r = st.translatePreview("hi", "sk", source = "en")
+        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk", "mlkit"), r, "explicit English → Slovak translates, never copies")
+        assertTrue(r !is TranslatePreview.Ready || r.text != "hi")
+        assertEquals(Triple("hi", "en", "sk"), tr.translations.single())
+    }
+
+    @Test
+    fun theLastPickedPairIsRememberedPerConversation() = runTest {
+        val (core, st, _) = setup()
+        val api = Api(core)
+        val ctl = TranslateSend(st, api, 7, { "hi" }, {}, { text -> api.send(7, text) })
+        assertEquals(null to null, ctl.startPair())
+        ctl.picked("en", null); ctl.picked(null, "sk"); advanceUntilIdle()
+        assertEquals("en" to "sk", ctl.startPair(), "the explicit pair is the next default, even before a send")
+        assertEquals("sk", core.prefs[7]?.get(TranslatePrefs.SEND_LAST))
+        assertEquals("en", core.prefs[7]?.get(TranslatePrefs.SEND_FROM))
+        assertEquals("Translate and send (English → Slovak)…", ctl.entries().single().label)
+        val other = TranslateSend(st, api, 8, { "hi" }, {}, { null })
+        assertEquals(null to null, other.startPair(), "pairs are per conversation")
+    }
+
+    @Test
+    fun aFailingEngineIsAnErrorNotTheOriginal() = runTest {
+        val base = FakeTranslation()
+        base.installed += listOf("en", "sk")
+        val broken = object : TranslationEngine by base {
+            override suspend fun translate(text: String, from: String, to: String): String = throw IllegalStateException("model corrupt")
+            override suspend fun translateDetailed(text: String, from: String, to: String): Translated = throw IllegalStateException("model corrupt")
+        }
+        LanguageTools.translation = broken
+        val st = ItemTextState(Api(FakeCore()), CoroutineScope(StandardTestDispatcher(testScheduler)))
+        assertEquals(TranslatePreview.Failed("model corrupt"), st.translatePreview("Hello", "sk"))
+    }
+
+    @Test
     fun modelPhrases() {
         assertEquals("Slovak translation model, about 30 MB", modelsPhrase(listOf("sk")))
         assertEquals("Slovak and English translation models, about 30 MB each", modelsPhrase(listOf("sk", "en")))

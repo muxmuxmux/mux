@@ -197,6 +197,51 @@ object Glyphs {
         }
     }
 
+    /**
+     * GitHub: a neutral branch mark, two commits on a line and a branch curving off to a third. It is
+     * the app's own drawing, not GitHub's octocat (github.md).
+     */
+    val GitHub: ImageVector = glyph("github") {
+        stroked(1.9f) {
+            // The main line between the two commits.
+            moveTo(7f, 7.8f); lineTo(7f, 16.2f)
+            // The branch to the right-hand commit.
+            moveTo(17f, 9.8f)
+            curveTo(17f, 13.5f, 13f, 13.5f, 9.6f, 14.8f)
+            // Three commits as rings.
+            for ((x, y) in listOf(7f to 5.6f, 7f to 18.4f, 17f to 7.6f)) {
+                moveTo(x, y - 2.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, x, y + 2.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, x, y - 2.2f)
+                close()
+            }
+        }
+    }
+
+    /** A repository: a book with a bookmark ribbon. */
+    val Repo: ImageVector = glyph("repo") {
+        stroked(1.9f) {
+            moveTo(6.5f, 3.5f); lineTo(19f, 3.5f); lineTo(19f, 17.5f); lineTo(6.5f, 17.5f)
+            curveTo(5.4f, 17.5f, 4.5f, 18.4f, 4.5f, 19.5f)
+            curveTo(4.5f, 20.6f, 5.4f, 21f, 6.5f, 21f); lineTo(19f, 21f)
+            moveTo(4.5f, 19.5f); lineTo(4.5f, 5.5f)
+            curveTo(4.5f, 4.4f, 5.4f, 3.5f, 6.5f, 3.5f)
+            moveTo(9f, 17.5f); lineTo(9f, 21f)
+        }
+    }
+
+    /** An organization: a building with a door and two rows of windows. */
+    val Org: ImageVector = glyph("org") {
+        stroked(1.9f) {
+            moveTo(4.5f, 20.5f); lineTo(4.5f, 4.5f); lineTo(14.5f, 4.5f); lineTo(14.5f, 20.5f)
+            moveTo(14.5f, 9.5f); lineTo(19.5f, 9.5f); lineTo(19.5f, 20.5f)
+            moveTo(2.5f, 20.5f); lineTo(21.5f, 20.5f)
+            moveTo(8f, 8f); lineTo(8f, 8.2f); moveTo(11f, 8f); lineTo(11f, 8.2f)
+            moveTo(8f, 12f); lineTo(8f, 12.2f); moveTo(11f, 12f); lineTo(11f, 12.2f)
+            moveTo(8.5f, 20.5f); lineTo(8.5f, 16.5f); lineTo(10.5f, 16.5f); lineTo(10.5f, 20.5f)
+        }
+    }
+
     /** Any other network: a plain speech bubble outline. */
     val Generic: ImageVector = glyph("generic") {
         stroked(1.9f) {
@@ -280,6 +325,131 @@ object Glyphs {
             lineTo(18.6f, 4f)
             curveTo(18.2f, 3.6f, 17.6f, 3.6f, 17.2f, 4f)
             lineTo(15.9f, 5.3f); close()
+        }
+    }
+
+    // ---- composer toolbar: consistent outline icons (views.md "Composer") ----
+
+    val Camera: ImageVector = glyph("camera") {
+        stroked(1.8f) {
+            moveTo(4f, 8f); lineTo(7.5f, 8f); lineTo(9f, 5.5f); lineTo(15f, 5.5f); lineTo(16.5f, 8f); lineTo(20f, 8f)
+            lineTo(20f, 18.5f); lineTo(4f, 18.5f); close()
+            moveTo(12f, 9.8f)
+            arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 16.6f)
+            arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 9.8f)
+            close()
+        }
+    }
+
+    val Gallery: ImageVector = glyph("gallery") {
+        stroked(1.8f) {
+            moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+            moveTo(4f, 16f); lineTo(9f, 11f); lineTo(13f, 15f); lineTo(15.5f, 12.5f); lineTo(20f, 17f)
+            moveTo(15.5f, 8f)
+            arcTo(1.3f, 1.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.5f, 10.6f)
+            arcTo(1.3f, 1.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.5f, 8f)
+        }
+    }
+
+    /** A file: a paper clip. */
+    val Attach: ImageVector = glyph("attach") {
+        stroked(1.8f) {
+            moveTo(16.5f, 7f); lineTo(16.5f, 16f)
+            arcTo(4.5f, 4.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 7.5f, 16f)
+            lineTo(7.5f, 6.5f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 13.5f, 6.5f)
+            lineTo(13.5f, 15.5f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 10.5f, 15.5f)
+            lineTo(10.5f, 8f)
+        }
+    }
+
+    /** A location: a map pin. */
+    val Place: ImageVector = glyph("place") {
+        stroked(1.8f) {
+            moveTo(12f, 21f)
+            curveTo(8f, 16.5f, 5.5f, 13f, 5.5f, 9.5f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.5f, 9.5f)
+            curveTo(18.5f, 13f, 16f, 16.5f, 12f, 21f)
+            close()
+            moveTo(12f, 7.2f)
+            arcTo(2.3f, 2.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 11.8f)
+            arcTo(2.3f, 2.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 7.2f)
+        }
+    }
+
+    /** An event: a calendar page. */
+    val Event: ImageVector = glyph("event") {
+        stroked(1.8f) {
+            moveTo(4.5f, 6.5f); lineTo(19.5f, 6.5f); lineTo(19.5f, 19.5f); lineTo(4.5f, 19.5f); close()
+            moveTo(4.5f, 10.5f); lineTo(19.5f, 10.5f)
+            moveTo(8.5f, 4f); lineTo(8.5f, 8f)
+            moveTo(15.5f, 4f); lineTo(15.5f, 8f)
+        }
+    }
+
+    /** Emoji: a smiley outline, never an emoji character. */
+    val Smiley: ImageVector = glyph("smiley") {
+        stroked(1.8f) {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 3.5f)
+            close()
+            moveTo(8.3f, 14f)
+            curveTo(9.2f, 15.6f, 10.5f, 16.3f, 12f, 16.3f)
+            curveTo(13.5f, 16.3f, 14.8f, 15.6f, 15.7f, 14f)
+        }
+        filled {
+            moveTo(9.2f, 8.6f); arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.2f, 10.8f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.2f, 8.6f); close()
+            moveTo(14.8f, 8.6f); arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.8f, 10.8f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.8f, 8.6f); close()
+        }
+    }
+
+    val Mic: ImageVector = glyph("mic") {
+        stroked(1.8f) {
+            moveTo(9.5f, 6f)
+            arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 14.5f, 6f)
+            lineTo(14.5f, 11.5f)
+            arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9.5f, 11.5f)
+            close()
+            moveTo(6.5f, 11f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 17.5f, 11f)
+            moveTo(12f, 16.5f); lineTo(12f, 20f)
+        }
+    }
+
+    /** Muted: a bell with a slash. */
+    val BellOff: ImageVector = glyph("bell_off") {
+        stroked(1.8f) {
+            moveTo(6f, 16.5f); lineTo(6f, 11f)
+            curveTo(6f, 7.7f, 8.7f, 5f, 12f, 5f)
+            curveTo(15.3f, 5f, 18f, 7.7f, 18f, 11f)
+            lineTo(18f, 16.5f); lineTo(19.5f, 18f); lineTo(4.5f, 18f); close()
+            moveTo(10f, 20.5f); lineTo(14f, 20.5f)
+            moveTo(4f, 4f); lineTo(20f, 20f)
+        }
+    }
+
+    val Clock: ImageVector = glyph("clock") {
+        stroked(1.9f) {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 3.5f)
+            close()
+            moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15f, 14f)
+        }
+    }
+
+    val Translate: ImageVector = glyph("translate") {
+        stroked(1.7f) {
+            moveTo(3.5f, 6f); lineTo(12.5f, 6f)
+            moveTo(8f, 4f); lineTo(8f, 6f)
+            moveTo(10.5f, 6f); curveTo(9.8f, 9.5f, 7.5f, 12.5f, 4f, 14.5f)
+            moveTo(5.5f, 9f); curveTo(6.8f, 11.2f, 8.6f, 12.8f, 11f, 14f)
+            moveTo(12f, 20f); lineTo(16f, 10.5f); lineTo(20f, 20f)
+            moveTo(13.4f, 16.8f); lineTo(18.6f, 16.8f)
         }
     }
 
@@ -396,7 +566,9 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
     "gmail", "email", "imap" -> Glyphs.Gmail
+    "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }

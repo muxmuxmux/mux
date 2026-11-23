@@ -1,0 +1,49 @@
+package io.most.shared
+
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** People search and directory models (directory.md): the core's JSON decodes, and provenance reads right. */
+class PeopleSearchTest {
+    @Test
+    fun searchResponseDecodes() {
+        val json = """{"search_id":"s3","chats":[{"id":"p:1","kind":"person","title":"Nadja Bell"}],
+            "people":[{"id":2,"display_name":"Nadja Ford","tier":"directory","known":"In your LinkedIn connections","reach":["linkedin"],
+              "identities":[{"id":9,"network":"linkedin","native_id":"ACoAA1","sources":[{"account_id":"linkedin:me","origin":"directory","relation":"connection"}]}]}],
+            "messages":[],"live":[{"network":"telegram","account_id":"telegram:1","name":"Telegram"}]}"""
+        val r = MostJson.decodeFromJsonElement<SearchResponse>(Json.parseToJsonElement(json))
+        assertEquals("s3", r.searchId)
+        assertEquals(listOf("linkedin"), r.people[0].reach)
+        assertEquals("connection", r.people[0].identities[0].sources[0].relation)
+        assertEquals("telegram:1", r.live[0].accountId)
+    }
+
+    @Test
+    fun liveResultDecodes() {
+        val json = """{"search_id":"s3","network":"linkedin","account_id":"linkedin:me","query":"nadja","state":"limited",
+            "error":"Searching too fast","results":[{"identity_id":5,"person_id":6,"user_id":"ACoAA1","name":"Nadja Ford","network":"linkedin","account_id":"linkedin:me"}]}"""
+        val r = MostJson.decodeFromJsonElement<LiveResult>(Json.parseToJsonElement(json))
+        assertEquals("limited", r.state)
+        assertEquals(6L, r.results[0].personId)
+    }
+
+    @Test
+    fun provenanceWords() {
+        fun s(origin: String, relation: String = "", uses: Int = 0) = IdentitySource(origin = origin, relation = relation, uses = uses)
+        assertEquals("In your LinkedIn connections", provenanceText(listOf(s("search"), s("directory", "connection")), "linkedin"))
+        assertEquals("Chatted on WhatsApp", provenanceText(listOf(s("directory", "address_book"), s("chat")), "whatsapp"))
+        assertEquals("Member of your Slack workspace", provenanceText(listOf(s("directory", "member")), "slack"))
+        assertEquals("You emailed them 3 times", provenanceText(listOf(s("email", "correspondent", 3)), "gmail"))
+        assertNull(provenanceText(emptyList(), "telegram"))
+    }
+
+    @Test
+    fun directoryLines() {
+        val s = DirectoryStatus(accountId = "slack:t1", network = "slack", name = "Slack", count = 1240, canList = true, mode = "off")
+        assertEquals("Slack · 1240 people · sync off", directoryLine(s))
+        assertEquals("LinkedIn · 0 people · search only", directoryLine(DirectoryStatus(accountId = "li", network = "linkedin", name = "LinkedIn", mode = "on_demand")))
+    }
+}

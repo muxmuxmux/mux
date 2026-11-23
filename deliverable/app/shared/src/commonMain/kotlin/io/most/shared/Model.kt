@@ -36,6 +36,8 @@ data class Conversation(
     val preview: String = "",
     val previewFromMe: Boolean = false,
     val previewSender: String = "",
+    /** owner/name of a GitHub thread (github.md "Repositories"). */
+    val githubRepo: String = "",
 )
 
 @Serializable
@@ -74,10 +76,27 @@ data class Account(
     val stateError: String = "",
     val stateMessage: String = "",
     val updatedTs: Long = 0,
+    val createdTs: Long = 0,
+    val bridgeId: String = "",
+    val loginId: String = "",
+    val prefs: AccountPrefs = AccountPrefs(),
+    val canRemove: Boolean = false,
+    val canReconnect: Boolean = false,
 )
 
+/** The user's settings for one account (login-and-health.md "Account settings"). */
 @Serializable
-data class LoginFlow(val id: String, val name: String = "", val description: String = "")
+data class AccountPrefs(val label: String = "", val muted: Boolean = false, val contactsSync: String = "")
+
+@Serializable
+data class LoginFlow(
+    val id: String,
+    val name: String = "",
+    val description: String = "",
+    /** The method most suggests for this network, with a one-line reason (login-and-health.md). */
+    val recommended: Boolean = false,
+    val reason: String = "",
+)
 
 @Serializable
 data class NetworkInfo(
@@ -155,6 +174,10 @@ data class LoginStepResponse(
     val step: LoginStep? = null,
     val qrPng: String = "",
     val done: Boolean = false,
+    /** The submit came back with the same step: it did not work (login-and-health.md "Login errors"). */
+    val repeated: Boolean = false,
+    /** What the network said about it, if anything. */
+    val error: String = "",
 )
 
 @Serializable
@@ -168,6 +191,8 @@ fun networkLabel(network: String): String = when (network) {
     "linkedin" -> "LinkedIn"
     "slack" -> "Slack"
     "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
+    "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
+    "github" -> "GitHub"
     else -> network
 }

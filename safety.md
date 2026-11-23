@@ -15,8 +15,14 @@ those accounts.
 - LinkedIn is logged in only by the user, with email and password or through its cookie step in
   the webview. Email and password is offered first because the user chose it, with a hint that
   LinkedIn may ask the user to verify it's them. The password is never stored or logged. `most` never sends connection
-  requests or InMail, and reads from LinkedIn only what the connector needs for the conversations
-  it syncs.
+  requests or InMail. It reads from LinkedIn only what the connector needs for the conversations
+  it syncs, plus the connector's messaging typeahead search while the user types in a search field,
+  within the limits of [directory.md](directory.md#rate-limits). It never pages through connections
+  or profiles; the user's connections come from their own `Connections.csv` export.
+- Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
+  pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
+  Messenger friends or LinkedIn connections is not done; it needs the user's approval of a
+  single-page test first.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
@@ -26,8 +32,18 @@ those accounts.
 - Voice-note transcription and translation run on the device. Message text and audio are never
   sent to a cloud service, and models are downloaded only when the user taps Download, with their
   size shown (see [apps.md](apps.md#on-device-language-tools)).
+- Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
+  their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
+  app's manifest or switched off in code.
 - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
   step-by-step instructions, and the user creates them.
+- GitHub (see [github.md](github.md)) is signed in only with a token the user creates and pastes, or
+  through the device flow of an OAuth App the user created. `most` never creates GitHub apps or
+  OAuth Apps, never revokes tokens, and keeps the token only in the secret store; the log never
+  holds it. It comments, reacts, marks read or done and unsubscribes only on the user's tap, and
+  never closes, merges, approves, assigns or labels anything. It polls with conditional requests,
+  honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
+  GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
 
 ## Session limits
 
@@ -39,6 +55,7 @@ those accounts.
 | Google Messages | Likely a single active web pairing **[unverified]** |
 | LINE | A single session |
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
+| GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -70,4 +87,5 @@ Beeper keeps running in parallel until the user decides to switch.
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
+| GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

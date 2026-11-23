@@ -30,10 +30,13 @@ func (c *Core) startPeople() {
 		c.log.Info().Int("identities", n).Msg("Paired WhatsApp LIDs with their phone numbers")
 	}
 	start := time.Now()
-	if _, err := c.people.Recompute(c.ctx); err != nil {
+	if ch, err := c.people.Recompute(c.ctx); err != nil {
 		c.log.Err(err).Msg("Failed to group people")
 	} else {
-		c.log.Info().Dur("took", time.Since(start)).Msg("Grouped people")
+		// The phases show where a slow start went (load, write, classify threads and groups, suggest).
+		c.log.Info().Dur("took", time.Since(start)).Int("identities", ch.Identities).Dur("load", ch.Load).
+			Dur("write", ch.Write).Dur("classify", ch.Classify).Dur("classify_threads", ch.Threads).Dur("classify_groups", ch.Groups).Dur("suggest", ch.Suggest).Bool("persons_changed", ch.Persons).
+			Msg("Grouped people")
 	}
 	if _, err := c.Store.SeedPinsFromNetworks(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to seed hub pins")
@@ -166,6 +169,63 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 	return info, nil
 }
 
+// fillGitHubReasons sets each GitHub hub row's reason label (views.md "Hub list", github.md "Sync").
+// A row whose account is not running has none.
+func (c *Core) fillGitHubReasons(threads []*store.Thread) {
+	for _, t := range threads {
+		if t.Kind != "standalone" || len(t.Networks) != 1 || t.Networks[0] != store.GitHubNetwork {
+			continue
+		}
+		conv, err := c.Store.GetConversation(c.ctx, t.ConversationID)
+		if err != nil || conv == nil {
+			continue
+		}
+		t.GitHubReason = c.githubReason(conv)
+	}
+}
+
+// fillHubMutes adds the mutes beyond a chat's own flag to a hub filter (views.md "Hub list"):
+// accounts muted in their settings, and the conversations and persons of muted profiles.
+func (c *Core) fillHubMutes(f *store.HubFilter) error {
+	ctx := c.ctx
+	accounts, err := c.Store.ListAccounts(ctx)
+	if err != nil {
+		return err
+	}
+	f.MutedAccounts = map[string]bool{}
+	for _, a := range accounts {
+		if c.accountMuted(ctx, a.ID) {
+			f.MutedAccounts[a.ID] = true
+		}
+	}
+	profiles, err := c.Store.ListProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	for _, p := range profiles {
+		// A profile is muted while its notifications are Off or a mute (timed, or until turned on) holds.
+		muted := p.Notify == "off" || p.MutedUntil < 0 || p.MutedUntil > now
+		if p.Builtin() || !muted {
+			continue
+		}
+		convs, persons, err := c.Store.ProfileScope(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if f.MutedConvs == nil {
+			f.MutedConvs, f.MutedPersons = map[int64]bool{}, map[int64]bool{}
+		}
+		for id := range convs {
+			f.MutedConvs[id] = true
+		}
+		for id := range persons {
+			f.MutedPersons[id] = true
+		}
+	}
+	return nil
+}
+
 // personView is person.get's answer: the person with their 1:1 channels, plus the networks a 1:1
 // could be started on (views.md "Reply channel").
 type personView struct {
@@ -193,7 +253,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
+		if err = c.fillHubMutes(&f); err != nil {
+			return nil, ok, err
+		}
 		threads, err := c.Store.ListThreads(ctx, f)
+		if err == nil {
+			c.fillGitHubReasons(threads)
+		}
 		return threads, ok, err
 
 	case "thread.get":
@@ -348,11 +414,25 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			Limit int    `json:"limit"`
 			// Contacts leaves out Marketplace buyers and sellers (views.md "New conversation").
 			Contacts bool `json:"contacts"`
+			// ProfileID keeps the persons with a conversation in the profile (views.md).
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			var persons map[int64]bool
+			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {
+				kept := res[:0]
+				for _, ps := range res {
+					if persons[ps.ID] {
+						kept = append(kept, ps)
+					}
+				}
+				res = kept
+			}
+		}
 		if p.Contacts && err == nil {
 			kept := res[:0]
 			for _, ps := range res {

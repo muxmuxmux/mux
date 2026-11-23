@@ -16,6 +16,7 @@ import (
 	"most/core/secrets"
 	"most/core/sources"
 	"most/core/sources/gcontacts"
+	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -117,6 +118,7 @@ func (c *Core) startSources() {
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
 	c.startContactsAccounts()
+	c.startGitHubAccounts()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -173,7 +175,23 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 }
 
 // gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
-func gmailNetworkInfo() *NetworkInfo {
+// gmailNetworkInfo recommends Google sign-in once an OAuth client is saved, else the app password
+// (login-and-health.md "Sign-in methods").
+func (c *Core) gmailNetworkInfo() *NetworkInfo {
+	info := gmailNetworkInfoBase()
+	_, hasClient := c.googleClient()
+	for i := range info.Flows {
+		switch {
+		case hasClient && info.Flows[i].ID == "oauth":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "Fewer steps; your Google client is already set up"
+		case !hasClient && info.Flows[i].ID == "app_password":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "No Google Cloud project needed"
+		}
+	}
+	return info
+}
+
+func gmailNetworkInfoBase() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
@@ -269,6 +287,12 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 	case gcontacts.Network:
 		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+	case github.Network:
+		switch flowID {
+		case "", "token", "device":
+			return &githubLogin{c: c, flow: flowID}, true, nil
+		}
+		return nil, true, fmt.Errorf("unknown GitHub login %q", flowID)
 	}
 	return nil, false, nil
 }

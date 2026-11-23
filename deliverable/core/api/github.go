@@ -1,0 +1,506 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/secrets"
+	"most/core/sources"
+	"most/core/sources/github"
+	"most/core/store"
+)
+
+// The GitHub source (github.md): each account polls its notifications inbox on the core's shared
+// timer. Tokens live in the secret store, never in the database, settings or the log.
+
+type githubHandle struct {
+	acc    *github.Account
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// githubRuntime is the core's GitHub state.
+type githubRuntime struct {
+	mu         sync.Mutex
+	accounts   map[string]*githubHandle
+	foreground bool
+}
+
+// testGitHub, when set by a test before New, points GitHub at a fake server.
+var testGitHub struct {
+	api, login string
+}
+
+const githubClientKey = "github/oauth_client_id"
+
+func githubTokenKey(login string) string { return "github/" + strings.ToLower(login) + "/token" }
+
+// startGitHubAccounts starts every GitHub account found in the store.
+func (c *Core) startGitHubAccounts() {
+	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, github.Network)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to list GitHub accounts")
+		return
+	}
+	for _, acc := range accounts {
+		tok, err := c.secrets.Get(githubTokenKey(acc.LoginID))
+		if err != nil {
+			msg := "no saved GitHub token; sign in again"
+			if !errors.Is(err, secrets.ErrNotFound) {
+				msg = err.Error()
+			}
+			(*sink)(c).AccountState(c.ctx, acc.ID, sources.StateBadCreds, msg)
+			continue
+		}
+		c.startGitHub(acc.ID, acc.LoginID, tok)
+	}
+}
+
+// startGitHub (re)starts one account's polling.
+func (c *Core) startGitHub(accountID, login, token string) {
+	g := &c.github
+	g.mu.Lock()
+	if g.accounts == nil {
+		g.accounts = map[string]*githubHandle{}
+	}
+	old := g.accounts[accountID]
+	delete(g.accounts, accountID)
+	fg := g.foreground
+	g.mu.Unlock()
+	if old != nil {
+		old.cancel()
+		<-old.done
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	acc := github.New(github.Options{AccountID: accountID, Login: login, Token: token, Store: c.Store, Sink: (*sink)(c), Log: c.log, API: testGitHub.api,
+		Polled: c.publishNextTimer})
+	acc.SetForeground(fg)
+	h := &githubHandle{acc: acc, cancel: cancel, done: make(chan struct{})}
+	g.mu.Lock()
+	g.accounts[accountID] = h
+	g.mu.Unlock()
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer close(h.done)
+		acc.Run(ctx)
+	}()
+	c.publishNextTimer()
+}
+
+func (c *Core) stopGitHub(accountID string) {
+	g := &c.github
+	g.mu.Lock()
+	h := g.accounts[accountID]
+	delete(g.accounts, accountID)
+	g.mu.Unlock()
+	if h != nil {
+		h.cancel()
+		<-h.done
+	}
+}
+
+func (c *Core) githubAccounts() []*github.Account {
+	g := &c.github
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]*github.Account, 0, len(g.accounts))
+	for _, h := range g.accounts {
+		out = append(out, h.acc)
+	}
+	return out
+}
+
+// githubAccount returns the running GitHub account a conversation belongs to, or nil.
+func (c *Core) githubAccount(conv *store.Conversation) *github.Account {
+	if conv == nil || conv.Network != github.Network {
+		return nil
+	}
+	g := &c.github
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if h := g.accounts[conv.AccountID]; h != nil {
+		return h.acc
+	}
+	return nil
+}
+
+// nextGitHubDue is the earliest poll of any GitHub account, for the shared timer (0 when none).
+func (c *Core) nextGitHubDue() int64 {
+	var next int64
+	for _, a := range c.githubAccounts() {
+		if d := a.NextDue(); !d.IsZero() && (next == 0 || d.UnixMilli() < next) {
+			next = d.UnixMilli()
+		}
+	}
+	return next
+}
+
+// runGitHub kicks the accounts whose poll is due; the alarm wakes a sleeping phone for it.
+func (c *Core) runGitHub(string) {
+	now := time.Now()
+	for _, a := range c.githubAccounts() {
+		if d := a.NextDue(); !d.IsZero() && !d.After(now.Add(5*time.Second)) {
+			a.Kick()
+		}
+	}
+}
+
+// wakeGitHub polls every account after the device woke (github.md "Sync").
+func (c *Core) wakeGitHub() {
+	for _, a := range c.githubAccounts() {
+		a.Kick()
+	}
+}
+
+// setAppVisible switches GitHub between the on-screen and background cadence.
+func (c *Core) setAppVisible(on bool) {
+	c.github.mu.Lock()
+	c.github.foreground = on
+	c.github.mu.Unlock()
+	for _, a := range c.githubAccounts() {
+		a.SetForeground(on)
+	}
+	c.publishNextTimer()
+}
+
+// ---- network list and login ----
+
+func (c *Core) githubNetworkInfo() *NetworkInfo {
+	_, err := c.secrets.Get(githubClientKey)
+	hasClient := err == nil
+	info := &NetworkInfo{ID: github.Network, DisplayName: "GitHub", Running: true, State: "RUNNING",
+		Flows: []LoginFlow{{
+			ID: "token", Name: "Personal access token",
+			Description: "Paste a classic token with the notifications and repo scopes; the sign-in explains how to create one.",
+		}, {
+			ID: "device", Name: "Sign in with GitHub",
+			Description: "Uses an OAuth App you create on GitHub with Device Flow on; the sign-in explains how.",
+		}}}
+	if hasClient {
+		info.Flows[1].Recommended, info.Flows[1].Reason = true, "Fewer steps; your GitHub client is already set up"
+	} else {
+		info.Flows[0].Recommended, info.Flows[0].Reason = true, "No GitHub app needed"
+	}
+	return info
+}
+
+const githubTokenInstructions = `GitHub's notifications only work with a classic personal access token (fine-grained tokens are refused).
+1. On GitHub open Settings → Developer settings → Personal access tokens → Tokens (classic), or github.com/settings/tokens/new.
+2. Name it "most", choose an expiration, and tick the scopes "notifications" and "repo" (or "public_repo" for public repositories only).
+3. Choose Generate token and copy the token (it starts with ghp_).
+4. For an organisation with SAML single sign-on, choose Configure SSO next to the token and authorise it.
+Paste the token below. It stays on this device; revoke it on the same page any time.`
+
+const githubDeviceInstructions = `most signs in with an OAuth App that you create on GitHub. You do this once; later sign-ins reuse it.
+1. Open github.com/settings/developers → OAuth Apps → New OAuth App.
+2. Enter any name ("most"), homepage https://github.com and callback URL https://github.com (it is not used).
+3. Choose Register application, then tick "Enable Device Flow" and save.
+4. Copy the Client ID into the field below. No client secret is needed.`
+
+// githubLogin is GitHub sign-in as generic login steps (login-and-health.md).
+type githubLogin struct {
+	c        *Core
+	flow     string // token or device
+	clientID string
+	code     *github.DeviceCode
+}
+
+// tokenStep is the token field. A problem is shown twice: at the top of the instructions and as the
+// field's note right above Continue, where the user is looking after tapping it.
+func (l *githubLogin) tokenStep(problem string) *bridgev2.LoginStep {
+	ins := githubTokenInstructions
+	note := "A classic token, starting with ghp_"
+	if problem != "" {
+		ins = "⚠ " + problem + "\n\n" + ins
+		note = "⚠ " + problem
+	}
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: "most.github.token", Instructions: ins,
+		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
+			{Type: bridgev2.LoginInputFieldTypePassword, ID: "token", Name: "Personal access token", Description: note},
+		}}}
+}
+
+func (l *githubLogin) clientStep(problem string) *bridgev2.LoginStep {
+	ins := githubDeviceInstructions
+	if problem != "" {
+		ins = problem + "\n\n" + ins
+	}
+	saved, _ := l.c.secrets.Get(githubClientKey)
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: "most.github.client", Instructions: ins,
+		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
+			{Type: bridgev2.LoginInputFieldTypeToken, ID: "client_id", Name: "Client ID", DefaultValue: saved},
+		}}}
+}
+
+func (l *githubLogin) Start(context.Context) (*bridgev2.LoginStep, error) {
+	if l.flow == "device" {
+		return l.clientStep(""), nil
+	}
+	return l.tokenStep(""), nil
+}
+
+func (l *githubLogin) Cancel() {}
+
+func (l *githubLogin) SubmitUserInput(ctx context.Context, input map[string]string) (*bridgev2.LoginStep, error) {
+	c := l.c
+	if l.flow == "device" {
+		id := strings.TrimSpace(input["client_id"])
+		if id == "" {
+			return l.clientStep("Enter the OAuth App's client ID."), nil
+		}
+		dc, err := github.RequestDeviceCode(ctx, testGitHub.login, id)
+		if err != nil {
+			return l.clientStep(err.Error()), nil
+		}
+		if err = c.secrets.Put(githubClientKey, id); err != nil {
+			return nil, fmt.Errorf("save the client ID: %w", err)
+		}
+		l.clientID, l.code = id, dc
+		return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "most.github.device",
+			Instructions:         "Open " + dc.VerificationURI + ", enter this code and approve most. Then come back here.",
+			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: dc.UserCode}}, nil
+	}
+	// Pasting often brings spaces, line breaks or quotes along (github.md "Accounts and login").
+	tok := github.CleanToken(input["token"])
+	step, err := l.finish(ctx, tok)
+	if err != nil {
+		return l.tokenStep(err.Error()), nil
+	}
+	return step, nil
+}
+
+func (l *githubLogin) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
+	if l.code == nil {
+		return nil, errors.New("the sign-in has not started")
+	}
+	tok, err := github.PollDeviceToken(ctx, testGitHub.login, l.clientID, l.code)
+	if err != nil {
+		return nil, err
+	}
+	return l.finish(ctx, tok)
+}
+
+// finish verifies a token, saves it and starts the account.
+func (l *githubLogin) finish(ctx context.Context, tok string) (*bridgev2.LoginStep, error) {
+	c := l.c
+	res, err := github.Verify(ctx, testGitHub.api, tok)
+	// The outcome, never the token: what GitHub answered, the scopes it listed and why it failed.
+	c.log.Info().Str("flow", l.flow).Str("token_kind", res.TokenKind).Int("token_length", len(tok)).Int("status", res.Status).
+		Str("scopes", res.Scopes).Str("result", res.Kind).Msg("GitHub token check")
+	if err != nil {
+		return nil, err
+	}
+	login, name := res.Login, res.Name
+	accountID := github.AccountID(login)
+	if err = c.secrets.Put(githubTokenKey(login), tok); err != nil {
+		return nil, fmt.Errorf("save the token: %w", err)
+	}
+	remote := login
+	if name != "" {
+		remote = name + " (" + login + ")"
+	}
+	if err = c.Store.UpsertAccount(c.ctx, &store.Account{ID: accountID, Kind: "code", Network: github.Network,
+		LoginID: strings.ToLower(login), RemoteName: remote}); err != nil {
+		return nil, err
+	}
+	c.publishAccount(accountID)
+	c.startGitHub(accountID, login, tok)
+	c.markPeopleDirty()
+	c.log.Info().Str("account", accountID).Msg("GitHub account added")
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeComplete, StepID: "most.github.complete",
+		Instructions:   "GitHub is connected. Threads from your notifications appear in the hub as they sync.",
+		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: networkid.UserLoginID(login)}}, nil
+}
+
+// removeGitHub stops an account and deletes its token on this device; it never revokes it on GitHub.
+func (c *Core) removeGitHub(acc *store.Account) {
+	c.stopGitHub(acc.ID)
+	_ = c.secrets.Delete(githubTokenKey(acc.LoginID))
+}
+
+// ---- threads and actions ----
+
+// GitHubThread is what a GitHub thread's header shows (github.md "Rendering").
+type GitHubThread struct {
+	Repo        string `json:"repo"`
+	Number      int    `json:"number"`
+	Type        string `json:"type"`
+	Title       string `json:"title"`
+	URL         string `json:"html_url"`
+	State       string `json:"state"`
+	CI          string `json:"ci,omitempty"`
+	Reason      string `json:"reason"`
+	ReasonLabel string `json:"reason_label"`
+	Unread      bool   `json:"unread"`
+	Done        bool   `json:"done"`
+}
+
+func (c *Core) githubConversation(convID int64) (*store.Conversation, *github.Account, error) {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil {
+		return nil, nil, err
+	}
+	acc := c.githubAccount(conv)
+	if acc == nil {
+		return nil, nil, errors.New("this is not a connected GitHub thread")
+	}
+	return conv, acc, nil
+}
+
+func (c *Core) githubThread(convID int64) (*GitHubThread, error) {
+	conv, acc, err := c.githubConversation(convID)
+	if err != nil {
+		return nil, err
+	}
+	ts, r, err := acc.Thread(c.ctx, conv)
+	if err != nil {
+		return nil, err
+	}
+	url := ts.URL
+	if url == "" {
+		kind := map[string]string{"issue": "issues", "pull": "pull", "discussion": "discussions"}[r.Type]
+		url = fmt.Sprintf("https://github.com/%s/%s/%d", r.FullName(), kind, r.Number)
+	}
+	return &GitHubThread{Repo: r.FullName(), Number: r.Number, Type: r.Type, Title: ts.Title, URL: url, State: ts.State, CI: ts.CI,
+		Reason: ts.Reason, ReasonLabel: github.ReasonLabel(ts.Reason), Unread: ts.Unread, Done: ts.Done}, nil
+}
+
+// githubReason is a GitHub conversation's reason label, for notifications.
+func (c *Core) githubReason(conv *store.Conversation) string {
+	if conv == nil || conv.Network != github.Network {
+		return ""
+	}
+	t, err := c.githubThread(conv.ID)
+	if err != nil {
+		return ""
+	}
+	return t.ReasonLabel
+}
+
+// sendGitHub posts a reply comment; replyTo is the native ID of the item it quotes.
+func (c *Core) sendGitHub(acc *github.Account, conv *store.Conversation, text, replyTo string) (*store.Item, error) {
+	var quoted *store.Item
+	if replyTo != "" {
+		it, err := c.Store.ItemByNativeID(c.ctx, replyTo)
+		if err != nil {
+			return nil, err
+		}
+		if it != nil && it.ConversationID == conv.ID && it.Kind == "github" {
+			quoted = it
+		}
+	}
+	it, err := acc.Reply(c.ctx, conv, text, quoted)
+	if err == nil {
+		c.publishHubChanged()
+	}
+	return it, err
+}
+
+// handleGitHub answers the github.* methods, app.visible and repository members (core-api.md).
+func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, error) {
+	switch method {
+	case "app.visible":
+		p, err := parse[struct {
+			Visible bool `json:"visible"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		c.setAppVisible(p.Visible)
+		return map[string]bool{"visible": p.Visible}, true, nil
+
+	case "github.thread":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		t, err := c.githubThread(p.ConversationID)
+		return t, true, err
+
+	case "github.action":
+		// Sent only on the user's tap (github.md "Actions").
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			Action         string `json:"action"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		conv, acc, err := c.githubConversation(p.ConversationID)
+		if err != nil {
+			return nil, true, err
+		}
+		if err = acc.ThreadAction(c.ctx, conv, p.Action); err != nil {
+			return nil, true, err
+		}
+		c.publishHubChanged()
+		t, err := c.githubThread(p.ConversationID)
+		return t, true, err
+
+	case "github.react":
+		// Sent only on the user's tap.
+		p, err := parse[struct {
+			ItemID   int64  `json:"item_id"`
+			Reaction string `json:"reaction"`
+			On       bool   `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		if err != nil {
+			return nil, true, err
+		} else if it == nil || it.Kind != "github" {
+			return nil, true, errors.New("no such GitHub comment")
+		}
+		_, acc, err := c.githubConversation(it.ConversationID)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]bool{"ok": true}, true, acc.React(c.ctx, it, p.Reaction, p.On)
+
+	case "github.repos":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		repos, err := c.Store.GitHubRepos(c.ctx, p.AccountID, p.ProfileID)
+		return repos, true, err
+
+	case "profiles.set_repo_member":
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+			AccountID string `json:"account_id"`
+			Repo      string `json:"repo"` // owner/name or owner/*
+			Member    bool   `json:"member"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		owner, name, ok := strings.Cut(p.Repo, "/")
+		if !ok {
+			return nil, true, errors.New("a repository is owner/name")
+		}
+		if err = c.Store.SetRepoMember(c.ctx, p.ProfileID, p.AccountID, owner, name, p.Member); err != nil {
+			return nil, true, err
+		}
+		c.profilesChanged()
+		prof, err := c.Store.GetProfile(c.ctx, p.ProfileID)
+		return prof, true, err
+	}
+	return nil, false, nil
+}
