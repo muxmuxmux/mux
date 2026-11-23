@@ -241,7 +241,7 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 	it := &store.Item{
 		AccountID: a.opts.AccountID, ConversationID: convID, Kind: "email",
 		NativeID: a.itemNativeID(out.MessageID, ""), FromMe: true, TS: now.UnixMilli(),
-		Summary: Summary(text, 600), Payload: payload, SendStatus: "pending",
+		Summary: EmailSummary(out.Subject, text), Payload: payload, SendStatus: "pending",
 	}
 	if self != 0 {
 		it.SenderIdentityID = &self

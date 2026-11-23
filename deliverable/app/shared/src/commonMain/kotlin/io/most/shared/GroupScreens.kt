@@ -110,10 +110,13 @@ fun GroupScreen(
         opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = first.ts))
+                val asked = netsNow
+                val older = api.groupTimeline(conversationId, TimelineQuery(networks = asked, beforeTs = first.ts))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
@@ -143,9 +146,11 @@ fun GroupScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = netsNow, beforeTs = entries.first().ts))
+                    val asked = netsNow
+                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = asked, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
@@ -166,6 +171,8 @@ fun GroupScreen(
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -173,7 +180,10 @@ fun GroupScreen(
                     if (g != null) Avatar(g.title, "", g.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (g != null) NetworkBadges(g.conversations.map { it.network }.distinct())
                     }
                 }
@@ -183,13 +193,11 @@ fun GroupScreen(
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
                 }
-                ThreadPinButton(api, conversationId)
-                ThreadMenuButton(api, conversationId = conversationId)
+                ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss -> ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss) })
             },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
                 if (searchQuery.isNotBlank()) {
@@ -238,15 +246,14 @@ fun GroupScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
                 (target as? ReplyTarget.Existing)?.let { t ->
-                    timeline.send(t.channel.id, text).also { refresh.trySend(Unit); listState.scrollToItem(0) }
+                    timeline.send(t.channel.id, text).also { refresh.trySend(Unit); toNewest() }
                 }
             }
             translateSend.Sheet()
             if (g != null && target is ReplyTarget.Existing) {
-                timeline.ContextBar(onCancelEdit = { draft = "" })
-                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
                         val f = timeline.featuresFor(target.channel.id)
@@ -254,7 +261,10 @@ fun GroupScreen(
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
-                    extraEntries = listOf(later.entry(draft, target.channel.id)) + translateSend.entries(), onSend = {
+                    onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
+                    translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
@@ -264,7 +274,7 @@ fun GroupScreen(
                             timeline.send(target.channel.id, text)
                             error = null
                             refresh.trySend(Unit)
-                            listState.scrollToItem(0)
+                            toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
@@ -275,6 +285,7 @@ fun GroupScreen(
                 })
             }
         }
+    }
     }
 }
 
@@ -300,8 +311,8 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
-                NetworkGlyph(network, 12)
-                Text(" " + networkLabel(network) + " · " + formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                NetworkIcon(network, 12)
+                Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -362,7 +373,7 @@ fun GroupProfileScreen(
             items(g.conversations, key = { "c${it.id}" }) { c ->
                 Row(Modifier.fillMaxWidth().clickable { onOpenConversation(c.id, c.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(c.network, 20)
+                    NetworkIcon(c.network, 20)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(networkLabel(c.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

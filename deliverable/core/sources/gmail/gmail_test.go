@@ -233,7 +233,7 @@ func TestSyncThreadsPushAndSeen(t *testing.T) {
 	waitFor(t, "pushed message", func() bool { return len(h.items(a.ID)) == 3 })
 	waitFor(t, "unread count", func() bool { return h.conv(1).UnreadCount == 2 })
 	items = h.items(a.ID)
-	if len(items) != 3 || items[2].Summary != "Great, see you!" {
+	if len(items) != 3 || items[2].Summary != "Re: Christmas plans — Great, see you!" {
 		t.Fatalf("pushed message missing: %+v", items)
 	}
 	h.sink.mu.Lock()

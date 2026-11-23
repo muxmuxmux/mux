@@ -1,6 +1,9 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
@@ -9,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -279,6 +283,119 @@ object Glyphs {
         }
     }
 
+    // ---- composer toolbar: consistent outline icons (views.md "Composer") ----
+
+    val Camera: ImageVector = glyph("camera") {
+        stroked(1.8f) {
+            moveTo(4f, 8f); lineTo(7.5f, 8f); lineTo(9f, 5.5f); lineTo(15f, 5.5f); lineTo(16.5f, 8f); lineTo(20f, 8f)
+            lineTo(20f, 18.5f); lineTo(4f, 18.5f); close()
+            moveTo(12f, 9.8f)
+            arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 16.6f)
+            arcTo(3.4f, 3.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 9.8f)
+            close()
+        }
+    }
+
+    val Gallery: ImageVector = glyph("gallery") {
+        stroked(1.8f) {
+            moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+            moveTo(4f, 16f); lineTo(9f, 11f); lineTo(13f, 15f); lineTo(15.5f, 12.5f); lineTo(20f, 17f)
+            moveTo(15.5f, 8f)
+            arcTo(1.3f, 1.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.5f, 10.6f)
+            arcTo(1.3f, 1.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.5f, 8f)
+        }
+    }
+
+    /** A file: a paper clip. */
+    val Attach: ImageVector = glyph("attach") {
+        stroked(1.8f) {
+            moveTo(16.5f, 7f); lineTo(16.5f, 16f)
+            arcTo(4.5f, 4.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 7.5f, 16f)
+            lineTo(7.5f, 6.5f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 13.5f, 6.5f)
+            lineTo(13.5f, 15.5f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 10.5f, 15.5f)
+            lineTo(10.5f, 8f)
+        }
+    }
+
+    /** A location: a map pin. */
+    val Place: ImageVector = glyph("place") {
+        stroked(1.8f) {
+            moveTo(12f, 21f)
+            curveTo(8f, 16.5f, 5.5f, 13f, 5.5f, 9.5f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.5f, 9.5f)
+            curveTo(18.5f, 13f, 16f, 16.5f, 12f, 21f)
+            close()
+            moveTo(12f, 7.2f)
+            arcTo(2.3f, 2.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 11.8f)
+            arcTo(2.3f, 2.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 7.2f)
+        }
+    }
+
+    /** An event: a calendar page. */
+    val Event: ImageVector = glyph("event") {
+        stroked(1.8f) {
+            moveTo(4.5f, 6.5f); lineTo(19.5f, 6.5f); lineTo(19.5f, 19.5f); lineTo(4.5f, 19.5f); close()
+            moveTo(4.5f, 10.5f); lineTo(19.5f, 10.5f)
+            moveTo(8.5f, 4f); lineTo(8.5f, 8f)
+            moveTo(15.5f, 4f); lineTo(15.5f, 8f)
+        }
+    }
+
+    /** Emoji: a smiley outline, never an emoji character. */
+    val Smiley: ImageVector = glyph("smiley") {
+        stroked(1.8f) {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 3.5f)
+            close()
+            moveTo(8.3f, 14f)
+            curveTo(9.2f, 15.6f, 10.5f, 16.3f, 12f, 16.3f)
+            curveTo(13.5f, 16.3f, 14.8f, 15.6f, 15.7f, 14f)
+        }
+        filled {
+            moveTo(9.2f, 8.6f); arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.2f, 10.8f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.2f, 8.6f); close()
+            moveTo(14.8f, 8.6f); arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.8f, 10.8f)
+            arcTo(1.1f, 1.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.8f, 8.6f); close()
+        }
+    }
+
+    val Mic: ImageVector = glyph("mic") {
+        stroked(1.8f) {
+            moveTo(9.5f, 6f)
+            arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 14.5f, 6f)
+            lineTo(14.5f, 11.5f)
+            arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9.5f, 11.5f)
+            close()
+            moveTo(6.5f, 11f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 17.5f, 11f)
+            moveTo(12f, 16.5f); lineTo(12f, 20f)
+        }
+    }
+
+    val Clock: ImageVector = glyph("clock") {
+        stroked(1.9f) {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 3.5f)
+            close()
+            moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15f, 14f)
+        }
+    }
+
+    val Translate: ImageVector = glyph("translate") {
+        stroked(1.7f) {
+            moveTo(3.5f, 6f); lineTo(12.5f, 6f)
+            moveTo(8f, 4f); lineTo(8f, 6f)
+            moveTo(10.5f, 6f); curveTo(9.8f, 9.5f, 7.5f, 12.5f, 4f, 14.5f)
+            moveTo(5.5f, 9f); curveTo(6.8f, 11.2f, 8.6f, 12.8f, 11f, 14f)
+            moveTo(12f, 20f); lineTo(16f, 10.5f); lineTo(20f, 20f)
+            moveTo(13.4f, 16.8f); lineTo(18.6f, 16.8f)
+        }
+    }
+
     /** A group: two people. */
     val Group: ImageVector = glyph("group") {
         filled {
@@ -397,16 +514,28 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     else -> Glyphs.Generic
 }
 
-/** One network's glyph in the neutral secondary colour. */
+/**
+ * A network's icon, the one style used everywhere (views.md "Network branding"): the app's glyph in
+ * the theme's main text colour, as in the channel rail, never a brand colour.
+ */
 @Composable
-fun NetworkGlyph(network: String, size: Int = 14, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = tint, modifier = Modifier.size(size.dp))
+fun NetworkIcon(network: String, size: Int = 14) {
+    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(size.dp))
+}
+
+/** [NetworkIcon] in a small neutral circle, for avatar badges and icons on coloured surfaces. */
+@Composable
+fun NetworkIconChip(network: String, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+    }
 }
 
 /** The networks a row spans, as a quiet row of glyphs (views.md "Network branding"). */
 @Composable
 fun NetworkBadges(networks: List<String>, size: Int = 13) {
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (n in networks) NetworkGlyph(n, size, LocalContentColor.current.copy(alpha = 0.6f))
+        for (n in networks) NetworkIcon(n, size)
     }
 }

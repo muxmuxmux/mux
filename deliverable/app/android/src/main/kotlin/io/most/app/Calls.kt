@@ -75,11 +75,13 @@ object Calls {
         val fromMe = (item["from_me"] as? JsonPrimitive)?.booleanOrNull == true
         val ts = item.long("ts") ?: 0
         if (fromMe || evt["notify"] != JsonPrimitive(true) || System.currentTimeMillis() - ts > RING_MS) return true
-        ring(context, convId, conv, call)
+        // Outside a profile's schedule a call is delivered silently: seen, not heard (chat-networks.md
+        // "Profiles and notifications"). The profile names itself before the network.
+        ring(context, convId, conv, call, silent = evt.str("delivery") == "silent", profile = evt.str("profile_name"))
         return true
     }
 
-    private fun ring(context: Context, convId: Long, conv: JsonObject, call: JsonObject) {
+    private fun ring(context: Context, convId: Long, conv: JsonObject, call: JsonObject, silent: Boolean = false, profile: String = "") {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val network = conv.str("network")
         val isGroup = conv.str("kind") != "dm"
@@ -87,7 +89,7 @@ object Calls {
         val video = call.str("type") == "video"
         val what = "${networkLabel(network)} ${if (video) "video call" else "call"}"
         val person = Person.Builder().setName(name).setImportant(true)
-            .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"))).build()
+            .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"), network, name)).build()
         val openChat = PendingIntent.getActivity(
             context, notificationId(convId),
             Intent(context, MainActivity::class.java)
@@ -114,6 +116,13 @@ object Calls {
                 .addAction(0, "Open in ${networkLabel(network)}", open)
                 .addAction(0, "Dismiss", dismiss)
                 .setContentIntent(open)
+        } else if (silent) {
+            NotificationCompat.Builder(context, CHANNEL_SILENT)
+                .setContentTitle(name)
+                .setContentText("$what. ${networkLabel(network)} is not on this phone, so it cannot be answered here.")
+                .addAction(0, "Open chat", openChat)
+                .addAction(0, "Dismiss", dismiss)
+                .setContentIntent(openChat)
         } else {
             val fullScreen = canUseFullScreenIntent(context)
             val b = NotificationCompat.Builder(context, CHANNEL_RING)
@@ -139,13 +148,13 @@ object Calls {
             }
             b
         }
-        builder.setSmallIcon(R.drawable.ic_notification)
+        builder.setSmallIcon(NotificationIcons.smallIcon(network))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .addPerson(person)
             .setAutoCancel(true)
             .setTimeoutAfter(RING_MS)
-            .setSubText(networkLabel(network))
+            .setSubText(listOf(profile, networkLabel(network)).filter { it.isNotBlank() }.joinToString(" · "))
         try {
             nm.notify(notificationId(convId), builder.build())
         } catch (e: Exception) {

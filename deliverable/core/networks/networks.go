@@ -37,6 +37,8 @@ type Network struct {
 	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
 	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
+	// FlowLabels replaces the name and description of some offered flows, by flow ID.
+	FlowLabels map[string]bridgev2.LoginFlow
 	// FlowNames gives offered flows most's own names, by flow ID (login-and-health.md).
 	FlowNames map[string]string
 	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
@@ -69,9 +71,12 @@ func (n *Network) Flows(connector bridgev2.NetworkConnector) []bridgev2.LoginFlo
 			}
 		}
 	}
-	if n.FlowNames != nil {
+	if n.FlowLabels != nil || n.FlowNames != nil {
 		out = append([]bridgev2.LoginFlow(nil), out...)
 		for i := range out {
+			if l, ok := n.FlowLabels[out[i].ID]; ok {
+				out[i].Name, out[i].Description = l.Name, l.Description
+			}
 			if name, ok := n.FlowNames[out[i].ID]; ok {
 				out[i].Name = name
 			}

@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -154,7 +155,7 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
             else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(list, key = { it.id }) { t ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetworkGlyph(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
+                        NetworkIcon(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
                         Text("  " + t.title.ifBlank { "Unnamed chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -182,7 +183,7 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
         title = { Text("Message info") },
         text = {
             Column {
-                Text("${if (item.fromMe) "Sent" else "Received"} ${formatTime(item.ts, withTime = true)}")
+                Text("${if (item.fromMe) "Sent" else "Received"} ${exactTime(item.ts)}")
                 Text("Status: $status")
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")
@@ -190,5 +191,29 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private val prettyJson = kotlinx.serialization.json.Json { prettyPrint = true }
+
+/** The message as stored: its event type, ids and the event's JSON, selectable and copyable. */
+@Composable
+fun RawDataDialog(item: Item, onDismiss: () -> Unit) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val text = remember(item.id) {
+        val head = "event_type: ${item.eventType}\nnative_id: ${item.nativeId}\naccount: ${item.accountId}\n\n"
+        head + (item.payload?.let { prettyJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), it) } ?: "(no stored event)")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Raw data") },
+        text = {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()))
+            }
+        },
+        confirmButton = { TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) }) { Text("Copy") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

@@ -36,12 +36,15 @@ sealed interface Screen {
     data object NewBlast : Screen
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
+    data object Profiles : Screen
+    data class ProfileEdit(val profileId: String) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
 @Composable
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
+    MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -49,7 +52,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
 
     val accounts = rememberAccounts(api)
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
+    // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
+    val hubChrome = rememberHubChrome(api)
+    // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
+    val profiles = rememberProfileState(api)
+    profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -69,7 +77,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onArchived = { push(Screen.Archived) },
                     onLabels = { push(Screen.Labels) },
                     onBlasts = { push(Screen.Blasts) },
-                    onVoiceSettings = { push(Screen.VoiceSettings) })
+                    onVoiceSettings = { push(Screen.VoiceSettings) },
+                    chrome = hubChrome,
+                    railBottomContent = { ProfileSwitcher(profiles) },
+                    profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -124,6 +135,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
+                    onOpenThread = { push(threadScreen(it)) })
             } }
         }
     } }

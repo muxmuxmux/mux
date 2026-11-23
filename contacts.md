@@ -41,7 +41,13 @@ account added with an app password has no contacts access.
     emails become `email` keys through `NormalizeEmail`;
   - a card never takes part in a conversation.
 - **Staying current.** It syncs when the app starts and whenever the address book changes (a
-  `ContentObserver`). Each sync is complete, so a contact deleted on the phone loses its card.
+  `ContentObserver`, debounced so a burst of changes is one sync). Each sync is complete, so a
+  contact deleted on the phone loses its card. Only one sync runs at a time. At start it first
+  compares a cheap fingerprint (the contact count and the latest change time) and skips the full
+  read when a sync ran in the last 10 minutes and nothing changed.
+- **Health.** The Accounts screen shows the phone contacts account as "Synced <N> contacts · <time>"
+  after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
+  error when a sync fails.
 - **Turning it off.** If the permission is revoked, the next start removes every phone-contact card.
 - The connection doctor (see [login-and-health.md](login-and-health.md)) shows **Contacts access**:
   on, off, or not granted, with a button that leads to the same opt-in.

@@ -35,8 +35,26 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
+ * Who a notification belongs to, for Profiles (Work, Personal) once they exist (apps.md "Android
+ * notifications"). The profile decides the group key, the channel and a header badge. Until then
+ * every notification has the default profile, which keeps today's single group and channels.
+ */
+data class NotificationProfile(val id: String = "", val label: String = "", val color: String = "") {
+    fun groupKey(base: String) = if (id.isEmpty()) base else "$base.$id"
+    fun channelId(base: String) = if (id.isEmpty()) base else "${base}__$id"
+    fun channelName(base: String) = if (label.isEmpty()) base else "$label: $base"
+    /** Text before the network in the header, or "" for the default profile. */
+    val headerBadge: String get() = label
+
+    companion object {
+        val Default = NotificationProfile()
+    }
+}
+
+/**
  * Message notifications (apps.md): one MessagingStyle notification per conversation, one channel per
- * source, grouped under a summary, with sender pictures, inline reply and mark read.
+ * source, grouped under a summary, with sender pictures, inline pictures, the network's icon,
+ * inline reply and mark read.
  */
 object Notifications {
     const val CHANNEL_SERVICE = "service"
@@ -47,6 +65,7 @@ object Notifications {
     private const val CHANNEL_GROUP = "messages"
     const val EXTRA_CONVERSATION = "io.most.app.CONVERSATION"
     const val EXTRA_TITLE = "io.most.app.TITLE"
+    const val EXTRA_PROFILE = "io.most.app.PROFILE"
     const val KEY_REPLY = "reply"
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
@@ -58,7 +77,10 @@ object Notifications {
     @Volatile
     var appResumed = false
 
-    private data class Line(val text: String, val ts: Long, val sender: String?, val senderKey: String?, val avatar: String)
+    private data class Line(
+        val text: String, val ts: Long, val sender: String?, val senderKey: String?, val avatar: String,
+        val picture: NotificationMedia.Picture? = null,
+    )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
     /** Conversations just replied to: the read that follows the reply keeps their notification. */
@@ -77,14 +99,65 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Chats you asked to be reminded about"
         })
-        for (n in knownNetworks) ensureChannel(nm, n)
+        for (n in knownNetworks) ensureChannel(nm, n, NotificationProfile.Default)
     }
 
     /** One channel per source; sources beyond the chat networks (email) get theirs when first seen. */
-    private fun ensureChannel(nm: NotificationManager, network: String): String {
-        val id = "messages_" + network.ifBlank { "other" }
+    /**
+     * The profile a conversation's notifications belong to: the one whose level won for its latest
+     * message (chat-networks.md "Profiles and notifications"), or the default for Global.
+     */
+    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) { owners[conv.id] } ?: NotificationProfile.Default
+
+    private val owners = HashMap<Long, NotificationProfile>()
+
+    private fun ownerOf(evt: JsonObject): NotificationProfile {
+        fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
+        val id = str("profile_id")
+        return if (id.isEmpty()) NotificationProfile.Default else NotificationProfile(id, str("profile_name"), str("profile_color"))
+    }
+
+    /**
+     * A custom profile's one channel, "<Profile> messages", in a channel group of its own, so Android's
+     * settings can silence or re-sound the whole profile (apps.md "Android notifications").
+     */
+    private fun ensureProfileChannel(nm: NotificationManager, profile: NotificationProfile): String {
+        val group = "profile_" + profile.id
+        val id = "messages__" + profile.id
+        // Re-creating a group or channel with the same ID only renames it, so a renamed profile follows.
+        nm.createNotificationChannelGroup(NotificationChannelGroup(group, profile.label))
+        if (nm.getNotificationChannel(id)?.name?.toString() != "${profile.label} messages") {
+            nm.createNotificationChannel(NotificationChannel(id, "${profile.label} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                this.group = group
+            })
+        }
+        return id
+    }
+
+    /** Profiles changed: a deleted profile's channel group goes (apps.md "Android notifications"). */
+    fun onProfilesChanged(context: Context) {
+        val list = runCatching {
+            MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<io.most.shared.ProfileList>(),
+                AndroidCore.callBlocking("profiles.list", JsonObject(emptyMap())))
+        }.getOrNull() ?: return
+        val ids = list.profiles.map { it.id }.toSet()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        for (g in nm.notificationChannelGroups) {
+            if (g.id.startsWith("profile_") && g.id.removePrefix("profile_") !in ids) nm.deleteNotificationChannelGroup(g.id)
+        }
+        // A renamed profile renames its group and channel.
+        for (p in list.profiles) {
+            if (!p.builtin && nm.getNotificationChannelGroup("profile_" + p.id) != null) {
+                ensureProfileChannel(nm, NotificationProfile(p.id, p.name, p.color))
+            }
+        }
+    }
+
+    private fun ensureChannel(nm: NotificationManager, network: String, profile: NotificationProfile): String {
+        if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
+        val id = profile.channelId("messages_" + network.ifBlank { "other" })
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -115,10 +188,11 @@ object Notifications {
 
     private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
 
-    private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account): String {
-        val id = "messages_" + acc.id
+    private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account, profile: NotificationProfile): String {
+        if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
+        val id = profile.channelId("messages_" + acc.id)
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} · ${accountName(acc)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -129,7 +203,11 @@ object Notifications {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun onItemAdded(context: Context, evt: JsonObject) {
-        if (evt["notify"] != JsonPrimitive(true)) return
+        // Profiles decide the delivery (chat-networks.md "Profiles and notifications"): a held message
+        // is not posted but kept, so the next notification of the chat shows it too.
+        val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
+        val held = delivery == "held"
+        if (evt["notify"] != JsonPrimitive(true) && !held) return
         val item = decode<Item>(evt["item"]) ?: return
         val conv = decode<Conversation>(evt["conversation"]) ?: return
         if (item.fromMe) return
@@ -137,13 +215,96 @@ object Notifications {
         val senderAvatar = (evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty()
             .ifBlank { if (conv.kind == "dm") conv.avatar else "" }
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
+        // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
+        val picture = NotificationMedia.pictureFor(context, item)
+        val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture)
         synchronized(this) {
+            if (held) {
+                val lines = heldLines.getOrPut(conv.id) { ArrayDeque() }
+                lines.addLast(line)
+                while (lines.size > MAX_LINES) lines.removeFirst()
+                return
+            }
             val lines = history.getOrPut(conv.id) { ArrayDeque() }
-            lines.addLast(Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar))
+            heldLines.remove(conv.id)?.let { lines.addAll(it) }
+            lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
+            owners[conv.id] = ownerOf(evt)
         }
-        post(context, conv.id, alert = true)
+        post(context, conv.id, alert = true, silent = delivery == "silent")
+    }
+
+    /** Messages held for a profile's summary, per conversation, until the chat next notifies or is read. */
+    private val heldLines = HashMap<Long, ArrayDeque<Line>>()
+
+    /**
+     * A profile's or quiet hours' summary (apps.md "Android notifications"): one notification in the
+     * profile's stack with a line per chat. Tapping it opens the hub with the profile active.
+     */
+    fun onProfileSummary(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        val owner = ownerOf(evt)
+        val total = (evt["total"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return
+        val chats = (evt["conversations"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        if (total <= 0 || chats.isEmpty()) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val channel = if (owner.id.isNotEmpty()) ensureProfileChannel(nm, owner) else ensureSummaryChannel(nm)
+        val inbox = NotificationCompat.InboxStyle()
+        for (c in chats.take(7)) {
+            val title = (c["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Chat" }
+            inbox.addLine("$title: ${(c["count"] as? JsonPrimitive)?.content ?: "1"}")
+        }
+        val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
+        val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
+        val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
+        val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+            .putExtra(EXTRA_PROFILE, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(if (quiet) "While quiet hours were on" else "While you were away")
+            .setStyle(inbox.setSummaryText(if (quiet) "Quiet hours" else owner.label.ifBlank { null }))
+            .setSubText(owner.headerBadge.ifBlank { null })
+            .setGroup(owner.groupKey(GROUP_KEY) + ".summary")
+            .apply { profileColor(owner)?.let { setColor(it) } }
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(PendingIntent.getActivity(context, summaryId(owner) + 7, open,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(summaryId(owner) + 50_000, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    /** Global's and quiet hours' summaries post here. */
+    private fun ensureSummaryChannel(nm: NotificationManager): String {
+        val id = "summaries"
+        if (nm.getNotificationChannel(id) == null) {
+            nm.createNotificationChannel(NotificationChannel(id, "Summaries", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                group = CHANNEL_GROUP
+                description = "What arrived while a profile was outside its schedule or quiet hours were on"
+            })
+        }
+        return id
+    }
+
+    /** The profile's colour as an ARGB int, for the notification's accent; null for Global. */
+    private fun profileColor(p: NotificationProfile): Int? = when (p.color) {
+        "red" -> 0xFFE5484D.toInt()
+        "orange" -> 0xFFF76B15.toInt()
+        "yellow" -> 0xFFE2B714.toInt()
+        "green" -> 0xFF30A46C.toInt()
+        "teal" -> 0xFF12A594.toInt()
+        "blue" -> 0xFF3E63DD.toInt()
+        "purple" -> 0xFF8E4EC6.toInt()
+        "gray" -> 0xFF8B8D98.toInt()
+        else -> null
     }
 
     fun onConversationChanged(context: Context, evt: JsonObject) {
@@ -155,7 +316,7 @@ object Notifications {
 
     /** Read here or on another device: the notification goes away. */
     fun dismiss(context: Context, conversationId: Long) {
-        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); history.remove(conversationId) != null }
+        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); history.remove(conversationId) != null }
         NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
         if (removed) postSummary(context)
     }
@@ -216,15 +377,16 @@ object Notifications {
             .putExtra(EXTRA_TITLE, conv.title)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    private fun post(context: Context, conversationId: Long, alert: Boolean) {
+    private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
         if (conv == null || lines.isNullOrEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
+        val profile = profileFor(conv)
         val account = accountOf(conv)
-        val channel = if (account != null) ensureAccountChannel(nm, conv.network, account) else ensureChannel(nm, conv.network)
+        val channel = if (account != null) ensureAccountChannel(nm, conv.network, account, profile) else ensureChannel(nm, conv.network, profile)
         val isGroup = conv.kind != "dm"
-        val convIcon = avatarIcon(context, conv.avatar)
+        val convIcon = avatarIcon(context, conv.avatar, conv.network, conv.title)
 
         val me = Person.Builder().setName("You").setKey("me").build()
         val style = NotificationCompat.MessagingStyle(me)
@@ -235,10 +397,12 @@ object Notifications {
             val sender = l.sender?.let { name ->
                 val key = l.senderKey ?: name
                 people.getOrPut(key) {
-                    Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar)).build()
+                    Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar, conv.network, name)).build()
                 }
             }
-            style.addMessage(NotificationCompat.MessagingStyle.Message(l.text, l.ts, sender))
+            val message = NotificationCompat.MessagingStyle.Message(l.text, l.ts, sender)
+            l.picture?.let { message.setData(it.mime, it.uri) }
+            style.addMessage(message)
         }
 
         // A long-lived shortcut puts the notification in Android's Conversations section.
@@ -277,17 +441,33 @@ object Notifications {
             .setShowsUserInterface(false)
             .build()
 
+        val header = listOf(profile.headerBadge, networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        // A secure lock screen that hides sensitive content shows only this: no sender, text or picture.
+        val newCount = lines.count { it.sender != null }
+        val public = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setContentTitle(networkLabel(conv.network))
+            .setContentText(if (newCount == 1) "1 new message" else "$newCount new messages")
+            .setSubText(profile.headerBadge.ifBlank { null })
+            .setGroup(profile.groupKey(GROUP_KEY))
+            .build()
         val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
             .setStyle(style)
             .setContentTitle(conv.title)
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
+            // Delivered silently: listed, but no sound, vibration or heads-up (apps.md).
+            .setSilent(silent)
+            .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setSubText(networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
+            .setSubText(header)
             .setShortcutId(shortcut.id)
-            .setGroup(GROUP_KEY)
+            .setGroup(profile.groupKey(GROUP_KEY))
             .setWhen(lines.last().ts)
             .setNumber(lines.size)
             .apply { if (isGroup && convIcon != null) setLargeIcon(convIcon.toIcon(context)) }
@@ -302,43 +482,63 @@ object Notifications {
         postSummary(context)
     }
 
-    /** The group summary: shown while any conversation has a notification, so they stack. */
+    /** The group summaries, one per profile: shown while its conversations have notifications. */
     private fun postSummary(context: Context) {
         val active = synchronized(this) { history.keys.mapNotNull { conversations[it] } }
+        val byProfile = active.groupBy { profileFor(it) }
         val nmc = NotificationManagerCompat.from(context)
-        if (active.isEmpty()) {
-            nmc.cancel(SUMMARY_ID)
-            return
+        synchronized(summaries) {
+            for (gone in summaries - byProfile.keys) nmc.cancel(summaryId(gone))
+            summaries.retainAll(byProfile.keys)
         }
-        if (!canPost(context)) return
+        if (byProfile.isEmpty() || !canPost(context)) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        val inbox = NotificationCompat.InboxStyle()
-        active.sortedByDescending { it.lastActivityTs }.take(6).forEach { inbox.addLine(it.title) }
-        val summary = NotificationCompat.Builder(context, ensureChannel(nm, active.first().network))
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("${active.size} conversations")
-            .setStyle(inbox)
-            .setGroup(GROUP_KEY)
-            .setGroupSummary(true)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .build()
-        try {
-            nmc.notify(SUMMARY_ID, summary)
-        } catch (e: SecurityException) {
+        for ((profile, convs) in byProfile) {
+            val inbox = NotificationCompat.InboxStyle()
+            convs.sortedByDescending { it.lastActivityTs }.take(6).forEach { inbox.addLine(it.title) }
+            val summary = NotificationCompat.Builder(context, ensureChannel(nm, convs.first().network, profile))
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("${convs.size} conversations")
+                .setSubText(profile.headerBadge.ifBlank { null })
+                .setStyle(inbox)
+                .setGroup(profile.groupKey(GROUP_KEY))
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .build()
+            try {
+                nmc.notify(summaryId(profile), summary)
+                synchronized(summaries) { summaries += profile }
+            } catch (e: SecurityException) {
+            }
         }
     }
 
-    /** A round picture from the core's media cache, or null to let Android draw the initial. */
-    fun avatarIcon(context: Context, uri: String): IconCompat? {
-        if (uri.isBlank()) return null
-        val cached = synchronized(avatars) { if (avatars.containsKey(uri)) return@synchronized avatars[uri] to true else null to false }
-        val bitmap = if (cached.second) cached.first else loadAvatar(context, uri).also { b -> synchronized(avatars) { avatars[uri] = b } }
-        return bitmap?.let { IconCompat.createWithBitmap(it) }
+    private val summaries = HashSet<NotificationProfile>()
+
+    private fun summaryId(profile: NotificationProfile) = if (profile.id.isEmpty()) SUMMARY_ID else SUMMARY_ID + 100_000 + (profile.id.hashCode() and 0xffff)
+
+    /**
+     * A round avatar for a notification. With [network], it carries the network's glyph chip, and a
+     * missing picture becomes a letter avatar of [name] so the chip has something to sit on. Without
+     * a network it is the plain picture, or null to let Android draw the initial.
+     */
+    fun avatarIcon(context: Context, uri: String, network: String? = null, name: String = ""): IconCompat? {
+        val picture = if (uri.isBlank()) null else {
+            val cached = synchronized(avatars) { if (avatars.containsKey(uri)) avatars[uri] to true else null to false }
+            if (cached.second) cached.first else loadAvatar(context, uri).also { b -> synchronized(avatars) { avatars[uri] = b } }
+        }
+        if (network == null) return picture?.let { IconCompat.createWithBitmap(it) }
+        val key = "badge|$network|$uri|" + if (picture == null) name else ""
+        val badged = synchronized(avatars) { avatars[key] } ?: runCatching {
+            NotificationIcons.badged(context, picture ?: NotificationIcons.letterAvatar(name, AVATAR_PX), network)
+        }.getOrNull()?.also { synchronized(avatars) { avatars[key] = it } }
+        return (badged ?: picture)?.let { IconCompat.createWithBitmap(it) }
     }
 
     private fun loadAvatar(context: Context, uri: String): Bitmap? = runCatching {

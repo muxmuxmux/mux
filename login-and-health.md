@@ -50,10 +50,24 @@ The login UI renders every part of a step that `most`'s connectors use:
   that match it: not mobile, the user agent's platform, and its Chrome version.
 - The webview ignores links to app schemes such as `intent:` or `linkedin:`, which would otherwise
   replace the sign-in page with an error page.
+- The webview fills its space and lays pages out with its real height. A webview sized to its
+  content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
+  only its background, which is what LinkedIn's sign-in page did.
+- The webview never sends the `X-Requested-With` header naming the app.
+- Above the webview, a line shows the page's address with a Reload button, so a blank page is not a
+  dead end. When the step asks for a desktop user agent, a switch also reloads the sign-in page as
+  the phone site, with the webview's own user agent, or back as the desktop site. Switching drops
+  the browser headers collected so far.
 - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
   instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+- A step is submitted once at a time. While a submit is in flight, Continue is off and a second
+  submit is ignored. A submit that waited while another one finished the login gets that success
+  rather than running again, and an attempt that fails after the login moved on or succeeded shows
+  no error.
+- When a phone site leaves required values missing, a note under the count suggests the desktop
+  site.
 
 ## Several accounts per network
 

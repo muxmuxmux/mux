@@ -48,9 +48,20 @@ data class EmailRenderResponse(
 suspend fun Api.emailRender(itemId: Long, allowRemote: Boolean): EmailRenderResponse =
     client.request("email.html", buildJsonObject { put("item_id", itemId); put("allow_remote", allowRemote) })
 
-suspend fun Api.emailRemoteImages(itemId: Long, always: Boolean) {
-    client.call("email.remote_images", buildJsonObject { put("item_id", itemId); put("always", always) })
+/** Approves (or withdraws) remote images for the people or senders of these emails. */
+suspend fun Api.emailRemoteImages(itemIds: Collection<Long>, always: Boolean) {
+    client.call("email.remote_images", buildJsonObject {
+        put("item_ids", kotlinx.serialization.json.JsonArray(itemIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        put("always", always)
+    })
 }
+
+@Serializable
+data class RemoteImagesStatus(val alwaysRemote: Boolean = false)
+
+/** A person's remote-image approval, for the contact profile; [revoke] withdraws it. */
+suspend fun Api.emailRemoteImagesPerson(personId: Long, revoke: Boolean = false): RemoteImagesStatus =
+    client.request("email.remote_images_person", buildJsonObject { put("person_id", personId); put("revoke", revoke) })
 
 /**
  * Sanitizes untrusted email HTML with the platform's sanitizer (OWASP Java HTML Sanitizer on the
@@ -104,6 +115,9 @@ object EmailRenderCache {
     private val heights = HashMap<String, Pair<Int, Int>>()
 
     fun get(key: String): PreparedEmail? = prepared[key]
+
+    /** Forgets prepared emails after approvals changed, so they are fetched again. */
+    fun clearPrepared() = prepared.clear()
 
     fun put(key: String, value: PreparedEmail) {
         prepared[key] = value

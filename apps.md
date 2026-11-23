@@ -72,6 +72,39 @@ The UI renders what the core returns over the C ABI and forwards user actions to
     sent automatically. The sent reply then shows in the notification, or why it failed.
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
+- **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
+  shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
+  the stored file, kept in the app's cache and shared with System UI through the app's
+  FileProvider, read-only. A voice note shows "Voice message" and a file shows "File: <name>". If
+  a picture cannot be read, the message shows its text label instead.
+- **Lock screen:** every message notification has a public version for a secure lock screen that
+  hides sensitive content. It names only the network and the number of new messages, with no
+  sender, text or picture; Android's lock-screen settings decide which version is shown.
+- **Network icon:** the notification's small icon, shown in the status bar and the notification
+  header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
+  email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
+  drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
+- **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
+  the network's glyph in a small chip at the lower right, like the hub's avatars.
+- **Profiles** (see [views.md](views.md#profiles)): the profile that owns a notification (see
+  [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.
+  - Each custom profile has its own notification **channel group**, named after the profile, with one
+    channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a
+    whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes
+    them. Global keeps the per-source channels above.
+  - Each custom profile's notifications stack under their own **summary**, titled with the profile's
+    name; Global's stack as before.
+  - The small icon stays the network's glyph. The header text names the profile before the network
+    ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
+    on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
+    text names the profile either way.
+  - A message delivered **silently** is posted on the same channel with no sound, vibration or
+    heads-up. A held message is not posted, but is kept in the conversation's notification, so the
+    next message that does notify shows it too.
+  - A **summary** the core announces is posted as one notification in the profile's stack: "Work · 12
+    messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.
+  - Calls keep the "Calls" channel and reminders the "Reminders" channel.
+- The app tells the core the phone's time zone at start and when it changes, for schedules.
 - The core decides which messages notify, the same way for every delivery path (see
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.

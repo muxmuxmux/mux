@@ -24,6 +24,17 @@ class HubScopeTest {
     }
 
     @Test
+    fun anOlderPageFromTheOldFilterNeverMixesIn() {
+        fun e(id: Long, net: String, ts: Long) = TimelineEntry(type = "item", ts = ts, network = net, item = Item(id = id, ts = ts))
+        val emails = listOf(e(10, "gmail", 100), e(11, "gmail", 200))
+        val whatsappPage = listOf(e(1, "whatsapp", 50), e(2, "whatsapp", 60))
+        // The user switched from All to Email while the unfiltered older page was loading.
+        assertEquals(null, prependOlder(emails, whatsappPage, requested = emptyList(), current = listOf("gmail")))
+        val olderEmails = listOf(e(9, "gmail", 40), e(10, "gmail", 100))
+        assertEquals(listOf(9L, 10L, 11L), prependOlder(emails, olderEmails, listOf("gmail"), listOf("gmail"))?.map { it.item?.id })
+    }
+
+    @Test
     fun kindAndUnreadFiltersDoNotNarrowTheNetworks() {
         assertEquals(emptyList(), hubScope(HubFilter(kinds = listOf("person"), unreadOnly = true), nadja))
     }

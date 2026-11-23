@@ -10,15 +10,12 @@ expect fun decodeImage(bytes: ByteArray): ImageBitmap?
 /** Loads a local image file, scaled down to at most [maxSize] pixels on the long side. */
 expect fun loadImageFile(path: String, maxSize: Int): ImageBitmap?
 
-/** Formats a timestamp for list rows: time today, otherwise the date. */
-expect fun formatTime(ts: Long, withTime: Boolean = false): String
-
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /** Runs a bridgev2 "cookies" login step in an embedded web view (login-and-health.md). */
 @Composable
-expect fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
+expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
 
 /**
  * The platform's background-execution checks, if any. With [onOpenDoctor], a summary that opens the
