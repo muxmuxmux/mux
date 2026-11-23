@@ -122,7 +122,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls))) return@LaunchedEffect
+                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -183,7 +183,7 @@ fun HubScreen(
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = profileRailChannels(railChannels(accounts), allThreads, profileId, channel),
+            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },

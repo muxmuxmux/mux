@@ -63,8 +63,11 @@ again"), and polling stops until the user signs in again. An expired classic tok
 - **Cadence:** every 60 seconds while the app is on screen, every 15 minutes otherwise, and never
   faster than GitHub's `X-Poll-Interval`. Polls run on the core's shared timer, so on Android an exact
   alarm wakes the core for them like reminders and keepalives (see
-  [apps.md](apps.md#reminders-and-alarms-android)). A tap on **Refresh** in a GitHub thread or the
-  device waking from Doze polls once at once, still within `X-Poll-Interval`.
+  [apps.md](apps.md#reminders-and-alarms-android)). The device waking from Doze, and the app coming
+  on screen, poll once at once, still within `X-Poll-Interval`. **Refresh** in a thread's menu
+  fetches that thread at once.
+- **App on screen:** the Android app tells the core when its activity resumes and pauses; until it
+  says so, the core assumes the background cadence.
 - **Threads:** every notification whose subject is an Issue, PullRequest or Discussion is one
   conversation of kind `thread`. Other subjects (releases, commits, check suites, security alerts)
   are skipped. A conversation's native ID is

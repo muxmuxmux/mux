@@ -334,6 +334,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                     }
                 }
                 item { TextButton(onClick = { addingPerson = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Add person…") } }
+                repoMemberItems(api, p, accounts, ::act)
             }
             item { SectionLabel(if (p.builtin) "Chats assigned to ${p.name}" else "Matches") }
             val list = matches
@@ -413,7 +414,12 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                     m.excluded -> "Excluded"
                     m.reason == "assigned" -> "Assigned here"
                     m.reason == "person" -> "Through the person"
-                    m.reason == "both" -> "Through the person and " + m.accountIds.joinToString { accountName(it) }
+                    m.reason == "repository" -> "Through " + m.repos.joinToString()
+                    m.reason == "both" -> "Through " + buildList {
+                        if (m.personId != null) add("the person")
+                        addAll(m.repos)
+                        addAll(m.accountIds.map { accountName(it) })
+                    }.joinToString(" and ")
                     else -> "Through " + m.accountIds.joinToString { accountName(it) }
                 }
                 Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -422,6 +428,7 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                     val how = buildList {
                         if (o.byPerson) add("the person")
                         if (o.byAccount) add(o.accountIds.joinToString { accountName(it) })
+                        if (o.byRepo) add(o.repos.joinToString())
                     }.joinToString(" and ")
                     Text("Also in $other through $how", style = MaterialTheme.typography.bodySmall,
                         color = if (m.ambiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
