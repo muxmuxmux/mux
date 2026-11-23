@@ -23,6 +23,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DMOST_CORE_DIR=${coreDir.absolutePath}"
+                arguments += "-DMOST_THIRD_PARTY_DIR=${rootProject.file("../build/third_party").absolutePath}"
             }
         }
     }

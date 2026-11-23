@@ -48,6 +48,7 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                        "account.changed" -> Notifications.onAccountsChanged()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
                     }

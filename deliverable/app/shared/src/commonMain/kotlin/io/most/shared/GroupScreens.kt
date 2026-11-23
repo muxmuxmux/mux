@@ -200,7 +200,7 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                        GroupBubble(item, e.network,
+                        GroupBubble(api, item, e.network,
                             onBadge = { onOpenConversation(item.conversationId, "") },
                             onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
                     }
@@ -209,7 +209,9 @@ fun GroupScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             if (g != null && target is ReplyTarget.Existing) {
-                ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it }, onSend = {
+                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    extraEntries = listOf(later.entry(draft, target.channel.id)), onSend = {
                     val text = draft.trim()
                     draft = ""
                     sending = true
@@ -233,7 +235,7 @@ fun GroupScreen(
 }
 
 @Composable
-private fun GroupBubble(item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
+private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -249,7 +251,7 @@ private fun GroupBubble(item: Item, network: String, onBadge: () -> Unit, onSend
             }
             when {
                 item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> Text(item.summary)
+                item.summary.isNotBlank() -> MessageText(api, item)
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
