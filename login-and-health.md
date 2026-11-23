@@ -35,6 +35,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   the account is logged out or in error. It names the state in words and says since when it holds.
 - A red badge also shows the network's error message, and says when the fix is to log in again.
 - A network that failed to start shows the failure on its Accounts card.
+- A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
+  Google account as its subtitle, so it does not read as an email account.
 
 ## Diagnostic log
 
@@ -77,5 +79,19 @@ the app's battery or info page.
 One UI does not let apps read Never sleeping apps or "Put unused apps to sleep". The doctor shows
 those two as "check by hand", and the user marks each one done after checking it. The mark is kept on
 the device and can be undone.
+
+Each One UI check gives numbered steps, including the path through Settings for when its button
+opens a different page:
+
+- **Unrestricted:** tap the button, allow most to always run in the background if Android asks, or
+  choose Unrestricted on most's Battery page (Settings → Apps → most → Battery).
+- **Never sleeping apps:** the button opens Never sleeping apps, or else Background usage limits or
+  the Battery page. The list starts empty: tap + (Add apps), tick most and tap Add. If most is in
+  Sleeping apps or Deep sleeping apps, remove it there.
+- **Put unused apps to sleep:** the button opens Background usage limits, or else the Battery page.
+  Turn the switch off, or keep most in Never sleeping apps.
+
+Each of these two One UI checks also has a button to the Battery page, one tap from Background usage
+limits.
 
 Anything else One UI is found to need is added to the connection doctor.
