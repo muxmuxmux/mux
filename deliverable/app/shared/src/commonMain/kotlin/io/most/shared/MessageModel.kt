@@ -157,3 +157,11 @@ fun Item.isCard(): Boolean {
 
 /** Whether the card is a Marketplace offer, which is accepted or declined in Messenger. */
 fun Item.isOffer(): Boolean = isCard() && Regex("\\boffer(ed|s)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+
+/** The picture's width over height from the event's info, or null when it does not say. */
+fun Item.aspectRatio(): Float? {
+    val info = payloadObj("info") ?: return null
+    val w = (info["w"] as? JsonPrimitive)?.content?.toFloatOrNull() ?: return null
+    val h = (info["h"] as? JsonPrimitive)?.content?.toFloatOrNull() ?: return null
+    return if (w > 0f && h > 0f) w / h else null
+}
