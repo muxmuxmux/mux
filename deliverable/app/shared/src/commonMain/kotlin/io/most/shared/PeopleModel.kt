@@ -65,7 +65,16 @@ fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
     if (all.size <= 1) return null
     return when (ident.source) {
         "manual" -> "Linked by you"
-        "contacts" -> "Linked by a contact card"
+        "contacts" -> {
+            // Linked through a contact card (people.md "Contact profile"): say which key matched.
+            val cards = all.filter { it.network.endsWith("contacts") && it.id != ident.id }
+            when {
+                ident.network.endsWith("contacts") -> "In your contacts"
+                ident.phones.any { ph -> cards.any { ph in it.phones } } -> "Same phone number in your contacts"
+                ident.emails.any { em -> cards.any { c -> c.emails.any { it.equals(em, ignoreCase = true) } } } -> "Same email in your contacts"
+                else -> "Linked by a contact card"
+            }
+        }
         else -> {
             val others = all.filter { it.id != ident.id }
             when {
@@ -155,7 +164,7 @@ data class TimelineEntry(
 )
 
 @Serializable
-data class SuggestionView(val id: String, val persons: List<PersonSummary> = emptyList())
+data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
 @Serializable
 data class MergeResult(val personId: Long = 0)

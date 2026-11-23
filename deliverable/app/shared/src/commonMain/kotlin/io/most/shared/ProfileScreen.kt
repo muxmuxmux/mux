@@ -77,7 +77,7 @@ fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
 private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
     if (identityRows(all).size <= 1) return null
     val labels = row.identities.mapNotNull { ident -> linkLabel(all.filter { o -> o.id == ident.id || row.identities.none { it.id == o.id } }, ident) }
-    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it == "Linked by a contact card" } ?: labels.firstOrNull()
+    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it.endsWith("in your contacts") || it == "In your contacts" || it == "Linked by a contact card" } ?: labels.firstOrNull()
 }
 
 /** The contact profile (views.md): identities per network, merge, split, rename, pin, shared groups. */
