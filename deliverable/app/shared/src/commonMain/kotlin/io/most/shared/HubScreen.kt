@@ -229,7 +229,7 @@ fun HubScreen(
                     placeholder = { Text("Search people and messages") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                 )
-                if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted(), labels) { filter = it }
+                if (query.isBlank()) HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
             } else if (filter != HubFilter()) {
                 Row(
                     Modifier.fillMaxWidth().clickable { searchOpen = true }.padding(horizontal = 16.dp, vertical = 6.dp),
