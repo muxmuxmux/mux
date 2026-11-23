@@ -60,11 +60,11 @@ Inbound, `localmx` keeps what the connectors report:
 Mute, mark unread and delete chat act on one conversation. They reach the network where the
 connector supports them; otherwise they stay on this device, and the UI says so.
 
-| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack |
-|---|---|---|---|---|---|---|---|
-| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device |
-| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device |
-| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device |
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack | Discord |
+|---|---|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device | network |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device | this device |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device | this device |
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
@@ -172,7 +172,7 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
-| P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
+| **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
 | P3 | X | mautrix-twitter | XChat E2EE supported |
@@ -204,11 +204,13 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all seven P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
-Signal groups need a name of at most 32 characters, LinkedIn groups need both a name and at least 2
-other people, and Slack groups are group DMs with 2 to 8 other people. `most` never creates Slack
-channels. Reddit starts no chats or groups in `most` (see [Reddit](#reddit-p1)).
+At the pinned release, all seven P1 connectors of the monthly release set implement both
+interfaces. Their group limits differ: Messenger and Google Messages groups need at least 2 other
+people, Telegram groups need a name, Signal groups need a name of at most 32 characters, LinkedIn
+groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
+people. `most` never creates Slack channels. Reddit starts no chats or groups in `most` (see
+[Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
+groups (see [Discord](#discord-p1)).
 
 ## WhatsApp LIDs
 
@@ -604,6 +606,93 @@ links through cgo.
   `build-core-android.sh` run the script. The release bump stops when a new mautrix-signal needs
   another libsignal. A macOS build of the core uses the same script's host build; the macOS app's
   own packaging of it is still to do. Signal adds about 18 MB to `libmost.so`.
+
+## Discord (P1)
+
+Discord runs through the bridgev2 port of mautrix-discord (`go.mau.fi/mautrix-discord`), a pure Go
+connector, pulled forward from P2 at the user's request. It uses the user's own Discord account the
+way Discord's web client does: the gateway websocket and the REST API with the user's token, the web
+client's browser properties and a Chrome TLS fingerprint. Using a user account through an
+unofficial client breaks Discord's terms (see [safety.md](safety.md)).
+
+- **The pin.** mautrix-discord's `main` branch is still the legacy bridge, which cannot share the
+  release set's mautrix-go. The bridgev2 port lives on the `megadiscord` branch, which has no
+  release and whose README says it is not ready for general consumption. `deps.lock` pins one
+  commit of that branch, as a branch-commit pin beside the monthly release set. It must build
+  unmodified with the release set's mautrix-go and go.mau.fi/util; Go's minimum version selection
+  raises the older versions the commit asks for to the release set's. A release-set bump keeps the
+  pinned commit and rebuilds and tests against it; moving the commit is a separate, deliberate step
+  (see [architecture.md](architecture.md)). The connector's own replace of `bwmarrin/discordgo` by
+  Beeper's fork is copied into `core/go.mod`, like mautrix-meta's.
+- **Login** offers three of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **QR code** (recommended). The connector opens Discord's remote-auth gateway and the step shows
+    its code, a `https://discord.com/ra/…` link. The user scans it with the Discord app on their
+    phone (Settings → Scan QR Code) and confirms the sign-in there. On the phone that runs `most`,
+    where the code cannot be scanned, the step also offers **Open in Discord on this device**,
+    which opens the link in the Discord app; whether the app accepts the link this way is
+    **[unverified]**. If Discord asks for a CAPTCHA when the login is redeemed, it runs as a
+    cookie step in the webview.
+  - **Browser**, a cookie step in the embedded webview on `discord.com/login`, with the same desktop
+    Chrome user agent the connector uses for its own requests, so Discord sees one browser. The
+    user signs in there, including two-factor sign-in or a CAPTCHA. Once the web client loads
+    (`discord.com/channels/…`), the step reads the user token from the web client's local storage,
+    through a blank same-origin frame because Discord hides `localStorage` from its own pages, and
+    submits it. Every DOM access of the script is null-safe, so a page that is still loading never
+    fails it. Links to the `discord:` app scheme are ignored.
+  - **Token (advanced)**, a masked field where the user pastes their Discord user token, listed
+    last with a warning that anyone holding the token can use the account.
+  - The connector's email-and-password flow is hidden: it imitates Discord's client from outside a
+    browser and is the flow likeliest to meet a CAPTCHA or a suspicious-login lock.
+- **Several accounts** are several logins, one per Discord user, each titled by the user's Discord
+  username.
+- **Conversations:** each DM is a `dm` conversation with the other person. Each group DM is a group,
+  named by its Discord name or, without one, by up to four of its members ("Ana, Ben, Eva +2").
+  A DM from someone who is not a friend arrives as a message request.
+- **Guilds (servers) are bridged only when the user picks them.** The connector bridges only the
+  guilds listed in the login's own record of bridged guilds, and `most` lists none by default. The
+  account's settings list the account's guilds, from what Discord sent when it connected (no
+  request), each with a switch. A change takes effect when the account next connects, so the
+  settings offer **Reconnect** once after any number of changes. In a bridged guild:
+  - each text channel the user can see is one group conversation, named "Guild · #channel";
+  - the guild and its categories become bridgev2 spaces, which `most` does not show as
+    conversations. Each channel's conversation carries its guild's ID and name, read from its
+    room's `m.bridge` state, which the channel rail uses (see
+    [views.md](views.md#channel-rail));
+  - turning a guild off stops new messages from it; its conversations stay until the user
+    deletes them.
+- **Mute.** Guild channels start muted on this device, like Slack's channels; DMs and group DMs
+  notify. A channel or guild that is muted in Discord also starts muted. This starting mute is
+  local and never sent to Discord. After a conversation is created, its mute follows `most`: muting
+  or unmuting it in `most` mutes or unmutes the channel in Discord, and later changes made in the
+  Discord app are not followed (bridgev2's mute-only-on-create).
+- **Threads** work like Slack's: thread messages appear in their channel's timeline in time order,
+  each quoting the thread's first message, and replying to a message in a thread posts the reply in
+  that thread. Discord has real quoted replies, so replying to a message outside a thread is a
+  quoted reply in the channel. Threads exist only in guild channels.
+- **Identities** are Discord users, keyed by their user ID, named by their display name else their
+  username. Discord exposes no phones or emails of other users, so Discord identities carry no keys
+  and join persons only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)). Discord has no directory sync; people search uses the
+  connector's search over the users the account already knows, on the strict default limits of
+  [directory.md](directory.md#rate-limits).
+- **Capabilities** come from the connector's room features: text up to 2,000 characters with
+  Discord markdown, quoted replies, reactions with Unicode and custom emoji, edits and deletes of
+  the user's own messages, typing notifications, marking read, and images, videos, audio, voice
+  messages and files up to 10 MB. Discord has no read receipts to show. 1:1 chats start through
+  `ResolveIdentifier` on the identity's ghost, and only with the user's friends: the connector
+  refuses a DM to anyone else, the action Discord treats as the most suspicious. Groups cannot be
+  created.
+- **Chat sync** at connect takes the DMs and group DMs from Discord's own ready payload, and the
+  visible channels of bridged guilds. Backfill is smaller than on the other networks, because
+  bridging a guild creates many channels at once and each fetches its own history: at most 20
+  messages when a conversation is created and 100 on catch-up.
+- **Health:** the connector keeps its gateway alive with Discord's heartbeats and reconnects
+  itself, so it has no wake check. When Discord invalidates the token, the account turns red with
+  "log in again". At every start the connector logs an error that it cannot set up its provisioning
+  API, because `localmx` serves none; that line is expected, so the core writes it at debug level.
+- Whether Discord's web client loads and stays signed in inside the phone's webview with the
+  desktop user agent is **[unverified]** until the first Browser login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

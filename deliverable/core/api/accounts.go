@@ -13,6 +13,7 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
+	"most/core/sources/bitchat"
 	"most/core/sources/gcontacts"
 	"most/core/sources/gmail"
 	"most/core/store"
@@ -195,6 +196,8 @@ func (c *Core) removeAccount(id string) error {
 		}
 	case acc.Network == store.GitHubNetwork:
 		c.removeGitHub(acc)
+	case acc.Network == bitchat.Network:
+		c.bitchatRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}

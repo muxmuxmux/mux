@@ -31,8 +31,18 @@ class MostService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), type)
+        // Every start names its type: specialUse, plus connectedDevice while Bitchat runs in Always
+        // mode (bitchat.md "Permissions"). Before Android 14 there is no specialUse constant, so the
+        // manifest's declared types are named instead of passing none.
+        val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+        val bitchat = if (Build.VERSION.SDK_INT >= 34) BitchatRadio.foregroundType(this) else 0
+        try {
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base or bitchat)
+        } catch (e: SecurityException) {
+            Log.w("most", "connectedDevice refused; running as specialUse only", e)
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base)
+        }
         try {
             AndroidCore.ensureStarted(this)
         } catch (e: Exception) {
@@ -43,6 +53,7 @@ class MostService : Service() {
         }
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
+        BitchatRadio.init(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -56,6 +67,8 @@ class MostService : Service() {
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
+                        "bitchat.tx" -> BitchatRadio.onTx(evt)
+                        "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
                     }
                 }
             }
