@@ -484,7 +484,7 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                person.identities.joinToString(" · ") { "${networkLabel(it.network)} ${it.displayName.ifBlank { it.handle }}" },
+                identityRows(person.identities).joinToString(" · ") { "${networkLabel(it.network)} ${it.name}" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
