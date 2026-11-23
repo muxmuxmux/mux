@@ -110,10 +110,13 @@ fun GroupScreen(
         opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = first.ts))
+                val asked = netsNow
+                val older = api.groupTimeline(conversationId, TimelineQuery(networks = asked, beforeTs = first.ts))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
@@ -168,6 +171,8 @@ fun GroupScreen(
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -175,7 +180,10 @@ fun GroupScreen(
                     if (g != null) Avatar(g.title, "", g.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(g?.title?.ifBlank { null } ?: "Group", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (g != null) NetworkBadges(g.conversations.map { it.network }.distinct())
                     }
                 }
@@ -185,13 +193,11 @@ fun GroupScreen(
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
                 }
-                ThreadPinButton(api, conversationId)
-                ThreadMenuButton(api, conversationId = conversationId)
+                ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss -> ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss) })
             },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
                 if (searchQuery.isNotBlank()) {
@@ -278,6 +284,7 @@ fun GroupScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -303,7 +310,7 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
             }
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(network, 12)
-                Text(" " + formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

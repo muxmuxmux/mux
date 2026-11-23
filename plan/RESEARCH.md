@@ -210,3 +210,28 @@ Decision: whisper.cpp for voice notes, ML Kit for translation (see apps.md). Evi
   `422f1ae4…a8898`), `ggml-small-q5_1.bin` 190,085,487 bytes (SHA-256 `ae85e4a9…0411bb`). Whisper's
   language list includes English, Slovak and Mongolian; Mongolian accuracy is low in the published
   per-language error rates.
+
+### 8.1 Mongolian translation on device (2026-11-23)
+
+ML Kit has no Mongolian. These on-device options were checked:
+
+| Option | Mongolian | Licence | Download | Quality (Tatoeba BLEU / chrF) | Runtime |
+|---|---|---|---|---|---|
+| Firefox Translations (Bergamot) | **None**: 742 model records, no `mn` | MPL-2.0 | — | — | — |
+| OPUS-MT `opus-mt-mul-en` / `opus-mt-en-mul` | Yes, as one of ~300 languages | Apache-2.0 | 310 MB each direction | mn→en 13.5 / 0.33, en→mn 8.5 / 0.32 | CTranslate2 or ONNX + SentencePiece |
+| OPUS-MT Tatoeba `eng-mon`, `mon-eng` (not on Hugging Face) | Yes | CC-BY 4.0 | ~300 MB | en→mn 10.2 / 0.34 (opus+bt), mn→en 4.2 / 0.22 | same |
+| M2M-100 418M | Yes | MIT | ~0.5 GB int8 | weak for Mongolian **[unverified]** | CTranslate2 |
+| NLLB-200 distilled 600M | Yes (`khk_Cyrl`), both directions | **CC-BY-NC 4.0** | 623 MB (CTranslate2 int8) | clearly the best of the small models **[unverified]** | CTranslate2 + SentencePiece |
+| MADLAD-400 3B | Yes | Apache-2.0 | ~1.6 GB (int4) to 3 GB (int8) | good, but slow on a phone **[unverified]** | CTranslate2 |
+| Gemini Nano (AICore) | Prompt API only | Google terms | system | — | **Not on the Galaxy S23**: ML Kit GenAI lists Samsung from the S25 |
+
+Sources: Hugging Face model cards and API (licences, file sizes, Tatoeba scores),
+`firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records`,
+`github.com/Helsinki-NLP/Tatoeba-Challenge/models/{eng-mon,mon-eng}`,
+https://developers.google.com/ml-kit/genai.
+
+Conclusion: the licence-clean small models (OPUS-MT, M2M-100) translate Mongolian poorly (BLEU around
+4–13), which in practice means misleading output. The only small model with usable Mongolian is
+NLLB-200, whose licence is non-commercial: acceptable for Matus's personal use, not for
+redistribution. Choosing between them is a user decision; any of them needs a CTranslate2 +
+SentencePiece JNI build like whisper.cpp's.

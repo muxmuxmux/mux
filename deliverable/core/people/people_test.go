@@ -920,6 +920,49 @@ func TestFullNames(t *testing.T) {
 	}
 }
 
+// A default send channel is anchored on the person's identities, so a merge carries it along; a
+// channel that disappears falls back to none (data-model.md "Default send channel").
+func TestDefaultSendChannel(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	wa := f.ident("whatsapp", "16135550001", "Nadja", "phone:+16135550001")
+	fb := f.ident("messenger", "5", "Nadia Nadja")
+	f.recompute()
+	dm, _, _ := f.s.EnsureConversation(ctx, "!wa-dm", "acc", "dm")
+	p := f.personOf(wa)
+	if d, _ := f.s.PersonDefaultChannel(ctx, p); d != nil {
+		t.Fatalf("default before setting: %+v", d)
+	}
+	if err := f.s.SetPersonDefaultChannel(ctx, p, &store.DefaultChannel{ConversationID: dm}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.e.Merge(ctx, nil, []int64{wa, fb}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := f.s.PersonDefaultChannel(ctx, f.personOf(fb)); d == nil || d.ConversationID != dm {
+		t.Errorf("default after merge: %+v", d)
+	}
+	if err := f.s.SetPersonDefaultChannel(ctx, f.personOf(fb), &store.DefaultChannel{Address: "nadja@example.com", AccountID: "gmail:me"}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := f.s.PersonDefaultChannel(ctx, f.personOf(wa)); d == nil || d.Address != "nadja@example.com" || d.ConversationID != 0 {
+		t.Errorf("email default: %+v", d)
+	}
+	_ = f.s.SetPersonDefaultChannel(ctx, f.personOf(wa), &store.DefaultChannel{ConversationID: dm})
+	if _, err := f.s.DB.Exec(`DELETE FROM most_conversation WHERE id = ?`, dm); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := f.s.PersonDefaultChannel(ctx, f.personOf(wa)); d != nil {
+		t.Errorf("a vanished conversation should fall back: %+v", d)
+	}
+	_ = f.s.SetPersonDefaultChannel(ctx, f.personOf(wa), nil)
+	var n int
+	_ = f.s.DB.QueryRow(`SELECT COUNT(*) FROM most_pref WHERE key = 'default_channel'`).Scan(&n)
+	if n != 0 {
+		t.Errorf("clear left %d prefs", n)
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)

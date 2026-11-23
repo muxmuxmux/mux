@@ -171,6 +171,8 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 type personView struct {
 	*people.PersonDetail
 	NewChats []*NewChatOption `json:"new_chats"`
+	// DefaultChannel is the person's default send channel, when set and still there (views.md).
+	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
 }
 
 type mergeParams struct {
@@ -251,7 +253,25 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		} else if d == nil {
 			return nil, ok, errors.New("no such person")
 		}
-		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d)}, ok, nil
+		def, err := c.Store.PersonDefaultChannel(ctx, d.ID)
+		if err != nil {
+			return nil, ok, err
+		}
+		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def}, ok, nil
+
+	case "person.set_default_channel":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			store.DefaultChannel
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var ch *store.DefaultChannel
+		if p.ConversationID != 0 || p.Address != "" {
+			ch = &p.DefaultChannel
+		}
+		return nil, ok, c.Store.SetPersonDefaultChannel(ctx, p.PersonID, ch)
 
 	case "person.timeline", "person.activity":
 		// Networks, accounts and a full-text query narrow the page (views.md "Network filter and search").

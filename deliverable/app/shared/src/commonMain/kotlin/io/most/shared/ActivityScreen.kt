@@ -42,12 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** The day an item falls on, for date headers: "Today" for today's items, else the short date. */
-private fun dayLabel(ts: Long): String {
-    val s = formatTime(ts)
-    // formatTime gives a time for today's items and a date (never containing ':') otherwise.
-    return if (':' in s) "Today" else s
-}
+/** The day an item falls on, for date headers (views.md "Times"). */
+private fun dayLabel(ts: Long): String = friendlyDay(ts, MinuteClock.now)
 
 /**
  * All activity (views.md): everything the person did or took part in, across 1:1s and groups. Only
@@ -114,11 +110,16 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
         }
     }
 
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(networks, nets, { network = it }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 Column {
-                    Text("All activity", maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("All activity", maxLines = 1)
+                        TimelineFilterMark(nets)
+                    }
                     if (name.isNotBlank()) Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -132,7 +133,6 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            NetworkChips(networks, network) { network = it }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search all of ${name.ifBlank { "this contact" }}'s activity")
                 if (searchQuery.isNotBlank()) {
@@ -182,6 +182,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
             }
         }
     }
+    }
 }
 
 @Composable
@@ -216,7 +217,7 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
                     NetworkIcon(network, 12)
                     Text(" ", style = MaterialTheme.typography.labelSmall)
                 }
-                Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

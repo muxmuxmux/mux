@@ -1,0 +1,146 @@
+//go:build !no_slack
+
+package networks
+
+import (
+	"strings"
+
+	slackgo "github.com/slack-go/slack"
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+	slack "go.mau.fi/mautrix-slack/pkg/connector"
+	"gopkg.in/yaml.v3"
+	"maunium.net/go/mautrix/bridgev2"
+)
+
+// SlackUserAgent is the desktop Chrome user agent of Slack's cookie steps and of the connector's
+// requests with a browser session, so Slack sees one browser (chat-networks.md "Slack"). Slack's
+// web client does not run in a phone browser. mautrix-meta keeps this user agent current.
+const SlackUserAgent = useragent.UserAgent
+
+// SlackTokenExtractJS reads the xoxc- token of the workspace the Slack web client has open: the
+// team ID in the page's /client/<team> address, else Slack's last active team, else the only one.
+// The connector's own script takes the first team in local storage, which is the wrong one when
+// the web view is already signed in to another workspace (chat-networks.md "Several workspaces").
+// Like the connector's, it opens the web client when Slack offers the desktop app instead.
+const SlackTokenExtractJS = `
+new Promise(resolve => {
+	let opened = false
+	const timer = window.setInterval(() => {
+		if (/\.slack\.com$/.test(location.host) && !opened) {
+			const link = document?.querySelector?.(".p-ssb_redirect__body")?.querySelector?.(".c-link")
+			if (link) {
+				opened = true
+				location.href = link.getAttribute("href")
+			}
+		}
+		let config
+		try {
+			config = JSON.parse(localStorage.localConfig_v2 || "null")
+		} catch (e) {
+			return
+		}
+		const teams = config?.teams
+		if (!teams) {
+			return
+		}
+		const ids = Object.keys(teams)
+		const fromURL = location.pathname.match(/^\/client\/([A-Z0-9]+)/)?.[1]
+		const id = [fromURL, ids.length === 1 ? ids[0] : null, config.lastActiveTeamId]
+			.find(id => id && teams[id]?.token?.startsWith("xoxc-"))
+		if (!id) {
+			return
+		}
+		window.clearInterval(timer)
+		resolve({ auth_token: teams[id].token })
+	}, 1000)
+})
+`
+
+func init() {
+	register(&Network{
+		ID:          "slack",
+		DisplayName: "Slack",
+		New:         newSlack,
+		// The Slack app flow needs a Slack app, a cloud resource most never creates (safety.md).
+		LoginFlows: []string{slack.LoginFlowIDAuthToken, slack.LoginFlowIDEmail},
+		FlowNames: map[string]string{
+			slack.LoginFlowIDAuthToken: "Browser",
+			slack.LoginFlowIDEmail:     "Email code",
+		},
+		AdjustLoginStep: adjustSlackStep,
+		AccountName:     slackWorkspaceName,
+	})
+}
+
+func adjustSlackStep(step *bridgev2.LoginStep) {
+	// Slack's emailed code has letters ("ABC-123"); a 2FA code field would get a number keyboard.
+	if step.StepID == slack.LoginStepIDEmailCode && step.UserInputParams != nil {
+		for i := range step.UserInputParams.Fields {
+			if f := &step.UserInputParams.Fields[i]; f.Type == bridgev2.LoginInputFieldType2FACode {
+				f.Type = bridgev2.LoginInputFieldTypeToken
+			}
+		}
+	}
+	if step.Type != bridgev2.LoginStepTypeCookies || step.CookiesParams == nil {
+		return
+	}
+	p := step.CookiesParams
+	if p.UserAgent == "" {
+		p.UserAgent = SlackUserAgent
+	}
+	for i := range p.Fields {
+		f := &p.Fields[i]
+		if f.ID != "auth_token" {
+			continue
+		}
+		// Only the workspace-aware script: a request body may carry the token of another signed-in
+		// workspace the web client polls in the background.
+		var sources []bridgev2.LoginCookieFieldSource
+		for _, src := range f.Sources {
+			if src.Type == bridgev2.LoginCookieTypeSpecial {
+				sources = append(sources, src)
+			}
+		}
+		if len(sources) > 0 {
+			f.Sources = sources
+			p.ExtractJS = SlackTokenExtractJS
+		}
+	}
+}
+
+// slackWorkspaceName drops the " - <email>" the connector appends to a login's name, leaving the
+// workspace's name (login-and-health.md "Several accounts per network").
+func slackWorkspaceName(remoteName string) string {
+	if i := strings.LastIndex(remoteName, " - "); i > 0 {
+		return strings.TrimSpace(remoteName[:i])
+	}
+	return remoteName
+}
+
+// slackOverrides are most's changes to the connector's default config:
+//   - real names first, so name suggestions can match them (people.md); Slack's display name is
+//     often a nickname;
+//   - channels start muted, like Slack's default of notifying for DMs and mentions only
+//     (chat-networks.md "Slack");
+//   - chat sync takes the web client's own boot list and fetches nothing separately.
+const slackOverrides = `
+displayname_template: '{{or .Profile.RealName .Profile.DisplayName .Name}}{{if .IsBot}} (bot){{end}}'
+mute_channels_by_default: true
+dm_only: false
+backfill:
+    conversation_count: -1
+`
+
+func newSlack(s *Settings) (bridgev2.NetworkConnector, error) {
+	connector := &slack.SlackConnector{}
+	cfg, err := loadDefaults[slack.Config](connector)
+	if err != nil {
+		return nil, err
+	}
+	// most's settings, applied as YAML because the connector parses its templates while reading it.
+	if err = yaml.Unmarshal([]byte(slackOverrides), cfg); err != nil {
+		return nil, err
+	}
+	slackgo.BrowserUserAgent = SlackUserAgent
+	return connector, nil
+}
