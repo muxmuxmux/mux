@@ -38,7 +38,26 @@ data class ChatFeatures(
     val networkMarkUnread: Boolean = false,
     val networkDeleteChat: Boolean = false,
     val chat: Boolean = false,
+    val media: MediaFeatures? = null,
 )
+
+/** One kind of file the network takes (chat-networks.md "Sending media"). */
+@Serializable
+data class MediaKind(
+    val mimeTypes: Map<String, Int> = emptyMap(),
+    val caption: Boolean = false,
+    val maxSize: Long = 0,
+    val maxDurationS: Long = 0,
+) {
+    /** Whether a file of [mime] is taken: exactly, without parameters, or by its general type ("image/" plus any). */
+    fun takes(mime: String): Boolean {
+        val plain = mime.substringBefore(';').trim()
+        return mime in mimeTypes || plain in mimeTypes || (plain.substringBefore('/') + "/*") in mimeTypes
+    }
+}
+
+@Serializable
+data class MediaFeatures(val kinds: Map<String, MediaKind> = emptyMap(), val location: Boolean = false)
 
 suspend fun Api.features(conversationId: Long): ChatFeatures =
     client.request("channel.features", buildJsonObject { put("conversation_id", conversationId) })
@@ -91,6 +110,29 @@ fun Item.caption(): String {
     val body = (p["body"] as? JsonPrimitive)?.content.orEmpty()
     val name = (p["filename"] as? JsonPrimitive)?.content.orEmpty()
     return if (name.isNotEmpty() && body != name) body.trim() else ""
+}
+
+private fun Item.payloadObj(key: String): JsonObject? = (payload as? JsonObject)?.get(key) as? JsonObject
+
+/** The file type the message declares, or "". */
+fun Item.mime(): String = (payloadObj("info")?.get("mimetype") as? JsonPrimitive)?.content.orEmpty()
+
+/** The file name of a file message (its body when there is no separate name). */
+fun Item.fileName(): String {
+    val p = payload as? JsonObject ?: return ""
+    return ((p["filename"] ?: p["body"]) as? JsonPrimitive)?.content.orEmpty()
+}
+
+/** Whether the message is a GIF (sent as a looping video). */
+fun Item.isGif(): Boolean = (payloadObj("info")?.get("fi.mau.gif") as? JsonPrimitive)?.content == "true"
+
+/** A voice note's length in milliseconds and its waveform (0–1024), from MSC1767. */
+fun Item.voiceInfo(): Pair<Int, List<Int>> {
+    val audio = payloadObj("org.matrix.msc1767.audio")
+    val duration = (audio?.get("duration") as? JsonPrimitive)?.content?.toIntOrNull()
+        ?: (payloadObj("info")?.get("duration") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+    val wave = (audio?.get("waveform") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }.orEmpty()
+    return duration to wave
 }
 
 /** The text an edit starts from: the message's current text. */

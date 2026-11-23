@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files most shares with the camera and with viewers (views.md "Attachments and emoji"). -->
+<paths>
+    <cache-path name="picked" path="picked/" />
+    <files-path name="blobs" path="most/blobs/" />
+</paths>

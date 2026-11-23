@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -164,6 +165,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             },
         )
     }) { padding ->
+        CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -206,6 +208,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
             editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (editing == null) {
+                    ComposerMediaButtons(api, conversationId.takeIf { features.chat }, features,
+                        onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
+                        onSent = { replyingTo = null; scope.launch { reloadLatest(); listState.scrollToItem(0) } },
+                        onError = { error = it })
+                }
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message") }, maxLines = 5,
@@ -235,6 +243,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 }) { Text("Send") }
             }
+        }
         }
     }
 }

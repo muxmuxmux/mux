@@ -468,9 +468,10 @@ view's reply composer.
 - **Contact** picks one phone contact and sends it as a contact card. **Event** picks an `.ics` file.
 - **Sticker or GIF** lists the stickers and GIFs the user has received, newest first; tapping one
   asks to send it.
-- When the draft is empty, a microphone button replaces Send. Tapping it records a voice note
-  (asking for the microphone permission the first time), showing the elapsed time with **Cancel**
-  and **Send**. Recording stops at the network's maximum length.
+- A microphone button sits next to the attachment button where the network takes voice notes.
+  Tapping it records a voice note (asking for the microphone permission the first time) in a
+  dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
+  network's maximum length.
 - The emoji button opens an emoji picker with categories; tapping an emoji inserts it into the
   draft. The message menu's reaction row has a **+** that opens the same picker to react with any
   emoji the network allows.

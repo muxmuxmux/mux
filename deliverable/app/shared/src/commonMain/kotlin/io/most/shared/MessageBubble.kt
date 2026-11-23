@@ -178,6 +178,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
     var confirmDeleteForMe by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
+    var reactionPicker by remember { mutableStateOf(false) }
     val hasMedia = (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val shape = RoundedCornerShape(16.dp)
     Box {
@@ -188,15 +189,17 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
             if (hasMedia) BubbleMedia(api, item)
+            if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
+            if (item.hasFileChip()) FileChip(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                BubbleText(item, hasMedia, api)
+                BubbleText(item, hasMedia || item.hasFileChip(), api)
                 BubbleMeta(item)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
             extra = { close -> LanguageMenuItems(api, item, close) },
             onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
-            onInfo = { menu = false; info = true })
+            onInfo = { menu = false; info = true }, onMoreReactions = { menu = false; reactionPicker = true })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -220,6 +223,10 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
         ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
     }
     if (info) MessageInfoDialog(item) { info = false }
+    if (reactionPicker) {
+        EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
+            onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })
+    }
 }
 
 private fun networkOfAccount(accountId: String): String = accountId.substringBefore(':')
@@ -235,27 +242,6 @@ fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
         hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
         item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
         else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
-    }
-}
-
-/** Pictures fill the bubble edge to edge; videos show a placeholder until playback lands. */
-@Composable
-private fun BubbleMedia(api: Api, item: Item) {
-    if (item.isPicture()) {
-        val image by produceState<ImageBitmap?>(null, item.blobRef) {
-            value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { loadImageFile(it, 720) }
-        }
-        val img = image
-        if (img != null) {
-            Image(img, contentDescription = item.caption().ifBlank { item.summary }, contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
-        } else {
-            Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceDim))
-        }
-    } else {
-        Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.inverseSurface), contentAlignment = Alignment.Center) {
-            Text("▶  Video", color = MaterialTheme.colorScheme.inverseOnSurface)
-        }
     }
 }
 
@@ -340,6 +326,7 @@ private fun MessageMenu(
     onForward: () -> Unit = {},
     onDeleteForMe: () -> Unit = {},
     onInfo: () -> Unit = {},
+    onMoreReactions: () -> Unit = {},
 ) {
     val f = actions.features
     val clipboard = LocalClipboardManager.current
@@ -355,6 +342,8 @@ private fun MessageMenu(
                         .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
                         .clickable { onDismiss(); actions.onReact(item, key) }.padding(6.dp))
                 }
+                Text("+", fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                    .clickable { onDismiss(); onMoreReactions() }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
             HorizontalDivider()
         }
