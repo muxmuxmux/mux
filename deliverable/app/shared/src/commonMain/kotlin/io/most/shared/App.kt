@@ -46,7 +46,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onMerge = { push(Screen.Merge()) },
-                    onSuggestions = { push(Screen.Suggestions) })
+                    onSuggestions = { push(Screen.Suggestions) },
+                    onLogs = { push(Screen.Logs) },
+                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) })
                 is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onAddContacts = { push(Screen.Merge(preselect = listOf(it))) })

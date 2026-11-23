@@ -122,7 +122,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             title = {
                 Column {
                     Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
-                    conv?.let { Text(networkLabel(it.network), style = MaterialTheme.typography.labelSmall, color = networkColor(it.network)) }
+                    conv?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NetworkGlyph(it.network, 12)
+                            Text(" " + networkLabel(it.network), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
