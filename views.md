@@ -67,6 +67,18 @@ are about a listing, not about a person, so they are a thread kind of their own:
   activity. Their participants are kept out of suggestions and the new-conversation contact list
   unless they also take part in some other conversation (see [people.md](people.md)).
 
+## Times
+
+Every time the app shows is in one friendly format, the same everywhere: hub rows, the swipe-left
+reveal, email bubbles, All activity, call items, search results, send-later and blast status,
+reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
+
+- Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
+  (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
+- Future: "in 5 min", "in 2 h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
+  week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
+- Times on screen update every minute.
+
 ## Hub list
 
 The hub list is the first screen.
@@ -377,7 +389,7 @@ the name or picture opens the [contact profile](#contact-profile).
   collapsed.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
-  badge before the time. Each message offers the actions of its own conversation's network. Reply
+  badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
@@ -523,8 +535,8 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
   sender show the name once.
-- Swiping the message list to the left reveals each message's sent time on the right, like
-  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+- Bubbles show no time or date. Swiping the message list to the left reveals each message's
+  friendly time on the right ("3 min ago", see [Times](#times)), like iMessage. The list springs back
   on release.
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
   where they start. The chat opens scrolled so the divider is at the top of the screen with the
@@ -536,9 +548,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
-- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+- An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
-- The user's own messages show their status next to the time: a clock while sending, one tick when
+- The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
   sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
   error when it failed.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
@@ -563,7 +575,8 @@ user taps an action.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
-- **Info** shows the message's sent time, its status, and the network and account it is on.
+- **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
+  and the network and account it is on. It is the only place that shows an exact time.
 
 ### Attachments and emoji
 

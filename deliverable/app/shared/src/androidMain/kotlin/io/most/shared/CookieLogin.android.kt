@@ -2,6 +2,7 @@ package io.most.shared
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -19,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,7 +28,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.UserAgentMetadata
@@ -55,6 +59,18 @@ actual fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String
                 style = MaterialTheme.typography.bodySmall,
             )
             collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (!params.hidden) {
+                // The page's address, Reload and the site switch, so a blank page is not a dead end
+                // (login-and-health.md).
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(collector.currentUrl.ifBlank { "Loading…" }, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { collector.reload() }) { Text("Reload") }
+                    if (params.userAgent.isNotBlank()) {
+                        TextButton(onClick = { collector.switchSite() }) { Text(if (collector.desktop) "Phone site" else "Desktop site") }
+                    }
+                }
+            }
             val webModifier = if (params.hidden) Modifier.fillMaxWidth().height(1.dp) else Modifier.fillMaxWidth().weight(1f)
             if (params.hidden) CircularProgressIndicator(Modifier.padding(8.dp))
             AndroidView(modifier = webModifier, factory = { ctx -> collector.createWebView(ctx, onCookies) })
@@ -79,7 +95,43 @@ private class CookieCollector(val params: CookiesParams) {
     val values = mutableStateMapOf<String, String>()
     var error by mutableStateOf<String?>(null)
     var submitted by mutableStateOf(false)
-    private var currentUrl = ""
+    /** The page's address, shown above the web view. Set on the main thread. */
+    var currentUrl by mutableStateOf("")
+        private set
+    /** Whether the step's own user agent (a desktop one) is in use rather than the web view's. */
+    var desktop by mutableStateOf(params.userAgent.isNotBlank())
+        private set
+    private var webView: WebView? = null
+    private var defaultClientHints: UserAgentMetadata? = null
+
+    /** Applies the step's user agent and its client hints, or the web view's own. */
+    private fun applyUserAgent(view: WebView) {
+        val metadata = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
+        if (metadata && defaultClientHints == null) defaultClientHints = WebSettingsCompat.getUserAgentMetadata(view.settings)
+        if (desktop) {
+            view.settings.userAgentString = params.userAgent
+            if (metadata) desktopClientHints(params.userAgent)?.let { WebSettingsCompat.setUserAgentMetadata(view.settings, it) }
+        } else {
+            view.settings.userAgentString = null // the web view's own
+            if (metadata) defaultClientHints?.let { WebSettingsCompat.setUserAgentMetadata(view.settings, it) }
+        }
+    }
+
+    fun reload() {
+        val view = webView ?: return
+        if (currentUrl.isBlank() || currentUrl == "about:blank") view.loadUrl(params.url) else view.reload()
+    }
+
+    /** Switches between the desktop and the phone site and starts the page again. */
+    fun switchSite() {
+        val view = webView ?: return
+        desktop = !desktop
+        // Browser headers seen so far belong to the other user agent.
+        captured.clear()
+        values.clear()
+        applyUserAgent(view)
+        view.loadUrl(params.url)
+    }
 
     /** Values from requests and extract_js, which arrive on background threads. */
     private val captured = ConcurrentHashMap<String, String>()
@@ -134,6 +186,11 @@ private class CookieCollector(val params: CookiesParams) {
         }
         cookies.flush()
         return WebView(ctx).apply {
+            // AndroidView leaves a view's layout params at wrap-content, and a wrap-content WebView
+            // lays pages out with a zero viewport height: 100vh and 100dvh become 0, and a page
+            // whose shell is sized by them, such as LinkedIn's sign-in page, shows nothing but its
+            // background. The Compose modifier still decides the actual size.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             // Bridges ask for a desktop user agent, so the page is laid out wide: fit it to the
@@ -143,14 +200,13 @@ private class CookieCollector(val params: CookiesParams) {
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
-            if (params.userAgent.isNotBlank()) {
-                settings.userAgentString = params.userAgent
-                desktopClientHints(params.userAgent)?.let { meta ->
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-                        WebSettingsCompat.setUserAgentMetadata(settings, meta)
-                    }
-                }
+            applyUserAgent(this)
+            // The X-Requested-With header names this app on every request, which no desktop
+            // browser sends; send it nowhere.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
             }
+            webView = this
             cookies.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(Bridge(this, onCookies), BRIDGE)
             val script = pageScript()
@@ -163,6 +219,11 @@ private class CookieCollector(val params: CookiesParams) {
                     request.url.scheme?.lowercase() !in WEB_SCHEMES
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    currentUrl = url
+                }
+
+                // Single-page navigations change the address without a new page.
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                     currentUrl = url
                 }
 

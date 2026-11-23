@@ -395,7 +395,7 @@ private fun SearchResults(
             }.padding(12.dp)) {
                 Text(item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else "", fontWeight = FontWeight.SemiBold)
                 Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                item?.let { Text(formatTime(it.ts, withTime = true), style = MaterialTheme.typography.labelSmall) }
+                item?.let { FriendlyTime(it.ts, style = MaterialTheme.typography.labelSmall) }
             }
             ListDivider(12.dp)
         }
@@ -500,7 +500,7 @@ private fun ThreadRow(
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
-                    Text(formatTime(thread.lastActivityTs), style = MaterialTheme.typography.labelSmall)
+                    FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                 }
                 if (market != null) MarketplaceLabel(market.party)
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -182,7 +182,7 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
         title = { Text("Message info") },
         text = {
             Column {
-                Text("${if (item.fromMe) "Sent" else "Received"} ${formatTime(item.ts, withTime = true)}")
+                Text("${if (item.fromMe) "Sent" else "Received"} ${exactTime(item.ts)}")
                 Text("Status: $status")
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")
