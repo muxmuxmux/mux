@@ -33,13 +33,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** One entry of the channel rail (views.md "Channel rail"): a chat network, or one Gmail account. */
-data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null) {
+data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
+        if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
+        else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
-    fun matches(t: Thread): Boolean = if (accountId != null) accountId in t.accountIds else network in t.networks
+    fun matches(t: Thread): Boolean = when {
+        kind != null -> t.kind == kind
+        accountId != null -> accountId in t.accountIds
+        else -> network in t.networks
+    }
 }
 
 private val railOrder = listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")

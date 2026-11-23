@@ -265,8 +265,8 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60): List<PersonSummary> =
-    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit) })
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false): List<PersonSummary> =
+    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit); if (contacts) put("contacts", true) })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 
