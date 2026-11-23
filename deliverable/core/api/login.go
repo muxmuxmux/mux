@@ -35,6 +35,10 @@ type loginSession struct {
 
 	mu   sync.Mutex // one step at a time
 	step *bridgev2.LoginStep
+	// done is the final response once the login succeeded. A submit that was waiting for mu, such
+	// as a tap on Continue racing the cookie step's own submit, gets it instead of running again on
+	// the ended login (login-and-health.md).
+	done *LoginStepResponse
 
 	// waitCancel stops a running display_and_wait Wait, so the user can go back. It is guarded by
 	// waitMu, not mu, which the wait holds.
@@ -53,6 +57,18 @@ type LoginStepResponse struct {
 }
 
 var errLoginGone = errors.New("this login has ended; start it again")
+
+// settled answers a call that waited for s.mu while the login ended: with the successful result,
+// or errLoginGone, so nothing runs again on the ended login's context. Callers hold s.mu.
+func (s *loginSession) settled() (*LoginStepResponse, error, bool) {
+	if s.done != nil {
+		return s.done, nil, true
+	}
+	if s.ctx.Err() != nil {
+		return nil, errLoginGone, true
+	}
+	return nil, nil, false
+}
 
 func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) {
 	if proc, ok, err := c.nativeLogin(networkID, flowID); ok {
@@ -126,6 +142,9 @@ func (c *Core) loginSubmit(loginID, stepID string, input map[string]string) (*Lo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if resp, err, ok := s.settled(); ok {
+		return resp, err
+	}
 	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
 		return nil, errors.New("this login step is not current anymore")
 	}
@@ -169,6 +188,9 @@ func (c *Core) loginWait(loginID, stepID string) (*LoginStepResponse, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if resp, err, ok := s.settled(); ok {
+		return resp, err
+	}
 	if s.step == nil || (stepID != "" && s.step.StepID != stepID) || s.step.Type != bridgev2.LoginStepTypeDisplayAndWait {
 		return nil, errors.New("this login step is not current anymore")
 	}
@@ -209,6 +231,9 @@ func (c *Core) loginCancelStep(loginID, stepID string) (*LoginStepResponse, erro
 	s.waitMu.Unlock()
 	s.mu.Lock() // the wait, if any, has returned once this is held
 	defer s.mu.Unlock()
+	if resp, err, ok := s.settled(); ok {
+		return resp, err
+	}
 	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
 		return nil, errors.New("this login step is not current anymore")
 	}
@@ -269,6 +294,7 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 			c.upsertLoginAccount(s.network, step.CompleteParams.UserLoginID, name)
 			zerolog.Ctx(s.ctx).Info().Str("user_login_id", string(step.CompleteParams.UserLoginID)).Msg("Logged in")
 		}
+		s.done = resp
 		c.endLogin(s, false)
 		return resp, nil
 	}

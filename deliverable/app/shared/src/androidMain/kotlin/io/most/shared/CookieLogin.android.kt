@@ -49,7 +49,7 @@ import java.util.concurrent.ConcurrentHashMap
  * by hand once every required field is present.
  */
 @Composable
-actual fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
+actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
     // A new step (for example a reCAPTCHA after the password) gets a fresh web view and collector.
     key(params) {
         val collector = remember { CookieCollector(params) }
@@ -79,12 +79,18 @@ actual fun CookieLoginView(params: CookiesParams, onCookies: (Map<String, String
             Row(Modifier.padding(top = 8.dp)) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.padding(end = 8.dp)) { Text("Cancel") }
                 // By hand it can be sent again, for example after the network rejected a first try.
-                Button(enabled = collector.complete(), onClick = { collector.submit(onCookies, byHand = true) }) {
+                Button(enabled = collector.complete() && !submitting, onClick = { collector.submit(onCookies, byHand = true) }) {
                     Text("Continue")
                 }
             }
             if (required.isNotEmpty() && !params.hidden) {
                 Text("Found $have of ${required.size} required login values.", style = MaterialTheme.typography.bodySmall)
+                // A network's phone site may never send some values (LinkedIn's sign-in headers come
+                // from its desktop web app), so Continue would stay off (login-and-health.md).
+                if (params.userAgent.isNotBlank() && !collector.desktop && have < required.size) {
+                    Text("The phone site may not give every login value. If Continue stays off after you sign in, switch to the desktop site.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
