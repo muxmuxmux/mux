@@ -289,6 +289,15 @@ suspend fun Api.rename(personId: Long, name: String) {
     client.call("people.rename", buildJsonObject { put("person_id", personId); put("name", name) })
 }
 
+/**
+ * Lets coroutine cancellation through a `catch (e: Exception)`. When a LaunchedEffect restarts (the
+ * search query changed) or a screen leaves the composition, its pending core call ends with a
+ * CancellationException; catching it as an error showed "The coroutine scope left the composition".
+ */
+fun Exception.rethrowCancellation() {
+    if (this is kotlin.coroutines.cancellation.CancellationException) throw this
+}
+
 /** The event types after which hub rows, persons or suggestions may have changed. */
 val HubEvents = setOf("item.added", "item.changed", "conversation.changed", "core.ready", "account.changed", "hub.changed", "people.changed")
 

@@ -95,7 +95,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     markedRead = true
                     api.markRead(conversationId)
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(300)
@@ -110,7 +110,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 try {
                     val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                     if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -154,7 +154,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 items(items.asReversed(), key = { it.id }) { item ->
                     if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
                     else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
-                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
+                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
                     })
                 }
             }
@@ -174,7 +174,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             error = null
                             reloadLatest()
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                         }

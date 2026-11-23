@@ -114,7 +114,7 @@ fun HubScreen(
                 accounts = api.accounts()
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(500) // at most two refreshes a second while history is syncing
@@ -125,13 +125,13 @@ fun HubScreen(
             hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
         }
         delay(250)
-        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { emptyList() }
-        hits = try { api.search(query) } catch (e: Exception) { emptyList() }
+        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = try { api.search(query) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message }
+            try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
 
@@ -203,7 +203,7 @@ fun HubScreen(
         Column(Modifier.padding(padding).fillMaxSize().swipeRightToOpen(swipeThreshold) { railOpen = true }) {
             BackgroundHealthCard()
             if (searchOpen) {
-                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() } }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search people and messages") },
