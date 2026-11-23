@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The phone's own calendar (calendar-meetings.md "Phone calendar on Android"). It reads
  * CalendarContract only once READ_CALENDAR is granted, which most asks for only after the user taps
  * "Use phone calendar" (or the event picker already asked). Every sync sends every calendar and every
- * event instance from 30 days ago to 14 days ahead, so the core can match that window exactly.
+ * event instance from 30 days ago to 14 days ahead, so the core can match that window exactly; the
+ * core shows each instance once it surfaces.
  */
 object PhoneCalendar {
     private const val TAG = "most"
@@ -112,6 +113,8 @@ object PhoneCalendar {
                     "network" to JsonPrimitive("androidcalendar"),
                     "window_start" to JsonPrimitive(now - PAST_DAYS * DAY),
                     "window_end" to JsonPrimitive(now + AHEAD_DAYS * DAY),
+                    // The midnight a daily meeting surfaces at is the phone's (calendar-meetings.md "Surfacing").
+                    "zone" to JsonPrimitive(ZoneId.systemDefault().id),
                 ))
                 AndroidCore.callBlocking("calendar.device_sync", params)
                 prefs.edit().putString(HASH, hash).putBoolean(SYNCED, true).apply()
@@ -187,6 +190,7 @@ object PhoneCalendar {
                     put("organizer", c.str(8)); put("status", if (c.isNull(9)) 1 else c.getInt(9))
                     put("self_status", c.getInt(10)); put("recurring", recurring)
                     put("first_of_series", rrule.isNotEmpty() && c.getLong(1) == c.getLong(15))
+                    put("daily", rrule.split(';').any { it.trim().equals("FREQ=DAILY", ignoreCase = true) })
                     put("uid", c.str(13)); put("tz", c.str(14))
                 }
             }
