@@ -1,7 +1,8 @@
 # Chat networks
 
 Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
-the Go core. `most` replaces only the Matrix side of the bridges.
+the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
+`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)).
 
 ## `localmx`
 
@@ -169,6 +170,7 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
+| **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
 | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
@@ -205,7 +207,8 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
 At the pinned release, all six P1 connectors implement both interfaces. Their group limits differ:
 Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
 LinkedIn groups need both a name and at least 2 other people, and Slack groups are group DMs with 2
-to 8 other people. `most` never creates Slack channels.
+to 8 other people. `most` never creates Slack channels. Reddit starts no chats or groups in `most`
+(see [Reddit](#reddit-p1)).
 
 ## WhatsApp LIDs
 
@@ -450,6 +453,103 @@ app and no workspace admin.
 - Whether Slack's sign-in page in a phone's webview shows the desktop sign-in and lets the user
   pick another workspace while already signed in to one is **[unverified]** until the first login
   on the phone.
+
+## Reddit (P1)
+
+Reddit Chat runs on Matrix: Reddit's own homeserver is `https://matrix.redditspace.com`, and its web
+client at `www.reddit.com/chat` is a Matrix client. `most` adds Reddit at the user's request through
+its own bridgev2 connector, `reddit` in the core (`core/networks/reddit`), which talks to that
+homeserver with mautrix-go's Matrix client (MPL-2.0), the way the web client does.
+
+### Why this path
+
+| Option | Verdict |
+|---|---|
+| beeper/reddit (bridgev2, the same Matrix-client approach) | Has **no licence**, so its code can't be embedded or copied |
+| raymand211092/mautrix-reddit (MIT, January 2026) | Unusable: three commits in one day, built on mautrix-go v0.20 (not v0.33), it polls the legacy private-message inbox through the official Data API, needs a Reddit "script" app's client ID and secret plus the password, and does not touch Reddit Chat at all |
+| The official Reddit Data API | Not Reddit Chat. Since the Responsible Builder Policy (November 2025) new API access needs Reddit's approval and personal scripts are rarely approved; `most` would also have to create a Reddit app, which it never does (see [safety.md](safety.md)) |
+| **A Matrix client against `matrix.redditspace.com`** | **Chosen.** Licence-clean (`most`'s own code on mautrix-go), the same protocol and endpoints as Reddit's web client, no Reddit app, and the groundwork for a general Matrix network later |
+
+Facts about Reddit's homeserver that the connector depends on:
+
+- `GET /_matrix/client/v3/login` offers a single login flow, `com.reddit.token`; the homeserver
+  speaks client-server API versions up to v1.2, and its `.well-known` says end-to-end encryption is
+  off by default. Reddit Chat is not end-to-end encrypted, so the connector needs no Olm or Megolm.
+- The chat page `www.reddit.com/chat/` is rendered with an `<rs-app token="…">` element whose value
+  is JSON `{"token": "<JWT>", "expires": <ms>}`. That JWT becomes a Matrix session after
+  `POST /_matrix/client/v3/login` with `{"type": "com.reddit.token", "token": "<JWT>"}`, and is then
+  the access token. It lives about a day. Requesting the page with the account's cookies but without
+  the `token_v2` cookie makes Reddit mint a fresh JWT. The `reddit_session` cookie lives about six
+  months. (Observed by the MIT-licensed mmenanno/reddit_chat_bridge, which runs this flow.)
+- Users are `@t2_<account id>:reddit.com`; their Reddit username is their member display name.
+  `@t2_1qwk:reddit.com` is Reddit's own system account.
+- Reddit's server refuses to let a user leave a 1:1 room. Chat requests from strangers arrive as
+  invites.
+
+### Login
+
+One flow, **Browser**: a cookie step in the embedded webview (see
+[login-and-health.md](login-and-health.md#login-flows)), with the desktop Chrome user agent that
+Slack and LinkedIn use, because Reddit's phone site pushes its app.
+
+- The step opens `https://www.reddit.com/chat/`. Signed out, Reddit sends the user to its own sign-in
+  page; the user signs in there the way they would in a desktop browser (password, Google, Apple,
+  email link, two-factor code), and Reddit returns to the chat page. Links to the `reddit:` app
+  scheme are ignored.
+- It collects the `reddit_session` cookie (required) and `loid` (optional) of `reddit.com` from the
+  webview's cookie store, and, on the chat page, the `<rs-app>` chat token (optional). Every DOM
+  access in its script is null-safe, so it never fails on a page that is still loading.
+- It is submitted once `reddit_session` is present and the page is the chat page.
+- The connector then uses the page's chat token if it has more than an hour left, else mints one
+  itself from the cookies, logs in to the homeserver with `com.reddit.token`, and asks `whoami`
+  who the user is. The login is keyed by the user's `t2_` ID, and the account is named by the
+  Reddit username ("Reddit · u/name"). Logging in to the same account again refreshes its login.
+- The connector keeps the cookies and the current chat token in its login data, never a password.
+- `most` does not offer a username-and-password form: Reddit's sign-in page needs a CAPTCHA, which
+  the webview handles by letting the user sign in on the page itself.
+
+### Session renewal and health
+
+- Before the chat token has less than an hour left, and whenever the homeserver answers
+  `M_UNKNOWN_TOKEN`, the connector mints a fresh token from the stored cookies and logs in again.
+  New cookies Reddit sets on that request replace the stored ones.
+- When minting fails because Reddit no longer accepts the cookies (signed out, the session expired
+  after about six months, or the password changed), the account turns red with "log in again".
+  Network errors keep the account amber and retry with backoff.
+- The connector keeps a long-poll `/sync` running, like the web client, so it has no wake check.
+
+### Conversations
+
+- **Rooms** the user has joined become conversations. A room with one other member and no name is a
+  `dm` conversation with that person; any other room is a group, named by its Matrix room name, or
+  else by its members' usernames.
+- **Subreddit chat channels**, rooms Reddit marks as belonging to a community (a `com.reddit.*`
+  room-type state naming a subreddit or channel), are groups named by their channel name and **start
+  muted**, like Slack channels; the user can unmute them. Whether Reddit still offers community
+  chat channels, and the exact state Reddit uses to mark them, is **[unverified]** until the first
+  login.
+- **Chat requests** (invites from people the user has not chatted with) are not accepted by `most`.
+  They stay in Reddit until the user accepts or declines them there; an accepted request then
+  appears like any other chat.
+- **Identities** are Reddit users, keyed by their `t2_` ID, named by their Reddit username without a
+  prefix, with their chat avatar. They carry no keys, so they join persons only by a name suggestion
+  or a manual merge (see [people.md](people.md#merge-rules)). Reddit's system account is named
+  "Reddit".
+
+### Capabilities
+
+- Text, quoted replies, reactions (any emoji), deleting the user's own messages, typing
+  notifications and marking read, each only on the user's tap. Edits are shown when they arrive; the
+  user can't edit from `most`.
+- Images, videos, audio and files arrive as media, downloaded from the homeserver. The user can send
+  images and files; Reddit's acceptance of non-image files is **[unverified]**.
+- Marking read sends the private read receipt and the read marker (`m.read.private` and
+  `m.fully_read`), which clear Reddit's unread badge. Reddit does not report other people's read
+  receipts, so Reddit messages never show "read". Incognito withholds both, as on every network.
+- **History:** the first sync loads the last 20 messages of each room; scrolling back pages through
+  older history from the homeserver, within the shared human-like backfill limits.
+- `most` starts no Reddit chats and creates no Reddit groups, and hides those actions for Reddit.
+  It never leaves rooms, blocks or reports anyone on Reddit.
 
 ## NotificationListener fallback (P3, Android)
 

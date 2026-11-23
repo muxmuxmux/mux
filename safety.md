@@ -27,6 +27,11 @@ those accounts.
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
   channels, and never signs out other Slack sessions.
+- Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
+  only the session cookies and the chat token the connector keeps, never a password. It never
+  creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
+  never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
+  only to Reddit's chat homeserver and the chat page, as the web client does.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -56,6 +61,7 @@ those accounts.
 | LINE | A single session |
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
+| Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -83,6 +89,8 @@ Beeper keeps running in parallel until the user decides to switch.
 | LinkedIn restricts the account | Messaging or the whole account locked until identity is verified | LinkedIn's User Agreement forbids third-party software that automates activity or scrapes; it watches for unusual request patterns. No automated sends, the connector's default sync of 10 conversations, logins only by the user (a password login is a non-browser client and likelier to be challenged; the webview login sends desktop browser headers the connector reuses), and the session left alone after login |
 | Slack workspace policy | The session is ended or noticed by the workspace's admins | Slack's terms let a workspace's owner set how members may access it. Paid workspaces show admins access logs with each session's IP address and user agent, and Enterprise Grid workspaces can require single sign-on, managed devices or approved clients, or end sessions after a set time. A `most` session looks like one more desktop Chrome browser on the phone's IP address. The user logs in only to workspaces whose policy allows it; work workspaces may forbid unofficial clients **[unverified]** |
 | Slack ends the session | The account turns red with "log in again" | Slack can invalidate a browser session it finds unusual. No automated sends, chat sync limited to the web client's own boot list, one consistent browser user agent, and the session left alone after login |
+| Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Blasts reach only existing Reddit chats, with the shared throttle and caps |
+| Reddit changes its chat login | Login or renewal breaks until `most` adapts | The `com.reddit.token` login and the `<rs-app>` token are undocumented; the connector reports the failure on the login screen and the account turns red with "log in again" |
 | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |

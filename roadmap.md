@@ -18,6 +18,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
+| **P1** | Reddit chat and DMs, at the user's request ([chat-networks.md](chat-networks.md#reddit-p1)) | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
@@ -90,6 +91,10 @@ The user pulled LinkedIn and Slack forward from P2, so they are built now, besid
 They need no measurement gate of their own: each is one more pure Go connector on the shared
 release set, logged in by the user on the phone (see
 [chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
+
+The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `most` adds it with its own
+small connector on mautrix-go's Matrix client, logged in by the user in the webview (see
+[chat-networks.md](chat-networks.md#reddit-p1)). It needs no measurement gate of its own.
 
 The user also asked for GitHub as P1. It is a native source that polls GitHub's REST API with the
 user's own token (see [github.md](github.md)), so it needs no connector and no measurement gate.
