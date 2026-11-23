@@ -398,6 +398,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleDeviceContacts(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "calendar.") {
+			if result, ok, err := c.handleCalendar(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err
