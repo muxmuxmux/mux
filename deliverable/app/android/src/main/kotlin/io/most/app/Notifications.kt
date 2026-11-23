@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.most.shared.Account
 import io.most.shared.Conversation
 import io.most.shared.Item
 import io.most.shared.MostJson
@@ -80,6 +81,40 @@ object Notifications {
         val id = "messages_" + network.ifBlank { "other" }
         if (nm.getNotificationChannel(id) == null) {
             nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                group = CHANNEL_GROUP
+            })
+        }
+        return id
+    }
+
+    // Several accounts on one network (login-and-health.md "Several accounts per network"): each gets
+    // its own channel, named after the account. A network with one account keeps its single channel.
+
+    @Volatile
+    private var accountsCache: List<Account>? = null
+
+    /** Accounts changed: re-read them on the next notification. */
+    fun onAccountsChanged() {
+        accountsCache = null
+    }
+
+    private fun accounts(): List<Account> = accountsCache ?: runCatching {
+        MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<List<Account>>(), AndroidCore.callBlocking("accounts.list", JsonObject(emptyMap())))
+    }.getOrDefault(emptyList()).also { accountsCache = it }
+
+    /** The conversation's account when its network has more than one, else null. */
+    private fun accountOf(conv: Conversation): Account? {
+        val all = accounts()
+        if (all.count { it.network == conv.network } < 2) return null
+        return all.firstOrNull { it.id == conv.accountId }
+    }
+
+    private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+
+    private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account): String {
+        val id = "messages_" + acc.id
+        if (nm.getNotificationChannel(id) == null) {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -155,7 +190,8 @@ object Notifications {
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
         if (conv == null || lines.isNullOrEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        val channel = ensureChannel(nm, conv.network)
+        val account = accountOf(conv)
+        val channel = if (account != null) ensureAccountChannel(nm, conv.network, account) else ensureChannel(nm, conv.network)
         val isGroup = conv.kind != "dm"
         val convIcon = avatarIcon(context, conv.avatar)
 
@@ -218,7 +254,7 @@ object Notifications {
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setSubText(networkLabel(conv.network))
+            .setSubText(networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
             .setShortcutId(shortcut.id)
             .setGroup(GROUP_KEY)
             .setWhen(lines.last().ts)
