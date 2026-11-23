@@ -604,8 +604,9 @@ The same composer serves the channel view, the person view and the merged group 
 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
-  microphone. Only what the chat's network supports shows; what doesn't fit, and stickers and GIFs,
-  are in the "+" sheet. The text field gets the full width below it.
+  microphone. Only what the chat's network supports shows. "+" appears only when not every action fits
+  (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
+  Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.

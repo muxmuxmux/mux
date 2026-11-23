@@ -164,54 +164,63 @@ fun ComposerMediaButtons(
     }
 
     // The composer toolbar (views.md "Composer"): the supported attachment actions inline as outline
-    // icons, then emoji and the microphone; "+" holds everything, stickers and GIFs included.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        @Composable
-        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, show: Boolean, onClick: () -> Unit) {
-            if (!show) return
-            androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-                androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    // icons, then emoji and the microphone. "+" appears only when not every action fits, and its
+    // sheet then holds just the ones that didn't.
+    class Action(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val run: () -> Unit)
+    val k = media.kinds
+    val actions = if (!canAttach) emptyList() else buildList {
+        if (k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
+        if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") { pick(PickSource.Gallery) })
+        if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
+        if (media.location) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
+        if (k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
+        if (k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
+    }
+    val voice = canAttach && k.containsKey("voice")
+    // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
+    val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        val slot = 36.dp
+        // Emoji and the microphone always stay; the rest fill what is left.
+        val fixed = 1 + (if (voice) 1 else 0)
+        val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)
+        val inline = if (actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
+        val overflow = actions.drop(inline.size)
+        overflowHolder[0] = overflow
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(slot)) {
+                    androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-        }
-        val k = media.kinds
-        if (canAttach) {
-            tool(Glyphs.Add, "More attachments", true) { sheet = true }
-            tool(Glyphs.Camera, "Camera", k.containsKey("image")) { pick(PickSource.Camera) }
-            tool(Glyphs.Gallery, "Gallery", k.containsKey("image") || k.containsKey("video")) { pick(PickSource.Gallery) }
-            tool(Glyphs.Attach, "File", k.containsKey("file")) { pick(PickSource.File) }
-            tool(Glyphs.Place, "Location", media.location) { pending = Pending.Location }
-            tool(Glyphs.Contact, "Contact", k.containsKey("file")) { pick(PickSource.Contact) }
-            tool(Glyphs.Event, "Event", k.containsKey("file")) { pick(PickSource.Event) }
-        }
-        tool(Glyphs.Smiley, "Emoji", true) { pending = Pending.Emoji }
-        tool(Glyphs.Mic, "Voice message", canAttach && k.containsKey("voice")) {
-            recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
+            for (a in inline) tool(a.icon, a.label, a.run)
+            if (overflow.isNotEmpty()) tool(Glyphs.Add, "More attachments") { sheet = true }
+            tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
+            if (voice) tool(Glyphs.Mic, "Voice message") {
+                recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
+            }
         }
     }
 
     if (sheet) {
         ModalBottomSheet(onDismissRequest = { sheet = false }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                @Composable
-                fun entry(label: String, glyph: String, enabled: Boolean, onClick: () -> Unit) {
-                    if (!enabled) return
-                    Row(Modifier.fillMaxWidth().clickable { sheet = false; onClick() }.padding(horizontal = 24.dp, vertical = 14.dp),
+                @Suppress("UNCHECKED_CAST")
+                for (a in overflowHolder[0] as List<Action>) {
+                    Row(Modifier.fillMaxWidth().clickable { sheet = false; a.run() }.padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(glyph, fontSize = 20.sp, modifier = Modifier.width(36.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        androidx.compose.material3.Icon(a.icon, contentDescription = null, modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Text(a.label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                val k = media.kinds
-                entry("Camera", "📷", k.containsKey("image")) { pick(PickSource.Camera) }
-                entry("Gallery", "🖼", k.containsKey("image") || k.containsKey("video")) { pick(PickSource.Gallery) }
-                entry("File", "📄", k.containsKey("file")) { pick(PickSource.File) }
-                entry("Location", "📍", media.location) { pending = Pending.Location }
-                entry("Contact", "👤", k.containsKey("file")) { pick(PickSource.Contact) }
-                entry("Event", "📅", k.containsKey("file")) { pending = Pending.Event }
             }
         }
     }
+
 
     when (val p = pending) {
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
