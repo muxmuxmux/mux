@@ -1,0 +1,324 @@
+package directory
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+
+	"most/core/store"
+)
+
+// fakeTarget is a network account that never touches a network: a directory of names, paged, and
+// a search over it. It counts calls and can fail on demand.
+type fakeTarget struct {
+	network, account string
+	people           []string
+	list, search     bool
+	mu               sync.Mutex
+	calls            int
+	searches         []string
+	fail             error
+}
+
+func (f *fakeTarget) Network() string           { return f.network }
+func (f *fakeTarget) AccountID() string         { return f.account }
+func (f *fakeTarget) CanList() bool             { return f.list }
+func (f *fakeTarget) CanSearch() bool           { return f.search }
+func (f *fakeTarget) CanResolve(id string) bool { return LooksLikeIdentifier(id) == "phone" }
+func (f *fakeTarget) entry(i int, name string) Entry {
+	return Entry{UserID: fmt.Sprint("u", i), DirectoryEntry: store.DirectoryEntry{
+		Network: f.network, NativeID: fmt.Sprint("u", i), Name: name, Relation: "contact"}}
+}
+
+func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) ([]Entry, string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.fail != nil {
+		return nil, "", false, f.fail
+	}
+	start := 0
+	fmt.Sscan(cursor, &start)
+	if size <= 0 {
+		size = len(f.people)
+	}
+	end := min(start+size, len(f.people))
+	var out []Entry
+	for i := start; i < end; i++ {
+		out = append(out, f.entry(i, f.people[i]))
+	}
+	return out, fmt.Sprint(end), end >= len(f.people), nil
+}
+
+func (f *fakeTarget) Search(_ context.Context, q string) ([]Entry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.searches = append(f.searches, q)
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	var out []Entry
+	for i, n := range f.people {
+		if strings.Contains(strings.ToLower(n), strings.ToLower(q)) {
+			out = append(out, f.entry(i, n))
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeTarget) Resolve(_ context.Context, id string) (*Entry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	e := f.entry(1000, "Looked Up")
+	e.Keys = [][2]string{{"phone", id}}
+	return &e, nil
+}
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s := store.New(db)
+	if err = s.Upgrade(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time      { return c.t }
+func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
+func newClock() *clock               { return &clock{t: time.Date(2026, 11, 23, 10, 0, 0, 0, time.Local)} }
+func countSources(t *testing.T, s *store.Store, account string) (n int) {
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, account).Scan(&n)
+	return n
+}
+
+// TestSlackPassPagesAndResumes: a paged directory runs one page per step with the network's pause,
+// keeps its cursor across a restart (a new Sync), finishes, and removes people gone next week.
+func TestSlackPassPagesAndResumes(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	clk := newClock()
+	people := make([]string, 450)
+	for i := range people {
+		people[i] = fmt.Sprint("Member ", i)
+	}
+	ft := &fakeTarget{network: "slack", account: "slack:T1", people: people, list: true}
+	imported := 0
+	newSync := func() *Sync {
+		return &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now, Imported: func() { imported++ }}
+	}
+	s := newSync()
+	if due := s.NextDue(ctx); due != clk.t.UnixMilli() {
+		t.Fatalf("a new weekly account is due now: %d", due)
+	}
+	if ran := s.RunDue(ctx); ran != 1 || countSources(t, st, "slack:T1") != 200 {
+		t.Fatalf("first page: ran %d, %d rows", ran, countSources(t, st, "slack:T1"))
+	}
+	if s.RunDue(ctx) != 0 {
+		t.Fatal("the next page ran before the pause")
+	}
+	clk.add(10 * time.Second)
+	s = newSync() // a restart keeps the cursor
+	s.RunDue(ctx)
+	clk.add(10 * time.Second)
+	s.RunDue(ctx)
+	if n := countSources(t, st, "slack:T1"); n != 450 {
+		t.Fatalf("after the pass: %d", n)
+	}
+	state, _ := LoadState(ctx, st, "slack:T1", "slack")
+	if state.PassOpen || state.Count != 450 || state.LastFull == 0 || imported != 3 {
+		t.Fatalf("state after the pass: %+v, imported %d", state, imported)
+	}
+	if d := s.NextDue(ctx); d < clk.t.Add(Weekly-Jitter).UnixMilli() {
+		t.Fatalf("next pass too soon: %v", time.UnixMilli(d).Sub(clk.t))
+	}
+	// A week later 50 members left.
+	ft.people = people[:400]
+	clk.add(Weekly + Jitter)
+	s.RunDue(ctx)
+	clk.add(10 * time.Second)
+	s.RunDue(ctx)
+	if n := countSources(t, st, "slack:T1"); n != 400 {
+		t.Fatalf("after the second pass: %d", n)
+	}
+}
+
+// TestBudgetAndBackoff: a remote directory stops at its daily budget, and a rate-limit answer
+// stops the account for the stated wait; a challenge turns it to on demand.
+func TestBudgetAndBackoff(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	clk := newClock()
+	people := make([]string, 200*60)
+	for i := range people {
+		people[i] = fmt.Sprint("M ", i)
+	}
+	ft := &fakeTarget{network: "slack", account: "slack:T1", people: people, list: true}
+	s := &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now}
+	for i := 0; i < 60; i++ {
+		s.RunDue(ctx)
+		clk.add(10 * time.Second)
+	}
+	if ft.calls != PolicyOf("slack").DirectoryDay {
+		t.Fatalf("%d requests in a day, budget %d", ft.calls, PolicyOf("slack").DirectoryDay)
+	}
+	if due := s.NextDue(ctx); time.UnixMilli(due).Day() == clk.t.Day() {
+		t.Fatal("next step not moved to tomorrow")
+	}
+
+	ft2 := &fakeTarget{network: "telegram", account: "telegram:1", people: []string{"Eve"}, list: true, fail: errors.New("rpc error code 420: FLOOD_WAIT_120")}
+	s2 := &Sync{Store: st, Targets: func() []Target { return []Target{ft2} }, Now: clk.now}
+	s2.RunDue(ctx)
+	state, _ := LoadState(ctx, st, "telegram:1", "telegram")
+	if !state.BackingOff(clk.t) || state.BackoffS != 120 {
+		t.Fatalf("flood wait not honored: %+v", state)
+	}
+	if s2.RunDue(ctx) != 0 {
+		t.Fatal("ran during backoff")
+	}
+	ft2.fail = errors.New("checkpoint required")
+	clk.add(3 * time.Minute)
+	s2.RunDue(ctx)
+	state, _ = LoadState(ctx, st, "telegram:1", "telegram")
+	if state.Mode != ModeOnDemand || state.Notice == "" {
+		t.Fatalf("challenge: %+v", state)
+	}
+}
+
+// TestTriggerInterval: a triggered step honors the network's minimum interval, and off means off.
+func TestTriggerInterval(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	clk := newClock()
+	ft := &fakeTarget{network: "telegram", account: "telegram:1", people: []string{"Eve Ford", "Nadja Bell"}, list: true}
+	s := &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now}
+	if _, err := SetMode(ctx, st, ft, ModeOnDemand); err != nil {
+		t.Fatal(err)
+	}
+	if s.NextDue(ctx) != 0 {
+		t.Fatal("on demand scheduled a pass")
+	}
+	if s.Trigger(ctx, "new_conversation", "") != 1 || countSources(t, st, "telegram:1") != 2 {
+		t.Fatal("trigger did not run")
+	}
+	clk.add(time.Hour)
+	if s.Trigger(ctx, "search", "") != 0 {
+		t.Fatal("trigger ran within the minimum interval")
+	}
+	clk.add(6 * time.Hour)
+	_, _ = SetMode(ctx, st, ft, ModeOff)
+	if s.Trigger(ctx, "search", "") != 0 {
+		t.Fatal("trigger ran while off")
+	}
+}
+
+// TestLiveSearch: debounced, cancelled by a newer query, cached for extended queries, capped per
+// minute, stored as search identities, and filtered against local results.
+func TestLiveSearch(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	clk := newClock()
+	ft := &fakeTarget{network: "linkedin", account: "linkedin:me", people: []string{"Nadja Ford", "Nadja Bell", "Eve Roe"}, search: true}
+	results := make(chan Result, 10)
+	l := &Live{Store: st, Now: clk.now, Emit: func(r Result) { results <- r }}
+
+	// "No" is below LinkedIn's 3 characters.
+	if p := l.Start("s1", "No", []Target{ft}, nil); len(p) != 0 {
+		t.Fatalf("pending for a short query: %v", p)
+	}
+	// A newer query cancels an older one still in its debounce.
+	l.Start("s2", "Nom", []Target{ft}, nil)
+	l.Start("s3", "Nomi", []Target{ft}, nil)
+	r := <-results
+	if r.SearchID != "s3" || len(r.Hits) != 2 || r.State != "done" {
+		t.Fatalf("result: %+v", r)
+	}
+	if len(ft.searches) != 1 {
+		t.Fatalf("searches made: %v", ft.searches)
+	}
+	var origin string
+	_ = st.DB.QueryRow(`SELECT origin FROM most_identity_source WHERE identity_id = ?`, r.Hits[0].IdentityID).Scan(&origin)
+	if origin != store.OriginSearch {
+		t.Fatalf("hit stored as %q", origin)
+	}
+	// "Nadja F" extends "Nomi": answered from the cache, filtered, without a request.
+	res := l.RunNow(ctx, "s4", ft, "Nadja F", nil)
+	if len(res.Hits) != 1 || res.Hits[0].Name != "Nadja Ford" || len(ft.searches) != 1 {
+		t.Fatalf("cached: %+v, searches %v", res, ft.searches)
+	}
+	// Local results are not repeated.
+	res = l.RunNow(ctx, "s5", ft, "Nadja", map[int64]bool{r.Hits[0].IdentityID: true})
+	if len(res.Hits) != 1 {
+		t.Fatalf("excluded: %+v", res.Hits)
+	}
+	// The per-minute cap (3 for LinkedIn): one search made so far (the rest came from the cache).
+	for _, q := range []string{"Eve", "Roe", "Kim"} {
+		l.Start("s"+q, q, []Target{ft}, nil)
+		r = <-results
+		if q == "Eve" && r.State != "done" {
+			t.Fatalf("third search: %+v", r)
+		}
+	}
+	if r.State != "limited" {
+		t.Fatalf("fourth search in a minute: %+v", r)
+	}
+	// The explicit tap goes past the per-minute cap.
+	if res = l.RunNow(ctx, "s6", ft, "Ford", nil); res.State != "done" || len(res.Hits) != 1 {
+		t.Fatalf("explicit: %+v", res)
+	}
+}
+
+// TestLiveLookup: a full phone number is a lookup, spaced and budgeted per day.
+func TestLiveLookup(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	clk := newClock()
+	ft := &fakeTarget{network: "whatsapp", account: "whatsapp:1", search: true}
+	l := &Live{Store: st, Now: clk.now}
+	res := l.RunNow(ctx, "s1", ft, "+16135550123", nil)
+	if res.State != "done" || len(res.Hits) != 1 {
+		t.Fatalf("lookup: %+v", res)
+	}
+	if res = l.RunNow(ctx, "s2", ft, "+16135550124", nil); res.State != "limited" {
+		t.Fatalf("second lookup within 10 s: %+v", res)
+	}
+	var origin string
+	_ = st.DB.QueryRow(`SELECT origin FROM most_identity_source LIMIT 1`).Scan(&origin)
+	if origin != store.OriginLookup {
+		t.Fatalf("origin %q", origin)
+	}
+}
+
+func TestClassify(t *testing.T) {
+	var rl *RateLimitError
+	if err := Classify(errors.New("FLOOD_WAIT_30")); !errors.As(err, &rl) || rl.Wait != 30*time.Second {
+		t.Errorf("flood wait: %v", err)
+	}
+	if err := Classify(errors.New("HTTP 429 Too Many Requests")); !errors.Is(err, ErrRateLimited) {
+		t.Errorf("429: %v", err)
+	}
+	if err := Classify(errors.New("checkpoint_required")); !errors.Is(err, ErrChallenge) {
+		t.Errorf("checkpoint: %v", err)
+	}
+	for q, want := range map[string]string{"+421 905 123 456": "phone", "@nadja_b": "username", "eve@example.com": "email", "Nadja": "", "+1": ""} {
+		if got := LooksLikeIdentifier(q); got != want {
+			t.Errorf("%q: %q, want %q", q, got, want)
+		}
+	}
+}
