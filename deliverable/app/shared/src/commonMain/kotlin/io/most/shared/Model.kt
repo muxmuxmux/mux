@@ -174,6 +174,10 @@ data class LoginStepResponse(
     val step: LoginStep? = null,
     val qrPng: String = "",
     val done: Boolean = false,
+    /** The submit came back with the same step: it did not work (login-and-health.md "Login errors"). */
+    val repeated: Boolean = false,
+    /** What the network said about it, if anything. */
+    val error: String = "",
 )
 
 @Serializable
@@ -187,6 +191,7 @@ fun networkLabel(network: String): String = when (network) {
     "linkedin" -> "LinkedIn"
     "slack" -> "Slack"
     "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
+    "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
     "github" -> "GitHub"
     else -> network

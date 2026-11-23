@@ -117,10 +117,10 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if raw, _ := json.Marshal(html.Result); !strings.Contains(string(raw), `"always_remote":true`) || !strings.Contains(string(raw), "img-src data: https: http:") {
 		t.Fatalf("always for this sender is not applied: %s", raw)
 	}
-	if r := call(core, fmt.Sprintf(`{"method":"email.view_height","params":{"item_id":%d,"key":"main/false","width":360,"height":412}}`, itemID)); !r.OK {
+	if r := call(core, fmt.Sprintf(`{"method":"email.view_height","params":{"item_id":%d,"key":"main/false","width":360,"height":412,"zoom":60}}`, itemID)); !r.OK {
 		t.Fatalf("email.view_height: %s", r.Error)
 	}
-	if it, _ := core.Store.GetItem(core.ctx, itemID); !strings.Contains(string(it.Payload), `"view_heights":{"main/false":{"w":360,"h":412}}`) {
+	if it, _ := core.Store.GetItem(core.ctx, itemID); !strings.Contains(string(it.Payload), `"view_heights":{"main/false":{"w":360,"h":412,"z":60}}`) {
 		t.Fatalf("height not stored: %s", it.Payload)
 	}
 	// The composer's "Email · <address>" entries: the sender's person has their address with this

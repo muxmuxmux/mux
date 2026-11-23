@@ -230,6 +230,18 @@ object Glyphs {
         }
     }
 
+    /** An organization: a building with a door and two rows of windows. */
+    val Org: ImageVector = glyph("org") {
+        stroked(1.9f) {
+            moveTo(4.5f, 20.5f); lineTo(4.5f, 4.5f); lineTo(14.5f, 4.5f); lineTo(14.5f, 20.5f)
+            moveTo(14.5f, 9.5f); lineTo(19.5f, 9.5f); lineTo(19.5f, 20.5f)
+            moveTo(2.5f, 20.5f); lineTo(21.5f, 20.5f)
+            moveTo(8f, 8f); lineTo(8f, 8.2f); moveTo(11f, 8f); lineTo(11f, 8.2f)
+            moveTo(8f, 12f); lineTo(8f, 12.2f); moveTo(11f, 12f); lineTo(11f, 12.2f)
+            moveTo(8.5f, 20.5f); lineTo(8.5f, 16.5f); lineTo(10.5f, 16.5f); lineTo(10.5f, 20.5f)
+        }
+    }
+
     /** Any other network: a plain speech bubble outline. */
     val Generic: ImageVector = glyph("generic") {
         stroked(1.9f) {
@@ -556,6 +568,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }
