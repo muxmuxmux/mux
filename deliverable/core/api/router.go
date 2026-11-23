@@ -275,11 +275,27 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		p, err := parse[struct {
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
+			// ProfileID scopes message hits to a profile (views.md "Search and filters").
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.search(p.Query, p.Limit)
+		res, err := c.search(p.Query, p.Limit)
+		if err != nil || p.ProfileID == "" || p.ProfileID == store.EverythingProfile {
+			return res, err
+		}
+		convs, _, err := c.Store.ProfileScope(c.ctx, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		kept := res[:0]
+		for _, r := range res {
+			if r.Kind != "item" || r.Item != nil && convs[r.Item.ConversationID] {
+				kept = append(kept, r)
+			}
+		}
+		return kept, nil
 
 	case "scheduled.add":
 		p, err := parse[struct {
@@ -376,6 +392,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "profiles.") || method == "device.timezone" {
+			if result, ok, err := c.handleProfiles(method, params); ok {
 				return result, err
 			}
 		}

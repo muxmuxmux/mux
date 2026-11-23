@@ -54,8 +54,33 @@ func (c *Core) openSecrets() error {
 	return c.moveTelegramHash()
 }
 
+// resummarizeEmails cleans, once, stored email summaries that still hold markup (email.md, Rendering).
+func (c *Core) resummarizeEmails() {
+	const key = "migrated:email_summaries_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	readRaw := func(ref string) ([]byte, error) {
+		path, err := c.blobs.PathFor(c.blobs.URI(ref))
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(path)
+	}
+	n, err := gmail.Resummarize(c.ctx, c.Store, readRaw)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clean email summaries")
+		return
+	}
+	if n > 0 {
+		c.log.Info().Int("emails", n).Msg("Cleaned email summaries")
+	}
+	_ = c.Store.SetMeta(c.ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
+	c.resummarizeEmails()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list Gmail accounts")
@@ -267,11 +292,15 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			return nil, true, errors.New("no such email")
 		}
 		payload, _ := gmail.DecodePayload(it.Payload)
-		always, err := c.Store.SourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr))
+		approved, err := c.remoteImagesApproved(it, payload)
 		if err != nil {
 			return nil, true, err
 		}
-		allow := p.AllowRemote || always != ""
+		always := ""
+		if approved {
+			always = "1"
+		}
+		allow := p.AllowRemote || approved
 		var r *gmail.Rendered
 		if it.BlobRef != "" {
 			if path, perr := c.blobs.PathFor(c.blobs.URI(it.BlobRef)); perr == nil {
@@ -387,32 +416,90 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return out, true, err
 
 	case "email.remote_images":
-		// "Always for this sender" (email.md, Rendering); sent only on the user's tap.
+		// "Always for this contact" (email.md, Rendering); sent only on the user's tap. Each email's
+		// sender identity is approved, which covers the whole person holding it.
 		p, err := parse[struct {
-			ItemID int64 `json:"item_id"`
-			Always bool  `json:"always"`
+			ItemID  int64   `json:"item_id"`
+			ItemIDs []int64 `json:"item_ids"`
+			Always  bool    `json:"always"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		it, err := c.Store.GetItem(c.ctx, p.ItemID)
+		ids := p.ItemIDs
+		if p.ItemID != 0 {
+			ids = append(ids, p.ItemID)
+		}
+		approved := 0
+		for _, id := range ids {
+			it, err := c.Store.GetItem(c.ctx, id)
+			if err != nil {
+				return nil, true, err
+			}
+			if it == nil || it.Kind != "email" || it.SenderIdentityID == nil {
+				continue
+			}
+			ident, err := c.Store.GetIdentity(c.ctx, *it.SenderIdentityID)
+			if err != nil || ident == nil {
+				continue
+			}
+			value := ""
+			if p.Always {
+				value = "1"
+			}
+			if err = c.Store.SetMeta(c.ctx, remoteImagesMetaKey(ident.Network, ident.NativeID), value); err != nil {
+				return nil, true, err
+			}
+			approved++
+		}
+		if approved == 0 {
+			return nil, true, errors.New("these emails have no sender to approve")
+		}
+		return map[string]any{"always_remote": p.Always, "approved": approved}, true, nil
+
+	case "email.remote_images_person":
+		// The contact profile's "Remote images: always load" and its Revoke (email.md, Rendering).
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			Revoke   bool  `json:"revoke"`
+		}](params)
 		if err != nil {
 			return nil, true, err
-		} else if it == nil || it.Kind != "email" {
-			return nil, true, errors.New("no such email")
 		}
-		payload, _ := gmail.DecodePayload(it.Payload)
-		if people.NormalizeEmail(payload.From.Addr) == "" {
-			return nil, true, errors.New("this email has no sender address")
-		}
-		value := ""
-		if p.Always {
-			value = "1"
-		}
-		if err = c.Store.SetSourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr), value); err != nil {
+		refs, err := c.personIdentityRefs(p.PersonID, 0)
+		if err != nil {
 			return nil, true, err
 		}
-		return map[string]any{"always_remote": p.Always}, true, nil
+		always := false
+		for _, r := range refs {
+			key := remoteImagesMetaKey(r[0], r[1])
+			v, err := c.Store.Meta(c.ctx, key)
+			if err != nil {
+				return nil, true, err
+			}
+			if v == "" {
+				continue
+			}
+			if p.Revoke {
+				if err = c.Store.SetMeta(c.ctx, key, ""); err != nil {
+					return nil, true, err
+				}
+			} else {
+				always = true
+			}
+		}
+		if p.Revoke {
+			// Approvals from before per-person approvals were per account and sender address.
+			for _, r := range refs {
+				if r[0] != gmail.Network {
+					continue
+				}
+				for _, acc := range c.connectedGmail() {
+					_ = c.Store.SetSourceState(c.ctx, acc.ID, remoteImagesKey(r[1]), "")
+				}
+			}
+		}
+		return map[string]any{"always_remote": always}, true, nil
 
 	case "email.action":
 		// Sent only on the user's tap (email.md, Actions).
@@ -571,6 +658,64 @@ func (c *Core) personEmailAddresses(personID int64) ([]emailAddress, error) {
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+func remoteImagesMetaKey(network, nativeID string) string {
+	return "remote_images:" + network + "/" + nativeID
+}
+
+// personIdentityRefs lists the (network, native_id) of a person's identities; with personID 0, those
+// of the person holding identityID, or that identity alone when it belongs to no person.
+func (c *Core) personIdentityRefs(personID, identityID int64) ([][2]string, error) {
+	q := `SELECT i.network, i.native_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE pi.person_id = ?`
+	arg := personID
+	if personID == 0 {
+		q = `SELECT network, native_id FROM most_identity WHERE id = ? OR id IN (
+			SELECT identity_id FROM most_person_identity WHERE person_id IN (
+				SELECT person_id FROM most_person_identity WHERE identity_id = ?))`
+		arg = identityID
+	}
+	args := []any{arg}
+	if personID == 0 {
+		args = append(args, identityID)
+	}
+	rows, err := c.Store.DB.QueryContext(c.ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var r [2]string
+		if err = rows.Scan(&r[0], &r[1]); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// remoteImagesApproved reports whether an email's remote images always load: an identity of its
+// sender's person (or the sender itself) was approved, or the sender address under the older
+// per-account approval.
+func (c *Core) remoteImagesApproved(it *store.Item, payload *gmail.Payload) (bool, error) {
+	if it.SenderIdentityID != nil {
+		refs, err := c.personIdentityRefs(0, *it.SenderIdentityID)
+		if err != nil {
+			return false, err
+		}
+		for _, r := range refs {
+			v, err := c.Store.Meta(c.ctx, remoteImagesMetaKey(r[0], r[1]))
+			if err != nil {
+				return false, err
+			}
+			if v != "" {
+				return true, nil
+			}
+		}
+	}
+	legacy, err := c.Store.SourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr))
+	return legacy != "", err
 }
 
 func remoteImagesKey(sender string) string {

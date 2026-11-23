@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             PhoneContacts.start(this)
         }
+        if (startError == null) openProfileOf(intent)
         val start = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0).takeIf { it != 0L }?.let {
             Screen.Channel(it, intent.getStringExtra(Notifications.EXTRA_TITLE).orEmpty())
         }
@@ -57,10 +58,25 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
-        if (id != 0L) {
+        if (id != 0L || openProfileOf(intent)) {
             setIntent(intent)
             recreate()
         }
+    }
+
+    /**
+     * A profile summary's tap opens the hub with that profile active (apps.md "Android
+     * notifications"): it becomes the remembered profile, which the hub reads as it starts.
+     */
+    private fun openProfileOf(intent: Intent): Boolean {
+        val profile = intent.getStringExtra(Notifications.EXTRA_PROFILE) ?: return false
+        intent.removeExtra(Notifications.EXTRA_PROFILE)
+        return runCatching {
+            AndroidCore.callBlocking("prefs.set", kotlinx.serialization.json.buildJsonObject {
+                put("key", kotlinx.serialization.json.JsonPrimitive(io.most.shared.ActiveProfilePref))
+                put("value", kotlinx.serialization.json.JsonPrimitive(if (profile == io.most.shared.GlobalProfileId) "" else profile))
+            })
+        }.isSuccess
     }
 
     /** First run: ask for notifications and the battery-optimization exemption (apps.md). */

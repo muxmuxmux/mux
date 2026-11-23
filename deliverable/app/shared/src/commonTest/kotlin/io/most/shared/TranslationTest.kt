@@ -181,6 +181,34 @@ class TranslationTest {
     }
 
     @Test
+    fun anExplicitPairIsUsedExactly() = runTest {
+        val (core, st, tr) = setup()
+        tr.installed += listOf("en", "sk")
+        // Matus's phone: his own language is Slovak, and "hi" can't be detected.
+        core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "sk")
+        st.loadGlobal(); advanceUntilIdle()
+        val r = st.translatePreview("hi", "sk", source = "en")
+        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk"), r, "explicit English → Slovak translates, never copies")
+        assertTrue(r !is TranslatePreview.Ready || r.text != "hi")
+        assertEquals(Triple("hi", "en", "sk"), tr.translations.single())
+    }
+
+    @Test
+    fun theLastPickedPairIsRememberedPerConversation() = runTest {
+        val (core, st, _) = setup()
+        val api = Api(core)
+        val ctl = TranslateSend(st, api, 7, { "hi" }, {}, { text -> api.send(7, text) })
+        assertEquals(null to null, ctl.startPair())
+        ctl.picked("en", null); ctl.picked(null, "sk"); advanceUntilIdle()
+        assertEquals("en" to "sk", ctl.startPair(), "the explicit pair is the next default, even before a send")
+        assertEquals("sk", core.prefs[7]?.get(TranslatePrefs.SEND_LAST))
+        assertEquals("en", core.prefs[7]?.get(TranslatePrefs.SEND_FROM))
+        assertEquals("Translate and send (English → Slovak)…", ctl.entries().single().label)
+        val other = TranslateSend(st, api, 8, { "hi" }, {}, { null })
+        assertEquals(null to null, other.startPair(), "pairs are per conversation")
+    }
+
+    @Test
     fun aFailingEngineIsAnErrorNotTheOriginal() = runTest {
         val base = FakeTranslation()
         base.installed += listOf("en", "sk")

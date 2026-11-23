@@ -110,7 +110,7 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if raw, _ := json.Marshal(html.Result); !html.OK || !strings.Contains(string(raw), "Tomorrow at 10?") {
 		t.Fatalf("email.html: %s %s", raw, html.Error)
 	}
-	if r := call(core, fmt.Sprintf(`{"method":"email.remote_images","params":{"item_id":%d,"always":true}}`, itemID)); !r.OK {
+	if r := call(core, fmt.Sprintf(`{"method":"email.remote_images","params":{"item_ids":[%d],"always":true}}`, itemID)); !r.OK {
 		t.Fatalf("email.remote_images: %s", r.Error)
 	}
 	html = call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
@@ -135,6 +135,16 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	addrs := call(core, fmt.Sprintf(`{"method":"email.addresses","params":{"person_id":%d}}`, personID))
 	if raw, _ := json.Marshal(addrs.Result); !addrs.OK || !strings.Contains(string(raw), `"address":"nadja@example.com"`) || !strings.Contains(string(raw), `"default_account_id":"gmail:`+addr+`"`) {
 		t.Fatalf("email.addresses: %s %s", raw, addrs.Error)
+	}
+	// The approval belongs to the person, shows in their profile and can be revoked there.
+	status := call(core, fmt.Sprintf(`{"method":"email.remote_images_person","params":{"person_id":%d}}`, personID))
+	if raw, _ := json.Marshal(status.Result); !status.OK || !strings.Contains(string(raw), `"always_remote":true`) {
+		t.Fatalf("person approval: %s %s", raw, status.Error)
+	}
+	call(core, fmt.Sprintf(`{"method":"email.remote_images_person","params":{"person_id":%d,"revoke":true}}`, personID))
+	html = call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
+	if raw, _ := json.Marshal(html.Result); !strings.Contains(string(raw), `"always_remote":false`) {
+		t.Fatalf("revoke did not apply: %s", raw)
 	}
 	sent := call(core, `{"method":"email.compose","params":{"to":["nadja@example.com"],"subject":"Coffee again?","body":"Next week?"}}`)
 	if raw, _ := json.Marshal(sent.Result); !sent.OK || !strings.Contains(string(raw), `"account_id":"gmail:`+addr+`"`) || !strings.Contains(string(raw), `"send_status":"pending"`) {
