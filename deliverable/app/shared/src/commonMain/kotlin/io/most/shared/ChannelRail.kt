@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,7 +37,7 @@ import androidx.compose.ui.unit.sp
 
 /** One entry of the channel rail (views.md "Channel rail"): a chat network, or one Gmail account. */
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
-    val labelId: Long? = null, val color: String? = null) {
+    val labelId: Long? = null, val color: String? = null, val tag: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
         if (labelId != null) f.copy(labelIds = listOf(labelId))
@@ -54,23 +57,61 @@ private val railOrder = listOf("whatsapp", "messenger", "telegram", "gmessages",
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
-    // A network with several accounts gets one entry per account, named by it (views.md).
+    // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
     val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
         .sortedBy { (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
         .flatMap { (n, accts) ->
             if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
-            else accts.sortedBy { it.id }.map { RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id) }
+            else accts.sortedBy { it.id }.map {
+                RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id, tag = railTag(it))
+            }
         }
-    val mail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
-        .map { RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id) }
+    val gmail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
+    val mail = gmail.map {
+        RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id, tag = if (gmail.size > 1) railTag(it) else null)
+    }
     return chats + mail
 }
 
-/** The channel rail's width (views.md "Channel rail"). */
-val RailWidth = 92.dp
+/** The longest tag under a rail tile. */
+private const val RailTagLength = 8
 
 /**
- * The channel rail: a narrow left column of the hub with Inbox and one icon per channel, each with an
+ * The short tag that tells apart several accounts on one network (views.md "Channel rail"): an
+ * email's local part, a phone number's last four digits, or the start of the account's name.
+ */
+fun railTag(a: Account): String {
+    val name = a.remoteName.ifBlank { a.id.substringAfter(':') }.trim()
+    val digits = name.filter { it.isDigit() }
+    return when {
+        '@' in name -> name.substringBefore('@').take(RailTagLength)
+        digits.length >= 7 && name.all { it.isDigit() || it in "+-() " } -> "…" + digits.takeLast(4)
+        else -> name.take(RailTagLength).trimEnd()
+    }
+}
+
+/** The channel rail's width (views.md "Channel rail"). */
+val RailWidth = 64.dp
+
+/** The compact rail's column: tightly packed tiles on the surface container colour. */
+@Composable
+fun RailColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
+            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun RailDivider() {
+    Box(Modifier.padding(vertical = 4.dp).width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+}
+
+/**
+ * The channel rail: a compact left column of the hub with Inbox and one icon per channel, each with an
  * unread badge, and a "+" entry that adds an account. [HubRailLayout] slides it in and out.
  */
 @Composable
@@ -84,52 +125,56 @@ fun ChannelRail(
     /** Extra entries at the bottom of the rail, above "+" (the profile switcher). */
     bottomContent: @Composable ColumnScope.() -> Unit = {},
 ) {
-    Column(
-        Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
-            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    RailColumn {
         RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
-        for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c)) { onPick(c) }
+        for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag) { onPick(c) }
         if (labels.isNotEmpty()) {
-            // The user's labels (views.md "Labels").
-            Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-            for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color) { onPick(c) }
+            // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
+            RailDivider()
+            for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
+                tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
         }
-        Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        RailDivider()
         bottomContent()
         RailEntry("Add account", null, false, 0, icon = Glyphs.Add, onClick = onAddAccount)
     }
 }
 
+/**
+ * One rail tile: the glyph in a small rounded square, an unread badge, and an optional short [tag]
+ * under it. [label] is only the tile's description for accessibility.
+ */
 @Composable
-private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
-    icon: ImageVector? = null, onClick: () -> Unit) {
+fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
+    icon: ImageVector? = null, tag: String? = null, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
             Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                if (icon != null) Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
-                else if (color != null) LabelDot(color, 18)
-                else if (network == null) Icon(Glyphs.Inbox, contentDescription = label, modifier = Modifier.size(24.dp))
-                else NetworkIcon(network, 24)
+                if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                else if (color != null) LabelDot(color, 16)
+                else if (network == null) Icon(Glyphs.Inbox, contentDescription = null, modifier = Modifier.size(22.dp))
+                else NetworkIcon(network, 22)
             }
             if (unread > 0) {
-                Box(Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)) {
-                    Text(if (unread > 99) "99+" else "$unread", color = MaterialTheme.colorScheme.onPrimary, fontSize = 10.sp)
+                Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 4.dp)) {
+                    Text(if (unread > 99) "99+" else "$unread", color = MaterialTheme.colorScheme.onPrimary, fontSize = 9.sp)
                 }
             }
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        if (tag != null) {
+            Text(tag, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
+        }
     }
 }
 

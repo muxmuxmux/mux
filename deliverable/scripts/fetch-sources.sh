@@ -6,7 +6,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
-for r in whatsapp telegram meta gmessages linkedin; do
+for r in whatsapp telegram meta gmessages linkedin slack; do
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
   git -C "$dir" fetch -q --tags

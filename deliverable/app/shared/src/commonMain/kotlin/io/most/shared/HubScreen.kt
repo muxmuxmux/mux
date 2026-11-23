@@ -216,11 +216,6 @@ fun HubScreen(
             }
         }, actions = {
             IncognitoBadge(api)
-            val searchShown = search.open
-            IconButton(onClick = { if (searchShown) closeSearch() else openSearch() }) {
-                Icon(if (searchShown) Glyphs.Close else Glyphs.Search, contentDescription = if (searchShown) "Close search" else "Search",
-                    modifier = Modifier.size(22.dp))
-            }
             var overflow by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { overflow = true }) {
@@ -261,6 +256,11 @@ fun HubScreen(
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         placeholder = { Text("Search people and messages") },
+                        trailingIcon = if (query.isEmpty()) null else { {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
+                            }
+                        } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                     )
                     if (query.isBlank()) HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
@@ -288,11 +288,7 @@ fun HubScreen(
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     LazyColumn(pullable, state = chrome.listState) {
-                        if (pinnedIds.isNotEmpty()) item(key = "header-pinned") { HubSectionHeader("Pinned") }
                         itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
-                            if (pinnedIds.isNotEmpty() && !thread.pinned && index > 0 && list[index - 1].pinned) {
-                                HubSectionHeader("All chats")
-                            }
                             ThreadRow(
                                 thread, api,
                                 onClick = {
@@ -325,7 +321,6 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                            ListDivider()
                         } }
                     }
                 }
@@ -401,7 +396,6 @@ private fun SearchResults(
             item { SectionLabel("People") }
             items(people, key = { "person-${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                ListDivider(64.dp)
             }
             item { SectionLabel("Messages") }
         }
@@ -414,7 +408,6 @@ private fun SearchResults(
                 Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 item?.let { FriendlyTime(it.ts, style = MaterialTheme.typography.labelSmall) }
             }
-            ListDivider(12.dp)
         }
     }
 }
@@ -423,16 +416,6 @@ private fun SearchResults(
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
-}
-
-/**
- * The divider between hub rows (views.md): subtle and inset like a Material list divider, so it starts
- * after the avatar (12 dp padding + 44 dp avatar + 12 dp gap).
- */
-@Composable
-fun ListDivider(inset: androidx.compose.ui.unit.Dp = 68.dp) {
-    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
 /**
@@ -467,13 +450,6 @@ fun MarketplaceLabel(party: String) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-/** A subtle section header in the hub list ("Pinned", "All chats"). */
-@Composable
-private fun HubSectionHeader(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp))
 }
 
 fun hubKindLabel(kind: String): String = when (kind) {

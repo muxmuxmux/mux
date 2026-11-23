@@ -7,6 +7,7 @@ package devicecontacts
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"most/core/people"
@@ -93,7 +94,33 @@ func Sync(ctx context.Context, o Options, region string, contacts []Contact) (*R
 			res.Removed++
 		}
 	}
-	return res, nil
+	// The account's health on the Accounts screen (contacts.md): synced, with how many.
+	noun := "contacts"
+	if res.Cards == 1 {
+		noun = "contact"
+	}
+	_, err = st.SetAccountState(ctx, acc.ID, StateSynced, "", fmt.Sprintf("Synced %d %s", res.Cards, noun), "")
+	return res, err
+}
+
+// Account states of a device address book, beyond the usual ones (contacts.md).
+const (
+	// StateSynced: the last sync succeeded.
+	StateSynced = "CONNECTED"
+	// StateAccessOff: the user turned contacts access off; nothing is read.
+	StateAccessOff = "CONTACTS_OFF"
+	// StateError: the last sync failed.
+	StateError = "UNKNOWN_ERROR"
+)
+
+// SetState records a state the platform reports: access turned off, or a failed sync.
+func SetState(ctx context.Context, st *store.Store, network, state, msg string) error {
+	acc := &store.Account{ID: AccountID(network), Kind: "contacts", Network: network, RemoteName: "Phone contacts"}
+	if err := st.UpsertAccount(ctx, acc); err != nil {
+		return err
+	}
+	_, err := st.SetAccountState(ctx, acc.ID, state, "", msg, "")
+	return err
 }
 
 // apply writes one contact and reports whether anything changed.

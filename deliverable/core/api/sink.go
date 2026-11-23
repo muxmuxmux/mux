@@ -98,7 +98,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		evt.Msg("Connection dropped")
 	}
-	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
 		return
@@ -106,7 +106,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 	if !ok {
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
-		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, st.RemoteName)
+		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	}
 	c.publishAccount(accountID)
 }

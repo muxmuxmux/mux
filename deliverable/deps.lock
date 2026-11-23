@@ -12,6 +12,7 @@ go.mau.fi/mautrix-telegram   v0.2611.0  8d85e547208fcdeae47b08f57bca0a7c8cf910af
 go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540  https://github.com/mautrix/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
+go.mau.fi/mautrix-slack      v0.2611.0  2a84859bad1d4486069795b3e75b83f5859db6ae  https://github.com/mautrix/slack
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
@@ -21,6 +22,9 @@ github.com/mattn/go-sqlite3  v1.14.53                            93c7e0a2ec6762a
 
 # Replace directive required by mautrix-meta (replace directives in dependencies do not propagate):
 github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56  b49593750e568c42d33e2cec1de78f31efcca804  https://github.com/beeper/req
+
+# Replace directive required by mautrix-slack:
+github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e  c51406334f5e94090af3c345d40730631060b8d1  https://github.com/beeper/slackgo
 
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 

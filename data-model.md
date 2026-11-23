@@ -47,7 +47,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 | WhatsApp | JID / LID | phone (E.164) when known |
 | Signal / Telegram | UUID / user id | phone if shared |
 | iMessage / SMS / RCS | handle | phone **or** email |
-| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |
+| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: none at the pinned connector, see [people.md](people.md)) |
 | Email | address | email |
 | Google Calendar attendee | email | email |
 | Zoom participant / host | email or Zoom user id | email |
@@ -145,6 +145,14 @@ stores `thread_group_id`: the local ID of the merged group's anchor, its member 
 row ID. It is NULL for every other conversation. Like `thread_kind`, it is derived: replaying the
 `group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
 recomputes it, so it is never synced.
+
+## Default send channel
+
+A person's default send channel (see [views.md](views.md#reply-channel)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` (the same stable anchor form as a person pin, so it
+survives merges and splits and can sync), key `default_channel`. Its value names the channel without
+local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
+When the anchor's person holds several such preferences after a merge, the most recently set wins.
 
 ## Pins
 
