@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -68,15 +69,17 @@ fun GroupScreen(
     onOpenProfile: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
-    initialNetwork: String? = null,
+    initialNetworks: List<String> = emptyList(),
 ) {
-    var network by remember { mutableStateOf(initialNetwork) }
+    // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
+    var nets by remember { mutableStateOf(initialNetworks) }
+    val network = nets.singleOrNull()
+    val netsNow by rememberUpdatedState(nets)
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf<Long?>(null) }
-    val nets = listOfNotNull(network)
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -105,7 +108,7 @@ fun GroupScreen(
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(conversationId, network) {
+    LaunchedEffect(conversationId, nets) {
         entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
@@ -129,7 +132,7 @@ fun GroupScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
+                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = netsNow, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
                 } catch (e: Exception) { e.rethrowCancellation();
@@ -140,7 +143,7 @@ fun GroupScreen(
         }
     }
 
-    LaunchedEffect(searchQuery, network) {
+    LaunchedEffect(searchQuery, nets) {
         if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
         searching = true
         delay(250)
@@ -175,7 +178,7 @@ fun GroupScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network) { network = it }
+            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
                 if (searchQuery.isNotBlank()) {
