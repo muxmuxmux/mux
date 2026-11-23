@@ -186,9 +186,18 @@ with one of two methods. Either way the credential goes to the secret store (see
   contact profile.
 - **Links** never open inside the web view. Tapping one shows the real URL, and opens it in the
   system browser after the user confirms.
-- **Scaling:** the page uses the device width; a newsletter wider than the screen is scaled down to
-  fit. Inline bubbles do not zoom; "Full screen" opens the email in a full-screen view with pinch
-  zoom.
+- **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
+  text bubbles, and the email fills the bubble edge to edge.
+- **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with
+  images limited to that width and long words and URLs wrapping. When its content is still wider (a
+  fixed 600 px newsletter table), the core of the page is scaled down with CSS `zoom` so it fits
+  exactly; the measured height is that of the scaled page, and the scale is remembered with the
+  height so the email opens at once at its fitted size next time.
+- **Gestures:** the inline web view takes no gestures of its own, so one-finger drags always scroll
+  the timeline. A tap reaches the email (links, see below). A two-finger pinch opens the full-screen
+  viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
+  inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
+  away from the list, and scaling its picture blurs the text.
 - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 
