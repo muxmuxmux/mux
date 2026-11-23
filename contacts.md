@@ -33,7 +33,10 @@ account added with an app password has no contacts access.
   contact as a contact card (see [data-model.md](data-model.md#contact-cards)):
   - network `androidcontacts`, `native_id` `device/<lookup key>`, under one account
     `androidcontacts:device` of kind `contacts`;
-  - its name is the contact's display name, its picture the thumbnail, kept as a blob;
+  - its name is the contact's full display name. When the phone's display name has fewer words than
+    the structured name (prefix, given, middle, family, suffix), the structured name is used; when
+    the name is a single word and the contact has a company, the company follows in parentheses
+    ("Dave's (Auto Repair)"). Its picture is the thumbnail, kept as a blob;
   - phones become `phone` keys through `NormalizePhone`, read in the SIM's country, else the locale's;
     emails become `email` keys through `NormalizeEmail`;
   - a card never takes part in a conversation.
