@@ -625,25 +625,40 @@ The composer has an attachment button and an emoji button, in the channel view a
 view's reply composer.
 
 - The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
-  **Contact**, **Event** and **Sticker or GIF**. An entry appears only when the conversation's
-  network takes that kind (see [chat-networks.md](chat-networks.md#sending-media)).
+  **Contact** and **Event**. An entry appears only when the conversation's network takes that kind
+  (see [chat-networks.md](chat-networks.md#sending-media)).
 - A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
   captions) and **Send**. Nothing is sent before Send.
-- **Location** offers **Current location** (asking for the location permission the first time) and
-  **Enter a point**, which takes coordinates or a pasted map link. Both show the point before Send.
-- **Contact** picks one phone contact and sends it as a contact card. **Event** picks an `.ics` file.
-- **Sticker or GIF** lists the stickers and GIFs the user has received, newest first; tapping one
-  asks to send it.
+- **Location** opens a map (see [chat-networks.md](chat-networks.md#maps)) with a pin fixed in
+  its centre. The user pans and zooms to the place, or searches for an address, and the place's
+  address shows under the map. **Current location** (asking for the location permission the first
+  time) moves the map to where the user is. **Send** sends the point under the pin with its address.
+- **Contact** picks one phone contact and sends it as a contact card.
+- **Event** lists the user's upcoming events from the device calendar (asking for the calendar
+  permission the first time), and offers **New event**: a form with title, start, end and
+  location. Picking an event or saving the form shows the event before Send, which sends it as an
+  `.ics` file.
 - A microphone button sits next to the attachment button where the network takes voice notes.
   Tapping it records a voice note (asking for the microphone permission the first time) in a
   dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
   network's maximum length.
-- The emoji button opens an emoji picker with categories; tapping an emoji inserts it into the
-  draft. The message menu's reaction row has a **+** that opens the same picker to react with any
+- The emoji button opens one picker with three tabs: **Emoji** (by category; tapping one inserts
+  it into the draft), **Stickers** and **GIFs** (tapping one asks to send it). Stickers and GIFs
+  are the ones the user has received, newest first, shown only where the network takes them. An
+  empty tab says how it fills ("Stickers you receive show up here."). The GIFs tab has a search
+  field once a Giphy key is set, and otherwise a short note on how to add one.
+- The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
   emoji the network allows.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
   video or a file opens it in the system's viewer. A received GIF shows its first frame until
   tapped.
+- A location shows a small map with a pin and the place's name or address. Tapping it opens the
+  point in the phone's maps app.
+- A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
+  to calendar**, which opens the phone's calendar with the event filled in.
+- A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
+  menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
+  and with **Copy**.
 
 ### Chat menu
 

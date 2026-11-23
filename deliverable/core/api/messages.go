@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/secrets"
 	"most/core/store"
 )
 
@@ -313,7 +314,43 @@ func (c *Core) setIncognito(on bool) error {
 }
 
 func (c *Core) settingsView() map[string]any {
-	return map[string]any{"incognito": c.incognito()}
+	return map[string]any{"incognito": c.incognito(), "giphy_key": c.giphyKey()}
+}
+
+// giphyKeyName names the optional Giphy API key in the secret store (chat-networks.md "GIF search").
+const giphyKeyName = "giphy/api_key"
+
+func (c *Core) giphyKey() string {
+	if c.secrets == nil {
+		return ""
+	}
+	key, err := c.secrets.Get(giphyKeyName)
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
+// setGiphyKey stores the user's Giphy key, or removes it when empty.
+func (c *Core) setGiphyKey(key string) error {
+	if c.secrets == nil {
+		return errors.New("no secret store")
+	}
+	key = strings.TrimSpace(key)
+	var err error
+	if key == "" {
+		err = c.secrets.Delete(giphyKeyName)
+		if errors.Is(err, secrets.ErrNotFound) {
+			err = nil
+		}
+	} else {
+		err = c.secrets.Put(giphyKeyName, key)
+	}
+	if err != nil {
+		return err
+	}
+	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})
+	return nil
 }
 
 func humanAge(ms int64) string {
@@ -360,6 +397,11 @@ func (c *Core) handleMessages(method string, params json.RawMessage) (result any
 	case "channel.typing":
 		return nil, true, c.typing(p.ConversationID, p.Typing)
 	case "settings.get":
+		return c.settingsView(), true, nil
+	case "settings.set_giphy_key":
+		if err = c.setGiphyKey(p.Text); err != nil {
+			return nil, true, err
+		}
 		return c.settingsView(), true, nil
 	case "settings.set_incognito":
 		if err = c.setIncognito(p.On); err != nil {
