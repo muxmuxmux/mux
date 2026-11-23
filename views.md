@@ -67,6 +67,18 @@ are about a listing, not about a person, so they are a thread kind of their own:
   activity. Their participants are kept out of suggestions and the new-conversation contact list
   unless they also take part in some other conversation (see [people.md](people.md)).
 
+## Times
+
+Every time the app shows is in one friendly format, the same everywhere: hub rows, the swipe-left
+reveal, email bubbles, All activity, call items, search results, send-later and blast status,
+reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
+
+- Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
+  (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
+- Future: "in 5 min", "in 2 h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
+  week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
+- Times on screen update every minute.
+
 ## Hub list
 
 The hub list is the first screen.
@@ -96,8 +108,11 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
-- The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
+  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
+  opens or closes the channel rail.
+- The overflow menu starts with **Search**, which reveals the search area with the field focused
+  (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
   [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
@@ -110,44 +125,94 @@ The hub list is the first screen.
 
 ### Channel rail
 
-Swiping right on the hub, from the left edge or anywhere on the list, opens the **channel rail**: a
-narrow panel on the left with one icon per channel.
+The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
+part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
+list) is narrowed to the space beside it.
 
+- Swiping right anywhere on the hub slides the rail in; swiping left (on the rail or the list) slides
+  it out. The rail follows the finger and, on release, snaps fully open or fully closed: past half its
+  width or with a quick flick it completes the motion, otherwise it springs back.
+- A swipe only counts as horizontal once the finger has moved a small distance (the touch slop)
+  mostly sideways. A mostly vertical move scrolls the list instead, and a horizontal swipe that wins
+  cancels a pending long-press, so the rail never fights the list's scrolling or the row long-press
+  menu. Horizontally scrolling content, such as the filter chips, keeps its own swipes.
+- While the user has profiles, a swipe left with the rail closed (or on a wide window) switches to
+  the next profile: the hub follows the finger left up to a short distance, uncovering an indicator on
+  the right that fills as the pull nears the switch point. Released there (or flicked left), the hub
+  switches profile; either way it springs back into place.
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
-  have no entry of their own; they are under Messenger.
+  Messages), and one per Gmail account. A network with several accounts gets one entry per account.
+  Marketplace chats have no entry of their own; they are under Messenger.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
-  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
-  the hub to the threads with that label, and the top bar shows the label's name.
-- Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
-  it, and a badge with the number of unread threads on that channel.
-- Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
-  network, the account for a Gmail account, the label for a label. The top bar then shows the
-  channel's glyph and name in place of the wordmark.
-- Tapping **Inbox** clears the channel filter. Swiping left, tapping outside the rail or Back closes
-  it without changing the filter.
+  dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
+  with that label, and the top bar shows the label's name.
+- The rail is compact: each entry is a small tile with the network's glyph (see
+  [Network branding](#network-branding)) and a badge with the number of unread threads on that
+  channel, packed tightly, with no name under it. The tile's description names it for accessibility.
+- Only where a network has several accounts does a short tag (at most 8 characters) sit under the
+  tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
+  four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
+  label entry has its name's first 8 characters as its tag, since a dot alone does not identify it.
+- Tapping an entry filters the hub to that channel: the network for a chat network, the account for
+  a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
+  glyph and name in place of the wordmark.
+- Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
+  the filter.
+- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen. Above it is room
+  for the profile switcher.
+- The rail's open or closed state is remembered: if the user leaves it open, it is open again after
+  the app is closed and reopened, and when coming back to the hub from another screen. The selected
+  channel is remembered the same way; if it no longer exists (account removed, label deleted), the
+  hub opens on Inbox. Both are global preferences (see
+  [data-model.md](data-model.md#preferences)).
+- On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown and
+  the swipe does nothing.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
 
 ### Search and filters
 
-- Search and the filters are hidden by default, so the list starts right under the top bar.
-- They appear when the user pulls the list down from its top, or taps the search action.
+The search field and the filter chips sit in a search area above the list, as part of the same
+scrolling page.
+
+- The search area is hidden by default, so the list starts right under the top bar.
+- Pulling the list down from its top reveals the area continuously, following the finger. On release
+  it snaps fully shown or fully hidden: past half its height or with a quick downward flick it opens,
+  otherwise it springs back. Pulling down never opens the keyboard.
+- While shown, pushing the list (or the area itself) up hides it again with the same following and
+  snapping, before the list starts scrolling.
+- **Search** in the overflow menu reveals the area with the field focused.
+- While a query is typed or a filter is active, the area stays shown and pushing up does not hide
+  it. A **Clear** chip in the filter row clears every filter.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
   by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
   thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
-- Closing search clears the query and hides the panel again. While a filter is active, a one-line
-  summary of it stays visible and reopens the panel.
+- While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
+  the query and hides the area unless a filter keeps it shown.
+- The hub keeps its state while the user is in another screen: after opening a thread (or any other
+  screen) and coming back, the query, the filters, the selected channel, whether the search area and
+  the rail are shown, and the list's scroll position are as they were.
+- The search area and the channel rail are independent and can be open at the same time, opened and
+  closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
+  the list.
+- Back first closes search (clearing the query, or hiding the area), then closes the rail on a narrow
+  screen.
+- Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
+  rate, without stutter on a long list.
 
 ### Network branding
 
 Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
-  coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
-  Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+- Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
+  Telegram, Google Messages, LinkedIn and Gmail (a neutral generic glyph for other sources), drawn in
+  the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
+  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
+  surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
@@ -318,25 +383,32 @@ the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
 
-- Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
-  Tapping it opens that conversation's channel view.
+- Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
+  the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content, a plain-text email as a text bubble, both with their quoted history
   collapsed.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
-  badge before the time. Each message offers the actions of its own conversation's network. Reply
+  badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
 ### Network filter and search
 
-- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
-  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
-  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- A **channel rail** filters by network, in the hub's compact style (see
+  [Channel rail](#channel-rail)): **All**, then one entry per network the person has a 1:1
+  conversation on (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that
+  network's items. The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- The rail is hidden whenever the view opens. Swiping right on the timeline slides it in, with the
+  hub rail's following and snapping; swiping left on it or the timeline, or Back, hides it. Tapping
+  an entry filters and leaves the rail open. Swiping left on the timeline with the rail hidden still
+  reveals message times (see [Message bubbles](#message-bubbles)), and long-press still opens the
+  message menu.
+- While a network is chosen, its glyph shows small next to the name in the header.
 - **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
   [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
-  row, only that network's or account's items show. The chips switch back to All. A merged group
+  row, only that network's or account's items show. The rail's All switches back. A merged group
   opens the same way.
 - **Search within this contact:** a search action in the header opens a field that searches the
   person's items full-text (the FTS index), within the selected network. Results list as snippets;
@@ -344,7 +416,7 @@ the name or picture opens the [contact profile](#contact-profile).
   highlighted.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same network chips and search.
+- All activity and a merged group's view offer the same channel rail and search.
 
 ### Reply channel
 
@@ -493,8 +565,8 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
   sender show the name once.
-- Swiping the message list to the left reveals each message's sent time on the right, like
-  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+- Bubbles show no time or date. Swiping the message list to the left reveals each message's
+  friendly time on the right ("3 min ago", see [Times](#times)), like iMessage. The list springs back
   on release.
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
   where they start. The chat opens scrolled so the divider is at the top of the screen with the
@@ -506,9 +578,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
-- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+- An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
-- The user's own messages show their status next to the time: a clock while sending, one tick when
+- The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
   sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
   error when it failed.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
@@ -533,7 +605,8 @@ user taps an action.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
-- **Info** shows the message's sent time, its status, and the network and account it is on.
+- **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
+  and the network and account it is on. It is the only place that shows an exact time.
 
 ### Attachments and emoji
 

@@ -159,7 +159,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkGlyph(it.network, 12)
+                            NetworkIcon(it.network, 12)
                             Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

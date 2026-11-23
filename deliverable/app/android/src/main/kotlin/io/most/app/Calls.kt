@@ -87,7 +87,7 @@ object Calls {
         val video = call.str("type") == "video"
         val what = "${networkLabel(network)} ${if (video) "video call" else "call"}"
         val person = Person.Builder().setName(name).setImportant(true)
-            .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"))).build()
+            .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"), network, name)).build()
         val openChat = PendingIntent.getActivity(
             context, notificationId(convId),
             Intent(context, MainActivity::class.java)
@@ -139,7 +139,7 @@ object Calls {
             }
             b
         }
-        builder.setSmallIcon(R.drawable.ic_notification)
+        builder.setSmallIcon(NotificationIcons.smallIcon(network))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .addPerson(person)

@@ -104,17 +104,6 @@ fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     }
 }
 
-/** "now", "5 min ago", "3 h ago" for the last day; "" beyond it. */
-fun relativeTime(ts: Long, now: Long = nowMillis()): String {
-    val minutes = (now - ts) / 60_000
-    return when {
-        minutes < 1 -> "now"
-        minutes < 60 -> "$minutes min ago"
-        minutes < 24 * 60 -> "${minutes / 60} h ago"
-        else -> ""
-    }
-}
-
 /** What the long-press menu and chips can do with one message. */
 class MessageActions(
     val features: ChatFeatures,
@@ -162,12 +151,7 @@ fun MessageRow(
             val alpha = (-shift / with(LocalDensity.current) { TimeRevealWidth.toPx() }).coerceIn(0f, 1f)
             Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { this.alpha = alpha }
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                val rel = relativeTime(item.ts)
-                if (rel.isNotEmpty()) {
-                    Text(rel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
+                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -274,16 +258,16 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** Time, "edited" and, for the user's own messages, the status ticks. */
+/** The bubble's foot: source badge, "edited" and, for the user's own messages, the status ticks.
+ * No time: swiping left shows it (views.md "Times"). */
 @Composable
 private fun BubbleMeta(item: Item, badge: (@Composable () -> Unit)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val edited = item.edited && !item.redacted
+    if (badge == null && !edited && !item.fromMe) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         badge?.invoke()
-        Text(buildString {
-            append(formatTime(item.ts, withTime = true))
-            if (item.edited && !item.redacted) append(" · edited")
-        }, style = MaterialTheme.typography.labelSmall, color = muted)
+        if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
         if (item.fromMe) {
             val (mark, color) = when (item.sendStatus) {
                 "pending", "retrying" -> "🕓" to muted

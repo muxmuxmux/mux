@@ -273,7 +273,7 @@ private fun SendButton(
             Row(Modifier.clickable { menu = true }.padding(start = 8.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(contentAlignment = Alignment.TopEnd) {
-                    NetworkGlyph(if (replyingToEmail) "gmail" else selected.network, 18, onPrimary)
+                    NetworkIconChip(if (replyingToEmail) "gmail" else selected.network, 22)
                     if (isDefault(p.defaultChannel, selected)) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(onPrimary))
                     }
@@ -294,7 +294,7 @@ private fun SendButton(
                     val isDef = isDefault(p.defaultChannel, target)
                     DropdownMenuItem(
                         enabled = enabled,
-                        leadingIcon = { NetworkGlyph(target.network, 18) },
+                        leadingIcon = { NetworkIcon(target.network, 18) },
                         text = {
                             Column {
                                 Text(label + if (chosen) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -264,14 +264,14 @@ private fun ReachOptions(d: PersonDetail, busy: Boolean, onOpen: (PersonChannel)
     Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp, bottom = 8.dp)) {
         for (c in d.channels) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                NetworkGlyph(c.network, 16)
+                NetworkIcon(c.network, 16)
                 Text("  ${networkLabel(c.network)}", modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = { onOpen(c) }) { Text("Open") }
             }
         }
         for (o in d.newChats) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                NetworkGlyph(o.network, 16)
+                NetworkIcon(o.network, 16)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(networkLabel(o.network))
                     Text(if (o.available) o.handle else o.reason, style = MaterialTheme.typography.bodySmall,
@@ -333,7 +333,7 @@ private fun GroupPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = chosen?.network == c.network, enabled = blocker == null, onClick = { onNetwork(c.network) })
-                NetworkGlyph(c.network, 20)
+                NetworkIcon(c.network, 20)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(c.displayName, color = if (blocker == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (blocker != null) Text(blocker, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

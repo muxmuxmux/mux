@@ -123,10 +123,13 @@ fun PersonScreen(
         opener.onLoaded(listState, p.channels.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = first.ts, limit = 60))
+                val asked = netsNow
+                val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = first.ts, limit = 60))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
@@ -201,6 +204,8 @@ fun PersonScreen(
     }
 
     val p = person
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -208,7 +213,10 @@ fun PersonScreen(
                     if (p != null) Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: "", p.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (p != null) NetworkBadges(p.networks)
                     }
                 }
@@ -229,7 +237,6 @@ fun PersonScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
                     (network?.let { " on ${chipLabel(it)}" } ?: ""))
@@ -354,6 +361,7 @@ fun PersonScreen(
             translateSend.Sheet()
         }
     }
+    }
 }
 
 @Composable
@@ -373,12 +381,10 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(network, 12)
-                    Text(" " + networkLabel(network), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    NetworkIcon(network, 12)
                 }
                 val meta = buildString {
-                    append(formatTime(item.ts, withTime = true))
+                    append(friendlyTime(item.ts, MinuteClock.now))
                     if (item.edited) append(" · edited")
                     if (mine && item.sendStatus == "failed") append(" · failed")
                     if (mine && item.sendStatus == "pending") append(" · sending")

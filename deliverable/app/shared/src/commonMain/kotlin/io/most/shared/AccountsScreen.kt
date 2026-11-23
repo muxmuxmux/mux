@@ -151,10 +151,10 @@ private fun AccountRow(acc: Account) {
                 val (title, subtitle) = accountTitle(acc)
                 Text(title, fontWeight = FontWeight.SemiBold)
                 if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-                val since = if (acc.updatedTs > 0) " since " + formatTime(acc.updatedTs, withTime = true) else ""
+                val since = if (acc.updatedTs > 0) " since " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
                 // An address book shows when it last synced and how much (contacts.md), not "Connected since".
                 val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
-                Text(if (synced) acc.stateMessage + " · " + formatTime(acc.updatedTs, withTime = true) else health.label + since,
+                Text(if (synced) acc.stateMessage + " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else health.label + since,
                     style = MaterialTheme.typography.bodySmall, color = health.color)
                 if (health.level == HealthLevel.Bad) {
                     val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
