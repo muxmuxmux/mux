@@ -190,9 +190,22 @@ The store has at least these indexes:
 - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
   Keystore or the macOS Keychain.
 - Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
-  outside the database, keyed by account. For the MVP the secret store is a file only the app can
-  read (`secrets.json` in its private data directory), relying on the operating system's file
-  encryption like the database; wrapping its key with the Keystore or Keychain comes before release.
+  outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
+  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret.
+- On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
+  AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
+  in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start
+  and hands it to the core in memory; it is never written in the clear or logged.
+- Elsewhere (macOS until the Keychain wrapping lands, and tests), the secret store is `secrets.json`,
+  a file only the app can read, relying on the operating system's file encryption.
+- Moving to the encrypted store keeps every secret:
+  - Secrets in a plaintext `secrets.json` are copied into `secrets.enc`, and `secrets.json` is
+    deleted only after the copy reads back.
+  - An `api_hash` found in `settings.json` is moved to the secret store the same way: it is written
+    and read back first, and only then removed from `settings.json`. Telegram's login lives in the
+    database and is not touched.
+  - If the encrypted store cannot be opened (for example the Keystore key is gone), the unreadable
+    file is kept aside, and the user enters what is lost again; nothing is logged out.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.

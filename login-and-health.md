@@ -53,6 +53,8 @@ from Accounts, so a stuck login or a dropped connection can be diagnosed on the 
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.
+- On Android, the log also records each change of the phone's state: screen on or off, Doze, power
+  saving, charging and the network type.
 - The log never contains passwords, cookies, tokens or message text.
 
 ## Connection doctor (Android)

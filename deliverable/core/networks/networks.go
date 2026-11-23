@@ -2,6 +2,7 @@
 package networks
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -14,7 +15,7 @@ import (
 type Settings struct {
 	Telegram struct {
 		APIID   int    `json:"api_id"`
-		APIHash string `json:"api_hash"`
+		APIHash string `json:"api_hash,omitempty"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
 }
@@ -28,6 +29,9 @@ type Network struct {
 	NeedsConfig func(s *Settings) string
 	// New builds a fresh, configured connector.
 	New func(s *Settings) (bridgev2.NetworkConnector, error)
+	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
+	// nil when the network checks itself.
+	Wake func(ctx context.Context, client bridgev2.NetworkAPI) WakeResult
 }
 
 var registry = map[string]*Network{}
