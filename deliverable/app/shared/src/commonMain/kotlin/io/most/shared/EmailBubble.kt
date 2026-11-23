@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
@@ -93,7 +94,7 @@ fun Item.emailPayload(): EmailPayload? =
     payload?.let { runCatching { MostJson.decodeFromJsonElement<EmailPayload>(it) }.getOrNull() }
 
 @Composable
-fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () -> Unit = {}) {
+fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () -> Unit = {}, images: RemoteImagesScope? = null) {
     val mine = item.fromMe
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val html = email.hasHtml && item.blobRef.isNotBlank()
@@ -133,7 +134,7 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
                 Text(subject, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
             if (html) {
-                HtmlEmailBody(api, item, email.subject.ifBlank { threadSubject })
+                HtmlEmailBody(api, item, email.subject.ifBlank { threadSubject }, images)
             } else {
                 PlainEmailBody(email.text, email.quoted)
             }
@@ -185,14 +186,16 @@ private fun PlainEmailBody(text: String, quoted: String) {
  * the quoted history collapsed, remote images behind a per-message choice, and a full-screen view.
  */
 @Composable
-private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
-    var allowRemote by rememberSaveable(item.id) { mutableStateOf(false) }
+private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteImagesScope?) {
+    // One prompt for the whole view decides (email.md, Rendering): Load once, or an approval in the core.
+    val allowRemote = images?.loadOnce == true
+    val approvals = images?.version ?: 0
     var showQuoted by rememberSaveable(item.id) { mutableStateOf(false) }
     var fullScreen by remember(item.id) { mutableStateOf(false) }
     var link by remember { mutableStateOf<String?>(null) }
     var error by remember(item.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val prepared by produceState(EmailRenderCache.get("${item.id}/$allowRemote"), item.id, allowRemote) {
+    val prepared by produceState(EmailRenderCache.get("${item.id}/$allowRemote"), item.id, allowRemote, approvals) {
         value = try {
             prepareEmail(api, item.id, allowRemote)
         } catch (e: Exception) {
@@ -203,6 +206,10 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
     LinkConfirmDialog(link) { link = null }
     val p = prepared
     val remoteOn = p?.response?.remoteAllowed == true
+    // Tell the view's banner which emails still have blocked images.
+    val blocked = p != null && p.response.rendered.remoteImages && !remoteOn
+    LaunchedEffect(images, item.id, blocked) { images?.setBlocked(item.id, blocked) }
+    DisposableEffect(images, item.id) { onDispose { images?.setBlocked(item.id, false) } }
     if (p != null && p.response.rendered.plain) {
         PlainEmailBody(p.response.rendered.text, p.response.rendered.quotedText)
         return
@@ -219,15 +226,6 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String) {
             }
         }
         TextButton(onClick = { fullScreen = true }, enabled = p != null) { Text("Full screen", style = MaterialTheme.typography.labelMedium) }
-        if (p != null && p.response.rendered.remoteImages && !remoteOn) {
-            TextButton(onClick = { allowRemote = true }) { Text("Load images", style = MaterialTheme.typography.labelMedium) }
-            TextButton(onClick = {
-                scope.launch {
-                    runCatching { api.emailRemoteImages(item.id, true) }.onFailure { error = it.message }
-                    allowRemote = true
-                }
-            }) { Text("Always for sender", style = MaterialTheme.typography.labelMedium) }
-        }
     }
     if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights) { link = it }
     if (p == null) return
