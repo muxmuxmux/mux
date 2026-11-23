@@ -13,8 +13,38 @@ import (
 // Store wraps the shared SQLite database. It only reads and writes the most_* tables.
 type Store struct {
 	DB *sql.DB
+	// Hooks are told about writes that change person grouping or thread classification.
+	Hooks Hooks
 	// fts5 is true when the SQLite build has FTS5; otherwise the index uses FTS4.
 	fts5 bool
+}
+
+// Hooks lets the core react to store writes without the writers knowing about people/ or the API.
+// Each hook may be nil. Hooks run synchronously after the write and must only mark work as due.
+type Hooks struct {
+	// IdentityChanged fires when an identity is created or its keys, name or picture change, so
+	// person grouping is recomputed (people.md).
+	IdentityChanged func(identityID int64)
+	// ConversationChanged fires when a conversation's participants or kind change, so its thread
+	// is reclassified (views.md).
+	ConversationChanged func(conversationID int64)
+}
+
+func (s *Store) identityChanged(id int64) {
+	if f := s.Hooks.IdentityChanged; f != nil {
+		f(id)
+	}
+}
+
+// MarkThreadsDirty asks for thread classification to be recomputed, for writers that change
+// participants outside the store's own helpers (dedup attaching items to activities, sources
+// linking item participants).
+func (s *Store) MarkThreadsDirty() { s.conversationChanged(0) }
+
+func (s *Store) conversationChanged(id int64) {
+	if f := s.Hooks.ConversationChanged; f != nil {
+		f(id)
+	}
 }
 
 // New wraps an already opened database. Call Upgrade before use.
@@ -173,6 +203,9 @@ func (s *Store) EnsureIdentity(ctx context.Context, network, nativeID, mxid stri
 	n, _ := res.RowsAffected()
 	var id int64
 	err = s.DB.QueryRowContext(ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`, network, nativeID).Scan(&id)
+	if err == nil && n > 0 {
+		s.identityChanged(id)
+	}
 	return id, n > 0, err
 }
 
@@ -197,18 +230,49 @@ func (s *Store) GetIdentity(ctx context.Context, id int64) (*Identity, error) {
 }
 
 func (s *Store) SetIdentityName(ctx context.Context, id int64, name string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, name, id)
-	return err
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET display_name = ? WHERE id = ? AND display_name <> ?`, name, id, name)
 }
 
 func (s *Store) SetIdentityAvatar(ctx context.Context, id int64, avatar string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ?`, avatar, id)
-	return err
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar <> ?`, avatar, id, avatar)
 }
 
 func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
-	return err
+	return s.execIdentityChange(ctx, identityID, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
+}
+
+// RemoveIdentityKey deletes one key of an identity.
+func (s *Store) RemoveIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
+	return s.execIdentityChange(ctx, identityID, `DELETE FROM most_identity_key WHERE identity_id = ? AND type = ? AND value = ?`, identityID, typ, value)
+}
+
+// IdentityKeys lists the (type, value) keys of an identity.
+func (s *Store) IdentityKeys(ctx context.Context, identityID int64) ([][2]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT type, value FROM most_identity_key WHERE identity_id = ? ORDER BY type, value`, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var k [2]string
+		if err = rows.Scan(&k[0], &k[1]); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) execIdentityChange(ctx context.Context, identityID int64, q string, args ...any) error {
+	res, err := s.DB.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.identityChanged(identityID)
+	}
+	return nil
 }
 
 // ---- conversations ----
@@ -276,8 +340,14 @@ func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) 
 	if kind == "dm" {
 		threadKind = "person"
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ?`, kind, threadKind, id)
-	return err
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ? AND kind <> ?`, kind, threadKind, id, kind)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.conversationChanged(id)
+	}
+	return nil
 }
 
 func (s *Store) SetConversationThreadPerson(ctx context.Context, id int64, personID int64) error {
@@ -301,13 +371,22 @@ func (s *Store) SetConversationPinned(ctx context.Context, id int64, pinned bool
 }
 
 func (s *Store) AddConversationIdentity(ctx context.Context, convID, identityID int64) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID)
-	return err
+	return s.execMembersChange(ctx, convID, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID)
 }
 
 func (s *Store) RemoveConversationIdentity(ctx context.Context, convID, identityID int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_conversation_identity WHERE conversation_id = ? AND identity_id = ?`, convID, identityID)
-	return err
+	return s.execMembersChange(ctx, convID, `DELETE FROM most_conversation_identity WHERE conversation_id = ? AND identity_id = ?`, convID, identityID)
+}
+
+func (s *Store) execMembersChange(ctx context.Context, convID int64, q string, args ...any) error {
+	res, err := s.DB.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.conversationChanged(convID)
+	}
+	return nil
 }
 
 // ConversationIdentities lists the participant identities of a conversation.
@@ -494,7 +573,14 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	return true, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	if it.Kind != "message" && it.Kind != "call" {
+		// Email, event and meeting participants decide their thread (views.md).
+		s.conversationChanged(it.ConversationID)
+	}
+	return true, nil
 }
 
 const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,

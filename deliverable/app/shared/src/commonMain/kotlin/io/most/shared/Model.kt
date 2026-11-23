@@ -148,5 +148,7 @@ fun networkLabel(network: String): String = when (network) {
     "telegram" -> "Telegram"
     "messenger" -> "Messenger"
     "gmessages" -> "Messages"
+    "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
+    "gmail" -> "Gmail"
     else -> network
 }

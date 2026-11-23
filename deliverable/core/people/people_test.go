@@ -1,0 +1,667 @@
+package people
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	_ "github.com/mattn/go-sqlite3"
+
+	"most/core/store"
+)
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s := store.New(db)
+	if err = s.Upgrade(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+type fixture struct {
+	t   *testing.T
+	ctx context.Context
+	s   *store.Store
+	e   *Engine
+}
+
+func newFixture(t *testing.T) *fixture {
+	SetDefaultRegion("CA")
+	s := openStore(t)
+	return &fixture{t: t, ctx: context.Background(), s: s, e: NewEngine(s)}
+}
+
+// ident creates an identity with a name and keys ("phone:+1…", "email:…").
+func (f *fixture) ident(network, nativeID, name string, keys ...string) int64 {
+	f.t.Helper()
+	id, _, err := f.s.EnsureIdentity(f.ctx, network, nativeID, "")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if name != "" {
+		if err = f.s.SetIdentityName(f.ctx, id, name); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	for _, k := range keys {
+		typ, value, _ := strings.Cut(k, ":")
+		if err = f.s.AddIdentityKey(f.ctx, id, typ, value); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return id
+}
+
+func (f *fixture) recompute() *Change {
+	f.t.Helper()
+	c, err := f.e.Recompute(f.ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return c
+}
+
+func (f *fixture) personOf(identityID int64) int64 {
+	f.t.Helper()
+	p, err := f.e.personOfIdentity(f.ctx, identityID)
+	if err != nil {
+		f.t.Fatalf("person of %d: %v", identityID, err)
+	}
+	return p
+}
+
+func (f *fixture) person(id int64) *PersonDetail {
+	f.t.Helper()
+	d, err := f.e.Person(f.ctx, id)
+	if err != nil || d == nil {
+		f.t.Fatalf("person %d: %v", id, err)
+	}
+	return d
+}
+
+// groups returns the grouping as sorted "network/native" lists, independent of row IDs.
+func (f *fixture) groups() []string {
+	f.t.Helper()
+	rows, err := f.s.DB.Query(`SELECT pi.person_id, i.network || '/' || i.native_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id`)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	by := map[int64][]string{}
+	for rows.Next() {
+		var p int64
+		var r string
+		if err = rows.Scan(&p, &r); err != nil {
+			f.t.Fatal(err)
+		}
+		by[p] = append(by[p], r)
+	}
+	var out []string
+	for _, refs := range by {
+		sort.Strings(refs)
+		out = append(out, strings.Join(refs, ","))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestNormalizePhone(t *testing.T) {
+	cases := []struct{ raw, region, want string }{
+		{"+1 (613) 555-0123", "", "+16135550123"},
+		{"tel:+16135550123", "", "+16135550123"},
+		{"613-555-0123", "CA", "+16135550123"},
+		{"6135550123", "CA", "+16135550123"},
+		{"0044 20 7946 0958", "CA", "+442079460958"},
+		{"+44 20 7946 0958", "US", "+442079460958"},
+		{"020 7946 0958", "GB", "+442079460958"},
+		{"72727", "CA", ""},
+		{"GOOGLE", "CA", ""},
+		{"", "CA", ""},
+		{"6135550123", "", "+16135550123"}, // default region CA
+	}
+	SetDefaultRegion("CA")
+	for _, c := range cases {
+		if got := NormalizePhone(c.raw, c.region); got != c.want {
+			t.Errorf("NormalizePhone(%q, %q) = %q, want %q", c.raw, c.region, got, c.want)
+		}
+	}
+	SetDefaultRegion("")
+	if got := NormalizePhone("6135550123", ""); got != "" {
+		t.Errorf("no region: got %q, want none", got)
+	}
+	SetDefaultRegion("CA")
+}
+
+func TestEmailKeys(t *testing.T) {
+	cases := map[string]string{
+		"John.Doe+news@GoogleMail.com": "johndoe@gmail.com",
+		"j.o.h.n.doe@gmail.com":        "johndoe@gmail.com",
+		"nadja+work@example.com":       "nadja@example.com",
+		"no.min@example.com":           "no.min@example.com",
+		"mailto:Nadja@Example.com":     "nadja@example.com",
+	}
+	for in, want := range cases {
+		if got := MatchEmail(in); got != want {
+			t.Errorf("MatchEmail(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if NormalizeEmail("Nadja@Example.com") != "nadja@example.com" || NormalizeEmail("not an email") != "" {
+		t.Error("NormalizeEmail")
+	}
+}
+
+func TestKeyExtraction(t *testing.T) {
+	SetDefaultRegion("CA")
+	if k := KeysFromNativeID("whatsapp", "16135550123"); len(k) != 1 || k[0] != [2]string{"phone", "+16135550123"} {
+		t.Errorf("WhatsApp phone JID: %v", k)
+	}
+	if k := KeysFromNativeID("whatsapp", "lid-12345678901234"); len(k) != 0 {
+		t.Errorf("WhatsApp LID must not yield a phone by itself: %v", k)
+	}
+	k := KeysFromIdentifiers([]string{"tel:6135550123", "mailto:Nadja@Example.com", "telegram:nadja", "tel:72727"})
+	want := [][2]string{{"phone", "+16135550123"}, {"email", "nadja@example.com"}}
+	if fmt.Sprint(k) != fmt.Sprint(want) {
+		t.Errorf("identifiers: %v, want %v", k, want)
+	}
+}
+
+func TestAutoMergeAndContactCards(t *testing.T) {
+	f := newFixture(t)
+	wa := f.ident("whatsapp", "16135550123", "Nadja", "phone:+16135550123")
+	sms := f.ident("gmessages", "g.12", "+1 613-555-0123", "phone:+16135550123")
+	mail := f.ident("gmail", "nadja.ford@gmail.com", "Nadja Ford", "email:nadja.ford@gmail.com")
+	card := f.ident("gcontacts", "gmail:me/people/c1", "Nadja F.", "phone:+16135550123", "email:nadjaford+x@googlemail.com")
+	other := f.ident("telegram", "999", "Eve")
+	f.recompute()
+
+	p := f.personOf(wa)
+	if f.personOf(sms) != p || f.personOf(mail) != p || f.personOf(card) != p {
+		t.Fatalf("card did not glue: %v", f.groups())
+	}
+	if f.personOf(other) == p {
+		t.Fatal("unrelated identity merged")
+	}
+	d := f.person(p)
+	if d.DisplayName != "Nadja F." {
+		t.Errorf("name = %q, want the contact card's", d.DisplayName)
+	}
+	if len(d.Identities) != 4 {
+		t.Errorf("identities = %d", len(d.Identities))
+	}
+}
+
+func TestNamePreferenceAndPhoneNames(t *testing.T) {
+	f := newFixture(t)
+	a := f.ident("messenger", "100", "Nadia Nadja", "phone:+16135550100")
+	f.ident("whatsapp", "16135550100", "Nadja W", "phone:+16135550100")
+	f.ident("gmessages", "g.1", "+1 613-555-0100", "phone:+16135550100")
+	f.recompute()
+	if got := f.person(f.personOf(a)).DisplayName; got != "Nadja W" {
+		t.Errorf("name = %q, want WhatsApp's (gmessages has only a phone)", got)
+	}
+	b := f.ident("gmessages", "g.2", "", "phone:+16135550199")
+	f.recompute()
+	if got := f.person(f.personOf(b)).DisplayName; got != "+16135550199" {
+		t.Errorf("nameless person = %q, want its phone", got)
+	}
+}
+
+func TestSplitIsNeverRemerged(t *testing.T) {
+	f := newFixture(t)
+	mom := f.ident("whatsapp", "16135550111", "Mom", "phone:+16135550111")
+	dad := f.ident("gmessages", "g.dad", "Dad", "phone:+16135550111") // shared family phone
+	f.recompute()
+	p := f.personOf(mom)
+	if f.personOf(dad) != p {
+		t.Fatal("shared key should auto-merge first")
+	}
+	newP, _, err := f.e.Split(f.ctx, p, []int64{dad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(dad) != newP || f.personOf(mom) == newP {
+		t.Fatalf("split did not separate: %v", f.groups())
+	}
+	if f.personOf(mom) != p {
+		t.Error("the remaining identities should keep the person ID")
+	}
+	// A third identity with the same phone joins one side, never both.
+	third := f.ident("telegram", "333", "Mom TG", "phone:+16135550111")
+	f.recompute()
+	if f.personOf(mom) == f.personOf(dad) {
+		t.Fatal("split was re-merged by a shared key")
+	}
+	if tp := f.personOf(third); tp != f.personOf(mom) && tp != f.personOf(dad) {
+		t.Error("third identity should join one side")
+	}
+	// A later manual merge wins over the split.
+	if _, _, err = f.e.Merge(f.ctx, nil, []int64{mom, dad}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(mom) != f.personOf(dad) {
+		t.Fatal("later merge should win")
+	}
+}
+
+func TestRenameWinsAndClears(t *testing.T) {
+	f := newFixture(t)
+	a := f.ident("whatsapp", "16135550122", "Nadja", "phone:+16135550122")
+	f.recompute()
+	p := f.personOf(a)
+	if _, err := f.e.Rename(f.ctx, p, "Nomi"); err != nil {
+		t.Fatal(err)
+	}
+	f.ident("gcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
+	f.recompute()
+	if got := f.person(f.personOf(a)).DisplayName; got != "Nomi" {
+		t.Errorf("rename should win over the card: %q", got)
+	}
+	if _, err := f.e.Rename(f.ctx, f.personOf(a), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.person(f.personOf(a)).DisplayName; got != "Nadja Card" {
+		t.Errorf("cleared rename: %q", got)
+	}
+}
+
+func TestSuggestionsApproveDismissEdit(t *testing.T) {
+	f := newFixture(t)
+	msgr := f.ident("messenger", "100", "Nadia Nadja")
+	wa := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	tg := f.ident("telegram", "200", "Nadja")
+	f.ident("whatsapp", "16135550134", "Adam", "phone:+16135550134")
+	f.ident("messenger", "101", "Al") // too short to suggest
+	f.ident("whatsapp", "16135550135", "Al")
+	f.recompute()
+
+	sugg := f.e.Suggestions()
+	// messenger/whatsapp, messenger/telegram and whatsapp/telegram all look alike.
+	if len(sugg) != 3 {
+		t.Fatalf("suggestions = %d: %+v", len(sugg), sugg)
+	}
+	ids := map[string]bool{}
+	for _, s := range sugg {
+		ids[s.ID] = true
+	}
+	f.recompute()
+	for _, s := range f.e.Suggestions() {
+		if !ids[s.ID] {
+			t.Error("suggestion IDs must survive recomputation")
+		}
+	}
+
+	var waTG *Suggestion
+	for _, s := range sugg {
+		pa, pb := s.PersonIDs[0], s.PersonIDs[1]
+		if (pa == f.personOf(wa) && pb == f.personOf(tg)) || (pb == f.personOf(wa) && pa == f.personOf(tg)) {
+			waTG = s
+		}
+	}
+	if _, err := f.e.Dismiss(f.ctx, waTG.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	for _, s := range f.e.Suggestions() {
+		if s.ID == waTG.ID {
+			t.Fatal("dismissed suggestion came back")
+		}
+	}
+	if len(f.e.Suggestions()) != 2 {
+		t.Fatalf("after dismiss: %d", len(f.e.Suggestions()))
+	}
+
+	// Approve messenger+whatsapp with one tap.
+	var mw *Suggestion
+	for _, s := range f.e.Suggestions() {
+		if s.PersonIDs[0] == f.personOf(msgr) || s.PersonIDs[1] == f.personOf(msgr) {
+			if s.PersonIDs[0] == f.personOf(wa) || s.PersonIDs[1] == f.personOf(wa) {
+				mw = s
+			}
+		}
+	}
+	if mw == nil {
+		t.Fatal("no messenger/whatsapp suggestion")
+	}
+	if _, _, err := f.e.Accept(f.ctx, mw.ID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(msgr) != f.personOf(wa) {
+		t.Fatal("approve did not merge")
+	}
+	// The merged person and Telegram share networks? No: messenger+whatsapp vs telegram, so the
+	// pair is suggested again unless dismissed; the WhatsApp/Telegram dismissal still holds.
+	for _, s := range f.e.Suggestions() {
+		if s.PersonIDs[0] == f.personOf(tg) || s.PersonIDs[1] == f.personOf(tg) {
+			t.Fatal("dismissal must hold for the merged person")
+		}
+	}
+}
+
+func TestAcceptEditedSuggestion(t *testing.T) {
+	f := newFixture(t)
+	a := f.ident("messenger", "100", "Nadia Nadja")
+	b := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	extra := f.ident("telegram", "500", "N. F.")
+	f.recompute()
+	s := f.e.Suggestions()
+	if len(s) != 1 {
+		t.Fatalf("suggestions: %d", len(s))
+	}
+	// Edit: drop the WhatsApp person, add the Telegram one.
+	if _, _, err := f.e.Accept(f.ctx, s[0].ID, []int64{f.personOf(a)}, []int64{extra}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(a) != f.personOf(extra) || f.personOf(a) == f.personOf(b) {
+		t.Fatalf("edited accept: %v", f.groups())
+	}
+	if len(f.e.Suggestions()) != 0 {
+		t.Fatalf("removed member must not be suggested again: %+v", f.e.Suggestions())
+	}
+}
+
+func TestDeterministicAcrossDevices(t *testing.T) {
+	type idn struct{ net, id, name, key string }
+	data := []idn{
+		{"whatsapp", "16135550001", "A", "phone:+16135550001"},
+		{"gmessages", "g.1", "A sms", "phone:+16135550001"},
+		{"gcontacts", "acc/people/1", "A Card", "email:a@example.com"},
+		{"gmail", "a@example.com", "A Mail", "email:a@example.com"},
+		{"telegram", "7", "B", "phone:+16135550002"},
+		{"messenger", "8", "C", ""},
+	}
+	build := func(order []int) []string {
+		f := newFixture(t)
+		for _, i := range order {
+			d := data[i]
+			if d.key == "" {
+				f.ident(d.net, d.id, d.name)
+			} else {
+				f.ident(d.net, d.id, d.name, d.key)
+			}
+		}
+		// Glue the card to the phone too, so one person spans phone and email keys.
+		cardID, _, _ := f.s.EnsureIdentity(f.ctx, "gcontacts", "acc/people/1", "")
+		_ = f.s.AddIdentityKey(f.ctx, cardID, "phone", "+16135550001")
+		f.recompute()
+		return f.groups()
+	}
+	a := build([]int{0, 1, 2, 3, 4, 5})
+	b := build([]int{5, 3, 1, 4, 2, 0})
+	if fmt.Sprint(a) != fmt.Sprint(b) {
+		t.Fatalf("grouping depends on insertion order:\n%v\n%v", a, b)
+	}
+	if len(a) != 3 {
+		t.Fatalf("groups: %v", a)
+	}
+}
+
+func TestPersonIDsStayStable(t *testing.T) {
+	f := newFixture(t)
+	a := f.ident("whatsapp", "16135550001", "A", "phone:+16135550001")
+	b := f.ident("telegram", "77", "B", "phone:+16135550002")
+	f.recompute()
+	pa, pb := f.personOf(a), f.personOf(b)
+	// A card that links both merges them; the merged person keeps one of the old IDs.
+	f.ident("gcontacts", "acc/people/9", "AB", "phone:+16135550001", "phone:+16135550002")
+	f.recompute()
+	if got := f.personOf(a); got != pa && got != pb {
+		t.Errorf("merged person got a new ID %d", got)
+	}
+	if f.personOf(a) != f.personOf(b) {
+		t.Fatal("card did not merge")
+	}
+}
+
+func TestSelfPersonAndThreads(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if err := f.s.UpsertAccount(ctx, &store.Account{ID: "whatsapp:16135550000", Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "16135550000"}); err != nil {
+		t.Fatal(err)
+	}
+	me := f.ident("whatsapp", "16135550000", "Me", "phone:+16135550000")
+	nadja := f.ident("whatsapp", "16135550001", "Nadja", "phone:+16135550001")
+	eve := f.ident("whatsapp", "16135550002", "Eve", "phone:+16135550002")
+	nadjaSMS := f.ident("gmessages", "g.5", "Nadja SMS", "phone:+16135550001")
+
+	conv := func(native, kind string, members ...int64) int64 {
+		id, _, err := f.s.EnsureConversation(ctx, native, "whatsapp:16135550000", kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range members {
+			if err = f.s.AddConversationIdentity(ctx, id, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	dm := conv("!dm1", "dm", me, nadja)
+	dm2 := conv("!dm2", "dm", nadjaSMS)
+	group := conv("!g1", "group", me, nadja, eve)
+	saved := conv("!saved", "dm", me)
+	pending := conv("!pending", "dm")
+	f.recompute()
+
+	get := func(id int64) *store.Conversation {
+		c, err := f.s.GetConversation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	p := f.personOf(nadja)
+	for _, id := range []int64{dm, dm2} {
+		if c := get(id); c.ThreadKind != "person" || c.ThreadPersonID == nil || *c.ThreadPersonID != p {
+			t.Errorf("dm %d: %+v", id, c)
+		}
+	}
+	if c := get(group); c.ThreadKind != "group" || c.ThreadPersonID != nil {
+		t.Errorf("group: %+v", c)
+	}
+	for _, id := range []int64{saved, pending} {
+		if c := get(id); c.ThreadKind != "standalone" {
+			t.Errorf("conversation %d should be standalone: %+v", id, c)
+		}
+	}
+	if d := f.person(f.personOf(me)); !d.IsSelf {
+		t.Error("own identity is not self")
+	}
+	for _, s := range f.e.Suggestions() {
+		if s.PersonIDs[0] == f.personOf(me) || s.PersonIDs[1] == f.personOf(me) {
+			t.Error("self suggested")
+		}
+	}
+
+	// Items: the hub merges both 1:1 channels into one person row.
+	add := func(conv int64, native string, ts int64, fromMe bool, sender *int64) {
+		if _, err := f.s.InsertItem(ctx, &store.Item{AccountID: "whatsapp:16135550000", ConversationID: conv, Kind: "message",
+			NativeID: native, TS: ts, Summary: native, FromMe: fromMe, SenderIdentityID: sender}, !fromMe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(dm, "m1", 100, false, &nadja)
+	add(dm2, "m2", 200, true, nil)
+	add(group, "m3", 150, false, &eve)
+	add(saved, "m4", 50, true, nil)
+	add(dm, "m5", 300, false, &nadja)
+	threads, err := f.s.ListThreads(ctx, store.HubFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(threads) != 3 {
+		t.Fatalf("threads: %d", len(threads))
+	}
+	top := threads[0]
+	if top.ID != store.PersonThreadID(p) || len(top.ConversationIDs) != 2 || top.UnreadCount != 2 || top.Title != f.person(p).DisplayName {
+		t.Errorf("person row: %+v", top)
+	}
+	if threads[1].Kind != "group" || threads[2].Kind != "standalone" {
+		t.Errorf("order/kinds: %s %s", threads[1].Kind, threads[2].Kind)
+	}
+	if only, _ := f.s.ListThreads(ctx, store.HubFilter{Kinds: []string{"group"}}); len(only) != 1 {
+		t.Errorf("kind filter: %d", len(only))
+	}
+	if only, _ := f.s.ListThreads(ctx, store.HubFilter{UnreadOnly: true}); len(only) != 2 {
+		t.Errorf("unread filter: %d", len(only))
+	}
+
+	// Person timeline: 1:1 items, plus the group row when groups are included.
+	tl, err := f.s.PersonTimeline(ctx, p, false, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tl) != 3 || tl[0].Item.NativeID != "m1" || tl[2].Item.NativeID != "m5" {
+		t.Errorf("1:1 timeline: %+v", tl)
+	}
+	tl, _ = f.s.PersonTimeline(ctx, p, true, 0, 50)
+	if len(tl) != 4 || tl[1].Type != "group" || tl[1].Group.ID != group {
+		t.Errorf("timeline with groups: %+v", tl)
+	}
+	d := f.person(p)
+	if d.ReplyConversationID != dm2 {
+		t.Errorf("reply channel = %d, want the one last used (%d)", d.ReplyConversationID, dm2)
+	}
+}
+
+func TestPinsFollowMergesAndSplits(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	a := f.ident("whatsapp", "16135550001", "A", "phone:+16135550001")
+	b := f.ident("telegram", "2", "B")
+	c := f.ident("messenger", "3", "C")
+	mk := func(native string, ident int64, ts int64) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, "acc", "dm")
+		_ = f.s.AddConversationIdentity(ctx, id, ident)
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: "acc", ConversationID: id, Kind: "message", NativeID: native + "m", TS: ts, Summary: "x"}, false)
+		return id
+	}
+	mk("!a", a, 100)
+	mk("!b", b, 200)
+	g, _, _ := f.s.EnsureConversation(ctx, "!g", "acc", "group")
+	_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: "acc", ConversationID: g, Kind: "message", NativeID: "gm", TS: 300, Summary: "x"}, false)
+	f.recompute()
+
+	pa := store.PersonThreadID(f.personOf(a))
+	if err := f.s.PinThread(ctx, pa); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PinThread(ctx, store.ConversationThreadID(g)); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() []string {
+		ts, err := f.s.ListThreads(ctx, store.HubFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, th := range ts {
+			mark := ""
+			if th.Pinned {
+				mark = "*"
+			}
+			out = append(out, mark+th.ID)
+		}
+		return out
+	}
+	want := fmt.Sprint([]string{"*" + pa, "*c:" + fmt.Sprint(g), store.PersonThreadID(f.personOf(b))})
+	if got := fmt.Sprint(ids()); got != want {
+		t.Fatalf("pinned order: %s, want %s", got, want)
+	}
+	if err := f.s.ReorderPins(ctx, []string{"c:" + fmt.Sprint(g)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); got[0] != "*c:"+fmt.Sprint(g) || got[1] != "*"+pa {
+		t.Fatalf("reorder: %v", got)
+	}
+
+	// Merge A with B and C: the merged person stays pinned.
+	merged, _, err := f.e.Merge(ctx, []int64{f.personOf(a), f.personOf(b)}, []int64{c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := f.s.GetThread(ctx, store.PersonThreadID(merged))
+	if err != nil || th == nil || !th.Pinned || len(th.ConversationIDs) != 2 {
+		t.Fatalf("merged thread: %+v %v", th, err)
+	}
+	// Split off A, the anchor: the pin stays with B and C.
+	if _, _, err = f.e.Split(ctx, merged, []int64{a}); err != nil {
+		t.Fatal(err)
+	}
+	if th, _ := f.s.GetThread(ctx, store.PersonThreadID(f.personOf(b))); th == nil || !th.Pinned {
+		t.Fatalf("remainder lost its pin: %+v", th)
+	}
+	if th, _ := f.s.GetThread(ctx, store.PersonThreadID(f.personOf(a))); th == nil || th.Pinned {
+		t.Fatalf("split-off part should not be pinned: %+v", th)
+	}
+	if err = f.s.UnpinThread(ctx, store.PersonThreadID(f.personOf(b))); err != nil {
+		t.Fatal(err)
+	}
+	pins, _ := f.s.PinnedThreads(ctx)
+	if len(pins) != 1 {
+		t.Fatalf("pins after unpin: %v", pins)
+	}
+}
+
+func TestRekeyFromGhosts(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	// A minimal bridgev2 ghost table, as bridgev2 creates it.
+	if _, err := f.s.DB.Exec(`CREATE TABLE ghost (bridge_id TEXT NOT NULL, id TEXT NOT NULL, identifiers jsonb NOT NULL, contact_info_set BOOLEAN NOT NULL, PRIMARY KEY (bridge_id, id))`); err != nil {
+		t.Fatal(err)
+	}
+	// An older normalizer stored a national number as "+6135550123".
+	sms := f.ident("gmessages", "g.1", "Nadja", "phone:+6135550123")
+	wa := f.ident("whatsapp", "16135550123", "Nadja")
+	lid := f.ident("whatsapp", "lid-555", "Nadja LID")
+	_, _ = f.s.DB.Exec(`INSERT INTO ghost VALUES ('gmessages', 'g.1', '["tel:6135550123"]', 1), ('whatsapp', '16135550123', '[]', 0), ('whatsapp', 'lid-555', '["tel:+16135550123"]', 1)`)
+	n, err := f.e.RekeyFromGhosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Errorf("rekeyed %d identities, want 3", n)
+	}
+	keys, _ := f.s.IdentityKeys(ctx, sms)
+	if fmt.Sprint(keys) != fmt.Sprint([][2]string{{"phone", "+16135550123"}}) {
+		t.Errorf("sms keys: %v", keys)
+	}
+	f.recompute()
+	if f.personOf(sms) != f.personOf(wa) || f.personOf(lid) != f.personOf(wa) {
+		t.Errorf("rekeyed identities should merge: %v", f.groups())
+	}
+}
+
+func TestNameWords(t *testing.T) {
+	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
+		t.Errorf("nameWords = %v", got)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	f := newFixture(t)
+	a := f.ident("whatsapp", "16135550123", "Nomín", "phone:+16135550123")
+	f.ident("gmail", "eve@example.com", "Eve", "email:eve@example.com")
+	f.recompute()
+	for _, q := range []string{"nadja", "555-0123", "16135550123"} {
+		res, err := f.e.Search(f.ctx, q, 10)
+		if err != nil || len(res) != 1 || res[0].ID != f.personOf(a) {
+			t.Errorf("search %q: %+v %v", q, res, err)
+		}
+	}
+	if res, _ := f.e.Search(f.ctx, "example.com", 10); len(res) != 1 {
+		t.Errorf("email search: %d", len(res))
+	}
+	if res, _ := f.e.Search(f.ctx, "", 10); len(res) != 2 {
+		t.Errorf("empty search lists all: %d", len(res))
+	}
+}

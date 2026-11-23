@@ -1,0 +1,482 @@
+package people
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+
+	"most/core/store"
+)
+
+// Contact-card networks (data-model.md). A card glues identities and names the person; it never
+// takes part in a conversation.
+var contactNetworks = map[string]int{"gcontacts": 0, "androidcontacts": 1, "maccontacts": 2}
+
+// IsContactNetwork reports whether network holds contact cards.
+func IsContactNetwork(network string) bool {
+	_, ok := contactNetworks[network]
+	return ok
+}
+
+// Name and picture preference by network (people.md); networks not listed come after, by name.
+var (
+	nameOrder   = []string{"gmessages", "whatsapp", "telegram", "signal", "messenger"}
+	avatarOrder = []string{"whatsapp", "telegram", "messenger", "gmessages"}
+)
+
+func rank(order []string, network string) int {
+	if r, ok := contactNetworks[network]; ok {
+		return -10 + r
+	}
+	for i, n := range order {
+		if n == network {
+			return i
+		}
+	}
+	return len(order)
+}
+
+// Engine recomputes persons, thread classification and suggestions, and applies manual changes
+// through the merge-op log. It is safe for concurrent use.
+type Engine struct {
+	s  *store.Store
+	mu sync.Mutex
+
+	suggestions []*Suggestion
+}
+
+// NewEngine returns the people engine of a store.
+func NewEngine(s *store.Store) *Engine {
+	return &Engine{s: s}
+}
+
+// Change reports what a recomputation changed.
+type Change struct {
+	// Persons is true when any person was created, removed, regrouped, renamed or re-pictured.
+	Persons bool
+	// Conversations lists the conversations whose thread changed.
+	Conversations []int64
+	// Activities is true when any activity's thread changed.
+	Activities bool
+	// SuggestionsChanged is true when the set of open suggestions changed.
+	SuggestionsChanged bool
+}
+
+// Empty reports whether nothing changed.
+func (c *Change) Empty() bool {
+	return c == nil || (!c.Persons && len(c.Conversations) == 0 && !c.Activities && !c.SuggestionsChanged)
+}
+
+type identRow struct {
+	member
+	Name, Avatar string
+}
+
+type snapshot struct {
+	idents   []identRow
+	members  []member
+	byID     map[int64]int
+	ops      []Op
+	selfRefs map[Ref]bool
+}
+
+func (e *Engine) load(ctx context.Context) (*snapshot, error) {
+	db := e.s.DB
+	snap := &snapshot{byID: map[int64]int{}, selfRefs: map[Ref]bool{}}
+	rows, err := db.QueryContext(ctx, `SELECT id, network, native_id, display_name, avatar FROM most_identity ORDER BY network, native_id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var r identRow
+		if err = rows.Scan(&r.ID, &r.Ref.Network, &r.Ref.NativeID, &r.Name, &r.Avatar); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		snap.byID[r.ID] = len(snap.idents)
+		snap.idents = append(snap.idents, r)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = db.QueryContext(ctx, `SELECT identity_id, type, value FROM most_identity_key ORDER BY identity_id, type, value`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var typ, value string
+		if err = rows.Scan(&id, &typ, &value); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if i, ok := snap.byID[id]; ok {
+			snap.idents[i].Keys = append(snap.idents[i].Keys, matchKey(typ, value))
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	snap.members = make([]member, len(snap.idents))
+	for i := range snap.idents {
+		snap.members[i] = snap.idents[i].member
+	}
+	if snap.ops, err = loadOps(ctx, db); err != nil {
+		return nil, err
+	}
+	rows, err = db.QueryContext(ctx, `SELECT network, COALESCE(login_id, '') FROM most_account WHERE COALESCE(login_id, '') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var r Ref
+		if err = rows.Scan(&r.Network, &r.NativeID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		snap.selfRefs[r] = true
+	}
+	rows.Close()
+	return snap, rows.Err()
+}
+
+func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
+	rows, err := db.QueryContext(ctx, `SELECT op_id, ts, kind, args FROM most_merge_op ORDER BY ts, op_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ops []Op
+	for rows.Next() {
+		var op Op
+		var args string
+		if err = rows.Scan(&op.ID, &op.TS, &op.Kind, &args); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(args), &op.Args) != nil {
+			continue
+		}
+		ops = append(ops, op)
+	}
+	return ops, rows.Err()
+}
+
+// personPlan is the desired state of one person after grouping.
+type personPlan struct {
+	members []int
+	id      int64
+	name    string
+	avatar  string
+	self    bool
+}
+
+// Recompute regroups every identity into persons, refreshes names and pictures, reclassifies every
+// conversation's and activity's thread, and recomputes suggestions. It writes only what changed.
+func (e *Engine) Recompute(ctx context.Context) (*Change, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.recomputeLocked(ctx)
+}
+
+func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
+	snap, err := e.load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load people: %w", err)
+	}
+	g := group(snap.members, snap.ops)
+	plans, err := e.plan(ctx, snap, g)
+	if err != nil {
+		return nil, err
+	}
+	change := &Change{}
+	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
+		return nil, fmt.Errorf("write persons: %w", err)
+	}
+	personOf := map[int64]int64{} // identity ID → person ID
+	selfPersons := map[int64]bool{}
+	for _, p := range plans {
+		for _, i := range p.members {
+			personOf[snap.idents[i].ID] = p.id
+		}
+		if p.self {
+			selfPersons[p.id] = true
+		}
+	}
+	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
+		return nil, fmt.Errorf("classify threads: %w", err)
+	}
+	sugg := e.suggest(snap, g, plans)
+	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg)
+	e.suggestions = sugg
+	return change, nil
+}
+
+// plan assigns each group a person ID (keeping the old ID of the person that held most of its
+// identities), a name, a picture and the self flag.
+func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*personPlan, error) {
+	old := map[int64]int64{} // identity → old person
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT identity_id, person_id FROM most_person_identity ORDER BY identity_id, person_id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var ident, person int64
+		if err = rows.Scan(&ident, &person); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if _, ok := old[ident]; !ok {
+			old[ident] = person
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	plans := make([]*personPlan, len(g.groups))
+	type vote struct {
+		group  int
+		person int64
+		count  int
+		oldest int64 // the lowest identity row ID of the group that the old person held
+	}
+	var votes []vote
+	for gi, ids := range g.groups {
+		plans[gi] = &personPlan{members: ids}
+		counts := map[int64]int{}
+		oldest := map[int64]int64{}
+		for _, i := range ids {
+			ident := snap.idents[i].ID
+			if p, ok := old[ident]; ok {
+				counts[p]++
+				if o, seen := oldest[p]; !seen || ident < o {
+					oldest[p] = ident
+				}
+			}
+		}
+		for p, c := range counts {
+			votes = append(votes, vote{gi, p, c, oldest[p]})
+		}
+	}
+	sort.Slice(votes, func(i, j int) bool {
+		a, b := votes[i], votes[j]
+		if a.count != b.count {
+			return a.count > b.count
+		}
+		// On a tie the person stays with its oldest identity, so a split-off identity that was
+		// added later becomes the new person.
+		if a.oldest != b.oldest {
+			return a.oldest < b.oldest
+		}
+		if a.group != b.group {
+			return a.group < b.group
+		}
+		return a.person < b.person
+	})
+	used := map[int64]bool{}
+	for _, v := range votes {
+		if plans[v.group].id == 0 && !used[v.person] {
+			plans[v.group].id = v.person
+			used[v.person] = true
+		}
+	}
+
+	for gi, p := range plans {
+		p.name = pickName(snap, p.members)
+		if name, ok := g.renames[gi]; ok {
+			p.name = name
+		}
+		p.avatar = pickAvatar(snap, p.members)
+		for _, i := range p.members {
+			if snap.selfRefs[snap.idents[i].Ref] {
+				p.self = true
+			}
+		}
+	}
+	return plans, nil
+}
+
+func pickName(snap *snapshot, ids []int) string {
+	best, bestRank, bestPhone := "", 1<<30, true
+	for _, i := range ids {
+		id := snap.idents[i]
+		name := strings.TrimSpace(id.Name)
+		if name == "" {
+			continue
+		}
+		r := rank(nameOrder, id.Ref.Network)
+		phone := looksLikePhone(name)
+		if best == "" || (bestPhone && !phone) || (bestPhone == phone && r < bestRank) {
+			best, bestRank, bestPhone = name, r, phone
+		}
+	}
+	if best != "" {
+		return best
+	}
+	for _, i := range ids {
+		for _, k := range snap.idents[i].Keys {
+			if v, ok := strings.CutPrefix(k, "phone:"); ok {
+				return v
+			}
+		}
+	}
+	for _, i := range ids {
+		for _, k := range snap.idents[i].Keys {
+			if v, ok := strings.CutPrefix(k, "email:"); ok {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func pickAvatar(snap *snapshot, ids []int) string {
+	best, bestRank := "", 1<<30
+	for _, i := range ids {
+		id := snap.idents[i]
+		if id.Avatar == "" {
+			continue
+		}
+		if r := rank(avatarOrder, id.Ref.Network); r < bestRank {
+			best, bestRank = id.Avatar, r
+		}
+	}
+	return best
+}
+
+// looksLikePhone reports whether a display name is only a phone number.
+func looksLikePhone(name string) bool {
+	digits := 0
+	for _, r := range name {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case r == '+' || r == ' ' || r == '-' || r == '(' || r == ')' || r == '.':
+		default:
+			return false
+		}
+	}
+	return digits >= 5
+}
+
+// writePersons applies the plan: new persons are inserted, changed ones updated, memberships moved
+// and persons that no longer hold any identity deleted.
+func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan) (bool, error) {
+	type personRow struct {
+		name, avatar string
+		self         bool
+	}
+	existing := map[int64]personRow{}
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self FROM most_person`)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var id int64
+		var r personRow
+		if err = rows.Scan(&id, &r.name, &r.avatar, &r.self); err != nil {
+			rows.Close()
+			return false, err
+		}
+		existing[id] = r
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+	type link struct {
+		person int64
+		source string
+	}
+	links := map[int64][]link{}
+	rows, err = e.s.DB.QueryContext(ctx, `SELECT identity_id, person_id, source FROM most_person_identity`)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var ident int64
+		var l link
+		if err = rows.Scan(&ident, &l.person, &l.source); err != nil {
+			rows.Close()
+			return false, err
+		}
+		links[ident] = append(links[ident], l)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+
+	tx, err := e.s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	changed := false
+	keep := map[int64]bool{}
+	for _, p := range plans {
+		if p.id == 0 {
+			res, err := tx.ExecContext(ctx, `INSERT INTO most_person (display_name, avatar, is_self) VALUES (?, ?, ?)`, p.name, p.avatar, p.self)
+			if err != nil {
+				return false, err
+			}
+			p.id, _ = res.LastInsertId()
+			changed = true
+		} else if old := existing[p.id]; old.name != p.name || old.avatar != p.avatar || old.self != p.self {
+			if old.name != p.name {
+				if _, err = tx.ExecContext(ctx, `UPDATE most_person SET display_name = ? WHERE id = ?`, p.name, p.id); err != nil {
+					return false, err
+				}
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE most_person SET avatar = ?, is_self = ? WHERE id = ?`, p.avatar, p.self, p.id); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+		keep[p.id] = true
+		hasCard := false
+		for _, i := range p.members {
+			if IsContactNetwork(snap.idents[i].Ref.Network) {
+				hasCard = true
+			}
+		}
+		for _, i := range p.members {
+			ident := snap.idents[i].ID
+			source := "auto"
+			if g.manual[i] {
+				source = "manual"
+			} else if hasCard && len(p.members) > 1 {
+				source = "contacts"
+			}
+			cur := links[ident]
+			if len(cur) == 1 && cur[0].person == p.id && cur[0].source == source {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_person_identity WHERE identity_id = ?`, ident); err != nil {
+				return false, err
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, ?)`, p.id, ident, source); err != nil {
+				return false, err
+			}
+			if len(cur) != 1 || cur[0].person != p.id {
+				changed = true
+			}
+		}
+	}
+	for id := range existing {
+		if !keep[id] {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_person WHERE id = ?`, id); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+	}
+	return changed, tx.Commit()
+}

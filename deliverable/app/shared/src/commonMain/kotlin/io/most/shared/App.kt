@@ -17,6 +17,9 @@ sealed interface Screen {
     data object Accounts : Screen
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
+    data class Person(val personId: Long) : Screen
+    data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
+    data object Suggestions : Screen
     data object Logs : Screen
 }
 
@@ -35,8 +38,23 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpen = { push(Screen.Channel(it.id, it.title)) },
-                    onAccounts = { push(Screen.Accounts) })
+                    onOpenThread = { t ->
+                        val person = t.personId
+                        push(if (t.kind == "person" && person != null) Screen.Person(person) else Screen.Channel(t.conversationId, t.title))
+                    },
+                    onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
+                    onOpenPerson = { push(Screen.Person(it)) },
+                    onAccounts = { push(Screen.Accounts) },
+                    onMerge = { push(Screen.Merge()) },
+                    onSuggestions = { push(Screen.Suggestions) })
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onAddContacts = { push(Screen.Merge(preselect = listOf(it))) })
+                is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
+                    onDone = { replace(Screen.Person(it)) })
+                Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
+                    onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
+                    onOpenPerson = { push(Screen.Person(it)) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
