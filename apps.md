@@ -41,6 +41,17 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 
+### Background connection (Android)
+
+- The foreground service starts with the app, after the phone boots and after the app is updated.
+- When the phone's network changes, when it leaves Doze and when the screen turns on, the core checks
+  each chat connection that can be checked with a keepalive, and reconnects the ones that do not
+  answer. WhatsApp and Messenger's encrypted-chat connection are checked this way; Telegram checks
+  itself with its own pings. A short wake lock keeps the phone awake while the check runs.
+- The core writes the phone's state (screen, Doze, power saving, charging, network) to the
+  diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
+  doing (see [login-and-health.md](login-and-health.md)).
+
 ### Android notifications
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent

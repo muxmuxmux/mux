@@ -81,6 +81,8 @@ type Core struct {
 
 	emit atomic.Pointer[func([]byte)]
 
+	device deviceTracker
+
 	people      *people.Engine
 	peopleDirty chan struct{}
 	peopleWG    sync.WaitGroup

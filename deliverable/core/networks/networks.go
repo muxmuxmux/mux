@@ -2,6 +2,7 @@
 package networks
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -28,6 +29,9 @@ type Network struct {
 	NeedsConfig func(s *Settings) string
 	// New builds a fresh, configured connector.
 	New func(s *Settings) (bridgev2.NetworkConnector, error)
+	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
+	// nil when the network checks itself.
+	Wake func(ctx context.Context, client bridgev2.NetworkAPI) WakeResult
 }
 
 var registry = map[string]*Network{}

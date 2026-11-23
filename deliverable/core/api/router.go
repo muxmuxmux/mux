@@ -264,6 +264,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.search(p.Query, p.Limit)
 
+	case "device.state":
+		p, err := parse[deviceParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.deviceState(p), nil
+
 	case "media.path":
 		p, err := parse[struct {
 			URI string `json:"uri"`
