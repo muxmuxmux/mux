@@ -186,9 +186,11 @@ person thread covers all of the person's 1:1 channels.
 
 ## Outbound tables (P2)
 
-- `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
-  channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
-  `sent`, `delivered`, `read` or `failed`.
+- `blast(id, body_template, created_ts, confirmed_ts, status)` and `blast_recipient(id, blast_id,
+  position, thread_key, person_id, conversation_id, network, name, text, status, error,
+  item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
+  text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
+  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
