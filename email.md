@@ -40,6 +40,24 @@ into Matrix events.
 - **Sending account:** for a new email to a contact, the default account is the Gmail account the
   user last sent to that address from; otherwise the primary account, the Gmail account added
   first. The user can pick another.
+- **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
+  - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
+    channel view's draft of the email thread). A draft of a new email is a standalone draft with its
+    account, To, Cc, Subject and body, which the Drafts view lists.
+  - **Export:** a draft typed in `most` is saved to Gmail 10 seconds after typing stops, never on
+    every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
+    moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
+    the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
+  - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
+    A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+  - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
+    version is kept and the `most` version is saved as a separate standalone draft, so no text is
+    lost.
+  - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
+    does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
+    drafts sync; chat drafts stay on the device.
+  - The person view's composer saves a new email as a standalone draft once it hands its
+    recipient, subject and text to the core's draft API.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.

@@ -345,6 +345,8 @@ Text typed in any composer is kept as a draft until it is sent.
   several drafts (its person view and one of its channel views), the newest is shown.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
 - Clearing the text in the composer deletes the draft.
+- Email drafts also sync with Gmail (see [email.md](email.md)): a reply draft of an email thread
+  is that thread's draft, and drafts of new emails are listed in the Drafts view.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
 

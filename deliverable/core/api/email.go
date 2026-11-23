@@ -153,6 +153,11 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 		defer close(h.done)
 		h.acc.Run(ctx)
 	}()
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		c.runDraftImport(ctx, accountID)
+	}()
 }
 
 // gmailAccount returns the running Gmail account a conversation belongs to, or nil.
@@ -393,6 +398,31 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		// No change event: the height only matters the next time the thread opens.
 		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
 
+	case "email.drafts":
+		list, err := c.emailDraftsList()
+		return list, true, err
+
+	case "email.draft.set":
+		p, err := parse[StandaloneDraft](params)
+		if err != nil {
+			return nil, true, err
+		}
+		d, err := c.setStandalone(&StandaloneDraft{ID: p.ID, AccountID: p.AccountID, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body})
+		return d, true, err
+
+	case "email.draft.delete":
+		p, err := parse[struct {
+			ID string `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		d, err := c.findStandalone(p.ID)
+		if err != nil {
+			return nil, true, err
+		}
+		return nil, true, c.deleteStandalone(d)
+
 	case "email.attachments":
 		p, err := parse[struct {
 			ItemID int64 `json:"item_id"`
@@ -427,6 +457,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			Body          string   `json:"body"`
 			ReplyToItemID int64    `json:"reply_to_item_id"`
 			ReplyAll      bool     `json:"reply_all"`
+			DraftID       string   `json:"draft_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -464,6 +495,12 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			return out
 		}
 		it, err := acc.SendNew(c.ctx, addrs(p.To), addrs(p.Cc), p.Subject, p.Body)
+		if err == nil && p.DraftID != "" {
+			// Sending removes the draft (email.md, Drafts).
+			if d, ferr := c.findStandalone(p.DraftID); ferr == nil {
+				_ = c.deleteStandalone(d)
+			}
+		}
 		return it, true, err
 
 	case "email.addresses":
