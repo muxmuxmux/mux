@@ -1,27 +1,69 @@
 # Outbound features
 
-Message blasts and incognito mode are P2. Send later on the device is P1; network-native scheduling
-is P2. Their tables are listed in [data-model.md](data-model.md).
+Message blasts and send later on the device are P1; incognito mode and network-native scheduling
+are P2. Their tables are listed in [data-model.md](data-model.md).
 
 ## Message blasts
 
-A blast composes one message once and sends it to a list of persons or groups.
+A blast composes one message once and sends it to a list of persons or groups. These rules are
+mandatory; no feature overrides them.
 
-- Each recipient gets an individual 1:1 message on that person's reply channel: the channel last
-  used, or one chosen per recipient (see [views.md](views.md#reply-channel)). A blast never creates
-  a group, and never starts a new 1:1: a "new chat" channel is not offered to a blast.
-- The body supports `{first_name}` personalization.
-- Before sending, a preview lists each recipient's channel and resolved text.
-- The UI shows each recipient's delivery and read status, and can retry failed sends.
+### Recipients and channels
+
+- **Blasts**, in the hub's overflow menu, lists past blasts with their progress and starts a **New
+  blast**.
+- The recipients are persons picked by search, the threads of one or more user labels (see
+  [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
+- Each person gets an individual 1:1 message on one of their existing 1:1 conversations: by
+  default the one the user last sent on, else the most recently active one. The user can change it
+  per recipient, among that person's existing 1:1 chats and 1:1 email threads (see
+  [views.md](views.md#reply-channel)). A blast never creates a group and never starts a new 1:1: a
+  "new chat" channel is not offered to a blast.
+- A group chat from a label gets the message in that group, on the member conversation chosen like
+  a merged group's reply channel. Group email threads, Marketplace chats, standalone threads and the
+  user's own person are never recipients.
 - Email recipients get individual emails, never one email with every recipient in To or BCC.
+- The body supports `{first_name}`: the first word of the person's name, or "everyone" in a group.
+
+### Review and confirm
+
+Nothing is sent until the user confirms the review.
+
+- **Review** lists every recipient with the channel the message goes on (network glyph, network and
+  account) and the resolved text.
+- Recipients that cannot be sent to are listed apart with the reason and are not sent to:
+  no existing 1:1 conversation, a conversation with no messages yet, or a kind that is never a
+  recipient.
+- The review shows the warnings (see [Ban safety](#ban-safety)) and how long the throttled sends
+  will take.
+- **Send to N** asks once more ("Send N messages? This cannot be undone"). Only that confirmation
+  creates the blast. The core checks every recipient again and refuses the blast if any is not
+  allowed.
+
+### Sending, status and retry
+
+- The core sends each message through the same path as Send, one recipient at a time per network,
+  in the review's order.
+- The blast's screen lists every recipient with its status: queued, sending, sent or failed with the
+  error, and delivered or read where the network reports it.
+- **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
+  again. **Stop** cancels every recipient still queued.
+- The queue is stored in `blast_recipient`, so it survives restarts and works offline: a recipient
+  whose account is not connected waits, and is sent once the account is back.
+- A send that was in progress when the core stopped is never repeated on its own. It is marked
+  failed ("interrupted; check the chat before retrying"), so a restart cannot send a duplicate.
 
 ### Ban safety
 
 Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends:
 
-- Sends are throttled per network with randomized delays of tens of seconds, and a hard cap per hour.
-- A warning appears when a blast has more than about 20 recipients on Meta networks.
-- A blast never sends to an identity the user has no prior conversation with.
+- Sends are throttled per network: after each send, the next one on that network waits a random
+  20 to 60 seconds.
+- A hard cap limits blast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
+  Instagram) and 60 on every other network. Sends over the cap wait for the next hour.
+- A warning appears when a blast has more than 20 recipients on Meta networks.
+- A blast never sends to an identity the user has no prior conversation with: the recipient's
+  conversation must already hold at least one message.
 
 ## Incognito mode
 
@@ -51,14 +93,20 @@ Send later schedules one message in one conversation for a time the user picks.
 - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.
-- On Android, the app sets an exact alarm for the next due message with
-  `AlarmManager.setExactAndAllowWhileIdle`, which wakes the foreground service and the core even in
-  Doze. It uses `USE_EXACT_ALARM` (granted at install for this sideloaded app) and, where that is not
-  granted, `SCHEDULE_EXACT_ALARM`; if neither is allowed, it falls back to an inexact
-  `setAndAllowWhileIdle` alarm, and the Scheduled list says sends may be late.
+- On Android, the core's one wake-up timer covers send later as well as reminders (see
+  [apps.md](apps.md#reminders-and-alarms-android)): its next due time is the earliest of both, the app sets one exact alarm with
+  `AlarmManager.setExactAndAllowWhileIdle` for it, and the alarm wakes the foreground service and
+  the core even in Doze, which then sends what is due.
 - On macOS, a timer in the login-item helper fires the send.
 - Whenever the core starts, it sends everything that is due. A message sent more than two minutes
   after its time is marked **sent late**.
+- A message that cannot be sent (for example while its network is still connecting) is tried again
+  every minute for an hour after its time, then marked **failed** with the error. A failed message
+  is sent again only when the user taps **Send now**.
+- A message that was being sent when `most` stopped is marked failed, not sent again, because it may
+  already have gone out; the user checks the conversation and decides.
+- In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
+  and is a **Later** button beside Send in the channel view.
 - A **Scheduled** screen, reached from the hub menu, lists every pending message with its
   conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
   failed and cancelled messages stay listed for a week, with the error for a failed one.

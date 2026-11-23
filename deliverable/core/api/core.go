@@ -26,6 +26,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources/google"
@@ -100,7 +101,9 @@ type Core struct {
 	emit atomic.Pointer[func([]byte)]
 
 	device deviceTracker
+	tgDiag *tgDiag
 	calls  callTracker
+	sched  scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -118,6 +121,10 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+
+	// Blasts (blasts.go): the throttled sender of confirmed blasts.
+	blasts    *outbound.Runner
+	blastWake chan struct{}
 }
 
 // New opens the store and starts every configured network in the background.
@@ -141,7 +148,8 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1)}
+		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1),
+		blastWake: make(chan struct{}, 1)}
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -236,7 +244,8 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.tgDiag = &tgDiag{device: c.lastDeviceState}
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, tg: c.tgDiag}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -323,7 +332,11 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
+	c.blasts = outbound.NewRunner(c.Store, (*blastSender)(c))
+	c.peopleWG.Add(1)
+	go c.blastLoop()
 	c.publishNextTimer()
+	go c.startScheduled()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -351,6 +364,10 @@ func (c *Core) startBridge(networkID string) error {
 		return err
 	}
 	log := c.log.With().Str("network", networkID).Logger()
+	if networkID == "telegram" {
+		// gotd's debug lines reach the writer, which keeps only connection deaths (tgdiag.go).
+		log = log.Level(zerolog.TraceLevel)
+	}
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {

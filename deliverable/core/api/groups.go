@@ -141,8 +141,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		ConversationID  int64   `json:"conversation_id"`
 		ConversationIDs []int64 `json:"conversation_ids"`
 		SuggestionID    string  `json:"suggestion_id"`
-		BeforeTS        int64   `json:"before_ts"`
-		Limit           int     `json:"limit"`
+		store.TimelineQuery
 	}
 	p, err := parse[groupParams](params)
 	if err != nil {
@@ -153,7 +152,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		d, err := c.groupDetail(p.ConversationID)
 		return d, ok, err
 	case "group.timeline":
-		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.BeforeTS, p.Limit)
+		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)
 		return entries, ok, err
 	case "groups.suggestions":
 		res, err := c.groupSuggestionViews()

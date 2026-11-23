@@ -205,7 +205,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message") }, maxLines = 5,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
+                SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
                 // The conversation's "always translate and send" setting applies here too (views.md).
                 val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
                     val replyTo = replyingTo

@@ -55,6 +55,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
+- Each dropped connection is logged at info with what the phone was doing. For Telegram, the log
+  also keeps gotd's own reason for the drop (normally a debug-level line) at info, with the time
+  since the last pong; gotd's other debug lines are still left out unless the debug switch is on.
 
 ### Android notifications
 
@@ -76,7 +79,8 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 ### Reminders and alarms (Android)
 
-- The core tells the app the next time a reminder or snooze is due. The app sets an exact alarm
+- The core tells the app the next time a reminder, snooze or send-later message is due (the
+  earliest of them). The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
   then asks the core to fire what is due.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.

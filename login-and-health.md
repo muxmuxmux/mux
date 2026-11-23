@@ -47,15 +47,17 @@ Telegram accounts.
 - Each login is its own bridgev2 user login of the one bridge for that network, and its own
   `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
 - The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
-  account, because bridgev2 keys portals by the receiving login. Each conversation shows which
-  account it is on when the network has more than one.
-- People grouping treats both accounts' identities alike: the same contact seen from both accounts
-  is one identity per network user, and it groups into one person as usual. The user's own other
-  account is an identity like any other.
+  account, because bridgev2 keys portals by the receiving login. A reply goes out through the
+  account the conversation is on. Notifications from a network with several accounts name the
+  account, for example "WhatsApp · +421 900 000 000".
+- People grouping sees one identity per network user, whichever account saw it, so the same
+  contact writing to both accounts is one person with two conversations. Each account's own user is
+  the user, like a single account's: both count as self.
 - Accounts lists every account. A network that already has an account offers **Add another
-  account**, which starts the same login flow; logging in again never replaces or logs out an
-  existing account (see [safety.md](safety.md)). The Meta pacing rule still applies: add Meta
-  sessions one at a time, days apart.
+  account**, which opens the same login flows. Logging in a different account adds it beside the
+  existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
+  again replaces this device's link to it, which the screen says. The Meta pacing rule still
+  applies: add Meta sessions one at a time, days apart.
 - Each account has its own notification channel (named after the network and the account), so two
   WhatsApp numbers can ring differently. A network with one account keeps its single channel.
 - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram

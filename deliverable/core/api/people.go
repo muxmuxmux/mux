@@ -253,28 +253,21 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d)}, ok, nil
 
-	case "person.timeline":
+	case "person.timeline", "person.activity":
+		// Networks, accounts and a full-text query narrow the page (views.md "Network filter and search").
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
-			BeforeTS int64 `json:"before_ts"`
-			Limit    int   `json:"limit"`
+			store.TimelineQuery
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, p.BeforeTS, p.Limit)
-		return entries, ok, err
-
-	case "person.activity":
-		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
-			BeforeTS int64 `json:"before_ts"`
-			Limit    int   `json:"limit"`
-		}](params)
-		if err != nil {
-			return nil, ok, err
+		var entries []*store.TimelineEntry
+		if method == "person.timeline" {
+			entries, err = c.Store.PersonTimeline(ctx, p.PersonID, p.TimelineQuery)
+		} else {
+			entries, err = c.Store.PersonActivity(ctx, p.PersonID, p.TimelineQuery)
 		}
-		entries, err := c.Store.PersonActivity(ctx, p.PersonID, p.BeforeTS, p.Limit)
 		return entries, ok, err
 
 	case "person.groups":

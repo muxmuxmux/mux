@@ -75,7 +75,8 @@ The hub list is the first screen.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count.
+  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
+  time come only from that network's or account's conversations.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -91,9 +92,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts**, **Voice and translation** (see
-  [Voice notes and translation](#voice-notes-and-translation)), **Logs** and **Incognito**. The overflow button shows a small
-  dot while suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.
@@ -303,6 +304,23 @@ the name or picture opens the [contact profile](#contact-profile).
 - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
   Tapping it opens that conversation's channel view.
 - Emails render as stripped bubbles that expand to the full HTML.
+
+### Network filter and search
+
+- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
+  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
+  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
+  [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
+  row, only that network's or account's items show. The chips switch back to All. A merged group
+  opens the same way.
+- **Search within this contact:** a search action in the header opens a field that searches the
+  person's items full-text (the FTS index), within the selected network. Results list as snippets;
+  tapping one closes search and shows the timeline from that message on, scrolled to it and
+  highlighted.
+- The core does the filtering: the person timeline request takes networks, accounts and a search
+  query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
+- All activity and a merged group's view offer the same network chips and search.
 
 ### Reply channel
 

@@ -24,6 +24,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,7 +72,16 @@ fun PersonScreen(
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenProfile: (Long) -> Unit,
+    initialNetwork: String? = null,
 ) {
+    // The network chip (views.md "Network filter and search"); a filtered hub opens with its network.
+    var network by remember { mutableStateOf(initialNetwork) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var highlight by remember { mutableStateOf<Long?>(null) }
+    val nets = listOfNotNull(network)
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -87,14 +99,15 @@ fun PersonScreen(
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
         reply = resolveReply(p, reply)
-        val latest = api.timeline(personId, limit = 60)
+        val latest = api.timeline(personId, TimelineQuery(networks = nets, limit = 60))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
         entries = older + latest
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(personId) {
+    LaunchedEffect(personId, network) {
+        entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
@@ -118,7 +131,7 @@ fun PersonScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.timeline(personId, beforeTs = entries.first().ts, limit = 60)
+                    val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = entries.first().ts, limit = 60))
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
                 } catch (e: Exception) { e.rethrowCancellation();
@@ -128,6 +141,24 @@ fun PersonScreen(
             }
         }
     }
+
+    // Search within this contact, in the chosen network, through the core's full-text index.
+    LaunchedEffect(searchQuery, network) {
+        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
+        searching = true
+        delay(250)
+        searchResults = try {
+            api.timeline(personId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
+        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        searching = false
+    }
+    // Choosing a network makes its 1:1 the default reply channel.
+    LaunchedEffect(network, person) {
+        val n = network ?: return@LaunchedEffect
+        val p = person ?: return@LaunchedEffect
+        if (reply?.network != n) p.channels.firstOrNull { it.network == n }?.let { reply = ReplyTarget.Existing(it) }
+    }
+    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
@@ -156,6 +187,9 @@ fun PersonScreen(
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
             actions = {
+                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this contact", modifier = Modifier.size(22.dp))
+                }
                 if (p != null) {
                     TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
                         Text(if (p.pinned) "Unpin" else "Pin")
@@ -166,6 +200,26 @@ fun PersonScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network) { network = it }
+            if (searchOpen) {
+                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
+                    (network?.let { " on ${chipLabel(it)}" } ?: ""))
+                if (searchQuery.isNotBlank()) {
+                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
+                        scope.launch {
+                            try {
+                                entries = jumpPage(hit, { q -> api.timeline(personId, q) }, nets)
+                                hasOlder = true
+                                highlight = hit.id
+                                searchOpen = false; searchQuery = ""
+                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
+                                if (idx >= 0) listState.scrollToItem(idx)
+                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                        }
+                    }
+                    return@Column
+                }
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
@@ -174,7 +228,10 @@ fun PersonScreen(
                 items(entries.asReversed(), key = { e -> "i${e.item?.id}" }) { e ->
                     val item = e.item ?: return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
-                    PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
+                    Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
+                        PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
+                    }
                 }
                 if (entries.isEmpty() && p != null) {
                     item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
@@ -199,7 +256,9 @@ fun PersonScreen(
                 target?.let { sendOn(it, text) }
             }
             if (p != null && target != null) {
-                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it }, onSend = {
+                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)) + translateSend.entries(), onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
@@ -214,7 +273,7 @@ fun PersonScreen(
                             sending = false
                         }
                     }
-                }, extraEntries = translateSend.entries())
+                })
             }
             translateSend.Sheet()
         }

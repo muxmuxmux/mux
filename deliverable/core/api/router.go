@@ -262,6 +262,44 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.search(p.Query, p.Limit)
 
+	case "scheduled.add":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			Text           string `json:"text"`
+			ReplyTo        string `json:"reply_to"`
+			DueTS          int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.DueTS)
+
+	case "scheduled.list":
+		return c.scheduleList()
+
+	case "scheduled.update":
+		p, err := parse[struct {
+			ID    int64  `json:"id"`
+			Text  string `json:"text"`
+			DueTS int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleUpdate(p.ID, p.Text, p.DueTS)
+
+	case "scheduled.cancel", "scheduled.send_now":
+		p, err := parse[struct {
+			ID int64 `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if method == "scheduled.cancel" {
+			return nil, c.scheduleCancel(p.ID)
+		}
+		return c.scheduleSendNow(p.ID)
+
 	case "device.state":
 		p, err := parse[deviceParams](params)
 		if err != nil {
@@ -295,6 +333,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "blast.") {
+			if result, ok, err := c.handleBlasts(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "item.text") || strings.HasPrefix(method, "prefs.") {
 			if result, ok, err := c.handleItemTexts(method, params); ok {
 				return result, err
@@ -311,6 +354,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 // sendText sends a text message the user typed, through the conversation's connector.
 func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error) {
+	return c.sendMessage(convID, text, replyTo, true)
+}
+
+// sendMessage sends text; clearDraft deletes the conversation's draft (a composer's send, not a
+// blast's).
+func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) (*store.Item, error) {
 	if text == "" {
 		return nil, errors.New("empty message")
 	}
@@ -322,7 +371,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
-		if err == nil {
+		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}
 		return it, err
@@ -348,7 +397,9 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 		return nil, err
 	}
 	(*sink)(c).ItemAdded(c.ctx, it, false)
-	c.clearConversationDraft(convID)
+	if clearDraft {
+		c.clearConversationDraft(convID)
+	}
 	res := h.br.QueueMatrixEvent(c.ctx, evt)
 	if res.Error != nil {
 		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
