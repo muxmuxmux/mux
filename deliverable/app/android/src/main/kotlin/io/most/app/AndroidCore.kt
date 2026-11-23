@@ -50,6 +50,8 @@ object AndroidCore : CoreClient {
                 put("device_name", "most (" + (Build.MODEL ?: "Android") + ")")
                 // Phone numbers without a country code are read in the device's region (people.md).
                 java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.let { put("default_region", it) }
+                // The secret store's data key, unwrapped with the Keystore key; in memory only.
+                SecretKey.dataKeyBase64(app.filesDir.resolve("most"))?.let { put("secrets_key", it) }
             }
             val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
             if (res["ok"] != JsonPrimitive(true)) {

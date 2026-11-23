@@ -137,7 +137,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, gmailNetworkInfo()), nil
+		return append(out, gmailNetworkInfo(), gcontactsNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -151,8 +151,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("api_id and api_hash from my.telegram.org are required")
 		}
 		c.mu.Lock()
-		c.settings.Telegram.APIID, c.settings.Telegram.APIHash = p.APIID, p.APIHash
-		err = c.saveSettings()
+		err = c.setTelegramKeys(p.APIID, p.APIHash)
 		c.mu.Unlock()
 		if err != nil {
 			return nil, err
@@ -265,6 +264,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.search(p.Query, p.Limit)
 
+	case "device.state":
+		p, err := parse[deviceParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.deviceState(p), nil
+
 	case "media.path":
 		p, err := parse[struct {
 			URI string `json:"uri"`
@@ -286,6 +292,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err
 			}
+		}
+		if result, ok, err := c.handleEmail(method, params); ok {
+			return result, err
 		}
 		return nil, fmt.Errorf("unknown method %q", method)
 	}

@@ -6,7 +6,10 @@ Every account logs in through one generic, step-based login UI.
 
 - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
   defined by bridgev2's `login-step.schema.json`.
-- OAuth flows for Google and Zoom map onto the same generic steps.
+- OAuth flows for Google and Zoom map onto the same generic steps. Google sign-in is a user input
+  step for the OAuth client ID and secret, whose instructions explain how to create the client, then
+  a wait step that offers to open Google's consent page in the system browser and waits for the
+  redirect.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
 - Steps that collect cookies run in an embedded webview.
@@ -50,6 +53,8 @@ from Accounts, so a stuck login or a dropped connection can be diagnosed on the 
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.
+- On Android, the log also records each change of the phone's state: screen on or off, Doze, power
+  saving, charging and the network type.
 - The log never contains passwords, cookies, tokens or message text.
 
 ## Connection doctor (Android)
