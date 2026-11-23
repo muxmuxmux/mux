@@ -87,8 +87,9 @@ The hub list is the first screen.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
-  suggestions are open.
+  see [people.md](people.md)), **Accounts**, **Voice and translation** (see
+  [Voice notes and translation](#voice-notes-and-translation)) and **Logs**. The overflow button
+  shows a small dot while suggestions are open.
 
 ### Channel rail
 
@@ -225,6 +226,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- The dropdown also offers **Translate and send…** (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
@@ -278,6 +281,92 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
+
+## Voice notes and translation
+
+Voice notes can be transcribed and messages translated. Both run **on the device only**: no message
+text or audio is ever sent to a cloud service for them. The engines and their language coverage are
+in [apps.md](apps.md#on-device-language-tools).
+
+They work in every timeline that shows chat bubbles: the person view, a merged group and the
+channel view. Email bubbles are not transcribed or translated.
+
+### Transcribing voice notes
+
+- A voice note's bubble (an audio message the network marks as a voice message) shows a
+  **Transcribe** action. Other audio files and videos have no Transcribe action.
+- Tapping Transcribe transcribes the note on the device and shows the text inside the bubble under
+  the voice-note label, with the language it was heard in ("Transcript · Slovak").
+- The language is detected automatically. The bubble's long-press menu offers **Transcribe again
+  as** English, Slovak, Mongolian or Auto, for when detection picked the wrong language.
+- While it runs, the bubble shows "Transcribing…". A failure shows its reason and **Retry**.
+- A transcript is stored locally per item (see [data-model.md](data-model.md#item-texts)), so it is
+  done once and shows immediately the next time.
+- **Auto-transcribe** is a setting, off by default. When it is on and a speech model is installed,
+  every voice note is transcribed without a tap as soon as it is shown in a timeline.
+
+#### Speech model
+
+- Transcription needs a speech model that is not part of the app. The first Transcribe tap, or the
+  **Voice and translation** screen, offers the models with their download sizes:
+  - **Base**, about 60 MB: faster, good for English;
+  - **Small**, about 190 MB: slower, noticeably better for Slovak and Mongolian.
+- Nothing is downloaded until the user taps **Download** for a model. The download shows its
+  progress and can be cancelled. The file is checked against its known SHA-256 and kept in the app's
+  private files. The Voice and translation screen shows the installed model and can delete it.
+
+### Translating what the user receives
+
+- A long-press on a message bubble with text opens a small menu with **Translate**.
+- Translate detects the message's language on the device and translates it into the **translation
+  language**, a setting that defaults to the device's language when it can be translated into, and
+  English otherwise.
+- The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
+  Show original". Tapping it switches between the original and the translation.
+- When the message is already in the translation language, or its language cannot be recognized
+  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
+  and keeps the original.
+- The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
+  every incoming message with text in that conversation is shown translated, with the same toggle
+  back to the original. The user's own messages are left as they are.
+- Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Translation models
+
+- Each language needs its own translation model, about 30 MB, downloaded once. English is always
+  needed, because translations go through English.
+- When a translation needs a model that is not installed, the app asks first, naming the languages
+  and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
+  downloaded before the user taps **Download**. The Voice and translation screen lists the
+  installed models and can delete them.
+
+### Translating what the user sends
+
+The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
+
+- It opens the translate-and-send sheet: the target language, which defaults to the language of the
+  conversation's latest incoming message, then the last language used in the conversation; the
+  translated text as a preview, which the user can still edit; and a choice between **Once** and
+  **Always for this conversation**.
+- Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- **Always for this conversation** stores the language as a per-conversation setting. From then on,
+  each tap on the composer's Send in that conversation opens the sheet with the translation preview
+  first, and the dropdown offers **Stop translating** instead.
+- Sending on a channel with no conversation yet (a "new chat" channel) offers only Once.
+- The message the network receives is the translation. The user's original text is kept locally
+  on the sent item, and its bubble says "Translated from English · Show original".
+- The channel view's plain Send button follows the conversation's Always setting in the same way.
+
+### Voice and translation settings
+
+The **Voice and translation** screen, from the hub's overflow menu, holds:
+
+- the speech model: installed or not, its size, **Download** and **Delete**;
+- **Auto-transcribe voice notes**, on or off;
+- the **translation language**;
+- the installed translation models, each with its size and **Delete**;
+- a line saying that transcription and translation run on the device and never send message text or
+  audio anywhere.
 
 ## Search
 

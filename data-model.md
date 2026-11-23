@@ -154,6 +154,37 @@ one row per thread the user ever pinned.
 - When a split moves a pin's anchor identity off the person, the pin is re-anchored to an identity
   that stayed.
 
+## Item texts
+
+Text the device derives from an item, for voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)), is stored in
+`item_text(item_native_id, kind, lang, source_lang, text, engine, updated_ts)`, one row per item and
+kind.
+
+- `kind` is one of:
+  - `transcript`: a voice note's transcript; `lang` is the language it was heard in;
+  - `translation`: a received message (or its transcript) translated; `lang` is the target and
+    `source_lang` the detected source language;
+  - `original`: the user's own text before translate-and-send; `lang` is its language and
+    `source_lang` is empty. The item itself holds the translation that was sent.
+- `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
+  `mlkit`.
+- Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
+  device. A new transcript or translation of the same kind replaces the old one.
+- These rows are local caches of on-device work, except `original`, which only this device has.
+  They are never sent to a network or a cloud service.
+
+## Preferences
+
+Small user settings are stored in `pref(scope, key, value, updated_ts)`.
+
+- `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
+  `translate.target` (the translation language, a BCP-47 code).
+- Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on) and
+  `translate.send` (the target language while Always for this conversation is on).
+- Removing a setting deletes its row.
+
 ## Outbound tables (P2)
 
 - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,

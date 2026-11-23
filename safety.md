@@ -14,6 +14,9 @@ those accounts.
   user's VocalCord notifications.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
+- Voice-note transcription and translation run on the device. Message text and audio are never
+  sent to a cloud service, and models are downloaded only when the user taps Download, with their
+  size shown (see [apps.md](apps.md#on-device-language-tools)).
 - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
   step-by-step instructions, and the user creates them.
 

@@ -48,6 +48,11 @@ It also offers the actions the hub, person view and merge screens need:
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
 
+- item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
+  of items, store a transcript, translation or original for an item, and delete one; and
+  preferences: get the global or a conversation's settings, set one and clear one. The engines run
+  in the platform UI code; the core only stores their results.
+
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
 
