@@ -36,6 +36,8 @@ data class Conversation(
     val preview: String = "",
     val previewFromMe: Boolean = false,
     val previewSender: String = "",
+    /** owner/name of a GitHub thread (github.md "Repositories"). */
+    val githubRepo: String = "",
 )
 
 @Serializable
@@ -186,5 +188,6 @@ fun networkLabel(network: String): String = when (network) {
     "slack" -> "Slack"
     "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
     "gmail" -> "Gmail"
+    "github" -> "GitHub"
     else -> network
 }

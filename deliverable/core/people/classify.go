@@ -196,9 +196,11 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	rows.Close()
 	actsChanged := false
 	if len(acts) > 0 {
+		// From the activities through the item activity index, not a scan of every item.
 		attendees, err := pairsQuery(ctx, db, `
-			SELECT DISTINCT it.activity_id, ii.identity_id FROM most_item it
-			JOIN most_item_identity ii ON ii.item_id = it.id WHERE it.activity_id IS NOT NULL`)
+			SELECT DISTINCT it.activity_id, ii.identity_id FROM most_activity a
+			CROSS JOIN most_item it ON it.activity_id = a.id
+			CROSS JOIN most_item_identity ii ON ii.item_id = it.id`)
 		if err != nil {
 			return nil, false, err
 		}

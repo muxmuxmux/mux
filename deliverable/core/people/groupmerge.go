@@ -260,6 +260,11 @@ func groupMatch(a, b *groupConv) string {
 			shared++
 		}
 	}
+	// Every reason needs at least 2 shared members; most pairs share none, so the titles are only
+	// compared for the few that do.
+	if shared < 2 {
+		return ""
+	}
 	na, nb := len(a.members), len(b.members)
 	switch {
 	case shared >= 2 && shared == na && shared == nb:

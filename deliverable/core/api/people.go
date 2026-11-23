@@ -35,7 +35,7 @@ func (c *Core) startPeople() {
 	} else {
 		// The phases show where a slow start went (load, write, classify threads and groups, suggest).
 		c.log.Info().Dur("took", time.Since(start)).Int("identities", ch.Identities).Dur("load", ch.Load).
-			Dur("write", ch.Write).Dur("classify", ch.Classify).Dur("suggest", ch.Suggest).Bool("persons_changed", ch.Persons).
+			Dur("write", ch.Write).Dur("classify", ch.Classify).Dur("classify_threads", ch.Threads).Dur("classify_groups", ch.Groups).Dur("suggest", ch.Suggest).Bool("persons_changed", ch.Persons).
 			Msg("Grouped people")
 	}
 	if _, err := c.Store.SeedPinsFromNetworks(c.ctx); err != nil {
