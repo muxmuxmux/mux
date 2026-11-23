@@ -119,6 +119,7 @@ func (c *Core) startSources() {
 	}
 	c.startContactsAccounts()
 	c.startGitHubAccounts()
+	c.startBitchat()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
