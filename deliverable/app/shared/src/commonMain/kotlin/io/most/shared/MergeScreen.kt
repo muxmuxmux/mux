@@ -164,6 +164,7 @@ fun SuggestionsScreen(
         TopAppBar(title = { Text("Suggestions") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            PhoneContactsCard(showWhenOn = false)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val l = list
             when {
@@ -204,6 +205,8 @@ fun SuggestionsScreen(
                                     } + " look like the same person",
                                     fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
                                 )
+                                if (s.reason.isNotBlank()) Text(s.reason, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                                 for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {

@@ -69,6 +69,7 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
             BackgroundHealthCard(onOpenDoctor = onDoctor)
+            PhoneContactsCard()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (accounts.isEmpty()) {
                 Text("No accounts yet.", modifier = Modifier.padding(vertical = 8.dp))
