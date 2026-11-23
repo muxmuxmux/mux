@@ -111,9 +111,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
   pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
   opens or closes the channel rail.
-- While a custom profile or Everything is active (see [Profiles](#profiles)), a small chip after the
-  title shows the profile's icon and name in its colour. Tapping it opens the profile switcher.
-  Under Global no chip shows.
+- While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
+  shows the active profile's icon and name in its colour, Global and Everything included. Tapping
+  it opens the profile switcher. Without a custom profile no chip shows.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
@@ -386,10 +386,15 @@ profile, and switches between profiles from the channel rail or with a swipe.
 
 ### Global, custom profiles and Everything
 
-- **Global** is built in. It cannot be renamed or deleted. It holds every conversation that no
-  custom profile claims, plus the threads the user explicitly put into Global.
-- A **custom profile** has a name, an icon from a fixed set, a colour from the labels' palette of
-  eight, and a place in the user's order. Its members are **accounts** and **persons**.
+- Every profile has a name, an icon from a fixed set, a colour from the labels' palette of eight,
+  and notification settings (see [Profile notifications](#profile-notifications)).
+- **Global** is built in and cannot be deleted. It holds every conversation that no custom profile
+  claims, plus the threads the user explicitly put into Global; it has no members. Otherwise it is a
+  profile like any other: the user can rename it (for example to "Personal") and choose its icon and
+  colour, and it shows with that name, icon and colour in the switcher, the top-bar chip and
+  notifications. It is called Global here; its default name is "Global".
+- A **custom profile** also has a place in the user's order, after Global. Its members are
+  **accounts** and **persons**.
 - **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
   secondary entry in the switcher, has no members and no notification settings, and the swipe never
   lands on it.
@@ -449,9 +454,9 @@ Membership is decided per conversation:
 
 ### Profile editor
 
-**Edit profiles…** opens the list of custom profiles, which can be reordered by **Move up** and
-**Move down**, and **New profile**. Long-pressing the switcher opens the active custom profile's
-editor directly. A profile's editor holds:
+**Edit profiles…** opens the list of profiles: Global first, then the custom profiles, which can be
+reordered by **Move up** and **Move down**, and **New profile**. Long-pressing the switcher opens the
+active profile's editor directly (the list under Everything). A custom profile's editor holds:
 
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
@@ -461,7 +466,8 @@ editor directly. A profile's editor holds:
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
   the profile claimed falls back to the other profiles or Global.
 
-The Global entry of the list opens Global's notification settings and its assigned threads.
+The Global entry of the list opens Global's editor: its name, icon and colour, its notification
+settings and its assigned threads, with no Accounts, People or Delete.
 
 ### Matches and ambiguity
 
