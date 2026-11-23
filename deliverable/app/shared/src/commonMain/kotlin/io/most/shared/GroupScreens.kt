@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +68,15 @@ fun GroupScreen(
     onOpenProfile: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    initialNetwork: String? = null,
 ) {
+    var network by remember { mutableStateOf(initialNetwork) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var highlight by remember { mutableStateOf<Long?>(null) }
+    val nets = listOfNotNull(network)
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -87,13 +96,14 @@ fun GroupScreen(
         reply = g.conversations.firstOrNull { cur is ReplyTarget.Existing && it.id == cur.channel.id }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull { it.id == g.replyConversationId }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull()?.let { ReplyTarget.Existing(it) }
-        val latest = api.groupTimeline(conversationId)
+        val latest = api.groupTimeline(conversationId, TimelineQuery(networks = nets))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, network) {
+        entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
@@ -116,7 +126,7 @@ fun GroupScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.groupTimeline(conversationId, beforeTs = entries.first().ts)
+                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
                 } catch (e: Exception) { e.rethrowCancellation();
@@ -126,6 +136,17 @@ fun GroupScreen(
             }
         }
     }
+
+    LaunchedEffect(searchQuery, network) {
+        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
+        searching = true
+        delay(250)
+        searchResults = try {
+            api.groupTimeline(conversationId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
+        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        searching = false
+    }
+    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
     Scaffold(topBar = {
@@ -141,10 +162,34 @@ fun GroupScreen(
                 }
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = {
+                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
+                }
+                ThreadPinButton(api, conversationId)
+            },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network) { network = it }
+            if (searchOpen) {
+                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
+                if (searchQuery.isNotBlank()) {
+                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
+                        scope.launch {
+                            try {
+                                entries = jumpPage(hit, { q -> api.groupTimeline(conversationId, q) }, nets)
+                                hasOlder = true
+                                highlight = hit.id
+                                searchOpen = false; searchQuery = ""
+                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
+                                if (idx >= 0) listState.scrollToItem(idx)
+                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                        }
+                    }
+                    return@Column
+                }
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
@@ -152,9 +197,12 @@ fun GroupScreen(
             ) {
                 items(entries.asReversed(), key = { "i${it.item?.id}" }) { e ->
                     val item = e.item ?: return@items
-                    GroupBubble(item, e.network,
-                        onBadge = { onOpenConversation(item.conversationId, "") },
-                        onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
+                    Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
+                        GroupBubble(item, e.network,
+                            onBadge = { onOpenConversation(item.conversationId, "") },
+                            onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
+                    }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }

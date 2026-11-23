@@ -17,11 +17,11 @@ sealed interface Screen {
     data object Accounts : Screen
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
-    data class Person(val personId: Long) : Screen
+    data class Person(val personId: Long, val network: String? = null) : Screen
     data class Profile(val personId: Long) : Screen
     data class Activity(val personId: Long) : Screen
     data object NewConversation : Screen
-    data class Group(val conversationId: Long) : Screen
+    data class Group(val conversationId: Long, val network: String? = null) : Screen
     data class GroupProfile(val conversationId: Long) : Screen
     data class EditGroup(val conversationId: Long) : Screen
     data class EditPerson(val personId: Long) : Screen
@@ -46,11 +46,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t ->
+                    onOpenThread = { t, network ->
                         val person = t.personId
                         push(when {
-                            t.kind == "person" && person != null -> Screen.Person(person)
-                            t.groupId != 0L -> Screen.Group(t.groupId)
+                            t.kind == "person" && person != null -> Screen.Person(person, network)
+                            t.groupId != 0L -> Screen.Group(t.groupId, network)
                             else -> Screen.Channel(t.conversationId, t.title)
                         })
                     },
@@ -63,7 +63,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) })
-                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
@@ -75,7 +75,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },

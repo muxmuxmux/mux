@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HubScreen(
     api: Api,
-    onOpenThread: (Thread) -> Unit,
+    onOpenThread: (Thread, String?) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
@@ -162,6 +162,11 @@ fun HubScreen(
     PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
     PlatformBackHandler(enabled = railOpen) { railOpen = false }
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    // The network a person or merged group opens filtered to (views.md "Network filter and search"):
+    // the hub's one network, or the network of its one account.
+    val activeNetwork: String? = (channel?.apply(filter) ?: filter).let { f ->
+        f.networks.singleOrNull() ?: f.accountIds.singleOrNull()?.let { id -> accounts.firstOrNull { it.id == id }?.network }
+    }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
@@ -241,7 +246,7 @@ fun HubScreen(
                             }
                             ThreadRow(
                                 thread, api,
-                                onClick = { onOpenThread(thread) },
+                                onClick = { onOpenThread(thread, activeNetwork) },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
