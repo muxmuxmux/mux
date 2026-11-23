@@ -34,10 +34,14 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
-- The launcher icon is an adaptive icon with foreground, background and monochrome layers, all
-  vector drawables. It is `most`'s own bridge mark ("most" is Slovak for "bridge"): a bridge deck
-  over two arches above water, white on a teal-to-blue background. It is original and shows no
-  third-party brand. The monochrome layer is the same mark, for themed icons.
+- The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
+  bridge deck over two arches above water, white on a teal-to-blue background. It shows no
+  third-party brand.
+  - The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the
+    teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed
+    icons.
+  - Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive
+    icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 

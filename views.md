@@ -84,10 +84,29 @@ The hub list is the first screen.
 
 ### Top bar
 
-- The top bar shows the app name, a search action and a "…" overflow menu.
+- The top bar shows the `most` logo mark and wordmark (or the selected channel, see
+  [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
   suggestions are open.
+
+### Channel rail
+
+Swiping right on the hub, from the left edge or anywhere on the list, opens the **channel rail**: a
+narrow panel on the left with one icon per channel.
+
+- The first entry is **Inbox**: everything, no channel filter.
+- Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
+  Messages), and one per Gmail account, labelled with the account's address. Later entries for
+  Marketplace and groups follow the same pattern.
+- Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
+  it, and a badge with the number of unread threads on that channel.
+- Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
+  network, the account for a Gmail account. The top bar then shows the channel's glyph and name in
+  place of the wordmark.
+- Tapping **Inbox** clears the channel filter. Swiping left, tapping outside the rail or Back closes
+  it without changing the filter.
+- The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
 
 ### Search and filters
 
