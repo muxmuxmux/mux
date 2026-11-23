@@ -37,22 +37,43 @@ type Network struct {
 	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
 	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
+	// FlowNames gives offered flows most's own names, by flow ID (login-and-health.md).
+	FlowNames map[string]string
 	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
-	// before the UI sees it (login-and-health.md). It must not change what the step collects.
+	// before the UI sees it (login-and-health.md). It must still collect the same fields.
 	AdjustLoginStep func(step *bridgev2.LoginStep)
+	// AccountName, when set, turns a login's remote name into the account's name
+	// (login-and-health.md "Several accounts per network").
+	AccountName func(remoteName string) string
+}
+
+// AccountNameOf returns the name most shows for a login with this remote name.
+func (n *Network) AccountNameOf(remoteName string) string {
+	if n == nil || n.AccountName == nil || remoteName == "" {
+		return remoteName
+	}
+	return n.AccountName(remoteName)
 }
 
 // Flows returns the connector's login flows that most offers, in the order it offers them.
 func (n *Network) Flows(connector bridgev2.NetworkConnector) []bridgev2.LoginFlow {
 	all := connector.GetLoginFlows()
-	if n.LoginFlows == nil {
-		return all
+	out := all
+	if n.LoginFlows != nil {
+		out = make([]bridgev2.LoginFlow, 0, len(n.LoginFlows))
+		for _, id := range n.LoginFlows {
+			for _, f := range all {
+				if f.ID == id {
+					out = append(out, f)
+				}
+			}
+		}
 	}
-	out := make([]bridgev2.LoginFlow, 0, len(n.LoginFlows))
-	for _, id := range n.LoginFlows {
-		for _, f := range all {
-			if f.ID == id {
-				out = append(out, f)
+	if n.FlowNames != nil {
+		out = append([]bridgev2.LoginFlow(nil), out...)
+		for i := range out {
+			if name, ok := n.FlowNames[out[i].ID]; ok {
+				out[i].Name = name
 			}
 		}
 	}
@@ -95,7 +116,7 @@ func Get(id string) (*Network, error) {
 
 // IDs lists the linked networks in a stable order.
 func IDs() []string {
-	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3, "linkedin": 4}
+	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3, "linkedin": 4, "slack": 5}
 	ids := make([]string, 0, len(registry))
 	for id := range registry {
 		ids = append(ids, id)

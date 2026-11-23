@@ -1,0 +1,151 @@
+//go:build !no_slack
+
+package networks
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	slackgo "github.com/slack-go/slack"
+	slack "go.mau.fi/mautrix-slack/pkg/connector"
+	"maunium.net/go/mautrix/bridgev2"
+)
+
+func TestSlackRegistered(t *testing.T) {
+	n, err := Get("slack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.DisplayName != "Slack" || n.NeedsConfig(&Settings{}) != "" {
+		t.Errorf("unexpected network: %+v", n)
+	}
+	connector, err := n.New(&Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, ok := connector.(*slack.SlackConnector)
+	if !ok {
+		t.Fatalf("connector is %T", connector)
+	}
+	if !sc.Config.MuteChannelsByDefault || sc.Config.DMOnly || sc.Config.Backfill.ConversationCount != -1 {
+		t.Errorf("config = %+v", sc.Config)
+	}
+	user := func(real, display, name string, bot bool) *slack.DisplaynameParams {
+		u := &slackgo.User{Name: name, IsBot: bot}
+		u.Profile.RealName, u.Profile.DisplayName = real, display
+		return &slack.DisplaynameParams{User: u}
+	}
+	for _, tc := range []struct {
+		p    *slack.DisplaynameParams
+		want string
+	}{
+		{user("Nadja Ford", "nadja", "nadja.f", false), "Nadja Ford"},
+		{user("", "nadja", "nadja.f", false), "nadja"},
+		{user("", "", "nadja.f", false), "nadja.f"},
+		{user("", "Deploy Bot", "deploy", true), "Deploy Bot (bot)"},
+	} {
+		if got := sc.Config.FormatDisplayname(tc.p); got != tc.want {
+			t.Errorf("display name = %q, want %q", got, tc.want)
+		}
+	}
+	if slackgo.BrowserUserAgent != SlackUserAgent {
+		t.Errorf("connector browser user agent = %q", slackgo.BrowserUserAgent)
+	}
+
+	// Browser first, then Email code; the Slack app flow is hidden.
+	flows := n.Flows(connector)
+	if len(flows) != 2 || flows[0].ID != slack.LoginFlowIDAuthToken || flows[0].Name != "Browser" ||
+		flows[1].ID != slack.LoginFlowIDEmail || flows[1].Name != "Email code" {
+		t.Errorf("offered flows = %+v", flows)
+	}
+	if got := connector.GetLoginFlows(); got[1].Name != "Auth token & cookie" {
+		t.Errorf("renaming changed the connector's own flows: %+v", got)
+	}
+	if !n.OffersFlow(slack.LoginFlowIDAuthToken) || !n.OffersFlow(slack.LoginFlowIDEmail) || n.OffersFlow(slack.LoginFlowIDApp) {
+		t.Error("OffersFlow disagrees with LoginFlows")
+	}
+
+	// The connector's own Browser step: a desktop user agent, the workspace-aware token script and
+	// only its source for the token; the d cookie is read as before. Starting it makes no request.
+	proc, err := connector.CreateLogin(context.Background(), nil, slack.LoginFlowIDAuthToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := proc.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.AdjustLoginStep(step)
+	p := step.CookiesParams
+	if step.Type != bridgev2.LoginStepTypeCookies || p == nil || !strings.Contains(p.URL, "slack.com/signin") {
+		t.Fatalf("browser step = %+v", step)
+	}
+	ua := p.UserAgent
+	if ua != SlackUserAgent || !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Mobile") || strings.Contains(ua, "Android") {
+		t.Errorf("browser step user agent = %q", ua)
+	}
+	if p.ExtractJS != SlackTokenExtractJS || !strings.Contains(p.ExtractJS, "lastActiveTeamId") {
+		t.Errorf("browser step extract_js is not most's")
+	}
+	fields := map[string]bridgev2.LoginCookieField{}
+	for _, f := range p.Fields {
+		fields[f.ID] = f
+	}
+	tok, cookie := fields["auth_token"], fields["cookie_token"]
+	if len(p.Fields) != 2 || !tok.Required || !cookie.Required {
+		t.Fatalf("browser step fields = %+v", p.Fields)
+	}
+	if len(tok.Sources) != 1 || tok.Sources[0].Type != bridgev2.LoginCookieTypeSpecial || tok.Pattern != `^xoxc-.+$` {
+		t.Errorf("token field = %+v", tok)
+	}
+	if len(cookie.Sources) != 1 || cookie.Sources[0].Type != bridgev2.LoginCookieTypeCookie || cookie.Sources[0].Name != "d" ||
+		cookie.Sources[0].CookieDomain != "slack.com" {
+		t.Errorf("cookie field = %+v", cookie)
+	}
+
+	// The Email code flow's first step is most's own form and stays as the connector wrote it.
+	proc, err = connector.CreateLogin(context.Background(), nil, slack.LoginFlowIDEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	email, err := proc.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := email.Instructions
+	n.AdjustLoginStep(email)
+	if email.Type != bridgev2.LoginStepTypeUserInput || email.StepID != slack.LoginStepIDEmail || email.Instructions != before {
+		t.Errorf("email step = %+v", email)
+	}
+
+	// A CAPTCHA cookie step gets the user agent but keeps its own script and source.
+	captcha := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, StepID: slack.LoginStepIDEmailCaptcha, CookiesParams: &bridgev2.LoginCookiesParams{
+		URL: "https://slack.com/signin", ExtractJS: "captcha()",
+		Fields: []bridgev2.LoginCookieField{{ID: "captcha_token", Required: true, Sources: []bridgev2.LoginCookieFieldSource{{Type: bridgev2.LoginCookieTypeSpecial, Name: "captcha_token"}}}},
+	}}
+	n.AdjustLoginStep(captcha)
+	if captcha.CookiesParams.UserAgent != SlackUserAgent || captcha.CookiesParams.ExtractJS != "captcha()" {
+		t.Errorf("captcha step = %+v", captcha.CookiesParams)
+	}
+
+	for in, want := range map[string]string{
+		"Acme - nadja@acme.com":     "Acme",
+		"Acme - Design - nadja@x.y": "Acme - Design",
+		"Acme - ":                   "Acme",
+		"Acme":                      "Acme",
+		"":                          "",
+	} {
+		if got := n.AccountNameOf(in); got != want {
+			t.Errorf("account name of %q = %q, want %q", in, got, want)
+		}
+	}
+
+	pos := map[string]int{}
+	for i, id := range IDs() {
+		pos[id] = i
+	}
+	if l, ok := pos["linkedin"]; ok && pos["slack"] < l {
+		t.Errorf("slack listed before LinkedIn: %v", IDs())
+	}
+}
