@@ -359,7 +359,6 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                                 actions.MenuItems(t.id, 0, archived = true, reminder = t.reminder) { menu = false }
                             }
                         }
-                        ListDivider()
                     }
                 }
             }

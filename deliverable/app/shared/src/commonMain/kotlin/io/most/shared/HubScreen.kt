@@ -255,11 +255,7 @@ fun HubScreen(
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     LazyColumn(pullable) {
-                        if (pinnedIds.isNotEmpty()) item(key = "header-pinned") { HubSectionHeader("Pinned") }
                         itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
-                            if (pinnedIds.isNotEmpty() && !thread.pinned && index > 0 && list[index - 1].pinned) {
-                                HubSectionHeader("All chats")
-                            }
                             ThreadRow(
                                 thread, api,
                                 onClick = {
@@ -291,7 +287,6 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                            ListDivider()
                         } }
                     }
                 }
@@ -371,7 +366,6 @@ private fun SearchResults(
             item { SectionLabel("People") }
             items(people, key = { "person-${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                ListDivider(64.dp)
             }
             item { SectionLabel("Messages") }
         }
@@ -384,7 +378,6 @@ private fun SearchResults(
                 Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 item?.let { Text(formatTime(it.ts, withTime = true), style = MaterialTheme.typography.labelSmall) }
             }
-            ListDivider(12.dp)
         }
     }
 }
@@ -393,16 +386,6 @@ private fun SearchResults(
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
-}
-
-/**
- * The divider between hub rows (views.md): subtle and inset like a Material list divider, so it starts
- * after the avatar (12 dp padding + 44 dp avatar + 12 dp gap).
- */
-@Composable
-fun ListDivider(inset: androidx.compose.ui.unit.Dp = 68.dp) {
-    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
 /**
@@ -436,13 +419,6 @@ fun MarketplaceLabel(party: String) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-/** A subtle section header in the hub list ("Pinned", "All chats"). */
-@Composable
-private fun HubSectionHeader(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp))
 }
 
 private fun filterSummary(f: HubFilter, labels: List<Label> = emptyList()): String {
