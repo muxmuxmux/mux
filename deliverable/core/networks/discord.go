@@ -88,8 +88,12 @@ func init() {
 		AdjustLoginStep: adjustDiscordStep,
 		AdjustBridge:    adjustDiscordBridge,
 		StartMuted:      discordStartsMuted,
-		Spaces:          DiscordGuilds,
-		SetSpace:        DiscordSetGuild,
+		// The connector's Start sets up its provisioning API only on a Matrix connector that serves
+		// one; localmx serves none, so the connector logs an error at every start and goes on.
+		BenignErrors: [][]string{{`"error":"matrix connector doesn't support provisioning; not setting up"`,
+			`"message":"Failed to set up provisioning API, proceeding"`}},
+		Spaces:   DiscordGuilds,
+		SetSpace: DiscordSetGuild,
 	})
 }
 

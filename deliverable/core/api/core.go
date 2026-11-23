@@ -256,7 +256,7 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, benign: networks.BenignErrors()}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 

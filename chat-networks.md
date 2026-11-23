@@ -689,7 +689,8 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
   messages when a conversation is created and 100 on catch-up.
 - **Health:** the connector keeps its gateway alive with Discord's heartbeats and reconnects
   itself, so it has no wake check. When Discord invalidates the token, the account turns red with
-  "log in again".
+  "log in again". At every start the connector logs an error that it cannot set up its provisioning
+  API, because `localmx` serves none; that line is expected, so the core writes it at debug level.
 - Whether Discord's web client loads and stays signed in inside the phone's webview with the
   desktop user agent is **[unverified]** until the first Browser login on the phone.
 

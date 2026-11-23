@@ -80,6 +80,20 @@ type Network struct {
 	// account next connects.
 	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
 	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+	// BenignErrors are error lines the connector logs that are expected in most, each given as the
+	// texts the line must all contain; the core logs them at debug level instead.
+	BenignErrors [][]string
+}
+
+// BenignErrors lists every linked network's benign error lines, each with its network's ID first.
+func BenignErrors() [][]string {
+	var out [][]string
+	for _, id := range IDs() {
+		for _, texts := range registry[id].BenignErrors {
+			out = append(out, append([]string{`"network":"` + id + `"`}, texts...))
+		}
+	}
+	return out
 }
 
 // Space is one space of an account (a Discord guild), and whether most bridges it.
