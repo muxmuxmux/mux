@@ -51,10 +51,12 @@ type Payload struct {
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
 }
 
-// ViewHeight is one measured rendering, in dp at a given width.
+// ViewHeight is one measured rendering, in dp at a given width, with the zoom in percent that
+// fitted the email to that width (0 or 100 when it fitted as is).
 type ViewHeight struct {
 	Width  int `json:"w"`
 	Height int `json:"h"`
+	Zoom   int `json:"z,omitempty"`
 }
 
 // DecodePayload reads an email item's payload.
