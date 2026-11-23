@@ -70,9 +70,6 @@ import kotlin.time.ExperimentalTime
 // Message bubbles and message actions of the channel view (views.md "Message bubbles", "Message
 // actions", "Typing and read receipts").
 
-@OptIn(ExperimentalTime::class)
-fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
-
 /** How far the message list is swiped left to reveal sent times; it springs back on release. */
 class TimeReveal(private val scope: CoroutineScope) {
     val offset = Animatable(0f)
