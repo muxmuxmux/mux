@@ -25,6 +25,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -42,6 +43,9 @@ type Config struct {
 	DeviceName string   `json:"device_name,omitempty"`
 	// SendReadReceipts forwards "read" to the networks when a conversation is opened (default true).
 	SendReadReceipts *bool `json:"send_read_receipts,omitempty"`
+	// DefaultRegion is the ISO 3166 region phone numbers without a country code are read in
+	// (people.md); the UI passes the device locale's country when the user set none.
+	DefaultRegion string `json:"default_region,omitempty"`
 }
 
 type bridgeHandle struct {
@@ -55,13 +59,14 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
-	cfg     Config
-	log     zerolog.Logger
+	cfg       Config
+	log       zerolog.Logger
 	logFile   *os.File
 	baseLevel zerolog.Level
-	db      *dbutil.Database
-	Store   *store.Store
-	blobs   *localmx.Blobs
+	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
+	db        *dbutil.Database
+	Store     *store.Store
+	blobs     *localmx.Blobs
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -74,6 +79,10 @@ type Core struct {
 	startWG  sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
+
+	people      *people.Engine
+	peopleDirty chan struct{}
+	peopleWG    sync.WaitGroup
 }
 
 // New opens the store and starts every configured network in the background.
@@ -134,6 +143,8 @@ func New(cfg Config) (*Core, error) {
 		return nil, err
 	}
 
+	c.startPeople()
+
 	want := cfg.Networks
 	if len(want) == 0 {
 		want = networks.IDs()
@@ -172,15 +183,17 @@ func (c *Core) openLog() error {
 	if c.cfg.LogStderr {
 		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
 	}
+	// Every line passes the redactor: the log never holds secrets or message text.
+	w = redactWriter{w}
 	level, err := zerolog.ParseLevel(c.cfg.LogLevel)
 	if err != nil || c.cfg.LogLevel == "" {
 		level = zerolog.InfoLevel
 	}
-	// The logger itself passes debug; the global level filters, so the Logs screen's debug switch
-	// reaches every bridge logger derived from it.
+	// The logger itself passes debug and the writer filters by c.logLevel, so the Logs screen's debug
+	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
-	zerolog.SetGlobalLevel(level)
-	c.log = zerolog.New(w).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.logLevel.Store(int32(level))
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -376,6 +389,7 @@ func (c *Core) Shutdown() {
 	for _, br := range running {
 		br.StopWithTimeout(5 * time.Second)
 	}
+	c.peopleWG.Wait()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()

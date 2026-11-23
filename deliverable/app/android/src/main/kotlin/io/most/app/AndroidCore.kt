@@ -48,6 +48,8 @@ object AndroidCore : CoreClient {
                 put("cache_dir", app.cacheDir.resolve("most").absolutePath)
                 put("log_level", "info")
                 put("device_name", "most (" + (Build.MODEL ?: "Android") + ")")
+                // Phone numbers without a country code are read in the device's region (people.md).
+                java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.let { put("default_region", it) }
             }
             val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
             if (res["ok"] != JsonPrimitive(true)) {
