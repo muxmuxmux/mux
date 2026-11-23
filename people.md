@@ -87,9 +87,16 @@ form the **self** person. It never appears in the hub as a person thread and is 
 ## Person name and picture
 
 - A rename always wins.
-- Otherwise the person takes the name of a contact card, then of an identity in network order
-  (Google Messages, WhatsApp, Telegram, Signal, Messenger, then the rest). A name that is only a
-  phone number is used only when nothing better exists.
+- Otherwise the person takes a contact card's full display name. With several cards, the most
+  complete name wins (the most words, then the longest).
+- Otherwise the most complete identity name wins: the one with the most words, so a Messenger
+  "Sofia Kovac" beats a WhatsApp push name "Sofia". With the same number of words, the network
+  order decides (Google Messages, WhatsApp, Telegram, Signal, Messenger, then the rest), then the
+  longer name.
+- A name that is only a phone number is used only when nothing better exists.
+- Names are shown in full: a name with an apostrophe or a business name ("Dave's Auto Repair") is
+  never cut at the first word or at the apostrophe. When names are compared for the full-name link,
+  an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages and the rest.
 

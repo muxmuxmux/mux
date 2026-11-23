@@ -429,21 +429,44 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 }
 
 func pickName(snap *snapshot, ids []int) string {
-	best, bestRank, bestPhone := "", 1<<30, true
+	// people.md "Person name and picture": a card's name first, then the most complete name (most
+	// words), then network order, then the longest; a name that is only a phone number comes last.
+	type cand struct {
+		name         string
+		card, phone  bool
+		words, runes int
+		rank         int
+	}
+	better := func(a, b cand) bool {
+		if a.phone != b.phone {
+			return !a.phone
+		}
+		if a.card != b.card {
+			return a.card
+		}
+		if a.words != b.words {
+			return a.words > b.words
+		}
+		if a.rank != b.rank {
+			return a.rank < b.rank
+		}
+		return a.runes > b.runes
+	}
+	best, found := cand{}, false
 	for _, i := range ids {
 		id := snap.idents[i]
 		name := strings.TrimSpace(id.Name)
 		if name == "" {
 			continue
 		}
-		r := rank(nameOrder, id.Ref.Network)
-		phone := looksLikePhone(name)
-		if best == "" || (bestPhone && !phone) || (bestPhone == phone && r < bestRank) {
-			best, bestRank, bestPhone = name, r, phone
+		c := cand{name: name, card: IsContactNetwork(id.Ref.Network), phone: looksLikePhone(name),
+			words: len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
+		if !found || better(c, best) {
+			best, found = c, true
 		}
 	}
-	if best != "" {
-		return best
+	if found {
+		return best.name
 	}
 	for _, i := range ids {
 		for _, k := range snap.idents[i].Keys {

@@ -59,7 +59,8 @@ data class IdentityInfo(
 
 /** Whether two display names are the same full name, ignoring case and punctuation (people.md rule 3). */
 fun sameFullName(a: String, b: String): Boolean {
-    fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { w -> w.any { it.isLetter() } }
+    // An apostrophe is part of its word ("Dave's" is one word), as in the core.
+    fun words(s: String) = s.lowercase().replace(Regex("['’ʼ`]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { w -> w.any { it.isLetter() } }
     val wa = words(a)
     return wa.size >= 2 && wa == words(b)
 }

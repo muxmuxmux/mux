@@ -84,6 +84,9 @@ The hub list is the first screen.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
+  person view's and channel view's headers and in the contact profile, ellipsized only when the
+  space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
