@@ -14,6 +14,8 @@ const (
 	ThreadPerson     = "person"
 	ThreadGroup      = "group"
 	ThreadStandalone = "standalone"
+	// ThreadMarketplace is a Facebook Marketplace chat (views.md "Marketplace threads").
+	ThreadMarketplace = "marketplace"
 )
 
 type threadState struct {
@@ -60,6 +62,10 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		return nil, false, err
 	}
 
+	marketplace, err := marketplaceRooms(ctx, db)
+	if err != nil {
+		return nil, false, err
+	}
 	members, err := pairsQuery(ctx, db, `SELECT conversation_id, identity_id FROM most_conversation_identity`)
 	if err != nil {
 		return nil, false, err
@@ -140,6 +146,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 			}
 		case "group":
 			next = threadState{ThreadGroup, 0}
+			if marketplace[c.nativeID] {
+				next = threadState{ThreadMarketplace, 0}
+			}
 		case "email_thread":
 			others := otherPersons(itemMembers[c.id], "", "")
 			switch {
@@ -208,6 +217,33 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		}
 	}
 	return changedConvs, actsChanged, tx.Commit()
+}
+
+// marketplaceRooms returns the room IDs of Messenger's Facebook Marketplace chats
+// (chat-networks.md "Facebook Marketplace"): portals of thread type Marketplace (5), or under the
+// Marketplace parent portal "-12". bridgev2's portal table is only read.
+func marketplaceRooms(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	out := map[string]bool{}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portal'`).Scan(&n); err != nil || n == 0 {
+		return out, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT mxid FROM portal WHERE bridge_id = 'messenger' AND COALESCE(mxid, '') <> ''
+		AND (COALESCE(parent_id, '') = '-12'
+			OR CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.thread_type') END = 5)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mxid string
+		if err = rows.Scan(&mxid); err != nil {
+			return nil, err
+		}
+		out[mxid] = true
+	}
+	return out, rows.Err()
 }
 
 func pairsQuery(ctx context.Context, db *sql.DB, q string) (map[int64][]int64, error) {

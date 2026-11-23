@@ -333,11 +333,22 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		p, err := parse[struct {
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
+			// Contacts leaves out Marketplace buyers and sellers (views.md "New conversation").
+			Contacts bool `json:"contacts"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		if p.Contacts && err == nil {
+			kept := res[:0]
+			for _, ps := range res {
+				if !c.people.IsMarketplaceOnly(ps) {
+					kept = append(kept, ps)
+				}
+			}
+			res = kept
+		}
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
 		}

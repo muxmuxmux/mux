@@ -129,7 +129,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
                     else -> Modifier
                 }) {
-                    Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)

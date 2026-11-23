@@ -229,6 +229,19 @@ object Glyphs {
         }
     }
 
+    /** Marketplace: a price tag. */
+    val Tag: ImageVector = glyph("tag") {
+        stroked(2f) {
+            moveTo(3.5f, 12.5f); lineTo(3.5f, 4.5f); lineTo(11.5f, 4.5f); lineTo(20f, 13f); lineTo(12f, 21f); close()
+        }
+        filled {
+            moveTo(7.5f, 6.8f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.5f, 9.6f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.5f, 6.8f)
+            close()
+        }
+    }
+
     /** Inbox: a tray. */
     val Inbox: ImageVector = glyph("inbox") {
         stroked(2f) {
@@ -305,6 +318,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "gmessages" -> Glyphs.GoogleMessages
     "gmail", "email", "imap" -> Glyphs.Gmail
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }
 

@@ -778,6 +778,56 @@ func TestGroupMerging(t *testing.T) {
 	}
 }
 
+// Marketplace chats (views.md "Marketplace threads") are their own thread kind, and their buyers
+// and sellers are never suggested as contacts.
+func TestMarketplaceThreads(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if _, err := f.s.DB.Exec(`CREATE TABLE portal (bridge_id TEXT NOT NULL, id TEXT NOT NULL, receiver TEXT NOT NULL, mxid TEXT, parent_id TEXT, metadata jsonb NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.s.DB.Exec(`INSERT INTO portal VALUES
+		('messenger', '1', '9', '!mp1', '-12', '{"thread_type":5}'),
+		('messenger', '2', '9', '!mp2', NULL, '{"thread_type":5}'),
+		('messenger', '3', '9', '!grp', NULL, 'not json')`)
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "messenger:9", Kind: "chat", Network: "messenger", BridgeID: "messenger", LoginID: "9"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "1"})
+	seller := f.ident("messenger", "500", "David Novak")
+	friend := f.ident("whatsapp", "16135550009", "David Novak", "phone:+16135550009")
+	other := f.ident("messenger", "501", "Eve")
+	conv := func(native, account, kind string, members ...int64) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, account, kind)
+		for _, m := range members {
+			_ = f.s.AddConversationIdentity(ctx, id, m)
+		}
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: 10, Summary: "x"}, false)
+		return id
+	}
+	mp1 := conv("!mp1", "messenger:9", "group", seller)
+	mp2 := conv("!mp2", "messenger:9", "group", other)
+	grp := conv("!grp", "messenger:9", "group", other)
+	conv("!dm", "whatsapp:1", "dm", friend)
+	f.recompute()
+	for id, want := range map[int64]string{mp1: "marketplace", mp2: "marketplace", grp: "group"} {
+		if c, _ := f.s.GetConversation(ctx, id); c.ThreadKind != want {
+			t.Errorf("conversation %d: %s, want %s", id, c.ThreadKind, want)
+		}
+	}
+	if len(f.e.Suggestions()) != 0 {
+		t.Errorf("a Marketplace seller was suggested: %+v", f.e.Suggestions())
+	}
+	sellerP := f.person(f.personOf(seller))
+	if !f.e.IsMarketplaceOnly(sellerP.PersonSummary) || f.e.IsMarketplaceOnly(f.person(f.personOf(other)).PersonSummary) {
+		t.Error("marketplace-only persons")
+	}
+	if only, _ := f.s.ListThreads(ctx, store.HubFilter{Kinds: []string{"marketplace"}}); len(only) != 2 {
+		t.Errorf("marketplace filter: %d", len(only))
+	}
+	if groups, _ := f.s.PersonGroups(ctx, f.personOf(other)); len(groups) != 1 || groups[0].ID != grp {
+		t.Errorf("shared groups include Marketplace: %+v", groups)
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	if got := nameWords("Nádjá  O'Ford-Smith, Jr."); fmt.Sprint(got) != "[ford nadja smith]" {
 		t.Errorf("nameWords = %v", got)
