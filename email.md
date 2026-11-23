@@ -56,8 +56,13 @@ into Matrix events.
   - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
     does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
     drafts sync; chat drafts stay on the device.
-  - The person view's composer saves a new email as a standalone draft once it hands its
-    recipient, subject and text to the core's draft API.
+  - The person view's composer, while it targets **Email · <address>**, keeps the new email as a
+    standalone draft (recipient, subject and text, saved shortly after typing pauses). Returning to
+    the address continues that draft; sending removes it, and clearing the text and subject deletes
+    it.
+  - A **Reply** or **Reply all** started from an email bubble in the person view writes into that
+    email thread's draft, the same draft as the thread's channel view, so it syncs like any reply
+    draft. Closing the reply bar keeps that draft; sending removes it.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
