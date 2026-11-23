@@ -387,15 +387,21 @@ app and no workspace admin.
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
   - **Browser**, a cookie step in the embedded webview. The user signs in on `slack.com/signin` the
-    way they would in a desktop browser: email code, password, or the workspace's single sign-on.
-    When Slack offers to open the desktop app, the step continues in the browser instead. The step
-    is submitted once the Slack web client has loaded the workspace. It collects:
+    way they would in a desktop browser: email code, password, Google, or the workspace's single
+    sign-on. When Slack then shows its "Launching <workspace>" page (`/ssb/redirect`), which offers
+    the desktop app, the step continues in the browser by itself: it follows the page's "use Slack
+    in your browser" link, else opens `app.slack.com/client/<team>` with the workspace ID found in
+    the page, else `app.slack.com/client`. Links to the `slack:` app scheme are ignored. The step is
+    submitted once the Slack web client has loaded the workspace. It collects:
     - the workspace's `xoxc-` session token, from the web client's `localConfig_v2` in local
-      storage, for the workspace whose ID is in the page's `/client/<team>` address;
+      storage, for the workspace whose ID is in the page's `/client/<team>` address, or else from a
+      page's `boot_data`;
     - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
   - **Email code**, in `most`'s own form. The user types their Slack email address and the
     six-character code Slack emails them, in a text field because the code has letters, then picks
-    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`: the
+    connector covers the page with the reCAPTCHA, and solving it continues the flow, so the user
+    does not sign in on that page;
     a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
     sign-on or a browser sign-in continues as the Browser step above.
   - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud

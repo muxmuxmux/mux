@@ -42,13 +42,16 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
   connector returns instead, such as LinkedIn's choice of verification method. Going back does not
   end the login.
-- A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
-  to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
-  If the promise rejects, the login shows the error.
+- A cookie step's `extract_js` runs in every page the webview loads, once the page has a head and a
+  body, because scripts are injected before the page exists. The values its promise resolves to fill
+  their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read. If the
+  promise rejects, the login shows the error until the next page starts loading.
+- When Google refuses to sign in inside the webview ("disallowed_useragent"), the step says so and
+  suggests going back and signing in another way, such as with an email address.
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
-- The webview ignores links to app schemes such as `intent:` or `linkedin:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:` or `slack:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
