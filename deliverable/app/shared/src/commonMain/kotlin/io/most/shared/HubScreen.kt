@@ -91,6 +91,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
     onPeople: () -> Unit = {},
+    onUpcoming: () -> Unit = {},
+    onOpenAgenda: (AgendaEntry) -> Unit = {},
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -230,6 +232,7 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
+                    DropdownMenuItem(text = { Text("Upcoming") }, onClick = { overflow = false; onUpcoming() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
@@ -267,6 +270,8 @@ fun HubScreen(
             }) {
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            // The pinned Agenda strip (calendar-meetings.md "Agenda and Upcoming").
+            if (query.isBlank()) AgendaStrip(api, profileId, onOpen = onOpenAgenda, onMore = onUpcoming)
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {

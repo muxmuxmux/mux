@@ -95,8 +95,8 @@ The hub list is the first screen.
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
 - For events and meetings, the sort key is the start time once it is in the past.
-- Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
-  at the top of the hub.
+- Events and meetings in progress or starting in the next 24 hours also show in a pinned **Agenda**
+  strip at the top of the hub (see [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)).
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
@@ -128,7 +128,8 @@ The hub list is the first screen.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Upcoming** (see
+  [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
   **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
@@ -848,6 +849,8 @@ view's reply composer.
   point in the phone's maps app.
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
+- A calendar event from the phone's calendar shows as an event card with **Join** for its meeting
+  link (see [calendar-meetings.md](calendar-meetings.md#event-card)).
 - A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
   menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
   and with **Copy**.
