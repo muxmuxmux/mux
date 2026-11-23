@@ -111,6 +111,8 @@ fun HubScreen(
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
     var searchEverywhere by remember { mutableStateOf(false) }
+    // The muted block starts collapsed (views.md "Hub list").
+    var mutedOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -286,8 +288,12 @@ fun HubScreen(
                 }
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
+                    // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
+                    // except under the Muted filter (views.md "Hub list").
+                    val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
+                        else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
-                        itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
+                        val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,
                                 onClick = {
@@ -320,7 +326,14 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                        } }
+                        } } }
+                        rowItems(mainRows)
+                        if (mutedRows.isNotEmpty()) {
+                            item(key = "muted-divider") {
+                                MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }
+                            }
+                            if (mutedOpen) rowItems(mutedRows)
+                        }
                     }
                 }
             }
@@ -332,6 +345,21 @@ fun HubScreen(
     threadActions.Dialogs()
     chatActions.Dialogs()
     profileActions.Dialogs()
+    }
+}
+
+/** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+@Composable
+private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.BellOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Muted ($count)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -351,6 +379,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<L
             })
         }
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
+        FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
         if (networks.size > 1) {
             for (n in networks) {
                 FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
