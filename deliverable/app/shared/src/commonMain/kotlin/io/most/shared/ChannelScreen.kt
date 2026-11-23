@@ -164,7 +164,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message") }, maxLines = 5,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
+                SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
                 Button(enabled = draft.isNotBlank(), onClick = {
                     val text = draft.trim()
                     draft = ""

@@ -101,6 +101,7 @@ type Core struct {
 
 	device deviceTracker
 	calls  callTracker
+	sched  scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -315,6 +316,7 @@ func (c *Core) startAll() {
 	c.ready = true
 	c.mu.Unlock()
 	c.publish(map[string]any{"type": "core.ready"})
+	go c.startScheduled()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -417,6 +419,11 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	c.sched.mu.Lock()
+	if c.sched.timer != nil {
+		c.sched.timer.Stop()
+	}
+	c.sched.mu.Unlock()
 	c.startWG.Wait()
 	c.mu.Lock()
 	var running []*bridgev2.Bridge

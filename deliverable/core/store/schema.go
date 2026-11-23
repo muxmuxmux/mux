@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -214,5 +214,23 @@ CREATE INDEX most_item_account_idx ON most_item(account_id);
 	`
 ALTER TABLE most_conversation ADD COLUMN thread_group_id INTEGER;
 CREATE INDEX most_conversation_thread_group_idx ON most_conversation(thread_group_id);
+`,
+	// Send later on the device (outbound.md). Self-contained: one new table, so it can be renumbered
+	// when branches merge.
+	`
+CREATE TABLE most_scheduled_send (
+	id              INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
+	text            TEXT NOT NULL,
+	reply_to        TEXT NOT NULL DEFAULT '',
+	due_ts          INTEGER NOT NULL,
+	status          TEXT NOT NULL DEFAULT 'pending',
+	error           TEXT NOT NULL DEFAULT '',
+	item_id         INTEGER,
+	sent_ts         INTEGER,
+	created_ts      INTEGER NOT NULL,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE INDEX most_scheduled_send_due_idx ON most_scheduled_send(status, due_ts);
 `,
 }

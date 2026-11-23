@@ -49,14 +49,20 @@ Send later schedules one message in one conversation for a time the user picks.
 - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.
-- On Android, the app sets an exact alarm for the next due message with
-  `AlarmManager.setExactAndAllowWhileIdle`, which wakes the foreground service and the core even in
-  Doze. It uses `USE_EXACT_ALARM` (granted at install for this sideloaded app) and, where that is not
-  granted, `SCHEDULE_EXACT_ALARM`; if neither is allowed, it falls back to an inexact
-  `setAndAllowWhileIdle` alarm, and the Scheduled list says sends may be late.
+- On Android, the core's one wake-up timer covers send later as well as reminders (see
+  [apps.md](apps.md)): its next due time is the earliest of both, the app sets one exact alarm with
+  `AlarmManager.setExactAndAllowWhileIdle` for it, and the alarm wakes the foreground service and
+  the core even in Doze, which then sends what is due.
 - On macOS, a timer in the login-item helper fires the send.
 - Whenever the core starts, it sends everything that is due. A message sent more than two minutes
   after its time is marked **sent late**.
+- A message that cannot be sent (for example while its network is still connecting) is tried again
+  every minute for an hour after its time, then marked **failed** with the error. A failed message
+  is sent again only when the user taps **Send now**.
+- A message that was being sent when `most` stopped is marked failed, not sent again, because it may
+  already have gone out; the user checks the conversation and decides.
+- In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
+  and is a **Later** button beside Send in the channel view.
 - A **Scheduled** screen, reached from the hub menu, lists every pending message with its
   conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
   failed and cancelled messages stay listed for a week, with the error for a failed one.
