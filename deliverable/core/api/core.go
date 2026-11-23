@@ -55,13 +55,14 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
-	cfg     Config
-	log     zerolog.Logger
+	cfg       Config
+	log       zerolog.Logger
 	logFile   *os.File
 	baseLevel zerolog.Level
-	db      *dbutil.Database
-	Store   *store.Store
-	blobs   *localmx.Blobs
+	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
+	db        *dbutil.Database
+	Store     *store.Store
+	blobs     *localmx.Blobs
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -178,11 +179,11 @@ func (c *Core) openLog() error {
 	if err != nil || c.cfg.LogLevel == "" {
 		level = zerolog.InfoLevel
 	}
-	// The logger itself passes debug; the global level filters, so the Logs screen's debug switch
-	// reaches every bridge logger derived from it.
+	// The logger itself passes debug and the writer filters by c.logLevel, so the Logs screen's debug
+	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
-	zerolog.SetGlobalLevel(level)
-	c.log = zerolog.New(w).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.logLevel.Store(int32(level))
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 

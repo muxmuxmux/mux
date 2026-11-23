@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/rs/zerolog"
 )
@@ -118,11 +119,26 @@ func tailOf(path string, n int64) ([]byte, error) {
 // setDebugLogging raises or restores the log detail for the core and every bridge until restart.
 func (c *Core) setDebugLogging(on bool) {
 	if on {
-		zerolog.SetGlobalLevel(zerolog.DebugLevel)
+		c.logLevel.Store(int32(zerolog.DebugLevel))
 	} else {
-		zerolog.SetGlobalLevel(c.baseLevel)
+		c.logLevel.Store(int32(c.baseLevel))
 	}
 	c.log.Info().Bool("debug", on).Msg("Log detail changed")
 }
 
-func (c *Core) debugLogging() bool { return zerolog.GlobalLevel() <= zerolog.DebugLevel }
+func (c *Core) debugLogging() bool { return zerolog.Level(c.logLevel.Load()) <= zerolog.DebugLevel }
+
+// levelWriter drops lines below a level that can change at runtime.
+type levelWriter struct {
+	w   io.Writer
+	min *atomic.Int32
+}
+
+func (lw *levelWriter) Write(p []byte) (int, error) { return lw.w.Write(p) }
+
+func (lw *levelWriter) WriteLevel(l zerolog.Level, p []byte) (int, error) {
+	if l < zerolog.Level(lw.min.Load()) {
+		return len(p), nil
+	}
+	return lw.w.Write(p)
+}
