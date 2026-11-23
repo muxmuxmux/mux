@@ -154,7 +154,7 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
             else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(list, key = { it.id }) { t ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetworkGlyph(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
+                        NetworkIcon(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
                         Text("  " + t.title.ifBlank { "Unnamed chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

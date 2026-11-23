@@ -191,7 +191,7 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NetworkGlyph(group.network, 12)
+                NetworkIcon(group.network, 12)
                 Text(" in ${group.title.ifBlank { "a group" }}", style = MaterialTheme.typography.labelSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -209,9 +209,8 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
             }
             Row(Modifier.clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
                 if (group == null) {
-                    NetworkGlyph(network, 12)
-                    Text(" " + networkLabel(network) + " · ", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    NetworkIcon(network, 12)
+                    Text(" ", style = MaterialTheme.typography.labelSmall)
                 }
                 Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

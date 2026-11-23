@@ -297,8 +297,8 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
-                NetworkGlyph(network, 12)
-                Text(" " + networkLabel(network) + " · " + formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                NetworkIcon(network, 12)
+                Text(" " + formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -359,7 +359,7 @@ fun GroupProfileScreen(
             items(g.conversations, key = { "c${it.id}" }) { c ->
                 Row(Modifier.fillMaxWidth().clickable { onOpenConversation(c.id, c.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(c.network, 20)
+                    NetworkIcon(c.network, 20)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(networkLabel(c.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

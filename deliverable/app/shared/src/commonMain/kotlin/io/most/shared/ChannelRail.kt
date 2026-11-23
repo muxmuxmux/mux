@@ -135,7 +135,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
             ) {
                 if (color != null) LabelDot(color, 18)
                 else if (network == null) Icon(Glyphs.Inbox, contentDescription = label, modifier = Modifier.size(24.dp))
-                else NetworkGlyph(network, 24, MaterialTheme.colorScheme.onSurface)
+                else NetworkIcon(network, 24)
             }
             if (unread > 0) {
                 Box(Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
@@ -154,7 +154,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (channel.color != null) LabelDot(channel.color, 14)
-        else NetworkGlyph(channel.network, 22, MaterialTheme.colorScheme.onSurface)
+        else NetworkIcon(channel.network, 22)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -42,7 +42,7 @@ fun NetworkChips(networks: List<String>, selected: String?, onSelect: (String?) 
         FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("All") })
         for (n in networks) {
             FilterChip(selected = selected == n, onClick = { onSelect(if (selected == n) null else n) },
-                leadingIcon = { NetworkGlyph(n, 14) }, label = { Text(chipLabel(n)) })
+                leadingIcon = { NetworkIcon(n, 14) }, label = { Text(chipLabel(n)) })
         }
     }
 }
@@ -65,7 +65,7 @@ fun TimelineSearchResults(results: List<TimelineEntry>, searching: Boolean, modi
             val item = e.item ?: return@items
             Column(Modifier.fillMaxWidth().clickable { onPick(item) }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row {
-                    NetworkGlyph(e.network, 12)
+                    NetworkIcon(e.network, 12)
                     Text(" " + (if (item.fromMe) "You" else item.senderName.ifBlank { chipLabel(e.network) }) +
                         (e.group?.let { " · in ${it.title}" } ?: "") + " · " + formatTime(item.ts, withTime = true),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
