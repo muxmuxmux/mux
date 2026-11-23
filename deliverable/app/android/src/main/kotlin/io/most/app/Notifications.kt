@@ -51,7 +51,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile
@@ -298,7 +298,7 @@ object Notifications {
     }
 
     /** A round picture from the core's media cache, or null to let Android draw the initial. */
-    private fun avatarIcon(context: Context, uri: String): IconCompat? {
+    fun avatarIcon(context: Context, uri: String): IconCompat? {
         if (uri.isBlank()) return null
         val cached = synchronized(avatars) { if (avatars.containsKey(uri)) return@synchronized avatars[uri] to true else null to false }
         val bitmap = if (cached.second) cached.first else loadAvatar(context, uri).also { b -> synchronized(avatars) { avatars[uri] = b } }

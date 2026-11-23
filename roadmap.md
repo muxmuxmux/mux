@@ -16,6 +16,10 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Hub, person view, contact profile and All activity | feature |
 | **P1** | New conversation: start 1:1 chats and create groups | feature |
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
+| **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
+| **P1** | Incoming calls: notify and hand off to the network's app | feature |
+| **P1** | Send later, scheduled on the device | feature |
+| **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
 | **P1** | Drafts in every composer, kept on the device | feature |
 | **P1** | Chat reminders ("Remind me") and snooze | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
@@ -24,10 +28,10 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
-| P2 | Signal, Discord, LinkedIn, Slack | chat |
+| P2 | Signal, Discord, Slack | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
-| P2 | Message blasts, incognito mode, send later | feature |
+| P2 | Message blasts, incognito mode, network-native send later | feature |
 | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |
 | P3 | NotificationListener fallback (Android) | chat |
@@ -70,6 +74,12 @@ helper (see [apps.md](apps.md)).
 
 The same Compose UI with the core in the foreground service, MessagingStyle notifications,
 battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+
+## Pulled forward
+
+The user pulled LinkedIn forward from P2, so it is built now, beside the MVP networks. It needs no
+measurement gate of its own: it is one more pure Go connector on the shared release set, logged in
+by the user on the phone (see [chat-networks.md](chat-networks.md#linkedin-p1)).
 
 ## Phase 4: P2 wave
 

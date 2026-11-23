@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -114,7 +115,7 @@ fun HubScreen(
                 accounts = api.accounts()
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
                 error = null
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(500) // at most two refreshes a second while history is syncing
@@ -125,13 +126,13 @@ fun HubScreen(
             hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
         }
         delay(250)
-        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { emptyList() }
-        hits = try { api.search(query) } catch (e: Exception) { emptyList() }
+        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = try { api.search(query) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message }
+            try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
     val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
@@ -205,7 +206,7 @@ fun HubScreen(
         Column(Modifier.padding(padding).fillMaxSize().swipeRightToOpen(swipeThreshold) { railOpen = true }) {
             BackgroundHealthCard()
             if (searchOpen) {
-                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() } }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search people and messages") },
@@ -365,6 +366,29 @@ fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
 }
 
+/** A Marketplace chat's title, "<other party> · <listing title>" (views.md "Marketplace threads"). */
+data class MarketplaceTitle(val party: String, val listing: String)
+
+fun marketplaceParts(title: String): MarketplaceTitle {
+    val i = title.indexOf(" · ")
+    return if (i < 0) MarketplaceTitle("", title.ifBlank { "Marketplace listing" })
+    else MarketplaceTitle(title.substring(0, i).trim(), title.substring(i + 3).trim().ifBlank { "Marketplace listing" })
+}
+
+/** The quiet "Marketplace" label with the other party's name. */
+@Composable
+fun MarketplaceLabel(party: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Marketplace", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 5.dp, vertical = 1.dp))
+        if (party.isNotBlank()) {
+            Text("  with $party", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** A subtle section header in the hub list ("Pinned", "All chats"). */
 @Composable
 private fun HubSectionHeader(text: String) {
@@ -401,7 +425,8 @@ private fun ThreadRow(
     canMoveDown: Boolean,
     menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
 ) {
-    val title = thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
+    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
+    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -422,6 +447,7 @@ private fun ThreadRow(
                     }
                     Text(formatTime(thread.lastActivityTs), style = MaterialTheme.typography.labelSmall)
                 }
+                if (market != null) MarketplaceLabel(market.party)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val prefix = when {
                         thread.previewFromMe -> "You: "
@@ -475,7 +501,7 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                person.identities.joinToString(" · ") { "${networkLabel(it.network)} ${it.displayName.ifBlank { it.handle }}" },
+                identityRows(person.identities).joinToString(" · ") { "${networkLabel(it.network)} ${it.name}" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )

@@ -107,7 +107,7 @@ fun GroupScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { reload(); error = null } catch (e: Exception) { error = e.message }
+            try { reload(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(400)
         }
     }
@@ -119,7 +119,7 @@ fun GroupScreen(
                     val older = api.groupTimeline(conversationId, beforeTs = entries.first().ts)
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -154,7 +154,7 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     GroupBubble(item, e.network,
                         onBadge = { onOpenConversation(item.conversationId, "") },
-                        onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { error = ex.message } } })
+                        onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -170,7 +170,7 @@ fun GroupScreen(
                             error = null
                             refresh.trySend(Unit)
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                         } finally {
@@ -227,13 +227,13 @@ fun GroupProfileScreen(
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { error = e.message; null } }
+    suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
         load()
         api.client.events.collect { if (it.isPeopleEvent()) load() }
     }
     fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); error = null; load() } catch (e: Exception) { error = e.message } }
+        scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
     Scaffold(topBar = {
         TopAppBar(
@@ -304,7 +304,7 @@ fun GroupMergeScreen(api: Api, preselect: Long, onBack: () -> Unit, onDone: (Lon
             val all = api.threads(HubFilter(kinds = listOf("group")), limit = 400).filter { it.conversationKind == "group" }
             start = all.firstOrNull { preselect == it.conversationId || preselect == it.groupId || preselect in it.conversationIds }
             groups = all.filter { it.id != start?.id }
-        } catch (e: Exception) {
+        } catch (e: Exception) { e.rethrowCancellation();
             error = e.message
         }
     }
@@ -345,7 +345,7 @@ fun GroupMergeScreen(api: Api, preselect: Long, onBack: () -> Unit, onDone: (Lon
                     try {
                         val anchor = api.mergeGroups(listOf(s.groupId.takeIf { it != 0L } ?: s.conversationId) + selected)
                         onDone(anchor)
-                    } catch (e: Exception) {
+                    } catch (e: Exception) { e.rethrowCancellation();
                         error = e.message
                     } finally {
                         busy = false

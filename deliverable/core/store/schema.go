@@ -215,9 +215,8 @@ CREATE INDEX most_item_account_idx ON most_item(account_id);
 ALTER TABLE most_conversation ADD COLUMN thread_group_id INTEGER;
 CREATE INDEX most_conversation_thread_group_idx ON most_conversation(thread_group_id);
 `,
-	// v7 (allocated to drafts, archive, reminders, labels and blasts; renumber at merge so it runs
-	// after v6). It only creates new tables, each IF NOT EXISTS, so it is safe on a live database
-	// and at any position in this list. Every key is a stable thread key (data-model.md).
+	// v5: drafts, archive, reminders, labels and blasts. It only creates new tables, each IF NOT
+	// EXISTS, so it is safe on a live database. Every key is a stable thread key (data-model.md).
 	curatedSchema,
 }
 

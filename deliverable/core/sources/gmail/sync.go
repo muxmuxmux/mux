@@ -43,6 +43,7 @@ type Payload struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Calendar    bool         `json:"calendar,omitempty"`
 	Seen        bool         `json:"seen"`
+	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
 }
@@ -168,6 +169,8 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 	a.mu.Lock()
 	a.uidValidity = mb.UidValidity
 	a.newMail = false
+	expunged := a.expunged
+	a.expunged = false
 	seqs := a.flagSeqs
 	a.flagSeqs = nil
 	a.mu.Unlock()
@@ -257,6 +260,11 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			}
 		}
 	}
+	if !initial && (full || expunged) {
+		if err = a.removeExpunged(ctx, c, mb.UidValidity, touched); err != nil {
+			return err
+		}
+	}
 	return a.finishConversations(ctx, touched)
 }
 
@@ -294,10 +302,11 @@ func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, t
 			continue
 		}
 		seen := hasFlag(m.flags, imap.SeenFlag)
-		if p.Seen == seen && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
+		starred := hasFlag(m.flags, imap.FlaggedFlag)
+		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
 			continue
 		}
-		p.Seen, p.Labels, p.UID, p.UIDValidity = seen, m.labels, m.uid, validity
+		p.Seen, p.Starred, p.Labels, p.UID, p.UIDValidity = seen, starred, m.labels, m.uid, validity
 		if err = a.savePayload(ctx, it, p); err != nil {
 			return err
 		}
@@ -435,6 +444,7 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		}
 		p.UID, p.UIDValidity, p.GmMsgID, p.GmThrID = m.uid, validity, m.msgid, m.thrid
 		p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
+		p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
 		p.Labels = m.labels
 		if err = a.savePayload(ctx, it, p); err != nil {
 			return err
@@ -526,7 +536,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		Subject: parsed.Subject, From: from, To: parsed.To, Cc: parsed.Cc, ReplyTo: parsed.ReplyTo,
 		InReplyTo: parsed.InReplyTo, References: parsed.References, Text: text, Quoted: quoted,
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
-		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Labels: m.labels,
+		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated,
 	}
 	payload, err := json.Marshal(p)
@@ -615,7 +625,20 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 		if err != nil {
 			return err
 		}
-		unread, inbox := 0, false
+		if len(items) == 0 {
+			// Every message of the thread was deleted.
+			if err = st.DeleteConversation(ctx, convID); err != nil {
+				return err
+			}
+			if a.opts.Sink != nil {
+				a.opts.Sink.ConversationRemoved(ctx, convID)
+			}
+			continue
+		}
+		if err = st.RefreshConversationActivity(ctx, convID); err != nil {
+			return err
+		}
+		unread, inbox, incoming := 0, false, false
 		for _, it := range items {
 			if it.Kind != "email" {
 				continue
@@ -624,14 +647,18 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 			if err != nil {
 				continue
 			}
-			if !it.FromMe && !p.Seen {
-				unread++
+			if !it.FromMe {
+				incoming = true
+				if !p.Seen {
+					unread++
+				}
 			}
 			if hasFlag(p.Labels, `\Inbox`) {
 				inbox = true
 			}
 		}
-		archived := !inbox && (len(items) == 0 || !items[len(items)-1].FromMe)
+		// A thread of only the user's own messages stays visible (email.md, Archive).
+		archived := !inbox && incoming
 		if err = st.SetConversationUnreadCount(ctx, convID, unread); err != nil {
 			return err
 		}
@@ -653,10 +680,7 @@ func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	validity := a.uidValidity
-	a.mu.Unlock()
-	var uids []uint32
+	byValidity := map[uint32][]uint32{}
 	for _, it := range items {
 		if it.Kind != "email" || it.AccountID != a.opts.AccountID {
 			continue
@@ -669,17 +693,17 @@ func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
 		if err = a.savePayload(ctx, it, p); err != nil {
 			return err
 		}
-		if p.UID != 0 && (validity == 0 || p.UIDValidity == validity) {
-			uids = append(uids, p.UID)
+		if p.UID != 0 {
+			byValidity[p.UIDValidity] = append(byValidity[p.UIDValidity], p.UID)
 		}
 	}
 	if err = st.SetConversationUnreadCount(ctx, convID, 0); err != nil {
 		return err
 	}
-	if len(uids) > 0 {
-		a.mu.Lock()
-		a.pendingSeen = append(a.pendingSeen, uids...)
-		a.mu.Unlock()
+	for validity, uids := range byValidity {
+		a.queue(storeOp("read", true, "FLAGS.SILENT", imap.SeenFlag), uids, validity)
+	}
+	if len(byValidity) > 0 {
 		a.Kick()
 	}
 	return nil

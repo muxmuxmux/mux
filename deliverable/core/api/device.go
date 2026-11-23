@@ -75,13 +75,19 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 		}
 	}
 	c.mu.Unlock()
-	if len(targets) == 0 {
-		return 0, 0
-	}
 	ctx, cancel := context.WithTimeout(c.ctx, wakeTimeout)
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	// Native sources hold their own connections (email.md, Waking).
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ch, rs := c.wakeGmail(ctx)
+		mu.Lock()
+		checked, reset = checked+ch, reset+rs
+		mu.Unlock()
+	}()
 	for _, t := range targets {
 		wg.Add(1)
 		go func() {

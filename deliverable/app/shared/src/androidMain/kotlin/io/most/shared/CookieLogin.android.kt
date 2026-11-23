@@ -82,6 +82,19 @@ private class CookieCollector(val params: CookiesParams) {
     /** Values from requests and extract_js, which arrive on background threads. */
     private val captured = ConcurrentHashMap<String, String>()
 
+    /**
+     * For fields read from a request's Cookie header: the latest matching request URL. The web view
+     * never shows that header to the app, so the value is read from the cookie store for this URL,
+     * fresh on every refresh, and so holds the cookies set by signing in (login-and-health.md).
+     */
+    private val cookieHeaderUrls = ConcurrentHashMap<String, String>()
+
+    private fun isCookieHeader(src: CookieSource) = src.type == "request_header" && src.name.equals("Cookie", ignoreCase = true)
+
+    /** Records a request URL for a Cookie-header field; true when the field saw its first one. */
+    private fun noteCookieRequest(field: CookieField, src: CookieSource, url: String): Boolean =
+        isCookieHeader(src) && urlMatches(src.requestUrlRegex, url) && cookieHeaderUrls.put(field.id, url) == null
+
     private val requestSources = params.fields.flatMap { f ->
         f.sources.filter { it.type == "request_header" || it.type == "request_body" }.map { f to it }
     }
@@ -159,6 +172,10 @@ private class CookieCollector(val params: CookiesParams) {
     private fun captureHeaders(url: String, headers: Map<String, String>): Unit? {
         var found = false
         for ((field, src) in requestSources) {
+            if (isCookieHeader(src)) {
+                if (noteCookieRequest(field, src, url)) found = true
+                continue
+            }
             if (src.type != "request_header" || !urlMatches(src.requestUrlRegex, url)) continue
             val v = headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value
             if (accept(field, v) && captured.putIfAbsent(field.id, v!!) == null) found = true
@@ -186,6 +203,11 @@ private class CookieCollector(val params: CookiesParams) {
                         if (accept(field, v)) found[field.id] = v!!
                     }
                     "local_storage" -> pendingStorage += field to src.name
+                    "request_header" -> if (isCookieHeader(src)) {
+                        val url = cookieHeaderUrls[field.id] ?: continue
+                        val v = CookieManager.getInstance().getCookie(url)
+                        if (accept(field, v)) found[field.id] = v!!
+                    }
                 }
                 if (found.containsKey(field.id)) break
             }
@@ -219,6 +241,10 @@ private class CookieCollector(val params: CookiesParams) {
             val body = parseFlat(bodyJson)
             var found = false
             for ((field, src) in requestSources) {
+                if (isCookieHeader(src)) {
+                    if (noteCookieRequest(field, src, url)) found = true
+                    continue
+                }
                 if (!urlMatches(src.requestUrlRegex, url)) continue
                 val v = when (src.type) {
                     "request_header" -> headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value

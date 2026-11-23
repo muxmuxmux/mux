@@ -24,12 +24,42 @@ The login UI renders every part of a step that `most`'s connectors use:
   - local storage keys;
   - request headers and request body fields, from the page's requests whose URL matches the field's
     `request_url_regex`.
+  - A `Cookie` request header is read from the webview's cookie store for the latest matching
+    request URL, because the webview does not show that header to the app. It is read again until
+    the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
+- LinkedIn's login is one such cookie step on linkedin.com, submitted when the feed loads (see
+  [chat-networks.md](chat-networks.md#linkedin-p1)). A network can hide login flows of its connector
+  that `most` does not offer; LinkedIn's email-and-password flow is hidden.
 - A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
   to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
   If the promise rejects, the login shows the error.
 - A cookie step's `initial_cookies` are set before its URL loads.
+- A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
+  instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+
+## Several accounts per network
+
+One network can have several accounts on one device, for example two WhatsApp numbers or two
+Telegram accounts.
+
+- Each login is its own bridgev2 user login of the one bridge for that network, and its own
+  `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
+- The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
+  account, because bridgev2 keys portals by the receiving login. Each conversation shows which
+  account it is on when the network has more than one.
+- People grouping treats both accounts' identities alike: the same contact seen from both accounts
+  is one identity per network user, and it groups into one person as usual. The user's own other
+  account is an identity like any other.
+- Accounts lists every account. A network that already has an account offers **Add another
+  account**, which starts the same login flow; logging in again never replaces or logs out an
+  existing account (see [safety.md](safety.md)). The Meta pacing rule still applies: add Meta
+  sessions one at a time, days apart.
+- Each account has its own notification channel (named after the network and the account), so two
+  WhatsApp numbers can ring differently. A network with one account keeps its single channel.
+- Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
+  account on the device uses them.
 
 ## Account health
 
@@ -48,8 +78,8 @@ The login UI renders every part of a step that `most`'s connectors use:
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
-- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages) or to the
-  core alone, and to warnings and errors only.
+- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn)
+  or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.
@@ -75,6 +105,8 @@ On every Android device, Samsung included, it also checks:
 
 - Notifications are allowed, so messages can alert.
 - Data Saver does not restrict `most`'s background data.
+- Full-screen notifications are allowed, so an incoming call can show over the lock screen
+  (Android 14 and later).
 
 On other devices the battery check is named after Android's own setting (battery optimization off,
 background activity allowed), and the two One UI sleeping-app checks are left out.
