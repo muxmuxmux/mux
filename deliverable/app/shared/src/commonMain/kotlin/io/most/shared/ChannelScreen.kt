@@ -206,7 +206,18 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     placeholder = { Text("Message") }, maxLines = 5,
                 )
                 Spacer(Modifier.width(8.dp))
+                // The conversation's "always translate and send" setting applies here too (views.md).
+                val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
+                    val replyTo = replyingTo
+                    api.sendMessage(conversationId, text, replyTo?.nativeId).also {
+                        replyingTo = null
+                        reloadLatest()
+                        listState.scrollToItem(0)
+                    }
+                }
+                translateSend.Sheet()
                 Button(enabled = draft.isNotBlank(), onClick = {
+                    if (editing == null && translateSend.interceptSend()) return@Button
                     val text = draft.trim()
                     draft = ""
                     val replyTo = replyingTo
