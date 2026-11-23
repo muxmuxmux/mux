@@ -75,28 +75,71 @@ object PhoneContacts {
     }
 
     private class Entry(val key: String, var name: String, val phones: MutableSet<String> = linkedSetOf(),
-                        val emails: MutableSet<String> = linkedSetOf(), var photoUri: String? = null)
+                        val emails: MutableSet<String> = linkedSetOf(), var photoUri: String? = null,
+                        var structured: String = "", var company: String = "")
+
+    private fun words(s: String) = s.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+
+    /**
+     * The card's full name (contacts.md): the display name, or the structured name when it has more
+     * words, and a single-word name followed by the company in parentheses ("Dave's (Auto Repair)").
+     */
+    private fun fullName(e: Entry): String {
+        var name = e.name.trim()
+        if (words(e.structured) > words(name)) name = e.structured.trim()
+        val company = e.company.trim()
+        if (words(name) <= 1 && company.isNotEmpty() && !name.contains(company, ignoreCase = true)) {
+            name = if (name.isEmpty()) company else "$name ($company)"
+        }
+        return name
+    }
 
     /** Reads every contact's name, phones, emails and thumbnail. */
     private fun read(): List<Entry> {
         val byKey = LinkedHashMap<String, Entry>()
+        val names = HashMap<String, Pair<String, String>>() // lookup key → (structured name, company)
         val cr = app.contentResolver
+        val phoneType = ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+        val emailType = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
+        val nameType = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+        val orgType = ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
         val projection = arrayOf(
             ContactsContract.Data.LOOKUP_KEY, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE,
             ContactsContract.Data.DATA1, ContactsContract.Data.PHOTO_THUMBNAIL_URI,
+            // StructuredName: DATA4 prefix, DATA2 given, DATA5 middle, DATA3 family, DATA6 suffix.
+            ContactsContract.Data.DATA2, ContactsContract.Data.DATA3, ContactsContract.Data.DATA4,
+            ContactsContract.Data.DATA5, ContactsContract.Data.DATA6,
         )
-        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?)"
-        val args = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?)"
+        val args = arrayOf(phoneType, emailType, nameType, orgType)
         cr.query(ContactsContract.Data.CONTENT_URI, projection, selection, args, null)?.use { c ->
             while (c.moveToNext()) {
                 val key = c.getString(0) ?: continue
-                val e = byKey.getOrPut(key) { Entry(key, c.getString(1).orEmpty()) }
-                val value = c.getString(3)?.trim().orEmpty()
-                if (value.isNotEmpty()) {
-                    if (c.getString(2) == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE) e.phones += value else e.emails += value
+                when (c.getString(2)) {
+                    nameType -> {
+                        val parts = listOf(c.getString(7), c.getString(5), c.getString(8), c.getString(6), c.getString(9))
+                            .mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                        val cur = names[key] ?: ("" to "")
+                        names[key] = parts.joinToString(" ") to cur.second
+                    }
+                    orgType -> {
+                        val cur = names[key] ?: ("" to "")
+                        if (cur.second.isEmpty()) names[key] = cur.first to c.getString(3)?.trim().orEmpty()
+                    }
+                    else -> {
+                        val e = byKey.getOrPut(key) { Entry(key, c.getString(1).orEmpty()) }
+                        val value = c.getString(3)?.trim().orEmpty()
+                        if (value.isNotEmpty()) {
+                            if (c.getString(2) == phoneType) e.phones += value else e.emails += value
+                        }
+                        if (e.photoUri == null) e.photoUri = c.getString(4)
+                    }
                 }
-                if (e.photoUri == null) e.photoUri = c.getString(4)
             }
+        }
+        for (e in byKey.values) {
+            names[e.key]?.let { (structured, company) -> e.structured = structured; e.company = company }
+            e.name = fullName(e)
         }
         return byKey.values.toList()
     }
