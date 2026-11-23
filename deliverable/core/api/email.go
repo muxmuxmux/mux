@@ -79,9 +79,29 @@ func (c *Core) resummarizeEmails() {
 	_ = c.Store.SetMeta(c.ctx, key, "1")
 }
 
+// inboxOnlyUnread applies, once, the rule that only Inbox threads count as unread (email.md, Unread
+// count) to threads stored before it.
+func (c *Core) inboxOnlyUnread() {
+	const key = "migrated:email_inbox_unread_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	res, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_conversation SET unread_count = 0
+		WHERE kind = 'email_thread' AND archived = 1 AND unread_count > 0`)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear unread counts of archived email threads")
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		c.log.Info().Int64("threads", n).Msg("Archived email threads no longer count as unread")
+	}
+	_ = c.Store.SetMeta(c.ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
 	c.resummarizeEmails()
+	c.inboxOnlyUnread()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list Gmail accounts")
