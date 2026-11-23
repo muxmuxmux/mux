@@ -4,3 +4,5 @@
 # Core library build output
 /deliverable/build/
 *.apk
+# Claude Code worktrees and local state
+/.claude/
