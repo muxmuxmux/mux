@@ -132,9 +132,11 @@ fun GroupScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = netsNow, beforeTs = entries.first().ts))
+                    val asked = netsNow
+                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = asked, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }

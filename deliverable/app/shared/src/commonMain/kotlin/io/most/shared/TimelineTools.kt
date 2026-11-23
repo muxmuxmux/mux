@@ -47,6 +47,15 @@ fun NetworkChips(networks: List<String>, selected: String?, allSelected: Boolean
     }
 }
 
+/**
+ * Prepends an older page to a filtered timeline. Returns null when the network filter changed while
+ * the page loaded: that page belongs to the old filter and must not mix into the new list.
+ */
+fun prependOlder(entries: List<TimelineEntry>, older: List<TimelineEntry>, requested: List<String>, current: List<String>): List<TimelineEntry>? {
+    if (requested != current) return null
+    return older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+}
+
 /** The search field shown while searching within a contact or group. */
 @Composable
 fun TimelineSearchField(query: String, onQuery: (String) -> Unit, hint: String) {
