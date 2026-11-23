@@ -458,22 +458,33 @@ The composer sends on one of the person's channels. The **Send** button carries 
 
 The same composer serves the channel view, the person view and the merged group view.
 
-- **Toolbar.** A slim row above the text field holds the extra buttons: attachments (+), emoji, the
-  microphone, Send later, Translate and the other features' entries. The text field gets the full
-  width below it.
-- **Field.** A rounded text field with comfortable padding and the placeholder "Message"; the
-  placeholder never names the channel. It grows smoothly, line by line, up to about six lines, then
-  scrolls.
-- **Send.** The Send button sits to the right of the field and carries the channel dropdown chip
-  (the network glyph, plus the default-channel dot). A single-channel chat has no dropdown.
+- **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
+  icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
+  microphone. Only what the chat's network supports shows; what doesn't fit, and stickers and GIFs,
+  are in the "+" sheet. The text field gets the full width below it.
+- **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
+  channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
+  compact: tight paddings and a small toolbar row.
+- **Send.** The Send button sits to the right of the field and carries the dropdown chip (the
+  network glyph, plus the default-channel dot). The dropdown lists the channels, then **Send
+  later…** and **Translate…** and the other features' entries. A chat with one channel still has the
+  dropdown when it offers those.
+- **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
+  with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
+  While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
+  message instead of sending it.
+- **Translate mode.** Translate… shows a bar above the field with the target language (tap to pick
+  another) and a live preview of the translation as the user types; its × leaves the mode. Send
+  sends the translation, and the original is kept on the sent message (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
+- **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
+  later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
 - The composer sits on a slightly raised surface, separated from the timeline by its elevation,
   not a line.
-- The dropdown also offers **Translate and send…** (see
-  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
