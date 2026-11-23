@@ -220,7 +220,7 @@ fun GroupProfileScreen(
     api: Api,
     conversationId: Long,
     onBack: () -> Unit,
-    onMerge: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
 ) {
@@ -254,7 +254,7 @@ fun GroupProfileScreen(
                     Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onMerge(g.id) }) { Text("Merge…") }
+                        Button(onClick = { onEdit(g.id) }) { Text("Edit") }
                         OutlinedButton(onClick = { act { if (g.pinned) api.unpin(g.threadId) else api.pin(g.threadId) } }) {
                             Text(if (g.pinned) "Unpin" else "Pin")
                         }
@@ -274,7 +274,6 @@ fun GroupProfileScreen(
                         Text(c.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (g.merged) Text("Linked by you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (g.merged) TextButton(onClick = { act { api.splitGroup(c.id) } }) { Text("Split") }
                 }
             }
             item {
@@ -284,74 +283,6 @@ fun GroupProfileScreen(
             items(g.members, key = { "p${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
             }
-        }
-    }
-}
-
-/** Merge groups: pick group threads to merge with the preselected one (views.md "Merged groups"). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun GroupMergeScreen(api: Api, preselect: Long, onBack: () -> Unit, onDone: (Long) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var groups by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    val selected = remember { mutableStateListOf<Long>() }
-    var start by remember { mutableStateOf<Thread?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        try {
-            val all = api.threads(HubFilter(kinds = listOf("group")), limit = 400).filter { it.conversationKind == "group" }
-            start = all.firstOrNull { preselect == it.conversationId || preselect == it.groupId || preselect in it.conversationIds }
-            groups = all.filter { it.id != start?.id }
-        } catch (e: Exception) { e.rethrowCancellation();
-            error = e.message
-        }
-    }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("Merge groups") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-        )
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            start?.let { s ->
-                Text("Merge into ${s.title.ifBlank { "this group" }} (${s.networks.joinToString(", ") { networkLabel(it) }})",
-                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search groups") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(groups.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }, key = { it.id }) { t ->
-                    val id = t.groupId.takeIf { it != 0L } ?: t.conversationId
-                    Row(Modifier.fillMaxWidth().clickable { if (id in selected) selected.remove(id) else selected.add(id) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = id in selected, onCheckedChange = { if (it) selected.add(id) else selected.remove(id) })
-                        Avatar(t.title, t.networks.firstOrNull() ?: "", t.avatar, api, size = 36)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            NetworkBadges(t.networks)
-                        }
-                    }
-                    HorizontalDivider(thickness = 0.5.dp)
-                }
-            }
-            Button(enabled = start != null && selected.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().padding(12.dp), onClick = {
-                val s = start ?: return@Button
-                busy = true
-                scope.launch {
-                    try {
-                        val anchor = api.mergeGroups(listOf(s.groupId.takeIf { it != 0L } ?: s.conversationId) + selected)
-                        onDone(anchor)
-                    } catch (e: Exception) { e.rethrowCancellation();
-                        error = e.message
-                    } finally {
-                        busy = false
-                    }
-                }
-            }) { Text(if (busy) "Merging…" else "Merge ${selected.size + 1} groups") }
         }
     }
 }

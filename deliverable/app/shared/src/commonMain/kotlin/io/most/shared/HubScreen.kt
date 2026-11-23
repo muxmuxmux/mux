@@ -81,9 +81,9 @@ fun HubScreen(
     onMerge: () -> Unit,
     onSuggestions: () -> Unit,
     onLogs: () -> Unit,
-    onMergePerson: (Long) -> Unit,
+    onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
-    onMergeGroup: (Long) -> Unit,
+    onEditGroup: (Long) -> Unit,
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -245,8 +245,8 @@ fun HubScreen(
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
-                                    thread.kind == "person" && thread.personId != null -> { { onMergePerson(thread.personId) } }
-                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onMergeGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+                                    thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
+                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
                                     else -> null
                                 },
                                 onMove = { delta ->
@@ -466,7 +466,7 @@ private fun ThreadRow(
             } else {
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) DropdownMenuItem(text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
         }
     }
 }

@@ -23,7 +23,8 @@ sealed interface Screen {
     data object NewConversation : Screen
     data class Group(val conversationId: Long) : Screen
     data class GroupProfile(val conversationId: Long) : Screen
-    data class GroupMerge(val conversationId: Long) : Screen
+    data class EditGroup(val conversationId: Long) : Screen
+    data class EditPerson(val personId: Long) : Screen
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
@@ -59,19 +60,21 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onMerge = { push(Screen.Merge()) },
                     onSuggestions = { push(Screen.Suggestions) },
                     onLogs = { push(Screen.Logs) },
-                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
+                    onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
-                    onMergeGroup = { push(Screen.GroupMerge(it)) })
+                    onEditGroup = { push(Screen.EditGroup(it)) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.GroupProfile -> GroupProfileScreen(api, s.conversationId, onBack = { pop() },
-                    onMerge = { push(Screen.GroupMerge(it)) },
+                    onEdit = { push(Screen.EditGroup(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
-                is Screen.GroupMerge -> GroupMergeScreen(api, s.conversationId, onBack = { pop() },
-                    onDone = { replace(Screen.Group(it)) })
+                is Screen.EditGroup -> EditGroupScreen(api, s.conversationId, onBack = { pop() },
+                    onDone = { pop() })
+                is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
+                    onDone = { pop() })
                 is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
@@ -81,7 +84,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         if (stack.getOrNull(stack.lastIndex - 1) == Screen.Person(id)) pop() else replace(Screen.Person(id))
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
-                    onMergeWith = { push(Screen.Merge(preselect = listOf(it))) },
+                    onEdit = { push(Screen.EditPerson(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
