@@ -224,6 +224,20 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
         },
     )
 
+    if (Build.VERSION.SDK_INT >= 34) {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        val fsi = nm.canUseFullScreenIntent()
+        checks += DoctorCheck(
+            id = "full_screen",
+            title = "Full-screen notifications are allowed",
+            detail = if (fsi) "An incoming call can show over the lock screen."
+            else "Incoming calls show only as a notification. Turn on \"Full-screen notifications\" for most.",
+            state = if (fsi) CheckState.Pass else CheckState.Fail,
+            fixLabel = "Allow full screen",
+            fix = { ctx -> openFirst(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri(ctx))) },
+        )
+    }
+
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val dataRestricted = cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     checks += DoctorCheck(

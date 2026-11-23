@@ -7,7 +7,7 @@ import (
 
 // Mapped is what an incoming Matrix event becomes in the store.
 type Mapped struct {
-	Kind         string // item kind: "message"
+	Kind         string // item kind: "message" or "call"
 	Summary      string // one-line text for lists
 	RelatesTo    string // target event ID for edits, reactions and redactions
 	RelationType string // "", "edit", "reaction" or "redaction"
@@ -71,7 +71,7 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		}
 		m.RelationType, m.RelatesTo = "redaction", target
 		return m, true
-	case "m.room.message", "m.sticker":
+	case "m.room.message", "m.sticker", CallEventType:
 		if c.RelatesTo != nil && c.RelatesTo.RelType == "m.replace" && c.RelatesTo.EventID != "" {
 			m.RelationType, m.RelatesTo = "edit", c.RelatesTo.EventID
 			var nc msgContent
@@ -83,6 +83,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			return m, true
 		}
 		m.Summary = summarize(evtType, &c)
+		if call := CallInfoOf(evtType, content); call != nil {
+			m.Kind, m.Summary = "call", CallSummary(call, c.Body)
+		}
 		m.MediaURL = c.URL
 		if m.MediaURL == "" && c.File != nil {
 			m.MediaURL = c.File.URL

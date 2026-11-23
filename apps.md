@@ -79,9 +79,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
   whether the network's own app is installed:
   - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
-    the caller's name and picture. It opens full screen over the lock screen. Its actions are
-    **Dismiss** and **Open chat** (the conversation in `most`). The call cannot be answered on this
-    phone.
+    the caller's name and picture. It opens full screen over the lock screen, on a screen that says
+    the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
+    `most`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
+    stops `most`'s ring, and **Answer**, which opens the chat.
   - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
     silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
     (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
