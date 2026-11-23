@@ -173,9 +173,9 @@ class TranslationTest {
         assertEquals(TranslatePreview.Failed("Mongolian can't be translated on this device"), mongolian)
         assertEquals(TranslatePreview.NeedsModels(listOf("en", "sk"), "en", "sk"), st.translatePreview("hi", "sk"))
         tr.installed += listOf("en", "sk")
-        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk"), st.translatePreview(" hi ", "sk"))
-        assertEquals(TranslatePreview.Ready("[sk→en] Ahoj", "sk", "en"), st.translatePreview("Ahoj", "en"))
-        assertEquals(TranslatePreview.Ready("[sk→en] hi", "sk", "en"), st.translatePreview("hi", "en", source = "sk"), "an explicit source wins")
+        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk", "mlkit"), st.translatePreview(" hi ", "sk"))
+        assertEquals(TranslatePreview.Ready("[sk→en] Ahoj", "sk", "en", "mlkit"), st.translatePreview("Ahoj", "en"))
+        assertEquals(TranslatePreview.Ready("[sk→en] hi", "sk", "en", "mlkit"), st.translatePreview("hi", "en", source = "sk"), "an explicit source wins")
         assertTrue(st.translatePreview("  ", "sk") is TranslatePreview.Failed)
         assertTrue(tr.translations.none { it.second == it.third })
     }
@@ -188,7 +188,7 @@ class TranslationTest {
         core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "sk")
         st.loadGlobal(); advanceUntilIdle()
         val r = st.translatePreview("hi", "sk", source = "en")
-        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk"), r, "explicit English → Slovak translates, never copies")
+        assertEquals(TranslatePreview.Ready("[en→sk] hi", "en", "sk", "mlkit"), r, "explicit English → Slovak translates, never copies")
         assertTrue(r !is TranslatePreview.Ready || r.text != "hi")
         assertEquals(Triple("hi", "en", "sk"), tr.translations.single())
     }
@@ -214,6 +214,7 @@ class TranslationTest {
         base.installed += listOf("en", "sk")
         val broken = object : TranslationEngine by base {
             override suspend fun translate(text: String, from: String, to: String): String = throw IllegalStateException("model corrupt")
+            override suspend fun translateDetailed(text: String, from: String, to: String): Translated = throw IllegalStateException("model corrupt")
         }
         LanguageTools.translation = broken
         val st = ItemTextState(Api(FakeCore()), CoroutineScope(StandardTestDispatcher(testScheduler)))

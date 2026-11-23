@@ -16,6 +16,7 @@ import (
 	"most/core/secrets"
 	"most/core/sources"
 	"most/core/sources/gcontacts"
+	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -56,7 +57,8 @@ func (c *Core) openSecrets() error {
 
 // resummarizeEmails cleans, once, stored email summaries that still hold markup (email.md, Rendering).
 func (c *Core) resummarizeEmails() {
-	const key = "migrated:email_summaries_v1"
+	// v2 also unwraps <https://…> links and <name@host> addresses in plain-text summaries.
+	const key = "migrated:email_summaries_v2"
 	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
 		return
 	}
@@ -78,9 +80,29 @@ func (c *Core) resummarizeEmails() {
 	_ = c.Store.SetMeta(c.ctx, key, "1")
 }
 
+// inboxOnlyUnread applies, once, the rule that only Inbox threads count as unread (email.md, Unread
+// count) to threads stored before it.
+func (c *Core) inboxOnlyUnread() {
+	const key = "migrated:email_inbox_unread_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	res, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_conversation SET unread_count = 0
+		WHERE kind = 'email_thread' AND archived = 1 AND unread_count > 0`)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear unread counts of archived email threads")
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		c.log.Info().Int64("threads", n).Msg("Archived email threads no longer count as unread")
+	}
+	_ = c.Store.SetMeta(c.ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
 	c.resummarizeEmails()
+	c.inboxOnlyUnread()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list Gmail accounts")
@@ -96,6 +118,7 @@ func (c *Core) startSources() {
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
 	c.startContactsAccounts()
+	c.startGitHubAccounts()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -152,7 +175,23 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 }
 
 // gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
-func gmailNetworkInfo() *NetworkInfo {
+// gmailNetworkInfo recommends Google sign-in once an OAuth client is saved, else the app password
+// (login-and-health.md "Sign-in methods").
+func (c *Core) gmailNetworkInfo() *NetworkInfo {
+	info := gmailNetworkInfoBase()
+	_, hasClient := c.googleClient()
+	for i := range info.Flows {
+		switch {
+		case hasClient && info.Flows[i].ID == "oauth":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "Fewer steps; your Google client is already set up"
+		case !hasClient && info.Flows[i].ID == "app_password":
+			info.Flows[i].Recommended, info.Flows[i].Reason = true, "No Google Cloud project needed"
+		}
+	}
+	return info
+}
+
+func gmailNetworkInfoBase() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
@@ -248,6 +287,12 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 	case gcontacts.Network:
 		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+	case github.Network:
+		switch flowID {
+		case "", "token", "device":
+			return &githubLogin{c: c, flow: flowID}, true, nil
+		}
+		return nil, true, fmt.Errorf("unknown GitHub login %q", flowID)
 	}
 	return nil, false, nil
 }

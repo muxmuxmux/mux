@@ -139,6 +139,9 @@ type NewChatOption struct {
 	Handle      string `json:"handle"`
 	Available   bool   `json:"available"`
 	Reason      string `json:"reason,omitempty"`
+	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn
+	// connections", directory.md "Provenance").
+	Known string `json:"known,omitempty"`
 }
 
 // isChatNetwork reports whether network is a bridge network linked into this build.
@@ -183,6 +186,12 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 			continue
 		}
 		opt := &NewChatOption{Network: network, DisplayName: networkDisplayName(network), IdentityID: ii.ID, Handle: identityHandle(ii)}
+		bestRank := 99
+		for _, s := range ii.Sources {
+			if r, ok := originRank[s.Origin]; ok && r < bestRank {
+				bestRank, opt.Known = r, SourceText(s, network)
+			}
+		}
 		caps := c.chatCaps(network)
 		opt.AccountID, opt.Available, opt.Reason = caps.AccountID, caps.StartChat, caps.StartReason
 		if opt.Available && network == "gmessages" && len(ii.Phones) == 0 {

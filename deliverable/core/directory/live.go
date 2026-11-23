@@ -1,0 +1,350 @@
+package directory
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	"most/core/store"
+)
+
+// Live runs live people searches while the user types (directory.md "Live search"): debounced,
+// within each network's per-minute cap and daily budget, cancelled when the query changes, and
+// answered from a 5-minute cache when the new query extends an earlier one. Results are stored as
+// identities with search (or lookup) provenance before they are shown.
+type Live struct {
+	Store *store.Store
+	// Emit receives each account's results.
+	Emit func(Result)
+	// PersonOf returns the person of a new identity (people.Resolve), so a hit can be opened at once.
+	PersonOf func(ctx context.Context, identityID int64) int64
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// Fold compares names case- and accent-insensitively; nil means strings.ToLower.
+	Fold func(string) string
+
+	mu    sync.Mutex
+	runs  map[string]context.CancelFunc
+	cache map[string][]cached // account → recent searches
+	state sync.Mutex          // serializes state load, change and save
+}
+
+// Result is one account's answer to a live search.
+type Result struct {
+	SearchID  string `json:"search_id"`
+	Network   string `json:"network"`
+	AccountID string `json:"account_id"`
+	Query     string `json:"query"`
+	// State is done, limited (budget spent), backoff (the network asked us to wait) or error.
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	Hits  []*Hit `json:"results"`
+}
+
+// Hit is one person a network returned, already stored as an identity.
+type Hit struct {
+	IdentityID int64  `json:"identity_id"`
+	PersonID   int64  `json:"person_id,omitempty"`
+	UserID     string `json:"user_id"`
+	Name       string `json:"name"`
+	Handle     string `json:"handle,omitempty"`
+	Network    string `json:"network"`
+	AccountID  string `json:"account_id"`
+}
+
+// Pending names an account whose results will follow.
+type Pending struct {
+	Network   string `json:"network"`
+	AccountID string `json:"account_id"`
+}
+
+type cached struct {
+	query string
+	at    time.Time
+	hits  []*Hit
+}
+
+const cacheFor = 5 * time.Minute
+
+func (l *Live) now() time.Time {
+	if l.Now != nil {
+		return l.Now()
+	}
+	return time.Now()
+}
+
+func (l *Live) fold(s string) string {
+	if l.Fold != nil {
+		return l.Fold(s)
+	}
+	return strings.ToLower(s)
+}
+
+// Cancel stops a search's pending requests.
+func (l *Live) Cancel(searchID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if c := l.runs[searchID]; c != nil {
+		c()
+		delete(l.runs, searchID)
+	}
+}
+
+// Start begins a live search on every target that can answer the query. A new search cancels the
+// previous ones, since the user typed again. exclude holds identity IDs the local results already
+// show.
+func (l *Live) Start(searchID, query string, targets []Target, exclude map[int64]bool) []Pending {
+	query = strings.TrimSpace(query)
+	l.mu.Lock()
+	for id, c := range l.runs {
+		c()
+		delete(l.runs, id)
+	}
+	if l.runs == nil {
+		l.runs = map[string]context.CancelFunc{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l.runs[searchID] = cancel
+	l.mu.Unlock()
+
+	kind := LooksLikeIdentifier(query)
+	out := []Pending{}
+	for _, t := range targets {
+		p := PolicyOf(t.Network())
+		lookup := kind != "" && t.CanResolve(query)
+		search := !lookup && t.CanSearch() && len([]rune(query)) >= max(p.MinChars, 1)
+		if !lookup && !search {
+			continue
+		}
+		out = append(out, Pending{Network: t.Network(), AccountID: t.AccountID()})
+		go func(t Target) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(p.Debounce):
+			}
+			res := l.run(ctx, searchID, t, query, lookup, false, exclude)
+			if ctx.Err() == nil && l.Emit != nil {
+				l.Emit(res)
+			}
+		}(t)
+	}
+	return out
+}
+
+// Now runs one explicit search on one account (the "Search <network> for …" tap): outside the
+// per-minute cap, within a hard daily ceiling of twice the budget.
+func (l *Live) RunNow(ctx context.Context, searchID string, t Target, query string, exclude map[int64]bool) Result {
+	query = strings.TrimSpace(query)
+	lookup := LooksLikeIdentifier(query) != "" && t.CanResolve(query)
+	return l.run(ctx, searchID, t, query, lookup, true, exclude)
+}
+
+func (l *Live) run(ctx context.Context, searchID string, t Target, query string, lookup, forced bool, exclude map[int64]bool) Result {
+	res := Result{SearchID: searchID, Network: t.Network(), AccountID: t.AccountID(), Query: query, State: "done", Hits: []*Hit{}}
+	p := PolicyOf(t.Network())
+	now := l.now()
+
+	if !lookup {
+		if hits, ok := l.fromCache(t.AccountID(), query, now); ok {
+			res.Hits = filterHits(hits, exclude)
+			return res
+		}
+	}
+	// Budgets and backoff, checked and spent before the request.
+	l.state.Lock()
+	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
+	if err != nil {
+		l.state.Unlock()
+		res.State, res.Error = "error", err.Error()
+		return res
+	}
+	if !p.Local || lookup {
+		if st.BackingOff(now) {
+			l.state.Unlock()
+			res.State = "backoff"
+			return res
+		}
+		if reason := l.overBudget(st, p, now, lookup, forced); reason != "" {
+			l.state.Unlock()
+			res.State, res.Error = "limited", reason
+			return res
+		}
+	}
+	kind := "search"
+	if lookup {
+		kind = "lookup"
+		st.LastLookup = now.UnixMilli()
+	} else {
+		st.SearchTimes = append(recent(st.SearchTimes, now), now.UnixMilli())
+	}
+	if forced {
+		st.use(now, "forced")
+	}
+	st.use(now, kind)
+	err = st.Save(ctx, l.Store, t.AccountID())
+	l.state.Unlock()
+	if err != nil {
+		res.State, res.Error = "error", err.Error()
+		return res
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var entries []Entry
+	if lookup {
+		var e *Entry
+		if e, err = t.Resolve(callCtx, query); e != nil {
+			entries = []Entry{*e}
+		}
+	} else {
+		entries, err = t.Search(callCtx, query)
+	}
+	if ctx.Err() != nil {
+		res.State = "cancelled"
+		return res
+	}
+	l.state.Lock()
+	if st, lerr := LoadState(context.Background(), l.Store, t.AccountID(), t.Network()); lerr == nil {
+		if err != nil {
+			if st.Fail(l.now(), err) {
+				res.State = "backoff"
+			}
+		} else {
+			st.Succeed()
+		}
+		_ = st.Save(context.Background(), l.Store, t.AccountID())
+	}
+	l.state.Unlock()
+	if err != nil {
+		if res.State != "backoff" {
+			res.State = "error"
+		}
+		res.Error = err.Error()
+		return res
+	}
+	origin := store.OriginSearch
+	if lookup {
+		origin = store.OriginLookup
+	}
+	hits, err := l.store(context.Background(), t, origin, entries)
+	if err != nil {
+		res.State, res.Error = "error", err.Error()
+		return res
+	}
+	if !lookup {
+		l.remember(t.AccountID(), query, hits, now)
+	}
+	res.Hits = filterHits(hits, exclude)
+	return res
+}
+
+// overBudget says why a request may not run now, or "".
+func (l *Live) overBudget(st *State, p Policy, now time.Time, lookup, forced bool) string {
+	if lookup {
+		if p.LookupDay > 0 && st.UsedToday(now, "lookup") >= p.LookupDay {
+			return "Today's lookups are used up"
+		}
+		if p.LookupGap > 0 && now.UnixMilli()-st.LastLookup < p.LookupGap.Milliseconds() {
+			return "Wait a few seconds before looking up again"
+		}
+		return ""
+	}
+	if forced {
+		if p.SearchDay > 0 && st.UsedToday(now, "search") >= 2*p.SearchDay {
+			return "Today's searches are used up"
+		}
+		return ""
+	}
+	if p.SearchDay > 0 && st.UsedToday(now, "search") >= p.SearchDay {
+		return "Today's searches are used up"
+	}
+	if p.SearchMin > 0 && len(recent(st.SearchTimes, now)) >= p.SearchMin {
+		return "Searching too fast"
+	}
+	return ""
+}
+
+// recent keeps the timestamps of the last minute.
+func recent(ts []int64, now time.Time) []int64 {
+	cut := now.Add(-time.Minute).UnixMilli()
+	out := ts[:0:0]
+	for _, t := range ts {
+		if t > cut {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// store writes entries as identities and returns them as hits.
+func (l *Live) store(ctx context.Context, t Target, origin string, entries []Entry) ([]*Hit, error) {
+	if len(entries) == 0 {
+		return []*Hit{}, nil
+	}
+	des := make([]store.DirectoryEntry, len(entries))
+	for i, e := range entries {
+		des[i] = e.DirectoryEntry
+	}
+	ids, err := l.Store.ImportIdentities(ctx, t.AccountID(), origin, 0, des)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]*Hit, len(entries))
+	for i, e := range entries {
+		h := &Hit{IdentityID: ids[i], UserID: e.UserID, Name: e.Name, Handle: e.Extra["handle"], Network: t.Network(), AccountID: t.AccountID()}
+		if l.PersonOf != nil {
+			h.PersonID = l.PersonOf(ctx, ids[i])
+		}
+		hits[i] = h
+	}
+	return hits, nil
+}
+
+func (l *Live) fromCache(accountID, query string, now time.Time) ([]*Hit, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	q := l.fold(query)
+	for _, c := range l.cache[accountID] {
+		if now.Sub(c.at) > cacheFor || !strings.HasPrefix(q, l.fold(c.query)) {
+			continue
+		}
+		var out []*Hit
+		for _, h := range c.hits {
+			if strings.Contains(l.fold(h.Name), q) || strings.Contains(l.fold(h.Handle), q) {
+				out = append(out, h)
+			}
+		}
+		if out == nil {
+			out = []*Hit{}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+func (l *Live) remember(accountID, query string, hits []*Hit, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cache == nil {
+		l.cache = map[string][]cached{}
+	}
+	keep := []cached{{query: query, at: now, hits: hits}}
+	for _, c := range l.cache[accountID] {
+		if now.Sub(c.at) <= cacheFor && len(keep) < 20 {
+			keep = append(keep, c)
+		}
+	}
+	l.cache[accountID] = keep
+}
+
+func filterHits(hits []*Hit, exclude map[int64]bool) []*Hit {
+	out := []*Hit{}
+	for _, h := range hits {
+		if !exclude[h.IdentityID] {
+			out = append(out, h)
+		}
+	}
+	return out
+}

@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -58,7 +59,11 @@ data class NotificationProfile(val id: String = "", val label: String = "", val 
  */
 object Notifications {
     const val CHANNEL_SERVICE = "service"
-    const val CHANNEL_REMINDERS = "reminders"
+    const val CHANNEL_REMINDERS = "reminders2"
+    private const val OLD_CHANNEL_REMINDERS = "reminders"
+    /** Message channel IDs; "messages_" channels had no vibration and are migrated (apps.md). */
+    const val MESSAGE_PREFIX = io.most.shared.MessageChannelPrefix
+    private const val OLD_MESSAGE_PREFIX = "messages_"
     const val ONGOING_ID = 1
     private const val SUMMARY_ID = 2
     private const val GROUP_KEY = "io.most.app.MESSAGES"
@@ -66,6 +71,10 @@ object Notifications {
     const val EXTRA_CONVERSATION = "io.most.app.CONVERSATION"
     const val EXTRA_TITLE = "io.most.app.TITLE"
     const val EXTRA_PROFILE = "io.most.app.PROFILE"
+    /** A unique ID per notification tap, so a restored activity does not route it twice. */
+    const val EXTRA_TAP = "io.most.app.TAP"
+    /** The tap ID of launcher shortcuts, which route every time. */
+    const val TAP_SHORTCUT = "shortcut"
     const val KEY_REPLY = "reply"
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
@@ -96,10 +105,48 @@ object Notifications {
             setShowBadge(false)
         })
         nm.createNotificationChannelGroup(NotificationChannelGroup(CHANNEL_GROUP, "Messages"))
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+        nm.createNotificationChannel(alertingChannel(CHANNEL_REMINDERS, "Reminders", nm.getNotificationChannel(OLD_CHANNEL_REMINDERS)).apply {
             description = "Chats you asked to be reminded about"
         })
+        nm.deleteNotificationChannel(OLD_CHANNEL_REMINDERS)
+        migrateMessageChannels(nm)
         for (n in knownNetworks) ensureChannel(nm, n, NotificationProfile.Default)
+    }
+
+    /**
+     * A channel that alerts: high importance, the default sound and the default vibration, so a
+     * message is noticed with the phone on vibrate too (apps.md "Android notifications"). When it
+     * replaces an older channel, the user's own importance and sound from that one carry over.
+     */
+    private fun alertingChannel(id: String, name: String, previous: NotificationChannel? = null): NotificationChannel =
+        NotificationChannel(id, name, previous?.importance ?: NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true)
+            enableLights(true)
+            if (previous != null) {
+                if (previous.sound != Settings.System.DEFAULT_NOTIFICATION_URI) setSound(previous.sound, previous.audioAttributes)
+                previous.description?.let { description = it }
+                previous.group?.let { group = it }
+                setShowBadge(previous.canShowBadge())
+                lockscreenVisibility = previous.lockscreenVisibility
+                setBypassDnd(previous.canBypassDnd())
+            }
+        }
+
+    /**
+     * Android ignores changes to an existing channel, and the first message channels had no
+     * vibration. Each old "messages_…" channel becomes a "msg2_…" one with vibration, keeping its
+     * name, group and the user's importance and sound, and the old one is deleted (once).
+     */
+    private fun migrateMessageChannels(nm: NotificationManager) {
+        for (old in nm.notificationChannels) {
+            val id = old.id
+            if (!id.startsWith(OLD_MESSAGE_PREFIX)) continue
+            val newId = MESSAGE_PREFIX + id.removePrefix(OLD_MESSAGE_PREFIX)
+            if (nm.getNotificationChannel(newId) == null) {
+                nm.createNotificationChannel(alertingChannel(newId, old.name.toString(), old))
+            }
+            nm.deleteNotificationChannel(id)
+        }
     }
 
     /** One channel per source; sources beyond the chat networks (email) get theirs when first seen. */
@@ -107,14 +154,17 @@ object Notifications {
      * The profile a conversation's notifications belong to: the one whose level won for its latest
      * message (chat-networks.md "Profiles and notifications"), or the default for Global.
      */
-    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) { owners[conv.id] } ?: NotificationProfile.Default
+    private fun profileFor(conv: Conversation): NotificationProfile = synchronized(this) {
+        owners[conv.id] ?: owners.values.firstOrNull { it.id.isEmpty() }
+    } ?: NotificationProfile.Default
 
     private val owners = HashMap<Long, NotificationProfile>()
 
     private fun ownerOf(evt: JsonObject): NotificationProfile {
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val id = str("profile_id")
-        return if (id.isEmpty()) NotificationProfile.Default else NotificationProfile(id, str("profile_name"), str("profile_color"))
+        // Global (no id) keeps the per-source channels and stack; it lends only its name and colour.
+        return NotificationProfile(id, str("profile_name"), str("profile_color"))
     }
 
     /**
@@ -123,11 +173,12 @@ object Notifications {
      */
     private fun ensureProfileChannel(nm: NotificationManager, profile: NotificationProfile): String {
         val group = "profile_" + profile.id
-        val id = "messages__" + profile.id
+        val id = MESSAGE_PREFIX + "_" + profile.id
         // Re-creating a group or channel with the same ID only renames it, so a renamed profile follows.
         nm.createNotificationChannelGroup(NotificationChannelGroup(group, profile.label))
-        if (nm.getNotificationChannel(id)?.name?.toString() != "${profile.label} messages") {
-            nm.createNotificationChannel(NotificationChannel(id, "${profile.label} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+        val existing = nm.getNotificationChannel(id)
+        if (existing?.name?.toString() != "${profile.label} messages") {
+            nm.createNotificationChannel(alertingChannel(id, "${profile.label} messages", existing).apply {
                 this.group = group
             })
         }
@@ -155,9 +206,9 @@ object Notifications {
 
     private fun ensureChannel(nm: NotificationManager, network: String, profile: NotificationProfile): String {
         if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
-        val id = profile.channelId("messages_" + network.ifBlank { "other" })
+        val id = MESSAGE_PREFIX + network.ifBlank { "other" }
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(alertingChannel(id, "${networkLabel(network)} messages").apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -186,13 +237,13 @@ object Notifications {
         return all.firstOrNull { it.id == conv.accountId }
     }
 
-    private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+    private fun accountName(acc: Account) = io.most.shared.accountDisplayName(acc)
 
     private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account, profile: NotificationProfile): String {
         if (profile.id.isNotEmpty()) return ensureProfileChannel(nm, profile)
-        val id = profile.channelId("messages_" + acc.id)
+        val id = MESSAGE_PREFIX + acc.id
         if (nm.getNotificationChannel(id) == null) {
-            nm.createNotificationChannel(NotificationChannel(id, profile.channelName("${networkLabel(network)} · ${accountName(acc)} messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(alertingChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages").apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -209,7 +260,9 @@ object Notifications {
         val held = delivery == "held"
         if (evt["notify"] != JsonPrimitive(true) && !held) return
         val item = decode<Item>(evt["item"]) ?: return
-        val conv = decode<Conversation>(evt["conversation"]) ?: return
+        // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
+        val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
+        val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
         if (appResumed && UiState.visibleConversationId == conv.id) return
         val senderAvatar = (evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty()
@@ -230,7 +283,10 @@ object Notifications {
             lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
-            owners[conv.id] = ownerOf(evt)
+            val owner = ownerOf(evt)
+            owners[conv.id] = owner
+            // A renamed Global renames every Global notification, so they stay in one stack.
+            if (owner.id.isEmpty()) owners.replaceAll { _, o -> if (o.id.isEmpty()) owner else o }
         }
         post(context, conv.id, alert = true, silent = delivery == "silent")
     }
@@ -258,9 +314,7 @@ object Notifications {
         val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
         val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
         val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
-        val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_PROFILE, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -345,11 +399,7 @@ object Notifications {
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
         val conversationId = (evt["conversation_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
         val threadId = (evt["thread_id"] as? JsonPrimitive)?.content.orEmpty()
-        val open = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conversationId)
-            .putExtra(EXTRA_TITLE, title)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = conversationIntent(context, conversationId, title)
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -366,16 +416,83 @@ object Notifications {
         }
     }
 
+    /**
+     * An event reminder (calendar-meetings.md "Event reminders"): "Team sync in 10 min", with Join
+     * when the event has a meeting link; tapping it opens the event's conversation.
+     */
+    fun onEventReminder(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
+        val title = str("title").ifBlank { "An event" }
+        val conversationId = str("conversation_id").toLongOrNull() ?: return
+        val itemId = str("item_id").toLongOrNull() ?: 0L
+        val minutes = str("minutes").toIntOrNull() ?: 0
+        val start = str("start_ts").toLongOrNull() ?: 0L
+        val joinUrl = str("join_url")
+        val text = when {
+            minutes <= 0 -> "Starting now"
+            minutes < 60 -> "In $minutes min"
+            else -> "Starts " + io.most.shared.friendlyTime(start)
+        } + str("location").takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { " · $it" }.orEmpty()
+        val id = 600_000 + ((itemId * 31 + minutes).toInt() and 0xffff)
+        val open = conversationIntent(context, conversationId, title)
+        val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply {
+                if (joinUrl.isNotBlank()) {
+                    val join = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(joinUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addAction(0, io.most.shared.joinLabel(str("join_kind")),
+                        PendingIntent.getActivity(context, id + 1, join, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                }
+            }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
     private fun notificationId(conversationId: Long) = (1000 + conversationId).toInt()
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"
 
-    private fun openIntent(context: Context, conv: Conversation) =
+    private fun openIntent(context: Context, conv: Conversation) = conversationIntent(context, conv.id, conv.title)
+
+    /**
+     * Opens a conversation in MainActivity, from a notification, a shortcut or the call screen. Its
+     * data URI makes it a distinct PendingIntent per conversation whatever the request code (Android
+     * matches PendingIntents by action, data and component, not extras), so two notifications never
+     * overwrite each other's target.
+     */
+    fun conversationIntent(context: Context, conversationId: Long, title: String, tap: String = newTap()): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conv.id)
-            .putExtra(EXTRA_TITLE, conv.title)
+            .setData(android.net.Uri.parse("most://conversation/$conversationId"))
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_TAP, tap)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    /** Opens the hub in a profile (a summary's tap). */
+    fun hubIntent(context: Context, profileId: String): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://hub/" + android.net.Uri.encode(profileId)))
+            .putExtra(EXTRA_PROFILE, profileId)
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    private fun newTap() = java.util.UUID.randomUUID().toString()
+
+    /** Where a tapped intent goes, or null when it is not a notification's. */
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = io.most.shared.notificationRequest(
+        intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
+    )
 
     private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
@@ -409,7 +526,7 @@ object Notifications {
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
             .setShortLabel(conv.title.ifBlank { networkLabel(conv.network) })
             .setLongLived(true)
-            .setIntent(openIntent(context, conv))
+            .setIntent(conversationIntent(context, conv.id, conv.title, tap = TAP_SHORTCUT))
             .setIcon(convIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
             .apply { if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) } }
             .build()
@@ -508,7 +625,9 @@ object Notifications {
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+                // The group summary opens the hub in the group's profile.
+                .setContentIntent(PendingIntent.getActivity(context, summaryId(profile) + 3,
+                    hubIntent(context, profile.id.ifEmpty { io.most.shared.GlobalProfileId }),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .build()
             try {

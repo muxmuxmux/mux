@@ -7,8 +7,10 @@ import (
 	"sort"
 
 	"gopkg.in/yaml.v3"
+
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"most/core/directory"
 )
 
 // Settings holds the user-provided values some networks need.
@@ -18,6 +20,16 @@ type Settings struct {
 		APIHash string `json:"api_hash,omitempty"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
+	// Slack and LinkedIn options from the network settings screen (login-and-health.md "Network
+	// settings"); they take effect when the bridge next starts.
+	Slack struct {
+		// UnmuteChannels turns off "Mute channels by default".
+		UnmuteChannels bool `json:"unmute_channels,omitempty"`
+	} `json:"slack,omitzero"`
+	LinkedIn struct {
+		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
+		SyncConversations int `json:"sync_conversations,omitempty"`
+	} `json:"linkedin,omitzero"`
 	// Incognito withholds read receipts and typing from every network (chat-networks.md).
 	Incognito bool `json:"incognito,omitempty"`
 }
@@ -34,6 +46,9 @@ type Network struct {
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
+	// Reset reconnects a login whose keepalive went unanswered, in the network's own lightweight
+	// way, or is nil to have the core recreate the login's client.
+	Reset SoftReset
 	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
 	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
@@ -41,12 +56,19 @@ type Network struct {
 	FlowLabels map[string]bridgev2.LoginFlow
 	// FlowNames gives offered flows most's own names, by flow ID (login-and-health.md).
 	FlowNames map[string]string
+	// Recommended is the flow most recommends and a one-line reason (login-and-health.md "Sign-in
+	// methods"); the Accounts sheet lists it first, marked Recommended.
+	Recommended     string
+	RecommendReason string
 	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
 	// before the UI sees it (login-and-health.md). It must still collect the same fields.
 	AdjustLoginStep func(step *bridgev2.LoginStep)
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string
+	// Directory, when set, reads one page of the account's directory where the connector lists no
+	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
+	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
 }
 
 // AccountNameOf returns the name most shows for a login with this remote name.

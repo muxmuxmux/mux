@@ -13,13 +13,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.core.content.ContextCompat
 import io.most.shared.App
-import io.most.shared.Screen
+import io.most.shared.AppNavigation
 import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // Asked only after a "Use phone contacts" tap (contacts.md).
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
+    // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,48 +37,58 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             PhoneContacts.start(this)
+            io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
+            PhoneCalendar.start(this)
         }
-        if (startError == null) openProfileOf(intent)
-        val start = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0).takeIf { it != 0L }?.let {
-            Screen.Channel(it, intent.getStringExtra(Notifications.EXTRA_TITLE).orEmpty())
-        }
+        // A cold start from a notification opens its conversation (or profile hub).
+        if (startError == null) route(intent)
         setContent {
-            if (startError != null) Text("most could not start: $startError") else App(AndroidCore, start)
+            if (startError != null) Text("most could not start: $startError") else App(AndroidCore)
         }
     }
 
     override fun onResume() {
         super.onResume()
         Notifications.appResumed = true
+        tellAppVisible(true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
+        tellAppVisible(false)
         super.onPause()
     }
 
+    /** Tells the core whether the app is on screen; GitHub polls every minute then (github.md). */
+    private fun tellAppVisible(visible: Boolean) {
+        Thread {
+            runCatching {
+                AndroidCore.callBlocking("app.visible", kotlinx.serialization.json.buildJsonObject {
+                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible))
+                })
+            }
+        }.start()
+    }
+
+    /** A notification tapped while the activity exists (open or in the background). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
-        if (id != 0L || openProfileOf(intent)) {
-            setIntent(intent)
-            recreate()
-        }
+        setIntent(intent)
+        route(intent)
     }
 
     /**
-     * A profile summary's tap opens the hub with that profile active (apps.md "Android
-     * notifications"): it becomes the remembered profile, which the hub reads as it starts.
+     * Routes a notification's intent once. Each tap intent carries its own tap ID, because Android
+     * hands the same intent to onCreate again when it restores the activity later; a tap already
+     * routed is not routed twice.
      */
-    private fun openProfileOf(intent: Intent): Boolean {
-        val profile = intent.getStringExtra(Notifications.EXTRA_PROFILE) ?: return false
-        intent.removeExtra(Notifications.EXTRA_PROFILE)
-        return runCatching {
-            AndroidCore.callBlocking("prefs.set", kotlinx.serialization.json.buildJsonObject {
-                put("key", kotlinx.serialization.json.JsonPrimitive(io.most.shared.ActiveProfilePref))
-                put("value", kotlinx.serialization.json.JsonPrimitive(if (profile == io.most.shared.GlobalProfileId) "" else profile))
-            })
-        }.isSuccess
+    private fun route(intent: Intent) {
+        val tap = intent.getStringExtra(Notifications.EXTRA_TAP) ?: return
+        val prefs = getSharedPreferences("most", Context.MODE_PRIVATE)
+        if (tap != Notifications.TAP_SHORTCUT && prefs.getString("last_tap", null) == tap) return
+        val request = Notifications.navRequestOf(intent) ?: return
+        if (tap != Notifications.TAP_SHORTCUT) prefs.edit().putString("last_tap", tap).apply()
+        AppNavigation.request(request)
     }
 
     /** First run: ask for notifications and the battery-optimization exemption (apps.md). */

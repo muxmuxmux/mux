@@ -22,8 +22,10 @@ func init() {
 		ID:          "linkedin",
 		DisplayName: "LinkedIn",
 		New:         newLinkedIn,
-		// Email and password first, at the user's request (chat-networks.md).
-		LoginFlows: []string{linkedin.FlowIDPassword, linkedin.FlowIDCookies},
+		// Cookies first and recommended; email and password often fails (login-and-health.md).
+		LoginFlows:      []string{linkedin.FlowIDCookies, linkedin.FlowIDPassword},
+		Recommended:     linkedin.FlowIDCookies,
+		RecommendReason: "Most reliable",
 		// The connector reads only LinkedIn's newer sign-in page, which LinkedIn does not serve to
 		// every client; elsewhere it falls back to the web view (chat-networks.md).
 		FlowLabels: map[string]bridgev2.LoginFlow{linkedin.FlowIDPassword: {
@@ -69,6 +71,9 @@ func newLinkedIn(s *Settings) (bridgev2.NetworkConnector, error) {
 	// (people.md).
 	cfg.DisplaynameTemplate = `{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }}{{ with .LastName }} {{ . }}{{ end }}{{ end }}`
 	cfg.LogRedactedLoginResponses = false
+	if s != nil && s.LinkedIn.SyncConversations > 0 {
+		cfg.Sync.UpdateLimit, cfg.Sync.CreateLimit = s.LinkedIn.SyncConversations, s.LinkedIn.SyncConversations
+	}
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}

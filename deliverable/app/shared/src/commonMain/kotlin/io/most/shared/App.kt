@@ -28,6 +28,9 @@ sealed interface Screen {
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
+    data class LogsFor(val network: String) : Screen
+    data class AccountSettings(val accountId: String) : Screen
+    data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Doctor : Screen
     data object Archived : Screen
@@ -36,7 +39,9 @@ sealed interface Screen {
     data object NewBlast : Screen
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
+    data object People : Screen
     data object Profiles : Screen
+    data object Upcoming : Screen
     data class ProfileEdit(val profileId: String) : Screen
 }
 
@@ -57,6 +62,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Notification taps arrive here whether the app was open, in the background or starting.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AppNavigation.requests.collect { r ->
+            if (r == null) return@collect
+            applyNavRequest(stack, r)
+            if (r is NavRequest.Hub) profiles.select(r.profileId)
+            AppNavigation.consumed(r)
+        }
+    }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
@@ -78,6 +92,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLabels = { push(Screen.Labels) },
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
+                    onPeople = { push(Screen.People) },
+                    onUpcoming = { push(Screen.Upcoming) },
+                    onOpenAgenda = { push(agendaScreen(it)) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     profileSwipe = profiles.swipe())
@@ -108,7 +125,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
-                    onOpenPerson = { replace(Screen.Profile(it)) })
+                    onOpenPerson = { replace(Screen.Profile(it)) },
+                    onBrowsePeople = { replace(Screen.People) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
@@ -123,8 +141,17 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onLogs = { push(Screen.Logs) },
-                    onDoctor = { push(Screen.Doctor) })
-                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
+                    onDoctor = { push(Screen.Doctor) },
+                    onAccount = { push(Screen.AccountSettings(it)) },
+                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
+                is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
+                    onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
+                    onLogs = { push(Screen.LogsFor(it)) })
+                is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
+                    onTelegramSetup = { push(Screen.TelegramSetup) }, onDoctor = { push(Screen.Doctor) })
+                is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
+                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
+                    onLogs = { push(Screen.LogsFor(it)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -135,6 +162,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.People -> PeopleDirectoryScreen(api, onBack = { pop() },
+                    onOpenPerson = { push(Screen.Profile(it)) },
+                    onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
+                    onAccounts = { push(Screen.Accounts) },
+                    onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
+                    onMerged = { push(Screen.Person(it)) })
+                Screen.Upcoming -> UpcomingScreen(api, onBack = { pop() }, onOpen = { push(agendaScreen(it)) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })

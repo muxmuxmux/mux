@@ -15,7 +15,8 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram})
+	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram,
+		Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
 }
 
 // Telegram keepalive (chat-networks.md, "Telegram keepalive"). gotd's own ping loop sends
@@ -82,11 +83,12 @@ func gotdClient(tc *telegram.TelegramClient) *gotd.Client {
 	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Interface().(*gotd.Client)
 }
 
-// telegramPingWait is how long a wake-up ping may go unanswered before the connection restarts.
+// telegramPingWait is how long a wake-up ping may go unanswered before the check reports it.
 const telegramPingWait = 8 * time.Second
 
-// wakeTelegram sends one plain MTProto ping, which counts as activity for Telegram's idle timeout
-// without setting a disconnect deadline. If it goes unanswered, the connection is restarted.
+// wakeTelegram sends one plain MTProto ping on the login's current gotd client, re-read from the
+// connector each time, which counts as activity for Telegram's idle timeout without setting a
+// disconnect deadline. It never restarts anything; an unanswered ping is reported to the core.
 func wakeTelegram(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
 	tc, ok := login.Client.(*telegram.TelegramClient)
 	if !ok || !tc.IsLoggedIn() {
@@ -103,9 +105,5 @@ func wakeTelegram(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
 		// Answered, or the whole check ran out of time (the phone went back to sleep): try next time.
 		return WakeResult{Checked: true}
 	}
-	go func() {
-		tc.Disconnect()
-		tc.Connect(login.Log.WithContext(login.Bridge.BackgroundCtx))
-	}()
-	return WakeResult{Checked: true, Reset: true}
+	return WakeResult{Checked: true, Unanswered: true}
 }

@@ -80,6 +80,10 @@ type LoginFlow struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Recommended marks the flow most suggests, with a one-line reason (login-and-health.md
+	// "Sign-in methods").
+	Recommended bool   `json:"recommended,omitempty"`
+	Reason      string `json:"reason,omitempty"`
 }
 
 func (c *Core) networkInfo(networkID string) *NetworkInfo {
@@ -93,7 +97,11 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 		State: h.state, NeedsConfig: h.net.NeedsConfig(&c.settings), Flows: []LoginFlow{}}
 	if h.running {
 		for _, f := range h.net.Flows(h.br.Network) {
-			info.Flows = append(info.Flows, LoginFlow{ID: f.ID, Name: f.Name, Description: f.Description})
+			lf := LoginFlow{ID: f.ID, Name: f.Name, Description: f.Description}
+			if f.ID == h.net.Recommended {
+				lf.Recommended, lf.Reason = true, h.net.RecommendReason
+			}
+			info.Flows = append(info.Flows, lf)
 		}
 	}
 	return info
@@ -136,7 +144,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, gmailNetworkInfo(), gcontactsNetworkInfo()), nil
+		return append(out, c.gmailNetworkInfo(), gcontactsNetworkInfo(), c.githubNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -161,7 +169,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return c.networkInfo("telegram"), nil
 
 	case "accounts.list":
-		return c.Store.ListAccounts(ctx)
+		return c.listAccountViews(ctx)
 
 	case "login.start":
 		p, err := parse[struct {
@@ -357,8 +365,19 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleAccounts(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
+		}
+		if strings.HasPrefix(method, "search.") || strings.HasPrefix(method, "directory.") || method == "people.directory" {
+			if result, ok, err := c.handlePeopleSearch(method, params); ok {
+				return result, err
+			}
+			if result, ok, err := c.handleDirectory(method, params); ok {
+				return result, err
+			}
 		}
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
@@ -379,8 +398,18 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleDeviceContacts(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "calendar.") {
+			if result, ok, err := c.handleCalendar(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "github.") || method == "app.visible" || method == "profiles.set_repo_member" {
+			if result, ok, err := c.handleGitHub(method, params); ok {
 				return result, err
 			}
 		}
@@ -412,6 +441,14 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if acc := c.githubAccount(conv); acc != nil {
+		// A GitHub comment, only ever on the user's Send (github.md "Actions").
+		it, err := c.sendGitHub(acc, conv, text, replyTo)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}
@@ -473,6 +510,17 @@ func (c *Core) markRead(convID int64) error {
 		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
 			return err
 		}
+	}
+	if acc := c.githubAccount(conv); acc != nil {
+		// GitHub read state syncs through the notification (github.md "Sync"); a failure leaves
+		// it unread on GitHub, which the next poll shows.
+		c.sourcesWG.Add(1)
+		go func() {
+			defer c.sourcesWG.Done()
+			if err := acc.MarkRead(c.ctx, conv); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to mark a GitHub notification read")
+			}
+		}()
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	return c.sendReadReceipt(convID)

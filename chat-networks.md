@@ -193,6 +193,10 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   with the group type `group`.
 - The resulting portal reaches `localmx` through `CreateRoom` like any other portal, and becomes a
   conversation.
+- **Contact lists and user search** use the same provisioning paths: `provisionutil.GetContactList`
+  (WhatsApp, Telegram, Google Messages) and `provisionutil.SearchUsers` (WhatsApp, Telegram,
+  Messenger, LinkedIn, Slack). bridgev2 updates each result's ghost, so `localmx` writes it as an
+  identity without a conversation (see [directory.md](directory.md)).
 - What each network supports comes from the connector: whether its login client implements the
   interface, and the `Provisioning` capabilities in `GetCapabilities()` (`CreateDM`, and per group
   type the participant minimum and maximum and whether a name is required). The UI hides or
@@ -323,7 +327,10 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
-  - **Email and password (may not work)**, the user's choice. The user types their LinkedIn email or phone number
+  - **Cookies** (recommended: most reliable), in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+  - **Email and password (may not work)**, listed second. The user types their LinkedIn email or phone number
     and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
     verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
     likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
@@ -342,9 +349,6 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
     The password is used only for that sign-in. It is never stored or logged, by `most` or by the
     connector, which keeps only the session cookies and browser headers LinkedIn returns.
-  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
-    two-step verification or security check LinkedIn shows, and the step is submitted when the
-    feed loads.
 - The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
   current, so the connector's later requests carry the browser headers it expects. LinkedIn's
   sign-in page is responsive and shows the same email-and-password form with the phone's own user
@@ -362,6 +366,9 @@ app's own messaging API and realtime stream, as a logged-in browser does.
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
   or a manual merge (see [people.md](people.md#merge-rules)).
+- **People with no conversation** are found through the connector's messaging typeahead search while
+  the user types in a search field, and through the user's `Connections.csv` export (see
+  [directory.md](directory.md)). `most` does not page through connections.
 - **Capabilities:** text, replies, reactions, edits and deletes within 60 minutes, typing
   notifications, read receipts, images, videos, files and voice messages up to 20 MB, and message
   requests. Formatting other than mentions is dropped. 1:1 chats start through `ResolveIdentifier`
@@ -387,15 +394,21 @@ app and no workspace admin.
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
   - **Browser**, a cookie step in the embedded webview. The user signs in on `slack.com/signin` the
-    way they would in a desktop browser: email code, password, or the workspace's single sign-on.
-    When Slack offers to open the desktop app, the step continues in the browser instead. The step
-    is submitted once the Slack web client has loaded the workspace. It collects:
+    way they would in a desktop browser: email code, password, Google, or the workspace's single
+    sign-on. When Slack then shows its "Launching <workspace>" page (`/ssb/redirect`), which offers
+    the desktop app, the step continues in the browser by itself: it follows the page's "use Slack
+    in your browser" link, else opens `app.slack.com/client/<team>` with the workspace ID found in
+    the page, else `app.slack.com/client`. Links to the `slack:` app scheme are ignored. The step is
+    submitted once the Slack web client has loaded the workspace. It collects:
     - the workspace's `xoxc-` session token, from the web client's `localConfig_v2` in local
-      storage, for the workspace whose ID is in the page's `/client/<team>` address;
+      storage, for the workspace whose ID is in the page's `/client/<team>` address, or else from a
+      page's `boot_data`;
     - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
   - **Email code**, in `most`'s own form. The user types their Slack email address and the
     six-character code Slack emails them, in a text field because the code has letters, then picks
-    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`: the
+    connector covers the page with the reCAPTCHA, and solving it continues the flow, so the user
+    does not sign in on that page;
     a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
     sign-on or a browser sign-in continues as the Browser step above.
   - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud
@@ -423,7 +436,8 @@ app and no workspace admin.
   else their display name, else their username, without a network suffix; bots end in "(bot)".
   The connector reports only Slack's internal user ID as an identifier, not the profile email, so
   Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
-  [people.md](people.md#merge-rules)).
+  [people.md](people.md#merge-rules)). Workspace members with no conversation come from the
+  workspace's member list (see [directory.md](directory.md)).
 - **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
   custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
   read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
@@ -463,8 +477,11 @@ So `most` keeps Telegram's connection itself:
   every 60 s, well under the 115 s idle timeout. It reaches gotd's client through reflection on the
   connector's unexported `client` field; a test fails if upstream renames it. mautrix-telegram and
   gotd are not changed.
-- If a ping goes unanswered for 8 s, the core restarts that Telegram connection. This replaces
-  gotd's own dead-connection detection, which its ping loop did before.
+- If a ping goes unanswered for 8 s and the connection had been connected for at least 15 s, the
+  core restarts it with a fresh client (a gotd client cannot connect again once disconnected). A
+  connection that is reconnecting, as after a network change, is left to gotd, so the two never
+  race (see [apps.md](apps.md#background-connection-android)). This replaces gotd's own
+  dead-connection detection, which its ping loop did before.
 - While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until

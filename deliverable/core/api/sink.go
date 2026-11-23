@@ -26,7 +26,8 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
 		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
 		// An email thread out of the Inbox (archived on the server) stays silent.
-		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
+		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network) &&
+			!c.accountMuted(ctx, it.AccountID),
 	}
 	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
 	// notifications"): loud, silent, held for a summary, or not at all.
@@ -42,6 +43,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			evt["call"] = d
 			c.noteCall(it, conv, d)
 		}
+	}
+	// A GitHub thread names why the user is notified (github.md "Sync").
+	if reason := c.githubReason(conv); reason != "" {
+		evt["github_reason"] = reason
 	}
 	// The sender's picture, for the notification (apps.md).
 	if it.SenderIdentityID != nil && !it.FromMe {
@@ -90,6 +95,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	c.keeper.onState(accountID, string(st.StateEvent))
 	if st.StateEvent == status.StateTransientDisconnect {
 		// What the phone was doing when a connection dropped (apps.md "Background connection").
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
@@ -98,12 +104,21 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		evt.Msg("Connection dropped")
 	}
+	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
 		return
 	}
 	if !ok {
+		// A login that was just removed from this device can still report its disconnect; it must
+		// not come back as an account (login-and-health.md "Account settings").
+		c.mu.Lock()
+		h := c.bridges[bridgeID]
+		c.mu.Unlock()
+		if h == nil || h.br == nil || h.br.GetCachedUserLoginByID(st.RemoteID) == nil {
+			return
+		}
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
 		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))

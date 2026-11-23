@@ -144,3 +144,25 @@ func TestWakeChecksTheConnection(t *testing.T) {
 		return h.f.Logins() > before
 	})
 }
+
+func TestUnreadCountsOnlyInboxThreadsAndOldFlagsRefresh(t *testing.T) {
+	h := newHarness(t, "")
+	f := h.f
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	oldUID := f.Add(&gmailtest.Msg{ThrID: 1, Labels: []string{`\Inbox`}, Date: old, Raw: mkMail("nadja@example.com", me, "", "Old", "o1@example.com", "", "From two months ago")})
+	f.Add(&gmailtest.Msg{ThrID: 2, Labels: []string{"Lists"}, Raw: mkMail("list@example.com", me, "", "Digest", "l1@example.com", "", "Filtered past the inbox")})
+	h.run()
+	h.waitSync()
+	if c := h.conv(1); c.UnreadCount != 1 || c.Archived {
+		t.Fatalf("inbox thread %+v", c)
+	}
+	// Unseen but never in the Inbox: not unread, as in Gmail.
+	if c := h.conv(2); c.UnreadCount != 0 || !c.Archived {
+		t.Fatalf("filtered thread %+v", c)
+	}
+	// Read elsewhere while most was not listening, older than the 30-day window: the refresh of
+	// every stored message on the next connection catches it.
+	f.SetFlagsQuietly(oldUID, `\Seen`)
+	f.Drop()
+	waitFor(t, "old message read", func() bool { return h.conv(1).UnreadCount == 0 })
+}
