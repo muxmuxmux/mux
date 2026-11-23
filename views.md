@@ -91,8 +91,8 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
-- Rows are separated by subtle dividers, inset like Material list dividers so they start after the
-  avatar. The Archived list and search results use the same dividers.
+- Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
+  alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -108,8 +108,9 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)), a search action and a "…" overflow menu. Tapping the wordmark or
-  channel name opens or closes the channel rail.
+  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
+  opens or closes the channel rail.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
@@ -124,9 +125,9 @@ The hub list is the first screen.
 
 ### Channel rail
 
-The **channel rail** is a narrow column on the left of the hub with one icon per channel. It is part
-of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and list)
-is narrowed to the space beside it.
+The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
+part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
+list) is narrowed to the space beside it.
 
 - Swiping right anywhere on the hub slides the rail in; swiping left (on the rail or the list) slides
   it out. The rail follows the finger and, on release, snaps fully open or fully closed: past half its
@@ -141,19 +142,25 @@ is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
-  have no entry of their own; they are under Messenger.
+  Messages), and one per Gmail account. A network with several accounts gets one entry per account.
+  Marketplace chats have no entry of their own; they are under Messenger.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
-  dot in the label's colour with its name under it and the same unread badge. Tapping one filters
-  the hub to the threads with that label, and the top bar shows the label's name.
-- Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
-  it, and a badge with the number of unread threads on that channel.
+  dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
+  with that label, and the top bar shows the label's name.
+- The rail is compact: each entry is a small tile with the network's glyph (see
+  [Network branding](#network-branding)) and a badge with the number of unread threads on that
+  channel, packed tightly, with no name under it. The tile's description names it for accessibility.
+- Only where a network has several accounts does a short tag (at most 8 characters) sit under the
+  tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
+  four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
+  label entry has its name's first 8 characters as its tag, since a dot alone does not identify it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen.
+- At the bottom of the rail, a **+** entry ("Add account") opens the Accounts screen. Above it is room
+  for the profile switcher.
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -174,16 +181,15 @@ scrolling page.
   otherwise it springs back. Pulling down never opens the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
-- The search action in the top bar and **Search** in the overflow menu reveal the area with the
-  field focused.
+- **Search** in the overflow menu reveals the area with the field focused.
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
   by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
   thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
-- Closing search (the close action in the top bar, or Back) clears the query and hides the area
-  unless a filter keeps it shown.
+- While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
+  the query and hides the area unless a filter keeps it shown.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
@@ -201,7 +207,7 @@ Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn and Gmail (a neutral generic glyph for other sources), drawn in
+  Telegram, Google Messages, LinkedIn, Slack and Gmail (a neutral generic glyph for other sources), drawn in
   the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
@@ -264,13 +270,13 @@ does it.
 The user pins the chats and groups they care about to the top of the hub.
 
 - Any hub row can be pinned or unpinned from its long-press menu: a person thread, a group thread or
-  a standalone thread. The person view's and the channel view's headers offer the same pin action;
-  in a channel view it pins the thread the conversation belongs to.
+  a standalone thread. The channel view's, person view's and group view's headers offer **Pin** or
+  **Unpin** in their "…" menu, not as a separate button; in a channel view it pins the thread the
+  conversation belongs to.
 - Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
   "move down". A newly pinned row goes to the end of the pinned rows.
-- Pinned rows are visibly pinned: each shows a small pin icon, and they sit under a subtle "Pinned"
-  section header. When anything is pinned, the other rows follow under a matching "All chats"
-  header.
+- Pinned rows are visibly pinned by a small pin icon. There are no section headers: the pinned rows
+  simply come first.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -370,8 +376,9 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name, a pin action (see [Pinning](#pinning)) and a menu
-with Remind me…, Snooze… and Archive (see [Reminders and snooze](#reminders-and-snooze)). Tapping
+The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
+[Pinning](#pinning)), Remind me…, Snooze… and Archive (see
+[Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
@@ -389,12 +396,19 @@ the name or picture opens the [contact profile](#contact-profile).
 
 ### Network filter and search
 
-- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
-  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
-  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- A **channel rail** filters by network, in the hub's compact style (see
+  [Channel rail](#channel-rail)): **All**, then one entry per network the person has a 1:1
+  conversation on (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that
+  network's items. The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- The rail is hidden whenever the view opens. Swiping right on the timeline slides it in, with the
+  hub rail's following and snapping; swiping left on it or the timeline, or Back, hides it. Tapping
+  an entry filters and leaves the rail open. Swiping left on the timeline with the rail hidden still
+  reveals message times (see [Message bubbles](#message-bubbles)), and long-press still opens the
+  message menu.
+- While a network is chosen, its glyph shows small next to the name in the header.
 - **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
   [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
-  row, only that network's or account's items show. The chips switch back to All. A merged group
+  row, only that network's or account's items show. The rail's All switches back. A merged group
   opens the same way.
 - **Search within this contact:** a search action in the header opens a field that searches the
   person's items full-text (the FTS index), within the selected network. Results list as snippets;
@@ -402,7 +416,7 @@ the name or picture opens the [contact profile](#contact-profile).
   highlighted.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same network chips and search.
+- All activity and a merged group's view offer the same channel rail and search.
 
 ### Reply channel
 
@@ -417,8 +431,17 @@ The composer sends on one of the person's channels. The **Send** button carries 
     "<network> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
-- The default is the 1:1 channel the user last sent on. When the user never sent to the person, it
-  is the most recently active 1:1 channel.
+- The channel chosen when the view opens, in order:
+  1. while a network filter is active (a chip, or a filtered hub), that network's 1:1 (filtered to
+     Email means email);
+  2. otherwise the contact's **default send channel**, if the user set one;
+  3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
+     the most recently active 1:1 channel.
+- **Default send channel.** Each dropdown entry offers **Make default** (a pin icon on the entry), and
+  the contact profile shows and changes it. It can be a specific 1:1 (network and account) or an
+  email address. The Send chip marks the default with a small dot; **Clear default** removes it. If
+  the default channel no longer exists, the composer silently falls back to the next rule and shows
+  that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
@@ -426,9 +449,29 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
-- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) set the composer's
-  target to that message, so the reply goes out with its threading headers without picking a
-  thread in the dropdown.
+- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) put the composer
+  in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
+  the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar
+  returns to the dropdown's channel.
+
+### Composer
+
+The same composer serves the channel view, the person view and the merged group view.
+
+- **Toolbar.** A slim row above the text field holds the extra buttons: attachments (+), emoji, the
+  microphone, Send later, Translate and the other features' entries. The text field gets the full
+  width below it.
+- **Field.** A rounded text field with comfortable padding and the placeholder "Message"; the
+  placeholder never names the channel. It grows smoothly, line by line, up to about six lines, then
+  scrolls.
+- **Send.** The Send button sits to the right of the field and carries the channel dropdown chip
+  (the network glyph, plus the default-channel dot). A single-channel chat has no dropdown.
+- **Subject.** While an email address is the target, a Subject field shows above the text field.
+  Drafts keep the subject too.
+- **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
+  that names it, with a close button.
+- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
+  not a line.
 - The dropdown also offers **Translate and send…** (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 

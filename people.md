@@ -36,6 +36,8 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
+  - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
+    profile email. A Slack identity joins a person by a name suggestion or a manual merge.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
 
 ## Merge rules
@@ -130,6 +132,12 @@ the same contacts produce the same automatic grouping.
 
 The contact profile (see [views.md](views.md#contact-profile)) lists the person's identities by
 network and offers merge, split, rename and pin.
+
+- **Default send channel.** The user can set which channel a person's messages go to by default: a
+  specific 1:1 (network and account) or an email address. It is kept per person, anchored on one of
+  the person's identities like a pin (see [data-model.md](data-model.md#default-send-channel)), so
+  merges and splits carry it along. An active network filter still wins over it, and the last-used
+  channel applies when there is none.
 
 - Identities on one network that share a phone key are one entry. On WhatsApp, a phone JID and the
   LID that WhatsApp's LID map pairs with it are the same account; once the LID yields the phone key

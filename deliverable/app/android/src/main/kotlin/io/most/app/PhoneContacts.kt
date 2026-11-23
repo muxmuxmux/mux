@@ -31,10 +31,16 @@ object PhoneContacts {
     private const val SYNCED = "synced"
     private const val MAX_PHOTO_BYTES = 64 * 1024
 
+    private const val FINGERPRINT = "fingerprint"
+    private const val LAST_SYNC = "last_sync"
+    private const val STARTUP_SKIP_MS = 10 * 60_000L
+
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
-    private val pending = Runnable { syncNow() }
+    private val pending = Runnable { syncNow(force = true) }
+    // One sync at a time: a request while one runs (or is queued) only marks it to run once more.
+    private val queued = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var app: Context
 
     fun granted(context: Context) =
@@ -51,10 +57,19 @@ object PhoneContacts {
                     override fun onChange(selfChange: Boolean) = schedule()
                 }.also { app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, it) }
             }
-            schedule(0)
-        } else if (app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SYNCED, false)) {
-            // Access was revoked: the cards go too.
-            worker.execute { send(emptyList(), region()) }
+            // At start, skip the full read when a sync ran lately and nothing changed since.
+            syncNow(force = false)
+        } else {
+            worker.execute {
+                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                try {
+                    // Access was revoked: the cards go too, and Accounts says access is off.
+                    if (prefs.getBoolean(SYNCED, false)) send(emptyList(), region())
+                    reportState("off", "")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Phone contacts: could not report access off", e)
+                }
+            }
         }
     }
 
@@ -64,14 +79,44 @@ object PhoneContacts {
         main.postDelayed(pending, delayMs)
     }
 
-    private fun syncNow() {
+    /** A cheap fingerprint of the address book: the contact count and the latest change time. */
+    private fun fingerprint(): String {
+        val cr = app.contentResolver
+        // One small column, newest first: the row count and the first row's time make the fingerprint.
+        val col = ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP
+        cr.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(col), null, null, "$col DESC")?.use { c ->
+            return "${c.count}/" + (if (c.moveToFirst()) c.getLong(0) else 0L)
+        }
+        return ""
+    }
+
+    private fun syncNow(force: Boolean) {
+        if (!queued.compareAndSet(false, true)) return // one is already waiting to run
         worker.execute {
+            queued.set(false)
             try {
-                if (granted(app)) send(read(), region())
+                if (!granted(app)) return@execute
+                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val fp = runCatching { fingerprint() }.getOrDefault("")
+                val recent = System.currentTimeMillis() - prefs.getLong(LAST_SYNC, 0) < STARTUP_SKIP_MS
+                if (!force && recent && fp.isNotEmpty() && fp == prefs.getString(FINGERPRINT, null)) {
+                    Log.i(TAG, "Phone contacts unchanged since the last sync; skipped")
+                    return@execute
+                }
+                send(read(), region())
+                prefs.edit().putString(FINGERPRINT, fp).putLong(LAST_SYNC, System.currentTimeMillis()).apply()
             } catch (e: Exception) {
                 Log.w(TAG, "Phone contacts sync failed", e)
+                runCatching { reportState("error", "Sync failed: " + (e.message ?: e.javaClass.simpleName)) }
             }
         }
+    }
+
+    /** Tells the core what it can't see itself: access off, or a failed sync (shown on Accounts). */
+    private fun reportState(state: String, message: String) {
+        AndroidCore.callBlocking("contacts.device_state", buildJsonObject {
+            put("network", "androidcontacts"); put("state", state); put("message", message)
+        })
     }
 
     private class Entry(val key: String, var name: String, val phones: MutableSet<String> = linkedSetOf(),

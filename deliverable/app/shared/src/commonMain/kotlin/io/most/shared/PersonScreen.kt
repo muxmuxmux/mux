@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -91,7 +92,12 @@ fun PersonScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by rememberDraft(api, threadId = "p:$personId")
+    // The draft keeps an email's subject too (views.md "Composer").
+    val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
+    var draft by draftParts::body
+    var subject by draftParts::subject
+    var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -105,7 +111,10 @@ fun PersonScreen(
     suspend fun reload() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
-        reply = resolveReply(p, reply)
+        emails = try { api.emailAddresses(personId) } catch (e: CoreError) { emptyList() }
+        // Opening: a network filter wins, then the contact's default, then the last used (views.md).
+        reply = if (reply == null) network?.let { filterTarget(p, emails, it) } ?: resolveReply(p, null, emails)
+            else resolveReply(p, reply, emails)
         val latest = api.timeline(personId, TimelineQuery(networks = nets, limit = 60))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
@@ -175,10 +184,10 @@ fun PersonScreen(
         searching = false
     }
     // Choosing a network makes its 1:1 the default reply channel.
-    LaunchedEffect(network, person) {
+    LaunchedEffect(network, person, emails) {
         val n = network ?: return@LaunchedEffect
         val p = person ?: return@LaunchedEffect
-        if (reply?.network != n) p.channels.firstOrNull { it.network == n }?.let { reply = ReplyTarget.Existing(it) }
+        if (reply?.network != n) filterTarget(p, emails, n)?.let { reply = it }
     }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
@@ -195,6 +204,8 @@ fun PersonScreen(
     }
 
     val p = person
+    // The channel rail replaces the network chips (views.md "Network filter and search").
+    TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -202,7 +213,10 @@ fun PersonScreen(
                     if (p != null) Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: "", p.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TimelineFilterMark(nets)
+                        }
                         if (p != null) NetworkBadges(p.networks)
                     }
                 }
@@ -213,16 +227,16 @@ fun PersonScreen(
                     Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this contact", modifier = Modifier.size(22.dp))
                 }
                 if (p != null) {
-                    TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
-                        Text(if (p.pinned) "Unpin" else "Pin")
-                    }
-                    ThreadMenuButton(api, threadId = p.threadId)
+                    ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
+                        DropdownMenuItem(text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
+                            dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
+                        })
+                    })
                 }
             },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
                     (network?.let { " on ${chipLabel(it)}" } ?: ""))
@@ -265,6 +279,11 @@ fun PersonScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onSender = {}),
                                 badge = { SourceBadge(e.network, onBadge) })
+                        } else if (item.kind == "email") {
+                            // Reply and Reply all put the composer in email reply mode (views.md).
+                            CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                                EmailBubble(api, item, channel?.title.orEmpty())
+                            }
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
                     }
@@ -277,9 +296,25 @@ fun PersonScreen(
             val target = reply
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
             suspend fun sendOn(t: ReplyTarget, text: String): Item? {
+                // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
+                emailReply?.let { r ->
+                    val sent = api.emailReply(r.itemId, r.all, text)
+                    emailReply = null
+                    error = null
+                    refresh.trySend(Unit)
+                    return sent
+                }
+                if (t is ReplyTarget.Email) {
+                    val sent = api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text)
+                    subject = ""
+                    error = null
+                    refresh.trySend(Unit)
+                    return sent
+                }
                 val conv = when (t) {
                     is ReplyTarget.Existing -> t.channel.id
                     is ReplyTarget.New -> api.startChat(t.option.identityId, t.option.accountId).id
+                    is ReplyTarget.Email -> return null
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
                 val sent = timeline.send(conv, text)
@@ -293,10 +328,13 @@ fun PersonScreen(
                 target?.let { sendOn(it, text) }
             }
             if (p != null && target != null) {
-                timeline.ContextBar(onCancelEdit = { draft = "" })
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    emails = emails, subject = subject, onSubject = { subject = it },
+                    emailReply = emailReply, onCancelEmailReply = { emailReply = null },
+                    onMakeDefault = { t -> act { api.setDefaultChannel(p.id, t) } },
                     leading = {
                         val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
                         ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
@@ -322,6 +360,7 @@ fun PersonScreen(
             }
             translateSend.Sheet()
         }
+    }
     }
 }
 

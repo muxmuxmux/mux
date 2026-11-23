@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -233,6 +234,10 @@ fun HubRailLayout(
     railWidth: Dp,
     rail: @Composable () -> Unit,
     profileSwipe: ProfileSwipe? = null,
+    /** [PointerEventPass.Initial] claims horizontal swipes before children with their own (the timeline). */
+    pass: PointerEventPass = PointerEventPass.Main,
+    /** False keeps the rail from being swiped open (closing still works). */
+    swipeEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -244,10 +249,10 @@ fun HubRailLayout(
     val peek = remember { SnapReveal() }
     SideEffect { state.extent = widthPx; peek.extent = peekPx }
     val profile by rememberUpdatedState(profileSwipe)
-    val gestures = Modifier.pointerInput(state, widthPx, permanent) {
+    val gestures = Modifier.pointerInput(state, widthPx, permanent, pass, swipeEnabled) {
         val tracker = VelocityTracker()
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
             tracker.resetTracking()
             tracker.addPosition(down.uptimeMillis, down.position)
             var dx = 0f
@@ -255,7 +260,7 @@ fun HubRailLayout(
             // What the locked swipe moves: the rail, the profile pull, or nothing yet.
             var target: SnapReveal? = null
             while (true) {
-                val event = awaitPointerEvent()
+                val event = awaitPointerEvent(pass)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) {
                     val t = target
@@ -281,7 +286,7 @@ fun HubRailLayout(
                     if (abs(dx) <= viewConfiguration.touchSlop && abs(dy) <= viewConfiguration.touchSlop) continue
                     if (abs(dx) <= abs(dy) * HorizontalLock) break
                     target = when {
-                        !permanent && dx > 0f && state.fraction < 1f -> state
+                        !permanent && swipeEnabled && dx > 0f && state.fraction < 1f -> state
                         !permanent && dx < 0f && state.fraction > 0f -> state
                         dx < 0f && (permanent || state.fraction == 0f) && profile != null -> peek
                         else -> null
