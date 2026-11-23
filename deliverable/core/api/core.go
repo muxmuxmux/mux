@@ -101,7 +101,6 @@ type Core struct {
 	emit atomic.Pointer[func([]byte)]
 
 	device    deviceTracker
-	tgDiag    *tgDiag
 	keepalive keepaliveState
 	calls     callTracker
 	sched     scheduler
@@ -245,8 +244,7 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.tgDiag = &tgDiag{device: c.lastDeviceState}
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, tg: c.tgDiag}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -365,10 +363,6 @@ func (c *Core) startBridge(networkID string) error {
 		return err
 	}
 	log := c.log.With().Str("network", networkID).Logger()
-	if networkID == "telegram" {
-		// gotd's debug lines reach the writer, which keeps only connection deaths (tgdiag.go).
-		log = log.Level(zerolog.TraceLevel)
-	}
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {
