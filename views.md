@@ -364,6 +364,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
+  composes a new email with a Subject field, from the address's default sending account (see
+  [email.md](email.md)); it replaces listing each email thread separately.
+- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) set the composer's
+  target to that message, so the reply goes out with its threading headers without picking a
+  thread in the dropdown.
 - The dropdown also offers **Translate and send…** (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 
@@ -461,8 +467,15 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
   on release.
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
-  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
-  open, even as the messages are marked read.
+  where they start. The chat opens scrolled so the divider is at the top of the screen with the
+  first unread message right below it, or as far up as the messages allow; with nothing unread it
+  opens at the newest message. If the first unread message is older than the first page, older
+  pages load until it is there. The position holds while pictures and emails take their size, until
+  the user scrolls. The divider stays where it is while the chat stays open, even as the messages
+  are marked read.
+- The person view and merged groups open the same way, with the divider above the oldest unread
+  message of any of their conversations.
+- Pictures and videos take their final height before they load, from the size the network sends.
 - An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status next to the time: a clock while sending, one tick when
