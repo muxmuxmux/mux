@@ -26,6 +26,7 @@ import (
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/people"
+	"most/core/secrets"
 	"most/core/store"
 )
 
@@ -83,6 +84,12 @@ type Core struct {
 	people      *people.Engine
 	peopleDirty chan struct{}
 	peopleWG    sync.WaitGroup
+
+	// Native sources (email.md): credentials and the running Gmail accounts.
+	secrets      secrets.Store
+	gmail        map[string]*gmailHandle
+	gmailServers gmailServers
+	sourcesWG    sync.WaitGroup
 }
 
 // New opens the store and starts every configured network in the background.
@@ -105,7 +112,7 @@ func New(cfg Config) (*Core, error) {
 		_ = os.Setenv("HOME", cfg.DataDir)
 	}
 
-	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}}
+	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{}}
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -144,6 +151,12 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c.startPeople()
+	if err = c.openSecrets(); err != nil {
+		_ = c.db.Close()
+		c.closeLog()
+		return nil, fmt.Errorf("open secret store: %w", err)
+	}
+	c.startSources()
 
 	want := cfg.Networks
 	if len(want) == 0 {
@@ -390,6 +403,7 @@ func (c *Core) Shutdown() {
 		br.StopWithTimeout(5 * time.Second)
 	}
 	c.peopleWG.Wait()
+	c.sourcesWG.Wait()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()

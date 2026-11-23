@@ -29,6 +29,9 @@ and names the person.
   never rewritten.
 - Each network's identity yields its keys:
   - WhatsApp: the phone of a phone JID; a LID yields the phone that WhatsApp's LID map pairs with it.
+    The core reads the connector's LID map (`whatsmeow_lid_map`) read-only at startup and whenever
+    identities change, because a LID ghost's own contact info can lack the phone when the pairing
+    arrives later.
   - Telegram, Signal: the phone, when the contact shares it.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
@@ -58,6 +61,9 @@ form the **self** person. It never appears in the hub as a person thread and is 
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
 - Persons the user split apart are never suggested again.
+- Identities that take part only in Facebook Marketplace chats (see
+  [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
+  not a contact.
 - A suggestion has a stable ID derived from its members, so it survives recomputation.
 
 ## Person name and picture
@@ -93,10 +99,20 @@ form the **self** person. It never appears in the hub as a person thread and is 
 Auto-merges are a deterministic function of the identities and contact cards. Two devices that see
 the same contacts produce the same automatic grouping.
 
-## Person header
+## Contact profile
 
-The person view's header lists the person's identities (phones, emails, network handles) and offers
-merge, split and rename actions.
+The contact profile (see [views.md](views.md#contact-profile)) lists the person's identities by
+network and offers merge, split, rename and pin.
+
+- Identities on one network that share a phone key are one entry. On WhatsApp, a phone JID and the
+  LID that WhatsApp's LID map pairs with it are the same account; once the LID yields the phone key
+  (see [Keys](#keys)) they auto-merge and show once.
+- How an identity is linked is shown in plain language, from its `person_identity.source`:
+  - `manual`: "Linked by you";
+  - `auto`: "Linked automatically (same phone number)" or "Linked automatically (same email)",
+    by the key it shares with another identity of the person;
+  - `contacts`: "Linked by a contact card".
+  A person with a single identity shows no link label.
 
 ## Merge management
 
@@ -104,7 +120,8 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub and from the person view.
+The **Merge contacts** screen opens from the hub's overflow menu, a person row's long-press menu
+and the contact profile's **Merge with…**.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle.
 - The user selects several results and merges them into one person.
@@ -122,7 +139,7 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 
 ### Editing a person
 
-From the person view's header (or a person in the merge screen) the user sees all of the person's
+From the contact profile (or a person in the merge screen) the user sees all of the person's
 identities and can:
 
 - split off one or more identities, which become a person of their own,

@@ -122,7 +122,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             title = {
                 Column {
                     Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
-                    conv?.let { Text(networkLabel(it.network), style = MaterialTheme.typography.labelSmall, color = networkColor(it.network)) }
+                    conv?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NetworkGlyph(it.network, 12)
+                            Text(" " + networkLabel(it.network), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
@@ -136,7 +142,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    Bubble(api, item, showSender = conv?.kind != "dm")
+                    if (item.kind == "email") EmailBubble(item, conv?.title.orEmpty())
+                    else Bubble(api, item, showSender = conv?.kind != "dm")
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }

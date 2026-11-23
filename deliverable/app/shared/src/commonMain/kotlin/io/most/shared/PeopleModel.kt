@@ -52,6 +52,26 @@ data class IdentityInfo(
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
 }
 
+/**
+ * Why an identity belongs to its person, in plain language (people.md "Contact profile"), or null
+ * for a person with a single identity.
+ */
+fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
+    if (all.size <= 1) return null
+    return when (ident.source) {
+        "manual" -> "Linked by you"
+        "contacts" -> "Linked by a contact card"
+        else -> {
+            val others = all.filter { it.id != ident.id }
+            when {
+                ident.phones.any { ph -> others.any { ph in it.phones } } -> "Linked automatically (same phone number)"
+                ident.emails.any { em -> others.any { o -> o.emails.any { it.equals(em, ignoreCase = true) } } } -> "Linked automatically (same email)"
+                else -> "Linked automatically"
+            }
+        }
+    }
+}
+
 @Serializable
 data class PersonSummary(
     val id: Long,
@@ -84,11 +104,39 @@ data class PersonDetail(
     val isSelf: Boolean = false,
     val networks: List<String> = emptyList(),
     val identities: List<IdentityInfo> = emptyList(),
-    val includeGroups: Boolean = true,
     val threadId: String = "",
     val pinned: Boolean = false,
     val channels: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
+    val newChats: List<NewChatOption> = emptyList(),
+)
+
+/** A network a 1:1 with a person can be started on (views.md "Reply channel"). */
+@Serializable
+data class NewChatOption(
+    val network: String,
+    val displayName: String = "",
+    val accountId: String = "",
+    val identityId: Long = 0,
+    val handle: String = "",
+    val available: Boolean = false,
+    val reason: String = "",
+)
+
+/** What a network can do for new conversations (views.md "New conversation"). */
+@Serializable
+data class NetworkChatCaps(
+    val network: String,
+    val displayName: String = "",
+    val accountId: String = "",
+    val startChat: Boolean = false,
+    val startReason: String = "",
+    val createGroup: Boolean = false,
+    val groupReason: String = "",
+    val groupMinMembers: Int = 1,
+    val groupMaxMembers: Int = 0,
+    val groupNameRequired: Boolean = false,
+    val groupNameMaxLen: Int = 0,
 )
 
 /** A person-view row: an item of the person thread, or a group the person is in (views.md). */
@@ -141,14 +189,22 @@ suspend fun Api.reorderPins(threadIds: List<String>) {
 suspend fun Api.person(personId: Long): PersonDetail =
     client.request("person.get", buildJsonObject { put("person_id", personId) })
 
-suspend fun Api.timeline(personId: Long, includeGroups: Boolean, beforeTs: Long = 0, limit: Int = 50): List<TimelineEntry> =
+suspend fun Api.timeline(personId: Long, beforeTs: Long = 0, limit: Int = 50): List<TimelineEntry> =
     client.request("person.timeline", buildJsonObject {
-        put("person_id", personId); put("include_groups", includeGroups); put("before_ts", beforeTs); put("limit", limit)
+        put("person_id", personId); put("before_ts", beforeTs); put("limit", limit)
     })
 
-suspend fun Api.setIncludeGroups(personId: Long, include: Boolean) {
-    client.call("person.set_include_groups", buildJsonObject { put("person_id", personId); put("include", include) })
-}
+suspend fun Api.chatCapabilities(): List<NetworkChatCaps> = client.request("chat.capabilities")
+
+/** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */
+suspend fun Api.startChat(identityId: Long, accountId: String = ""): Conversation =
+    client.request("chat.start", buildJsonObject { put("identity_id", identityId); put("account_id", accountId) })
+
+/** Creates a group on one network. Call only after the user tapped Create group. */
+suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: String = "", accountId: String = ""): Conversation =
+    client.request("chat.create_group", buildJsonObject {
+        put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
+    })
 
 suspend fun Api.searchPeople(query: String, limit: Int = 60): List<PersonSummary> =
     client.request("people.search", buildJsonObject { put("query", query); put("limit", limit) })
