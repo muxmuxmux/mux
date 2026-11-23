@@ -123,31 +123,52 @@ fun AccountsScreen(api: Api, onBack: () -> Unit, onLogin: (String, LoginFlow) ->
 
 @Composable
 private fun AccountRow(acc: Account) {
-    val (color, label) = healthOf(acc.state)
+    val health = healthOf(acc.state)
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(12.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("${networkLabel(acc.network)} · ${acc.remoteName.ifBlank { acc.id.substringAfter(':') }}", fontWeight = FontWeight.SemiBold)
-                Text(label, style = MaterialTheme.typography.bodySmall)
-                val detail = listOf(acc.stateError, acc.stateMessage).filter { it.isNotBlank() }.joinToString(": ")
-                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                val since = if (acc.updatedTs > 0) " since " + formatTime(acc.updatedTs, withTime = true) else ""
+                Text(health.label + since, style = MaterialTheme.typography.bodySmall, color = health.color)
+                if (health.level == HealthLevel.Bad) {
+                    val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (health.relogin) Text("Log in again below to reconnect it.", style = MaterialTheme.typography.bodySmall)
+                } else if (acc.stateMessage.isNotBlank() && health.level == HealthLevel.Busy) {
+                    Text(acc.stateMessage, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
 }
 
-/** Maps a bridgev2 BridgeState to a badge colour and label. */
-fun healthOf(state: String): Pair<Color, String> = when (state) {
-    "CONNECTED" -> Color(0xFF2E9E5B) to "Connected"
-    "BACKFILLING" -> Color(0xFF2E9E5B) to "Syncing history"
-    "CONNECTING", "STARTING", "" -> Color(0xFFE0A100) to "Connecting"
-    "TRANSIENT_DISCONNECT" -> Color(0xFFE0A100) to "Reconnecting"
-    "BAD_CREDENTIALS" -> Color(0xFFD03A2F) to "Logged out by the network; log in again"
-    "LOGGED_OUT" -> Color(0xFFD03A2F) to "Logged out"
-    "UNKNOWN_ERROR" -> Color(0xFFD03A2F) to "Error"
-    else -> Color(0xFF888888) to state
+enum class HealthLevel { Good, Busy, Bad, Unknown }
+
+/** A health badge: its colour, its words, and whether logging in again is the fix. */
+data class Health(val level: HealthLevel, val label: String, val relogin: Boolean = false) {
+    val color: Color
+        get() = when (level) {
+            HealthLevel.Good -> Color(0xFF2E9E5B)
+            HealthLevel.Busy -> Color(0xFFE0A100)
+            HealthLevel.Bad -> Color(0xFFD03A2F)
+            HealthLevel.Unknown -> Color(0xFF888888)
+        }
+}
+
+/** Maps a bridgev2 BridgeState (or a native source's state) to its badge (login-and-health.md). */
+fun healthOf(state: String): Health = when (state) {
+    "CONNECTED", "RUNNING" -> Health(HealthLevel.Good, "Connected")
+    "BACKFILLING" -> Health(HealthLevel.Good, "Connected, syncing history")
+    "CONNECTING", "STARTING", "" -> Health(HealthLevel.Busy, "Connecting")
+    "TRANSIENT_DISCONNECT" -> Health(HealthLevel.Busy, "Reconnecting")
+    "BRIDGE_UNREACHABLE" -> Health(HealthLevel.Busy, "Waiting for the network")
+    "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
+    "LOGGED_OUT" -> Health(HealthLevel.Bad, "Logged out", relogin = true)
+    "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")
+    "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
+    else -> Health(HealthLevel.Unknown, state.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
 }
 
 /** Telegram app keys: the user creates them at my.telegram.org; most never creates them (safety.md). */
