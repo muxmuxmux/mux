@@ -64,7 +64,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - delete the user's own message for everyone;
 - mark a conversation read (the read receipt goes out unless Incognito is on);
 - typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito)).
+- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- delete one message for me (this device only), and forward one message to another conversation;
+- mute or unmute a conversation, mark it unread, and delete it (see
+  [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
+  the network.
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.

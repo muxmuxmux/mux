@@ -138,6 +138,10 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
+- **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
+  to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
+  conversation, and asks for confirmation first (see
+  [chat-networks.md](chat-networks.md#chat-actions)). Rows of email threads have none of these.
 
 ### New conversation
 
@@ -350,6 +354,16 @@ user taps an action.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
   then deletes the message on the network.
 - **Copy** copies the message text.
+- **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
+- **Delete for me** asks for confirmation, then removes the message from this device only.
+- **Info** shows the message's sent time, its status, and the network and account it is on.
+
+### Chat menu
+
+A chat conversation's header "…" menu holds **Mute** or **Unmute**, **Mark unread** and **Delete
+chat…**, next to the thread actions. Each says when it stays on this device ("Mute (this device)").
+**Delete chat…** asks for confirmation: "Delete this chat on WhatsApp and on this device?", and in a
+group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 

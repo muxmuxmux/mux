@@ -54,6 +54,36 @@ Inbound, `localmx` keeps what the connectors report:
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 
+## Chat actions
+
+Mute, mark unread and delete chat act on one conversation. They reach the network where the
+connector supports them; otherwise they stay on this device, and the UI says so.
+
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn |
+|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network |
+
+- Mute is always applied locally too: a muted conversation never notifies.
+- Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
+- Delete chat deletes the conversation on the network, then removes it and its history from this
+  device. In a group, the network also makes the user leave it (WhatsApp, Messenger, Telegram basic
+  groups); the confirmation says so. If the network rejects it, nothing is removed and the UI shows
+  the error. A new message in a deleted chat starts it again.
+- Where the connector cannot delete a chat (some Telegram topics and channels), Delete chat removes
+  it from this device only, and the confirmation says it stays on the network.
+- Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
+
+Message actions that stay on this device:
+
+- **Delete for me** removes one message and its reactions and edits from this device. Others still
+  see it, and it is not deleted on the network.
+- **Forward** sends a copy of a message's content to another conversation as a new message: text,
+  or the same media file. No network forwards natively through bridgev2, so the copy carries no
+  "Forwarded" label.
+- **Info** shows what the store knows: when it was sent, its status, and the network and account.
+
 ## Incognito
 
 Incognito is a global setting, off by default, stored in the core's settings. While it is on:
