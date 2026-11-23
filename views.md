@@ -81,7 +81,6 @@ The hub list is the first screen.
   time come only from that network's or account's conversations.
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
   alone separates them.
-- Each row's time uses the shared [time format](#times).
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -445,19 +444,6 @@ All activity is everything the person did or took part in, across 1:1s and group
   network's glyph. Tapping the chip opens the group's channel view.
 - Days are separated by date headers.
 - All activity is read-only. Replies go through the person view or the group.
-
-## Times
-
-Every time in the app uses one format: hub rows, message and email bubbles, the swipe-left times
-and Info, All activity, notifications, Scheduled and reminders.
-
-- Past: "now" (under a minute), "5 min ago", "2 h ago", "Yesterday", "3 days ago" (within a week),
-  then "Mar 14", and "Mar 14, 2025" for another year.
-- Future (Scheduled, reminders): "in 5 min", "in 2 h", "Tomorrow 9:00", then the weekday and time
-  within a week ("Mon 9:00"), then "Mar 14, 9:00".
-- Where there is room for detail (the swipe-left times and Info), the exact time follows under the
-  relative one, such as "Mon 14:05".
-- Relative times update live every minute; only the time texts change, not the screens around them.
 
 ## Edit screen
 
