@@ -158,11 +158,17 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-- Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account. A network with several accounts gets one entry per account.
-  Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
-  active, only the channels with at least one conversation in it are listed, and only the labels
-  with at least one thread in it.
+- Then one entry per chat network the user has an account on, and one per Gmail account. The entries
+  come from the accounts themselves, so every connected network shows, including ones added later
+  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Telegram, Google
+  Messages, Signal), then any other network in alphabetical order. A network with several accounts
+  gets one entry per account. Marketplace chats have no entry of their own; they are under
+  Messenger.
+- While a custom profile exists, the rail lists the active profile's channels: those with at least
+  one conversation in the profile, plus every account that belongs to it even before it has any
+  conversation with messages (a freshly linked Signal account has none until a message arrives).
+  An account that is a member of a custom profile belongs to it; an account no custom profile
+  claims belongs to Global. Labels are listed when they have at least one thread in the profile.
 - GitHub has one entry per account, like Gmail. The unit under it is the **organization** (the
   repository owner, such as "initech-inc" or "matusfaro"), not the repository. While the hub is
   filtered to a GitHub account, or to one of its organizations or repositories, the rail lists that
