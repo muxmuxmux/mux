@@ -60,6 +60,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Notification taps arrive here whether the app was open, in the background or starting.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AppNavigation.requests.collect { r ->
+            if (r == null) return@collect
+            applyNavRequest(stack, r)
+            if (r is NavRequest.Hub) profiles.select(r.profileId)
+            AppNavigation.consumed(r)
+        }
+    }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }

@@ -58,10 +58,7 @@ class IncomingCallActivity : ComponentActivity() {
                             Button(onClick = {
                                 stopRing()
                                 startActivity(
-                                    Intent(this@IncomingCallActivity, MainActivity::class.java)
-                                        .putExtra(Notifications.EXTRA_CONVERSATION, convId)
-                                        .putExtra(Notifications.EXTRA_TITLE, title)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                                    Notifications.conversationIntent(this@IncomingCallActivity, convId, title),
                                 )
                                 finish()
                             }) { Text("Open chat") }

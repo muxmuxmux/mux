@@ -66,6 +66,10 @@ object Notifications {
     const val EXTRA_CONVERSATION = "io.most.app.CONVERSATION"
     const val EXTRA_TITLE = "io.most.app.TITLE"
     const val EXTRA_PROFILE = "io.most.app.PROFILE"
+    /** A unique ID per notification tap, so a restored activity does not route it twice. */
+    const val EXTRA_TAP = "io.most.app.TAP"
+    /** The tap ID of launcher shortcuts, which route every time. */
+    const val TAP_SHORTCUT = "shortcut"
     const val KEY_REPLY = "reply"
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
@@ -258,9 +262,7 @@ object Notifications {
         val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
         val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
         val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
-        val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_PROFILE, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -345,11 +347,7 @@ object Notifications {
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
         val conversationId = (evt["conversation_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
         val threadId = (evt["thread_id"] as? JsonPrimitive)?.content.orEmpty()
-        val open = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conversationId)
-            .putExtra(EXTRA_TITLE, title)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = conversationIntent(context, conversationId, title)
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -370,12 +368,38 @@ object Notifications {
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"
 
-    private fun openIntent(context: Context, conv: Conversation) =
+    private fun openIntent(context: Context, conv: Conversation) = conversationIntent(context, conv.id, conv.title)
+
+    /**
+     * Opens a conversation in MainActivity, from a notification, a shortcut or the call screen. Its
+     * data URI makes it a distinct PendingIntent per conversation whatever the request code (Android
+     * matches PendingIntents by action, data and component, not extras), so two notifications never
+     * overwrite each other's target.
+     */
+    fun conversationIntent(context: Context, conversationId: Long, title: String, tap: String = newTap()): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .putExtra(EXTRA_CONVERSATION, conv.id)
-            .putExtra(EXTRA_TITLE, conv.title)
+            .setData(android.net.Uri.parse("most://conversation/$conversationId"))
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_TAP, tap)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    /** Opens the hub in a profile (a summary's tap). */
+    fun hubIntent(context: Context, profileId: String): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://hub/" + android.net.Uri.encode(profileId)))
+            .putExtra(EXTRA_PROFILE, profileId)
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    private fun newTap() = java.util.UUID.randomUUID().toString()
+
+    /** Where a tapped intent goes, or null when it is not a notification's. */
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = io.most.shared.notificationRequest(
+        intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
+    )
 
     private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
@@ -409,7 +433,7 @@ object Notifications {
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
             .setShortLabel(conv.title.ifBlank { networkLabel(conv.network) })
             .setLongLived(true)
-            .setIntent(openIntent(context, conv))
+            .setIntent(conversationIntent(context, conv.id, conv.title, tap = TAP_SHORTCUT))
             .setIcon(convIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
             .apply { if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) } }
             .build()
@@ -508,7 +532,9 @@ object Notifications {
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+                // The group summary opens the hub in the group's profile.
+                .setContentIntent(PendingIntent.getActivity(context, summaryId(profile) + 3,
+                    hubIntent(context, profile.id.ifEmpty { io.most.shared.GlobalProfileId }),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .build()
             try {
