@@ -20,6 +20,8 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // Asked only after a "Use phone contacts" tap (contacts.md).
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
+    // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +37,8 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             PhoneContacts.start(this)
+            io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
+            PhoneCalendar.start(this)
         }
         // A cold start from a notification opens its conversation (or profile hub).
         if (startError == null) route(intent)

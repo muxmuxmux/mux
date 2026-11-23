@@ -91,6 +91,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
     onPeople: () -> Unit = {},
+    onUpcoming: () -> Unit = {},
+    onOpenAgenda: (AgendaEntry) -> Unit = {},
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -230,6 +232,7 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
                     DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
+                    DropdownMenuItem(text = { Text("Upcoming") }, onClick = { overflow = false; onUpcoming() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
@@ -267,6 +270,8 @@ fun HubScreen(
             }) {
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            // The pinned Agenda strip (calendar-meetings.md "Agenda and Upcoming").
+            if (query.isBlank()) AgendaStrip(api, profileId, onOpen = onOpenAgenda, onMore = onUpcoming)
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {
@@ -490,6 +495,10 @@ private fun ThreadRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                    if (thread.githubReason.isNotBlank()) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                    }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))

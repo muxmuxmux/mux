@@ -416,6 +416,47 @@ object Notifications {
         }
     }
 
+    /**
+     * An event reminder (calendar-meetings.md "Event reminders"): "Team sync in 10 min", with Join
+     * when the event has a meeting link; tapping it opens the event's conversation.
+     */
+    fun onEventReminder(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
+        val title = str("title").ifBlank { "An event" }
+        val conversationId = str("conversation_id").toLongOrNull() ?: return
+        val itemId = str("item_id").toLongOrNull() ?: 0L
+        val minutes = str("minutes").toIntOrNull() ?: 0
+        val start = str("start_ts").toLongOrNull() ?: 0L
+        val joinUrl = str("join_url")
+        val text = when {
+            minutes <= 0 -> "Starting now"
+            minutes < 60 -> "In $minutes min"
+            else -> "Starts " + io.most.shared.friendlyTime(start)
+        } + str("location").takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { " · $it" }.orEmpty()
+        val id = 600_000 + ((itemId * 31 + minutes).toInt() and 0xffff)
+        val open = conversationIntent(context, conversationId, title)
+        val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply {
+                if (joinUrl.isNotBlank()) {
+                    val join = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(joinUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addAction(0, io.most.shared.joinLabel(str("join_kind")),
+                        PendingIntent.getActivity(context, id + 1, join, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                }
+            }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
     private fun notificationId(conversationId: Long) = (1000 + conversationId).toInt()
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"

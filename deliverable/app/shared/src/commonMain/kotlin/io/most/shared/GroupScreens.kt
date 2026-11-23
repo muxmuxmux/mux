@@ -239,6 +239,8 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
+                        } else if (item.kind == "event") {
+                            CalendarEventCard(api, item, onOpenConversation)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }
