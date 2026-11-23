@@ -35,7 +35,10 @@ The login UI renders every part of a step that `most`'s connectors use:
   does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
-  [chat-networks.md](chat-networks.md#slack-p1)). Discord offers "QR code" first, then "Browser",
+  [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
+  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Signal offers only its linked-device QR login,
+  "Link as a device"; registering `most` as the primary device is never offered (see
+  [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
   then "Token (advanced)", and hides its email-and-password flow (see
   [chat-networks.md](chat-networks.md#discord-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
@@ -60,7 +63,7 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A QR step whose code is a link the network's app on this same device can open offers a button
   to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
   link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:` or `discord:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:` or `discord:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -150,12 +153,16 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Messenger | Cookies (sign in on the web) | Least likely to be flagged |
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
+| Reddit | Browser | The only method; sign in on Reddit's own page |
+| Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
-The sheet repeats the network's warnings (the Meta pacing rule, the Google Messages pairing note)
+The sheet repeats the network's warnings and notes (the Meta pacing rule, the Google Messages
+pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
+linked devices)
 and, when the network already has an account, that logging in the same account again replaces this
 device's link to it.
 
@@ -217,6 +224,9 @@ Each account has a settings screen with:
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
   that the connector adds to the login's name. Each workspace is its own account.
+- A Reddit account is named by its username ("Reddit · u/name"). When Reddit no longer accepts the
+  stored session cookies, it is red with "log in again" (see
+  [chat-networks.md](chat-networks.md#session-renewal-and-health)).
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).
@@ -227,7 +237,7 @@ The core writes one log for itself and every bridge. The app shows it on a **Log
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
-  Slack) or to the core alone, and to warnings and errors only.
+  Slack, Reddit) or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.

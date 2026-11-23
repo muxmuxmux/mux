@@ -1,15 +1,16 @@
 #!/bin/sh
 # Move every connector to one new monthly release set together (they must share one mautrix-go),
-# keep mautrix-meta's req and mautrix-slack's slack-go replaces in sync, rebuild, test, and rewrite
-# deps.lock. mautrix-discord is a branch-commit pin outside the release set: it keeps its pinned
-# megadiscord commit, or moves to DISCORD_COMMIT when given, and is rebuilt and tested with the rest.
+# keep mautrix-meta's req and mautrix-slack's slack-go replaces in sync, check that the libsignal pin
+# still matches mautrix-signal's, rebuild, test, and rewrite deps.lock. mautrix-discord is a
+# branch-commit pin outside the release set: it keeps its pinned megadiscord commit, or moves to
+# DISCORD_COMMIT when given, and is rebuilt and tested with the rest.
 # Usage: [DISCORD_COMMIT=<megadiscord commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
-for r in whatsapp telegram meta gmessages linkedin slack; do
+for r in whatsapp telegram meta gmessages linkedin slack signal; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
 done
 # Replace directives in dependencies do not propagate; copy mautrix-meta's.
@@ -28,6 +29,16 @@ if [ -n "$DISCORD" ]; then
   [ -n "$DGO" ] && go mod edit -replace "github.com/bwmarrin/discordgo=github.com/beeper/discordgo@$DGO"
 fi
 go mod tidy
+# mautrix-signal pins an exact libsignal release; build-libsignal.sh and the native section of
+# deps.lock must follow it (new version, commit, tarball SHA-256 and Rust toolchain).
+SIGDIR=$(go list -m -f '{{.Dir}}' go.mau.fi/mautrix-signal)
+WANT=$(sed -n 's/^const Version = "v\(.*\)"$/\1/p' "$SIGDIR/pkg/libsignalgo/signalversion/version.go")
+HAVE=$(sed -n 's/^LIBSIGNAL_VERSION=//p' "$ROOT/scripts/build-libsignal.sh")
+if [ "$WANT" != "$HAVE" ]; then
+  echo "mautrix-signal $TAG needs libsignal v$WANT; build-libsignal.sh pins v$HAVE. Update its pin and deps.lock, then rerun." >&2
+  exit 1
+fi
+"$ROOT/scripts/build-libsignal.sh" host
 go vet ./... && go test ./... && go build ./...
 
 lock="$ROOT/deps.lock"
@@ -46,7 +57,7 @@ info() {
   echo "# release_set: $TAG"
   echo "# format: <module> <version> <git commit> <repository>"
   echo
-  for r in whatsapp telegram meta gmessages linkedin slack; do info "go.mau.fi/mautrix-$r"; done
+  for r in whatsapp telegram meta gmessages linkedin slack signal; do info "go.mau.fi/mautrix-$r"; done
   echo
   echo "# Shared libraries resolved by that release set:"
   for m in maunium.net/go/mautrix go.mau.fi/whatsmeow go.mau.fi/util github.com/mattn/go-sqlite3; do info "$m"; done
