@@ -251,6 +251,12 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			if err = a.refreshRecentFlags(ctx, c, mb.UidValidity, touched); err != nil {
 				return err
 			}
+			if time.Since(a.lastAllFlags) > allFlagsRefresh {
+				if err = a.refreshAllFlags(ctx, c, mb.UidValidity, touched); err != nil {
+					return err
+				}
+				a.lastAllFlags = time.Now()
+			}
 		} else if len(seqs) > 0 {
 			set := new(imap.SeqSet)
 			for _, s := range seqs {
@@ -275,6 +281,76 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 		}
 	}
 	return a.finishConversations(ctx, touched)
+}
+
+// refreshAllFlags refreshes the flags and labels of every stored message by UID, so messages older
+// than the 30-day window never keep a stale read state (email.md, First sync).
+func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
+	st := a.opts.Store
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, CAST(json_extract(payload, '$.uid') AS INTEGER) FROM most_item
+		WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.uid_validity') = ? AND json_extract(payload, '$.uid') > 0`,
+		a.opts.AccountID, validity)
+	if err != nil {
+		return err
+	}
+	byUID := map[uint32]int64{}
+	set := new(imap.SeqSet)
+	for rows.Next() {
+		var id int64
+		var uid uint32
+		if err = rows.Scan(&id, &uid); err != nil {
+			rows.Close()
+			return err
+		}
+		byUID[uid] = id
+		set.AddNum(uid)
+	}
+	rows.Close()
+	if len(byUID) == 0 {
+		return nil
+	}
+	ch := make(chan *imap.Message, 64)
+	errc := make(chan error, 1)
+	go func() {
+		errc <- c.UidFetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchFlags, "X-GM-LABELS"}, ch)
+	}()
+	type got struct {
+		uid    uint32
+		flags  []string
+		labels []string
+	}
+	var all []got
+	for m := range ch {
+		all = append(all, got{m.Uid, m.Flags, rawList(m.Items["X-GM-LABELS"])})
+	}
+	if err = <-errc; err != nil {
+		return fmt.Errorf("fetch flags: %w", err)
+	}
+	for _, g := range all {
+		id, ok := byUID[g.uid]
+		if !ok {
+			continue
+		}
+		it, err := st.GetItem(ctx, id)
+		if err != nil || it == nil {
+			continue
+		}
+		p, err := DecodePayload(it.Payload)
+		if err != nil {
+			continue
+		}
+		seen := hasFlag(g.flags, imap.SeenFlag) || it.FromMe
+		starred := hasFlag(g.flags, imap.FlaggedFlag)
+		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, g.labels) {
+			continue
+		}
+		p.Seen, p.Starred, p.Labels = seen, starred, g.labels
+		if err = a.savePayload(ctx, it, p); err != nil {
+			return err
+		}
+		touched[it.ConversationID] = true
+	}
+	return nil
 }
 
 func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
@@ -699,6 +775,10 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 		}
 		// A thread of only the user's own messages stays visible (email.md, Archive).
 		archived := !inbox && incoming
+		if archived {
+			// Only Inbox threads count as unread, as in Gmail (email.md, Unread count).
+			unread = 0
+		}
 		if err = st.SetConversationUnreadCount(ctx, convID, unread); err != nil {
 			return err
 		}

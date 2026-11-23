@@ -17,7 +17,9 @@ into Matrix events.
   in the same foreground service as the bridges. A dropped connection reconnects with backoff; a
   rejected login marks the account `BAD_CREDENTIALS` and is not retried in a tight loop.
 - **First sync:** a new account fetches the newest 200 messages of All Mail. Later syncs fetch every
-  message newer than the last one seen, and refresh the flags and labels of the last 30 days.
+  message newer than the last one seen. Flags and labels of the last 30 days are refreshed on
+  connect and every 15 minutes, and those of every stored message on connect and every 6 hours, so
+  older messages never keep a stale read state.
 - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
   subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
   back through IMAP is the same item.
@@ -42,8 +44,12 @@ into Matrix events.
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
 - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
-  messages, and a message read elsewhere stops counting as unread at the next sync. A thread's unread
-  count is the number of its unseen messages.
+  messages, and a message read elsewhere stops counting as unread at the next sync.
+- **Unread count:** as in Gmail's Inbox, only Inbox threads count as unread. A thread's unread count is
+  the number of its unseen messages while it is in the Inbox, and 0 once it is archived: mail that
+  filters skip the Inbox with, or that was archived unread, stays unseen in Gmail but is not unread
+  in `most`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
+  counts them again.
 
 - **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
   elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
