@@ -76,7 +76,7 @@ fun PersonScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, threadId = "p:$personId")
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -160,6 +160,7 @@ fun PersonScreen(
                     TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
                         Text(if (p.pinned) "Unpin" else "Pin")
                     }
+                    ThreadMenuButton(api, threadId = p.threadId)
                 }
             },
         )

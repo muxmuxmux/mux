@@ -56,7 +56,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, conversationId = conversationId)
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -140,7 +140,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); ThreadMenuButton(api, conversationId = conversationId) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {

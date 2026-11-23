@@ -31,6 +31,10 @@ type Thread struct {
 	PreviewNetwork   string   `json:"preview_network,omitempty"`
 	Pinned           bool     `json:"pinned"`
 	PinPosition      int      `json:"pin_position,omitempty"`
+	// User-curated state (views.md "Drafts", "Archive", "Reminders and snooze").
+	Draft    string    `json:"draft,omitempty"`
+	Archived bool      `json:"archived,omitempty"`
+	Reminder *Reminder `json:"reminder,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
@@ -40,7 +44,9 @@ type HubFilter struct {
 	Kinds           []string `json:"kinds,omitempty"`
 	UnreadOnly      bool     `json:"unread_only,omitempty"`
 	IncludeArchived bool     `json:"include_archived,omitempty"`
-	Limit           int      `json:"limit,omitempty"`
+	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
+	ArchivedOnly bool `json:"archived_only,omitempty"`
+	Limit        int  `json:"limit,omitempty"`
 }
 
 type personInfo struct {
@@ -169,8 +175,14 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 	}
 
+	if err = s.decorateThreads(ctx, order); err != nil {
+		return nil, err
+	}
 	out := make([]*Thread, 0, len(order))
 	for _, t := range order {
+		if f.ArchivedOnly && !t.Archived || !f.ArchivedOnly && !f.IncludeArchived && t.Archived {
+			continue
+		}
 		if len(f.Kinds) > 0 && !containsStr(f.Kinds, t.Kind) {
 			continue
 		}
@@ -188,7 +200,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if a.Pinned {
 			return a.PinPosition < b.PinPosition
 		}
-		return a.LastActivityTS > b.LastActivityTS
+		return a.sortTS() > b.sortTS()
 	})
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]

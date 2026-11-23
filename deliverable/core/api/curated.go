@@ -1,0 +1,411 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"most/core/store"
+)
+
+// User-curated thread state (views.md "Drafts", "Archive", "Reminders and snooze"): composer
+// drafts saved as the user types, the local archive, and reminders and snoozes with their timer.
+
+// draftDelay is how long typing must pause before a draft is written.
+const draftDelay = 600 * time.Millisecond
+
+// drafts debounces composer drafts: the UI sends every change, and the core writes the latest text
+// once typing pauses. Reads see unwritten text.
+type drafts struct {
+	mu      sync.Mutex
+	pending map[string]string
+	timers  map[string]*time.Timer
+	// keys remembers the key each thread's draft was saved under this session.
+	keys map[string]string
+}
+
+func (c *Core) draftKey(p draftParams) (string, error) {
+	if p.ConversationID == 0 && p.ThreadID == "" {
+		return "", errors.New("thread_id or conversation_id is required")
+	}
+	if p.ConversationID == 0 {
+		c.drafts.mu.Lock()
+		k, ok := c.drafts.keys[p.ThreadID]
+		c.drafts.mu.Unlock()
+		if ok {
+			return k, nil
+		}
+	}
+	k, err := c.Store.DraftKey(c.ctx, p.ThreadID, p.ConversationID)
+	if err != nil {
+		return "", err
+	}
+	if p.ConversationID == 0 {
+		c.drafts.mu.Lock()
+		if c.drafts.keys == nil {
+			c.drafts.keys = map[string]string{}
+		}
+		c.drafts.keys[p.ThreadID] = k
+		c.drafts.mu.Unlock()
+	}
+	return k, nil
+}
+
+func (c *Core) getDraft(key string) (string, error) {
+	c.drafts.mu.Lock()
+	text, ok := c.drafts.pending[key]
+	c.drafts.mu.Unlock()
+	if ok {
+		return text, nil
+	}
+	return c.Store.Draft(c.ctx, key)
+}
+
+// setDraft records a draft. Empty text deletes it at once; other text is written after draftDelay.
+func (c *Core) setDraft(key, text string) error {
+	d := &c.drafts
+	d.mu.Lock()
+	if t := d.timers[key]; t != nil {
+		t.Stop()
+		delete(d.timers, key)
+	}
+	if text == "" {
+		delete(d.pending, key)
+		d.mu.Unlock()
+		if err := c.Store.SetDraft(c.ctx, key, ""); err != nil {
+			return err
+		}
+		c.publishHubChanged()
+		return nil
+	}
+	if d.pending == nil {
+		d.pending, d.timers = map[string]string{}, map[string]*time.Timer{}
+	}
+	d.pending[key] = text
+	d.timers[key] = time.AfterFunc(draftDelay, func() { c.flushDraft(key) })
+	d.mu.Unlock()
+	return nil
+}
+
+func (c *Core) flushDraft(key string) {
+	d := &c.drafts
+	d.mu.Lock()
+	text, ok := d.pending[key]
+	delete(d.pending, key)
+	delete(d.timers, key)
+	d.mu.Unlock()
+	if !ok {
+		return
+	}
+	// Not c.ctx: a draft typed just before shutdown is still written.
+	if err := c.Store.SetDraft(context.Background(), key, text); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to save draft")
+		return
+	}
+	c.publishHubChanged()
+}
+
+// flushDrafts writes every pending draft now, at shutdown.
+func (c *Core) flushDrafts() {
+	d := &c.drafts
+	d.mu.Lock()
+	keys := make([]string, 0, len(d.pending))
+	for k, t := range d.timers {
+		t.Stop()
+		keys = append(keys, k)
+	}
+	d.mu.Unlock()
+	for _, k := range keys {
+		c.flushDraft(k)
+	}
+}
+
+// clearConversationDraft deletes a conversation's draft after a send (views.md "Drafts").
+func (c *Core) clearConversationDraft(convID int64) {
+	key, err := c.Store.ConversationKey(c.ctx, convID)
+	if err == nil {
+		err = c.setDraft(key, "")
+	}
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear draft")
+	}
+}
+
+type draftParams struct {
+	ThreadID       string `json:"thread_id"`
+	ConversationID int64  `json:"conversation_id"`
+	Text           string `json:"text"`
+}
+
+type reminderParams struct {
+	threadParams
+	DueTS   int64 `json:"due_ts"`
+	Notify  bool  `json:"notify"`
+	Archive bool  `json:"archive"`
+}
+
+// threadState is a thread's archive and reminder state, for the screens' thread menu.
+type threadState struct {
+	ThreadID string          `json:"thread_id"`
+	Archived bool            `json:"archived"`
+	Reminder *store.Reminder `json:"reminder,omitempty"`
+}
+
+func (c *Core) threadState(tid string) (*threadState, error) {
+	st := &threadState{ThreadID: tid}
+	t, err := c.Store.GetThread(c.ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	if t != nil {
+		st.Archived, st.Reminder = t.Archived, t.Reminder
+	}
+	return st, nil
+}
+
+// handleCurated answers the draft, archive, reminder and timer methods; ok is false for any other.
+func (c *Core) handleCurated(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ctx := c.ctx
+	ok = true
+	switch method {
+	case "draft.get", "draft.set":
+		p, err := parse[draftParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		key, err := c.draftKey(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "draft.set" {
+			return nil, ok, c.setDraft(key, p.Text)
+		}
+		text, err := c.getDraft(key)
+		return map[string]string{"text": text}, ok, err
+
+	case "thread.state":
+		p, err := parse[threadParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		st, err := c.threadState(tid)
+		return st, ok, err
+
+	case "thread.archive", "thread.unarchive":
+		p, err := parse[threadParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "thread.archive" {
+			err = c.Store.ArchiveThread(ctx, tid)
+		} else {
+			err = c.Store.UnarchiveThread(ctx, tid)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		st, err := c.threadState(tid)
+		return st, ok, err
+
+	case "reminder.set":
+		p, err := parse[reminderParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p.threadParams)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.DueTS <= time.Now().UnixMilli() {
+			return nil, ok, errors.New("the reminder time is in the past")
+		}
+		archive := p.Archive || !p.Notify // a snooze always hides the thread
+		prev, err := c.Store.ClearReminder(ctx, tid)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.SetReminder(ctx, tid, p.DueTS, p.Notify, archive); err != nil {
+			return nil, ok, err
+		}
+		if archive {
+			err = c.Store.ArchiveThread(ctx, tid)
+		} else if prev != nil && prev.Archive && prev.FiredTS == 0 {
+			// The replaced snooze hid the thread; this reminder does not.
+			err = c.Store.UnarchiveThread(ctx, tid)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.remindersChanged()
+		st, err := c.threadState(tid)
+		return st, ok, err
+
+	case "reminder.clear":
+		p, err := parse[threadParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		r, err := c.Store.ClearReminder(ctx, tid)
+		if err != nil {
+			return nil, ok, err
+		}
+		if r != nil && r.Archive && r.FiredTS == 0 {
+			// The thread was hidden only until the reminder.
+			if err = c.Store.UnarchiveThread(ctx, tid); err != nil {
+				return nil, ok, err
+			}
+		}
+		c.remindersChanged()
+		st, err := c.threadState(tid)
+		return st, ok, err
+
+	case "timers.tick":
+		c.mu.Lock()
+		ready := c.ready
+		c.mu.Unlock()
+		if ready { // before that, the loop fires them once the UI listens
+			c.fireDueReminders()
+		}
+		next, err := c.Store.NextReminderDue(ctx)
+		return map[string]int64{"due_ts": next}, ok, err
+
+	case "timers.next":
+		next, err := c.Store.NextReminderDue(ctx)
+		return map[string]int64{"due_ts": next}, ok, err
+	}
+	return nil, false, nil
+}
+
+// ---- the reminder timer ----
+
+// remindersChanged wakes the timer loop and tells the UI and the platform's alarm.
+func (c *Core) remindersChanged() {
+	select {
+	case c.reminderWake <- struct{}{}:
+	default:
+	}
+	c.publishHubChanged()
+	c.publishNextTimer()
+}
+
+// publishNextTimer tells the platform when to wake the core next, so Android can set an exact
+// alarm (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
+func (c *Core) publishNextTimer() {
+	next, err := c.Store.NextReminderDue(c.ctx)
+	if err != nil {
+		return
+	}
+	c.publish(map[string]any{"type": "timers.next", "due_ts": next})
+}
+
+// reminderLoop fires reminders at their time. Monotonic timers stop while a phone sleeps, so it
+// also re-checks the wall clock every minute; on Android an exact alarm calls timers.tick as well.
+func (c *Core) reminderLoop() {
+	defer c.peopleWG.Done()
+	const recheck = time.Minute
+	for {
+		wait := recheck
+		if next, err := c.Store.NextReminderDue(c.ctx); err == nil && next > 0 {
+			wait = min(recheck, max(0, time.Until(time.UnixMilli(next))))
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-c.ctx.Done():
+			timer.Stop()
+			return
+		case <-c.reminderWake:
+			timer.Stop()
+		case <-timer.C:
+			c.fireDueReminders()
+		}
+	}
+}
+
+// fireDueReminders fires every reminder that is due (views.md "Reminders and snooze"): the thread
+// returns to the hub, marked, at the top; a reminder also posts a notification. Reminders that came
+// due while the device was off fire on the first call after start.
+func (c *Core) fireDueReminders() {
+	c.reminderMu.Lock()
+	defer c.reminderMu.Unlock()
+	ts := time.Now().UnixMilli()
+	due, err := c.Store.DueReminders(c.ctx, ts)
+	if err != nil || len(due) == 0 {
+		if err != nil && c.ctx.Err() == nil {
+			c.log.Warn().Err(err).Msg("Failed to read due reminders")
+		}
+		return
+	}
+	for _, r := range due {
+		if err = c.fireReminder(r, ts); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to fire reminder")
+		}
+	}
+	c.publishHubChanged()
+	c.publishNextTimer()
+}
+
+func (c *Core) fireReminder(r *store.Reminder, ts int64) error {
+	if r.ThreadID == "" {
+		// The thread is not on this device (any more).
+		return c.Store.DeleteReminder(c.ctx, r.Key)
+	}
+	t, err := c.Store.GetThread(c.ctx, r.ThreadID)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return c.Store.DeleteReminder(c.ctx, r.Key)
+	}
+	if !r.Notify && t.LastActivityTS > r.CreatedTS {
+		// A new message already ended the snooze.
+		return c.Store.DeleteReminder(c.ctx, r.Key)
+	}
+	if r.Archive {
+		if err = c.Store.UnarchiveThread(c.ctx, r.ThreadID); err != nil {
+			return err
+		}
+	}
+	if err = c.Store.MarkReminderFired(c.ctx, r.Key, ts); err != nil {
+		return err
+	}
+	c.log.Info().Str("thread_id", r.ThreadID).Bool("notify", r.Notify).Msg("Reminder fired")
+	if r.Notify {
+		evt := map[string]any{"type": "reminder.fired", "thread_id": r.ThreadID, "title": t.Title,
+			"conversation_id": t.ConversationID, "kind": t.Kind, "network": t.PreviewNetwork, "avatar": t.Avatar}
+		if t.PersonID != nil {
+			evt["person_id"] = *t.PersonID
+		}
+		if t.GroupID != 0 {
+			evt["group_id"] = t.GroupID
+		}
+		c.publish(evt)
+	}
+	return nil
+}
+
+// clearFiredReminder clears a fired reminder once its thread is read (views.md: the mark stays
+// until the user opens the thread).
+func (c *Core) clearFiredReminder(convID int64) {
+	key, err := c.Store.FiredReminderOf(c.ctx, convID)
+	if err != nil || key == "" {
+		return
+	}
+	if err = c.Store.DeleteReminder(c.ctx, key); err == nil {
+		c.publishHubChanged()
+	}
+}
