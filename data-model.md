@@ -76,6 +76,7 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - Each person remembers the person view's groups toggle (`include_groups`).
+- The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
 
 ## Conversation
 
@@ -88,6 +89,8 @@ A conversation is a container for items, always within one account. It is one of
 
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
 or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
+[Pins](#pins)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
 connector calls `CreateRoom`.
@@ -127,6 +130,21 @@ Zoom meeting and the invitation email. Its match keys are stored in
 
 Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
 for person threads, `thread_person_id`. [views.md](views.md) defines how they are computed.
+
+## Pins
+
+Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
+one row per thread the user ever pinned.
+
+- `thread_key` names the thread without local row IDs, so it means the same on every device:
+  - `conv:<native_id>` for a group or standalone thread, the conversation's native ID;
+  - `person:<network>/<native_id>` for a person thread, one of the person's identities (the
+    anchor). The pin follows the person that holds the anchor identity.
+- `position` orders the pinned rows, lowest first.
+- Unpinning keeps the row with `pinned = 0`, so a later sync can resolve conflicts
+  last-writer-wins per `thread_key` by `updated_ts`.
+- When a split moves a pin's anchor identity off the person, the pin is re-anchored to an identity
+  that stayed.
 
 ## Outbound tables (P2)
 

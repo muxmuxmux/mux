@@ -32,7 +32,8 @@ exactly one thread:
 
 The hub list is the first screen.
 
-- It shows one row per thread, sorted by last activity.
+- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); every other row
+  is sorted by last activity.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
@@ -44,6 +45,25 @@ The hub list is the first screen.
   conversation's.
 - The hub links to the **Merge contacts** and **Suggestions** screens (see [people.md](people.md)),
   and shows how many suggestions are open.
+
+### Pinning
+
+The user pins the chats and groups they care about to the top of the hub.
+
+- Any hub row can be pinned or unpinned from its long-press menu: a person thread, a group thread or
+  a standalone thread. The person view's and the channel view's headers offer the same pin action;
+  in a channel view it pins the thread the conversation belongs to.
+- Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
+  "move down". A newly pinned row goes to the end of the pinned rows.
+- Unpinned rows keep sorting by last activity.
+- A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
+  person's identities are merged with another person or split: after a split, the pin stays with
+  the identities that were not split off.
+- Pins are user-curated state: they are stored by a stable thread key (see
+  [data-model.md](data-model.md)) so they can later sync between devices (see [sync.md](sync.md)).
+- A network's own pinned or favourite flag on a chat is kept on the conversation, but it does not
+  pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
+  pinned become the initial hub pins.
 
 ## Person view
 
@@ -69,9 +89,9 @@ A segmented control at the top of the person view switches between **1:1 only** 
 
 ### Header
 
-The header shows the person's picture and name and lists their identities. It offers rename, split
-and "add contacts" (the Merge contacts screen with this person preselected), as described in
-[people.md](people.md).
+The header shows the person's picture and name and lists their identities. It offers rename, split,
+"add contacts" (the Merge contacts screen with this person preselected) and pin, as described in
+[people.md](people.md) and [Pinning](#pinning).
 
 ### Group rows
 

@@ -30,6 +30,16 @@ The API answers at least these queries:
 - a channel view of one conversation
 - full-text search over items and person names
 
+It also offers the actions the hub, person view and merge screens need:
+
+- merge management (see [people.md](people.md)): search persons and identities, get a person, list
+  suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
+  merge, split and rename
+- the person view's groups toggle, remembered per person
+- hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+
+Every change these actions cause reaches the UI as events, like any other change.
+
 ## The `ingest` API
 
 Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin
