@@ -27,11 +27,12 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+  `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` or `imessage`.
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
+- Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
+  share one OAuth grant.
 
 ## Identity
 

@@ -136,7 +136,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, gmailNetworkInfo()), nil
+		return append(out, gmailNetworkInfo(), gcontactsNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -279,6 +279,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	default:
 		if result, ok, err := c.handlePeople(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
 		}
 		return nil, fmt.Errorf("unknown method %q", method)
