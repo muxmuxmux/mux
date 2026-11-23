@@ -20,6 +20,7 @@ NETWORKS = {
     "telegram": "telegram",
     "gmessages": "gmessages",
     "linkedin": "linkedin",
+    "reddit": "reddit",
     "gmail": "gmail",
     "generic": "generic",
     "contacts": "contact",

@@ -196,6 +196,7 @@ fun networkColor(network: String): Color = when (network) {
     "gmessages" -> Color(0xFF1A73E8)
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
+    "reddit" -> Color(0xFFFF4500)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }

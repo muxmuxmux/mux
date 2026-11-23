@@ -142,6 +142,38 @@ object Glyphs {
         }
     }
 
+    /**
+     * Reddit: the app's own mark, not Reddit's logo: a chat bubble with an up arrow in it, for chats
+     * where posts are upvoted.
+     */
+    val Reddit: ImageVector = glyph("reddit") {
+        stroked(2f) {
+            moveTo(6f, 4f)
+            lineTo(18f, 4f)
+            curveTo(19.7f, 4f, 21f, 5.3f, 21f, 7f)
+            lineTo(21f, 14f)
+            curveTo(21f, 15.7f, 19.7f, 17f, 18f, 17f)
+            lineTo(11f, 17f)
+            lineTo(6.5f, 20.5f)
+            lineTo(6.5f, 17f)
+            lineTo(6f, 17f)
+            curveTo(4.3f, 17f, 3f, 15.7f, 3f, 14f)
+            lineTo(3f, 7f)
+            curveTo(3f, 5.3f, 4.3f, 4f, 6f, 4f)
+            close()
+        }
+        filled {
+            moveTo(12f, 6.8f)
+            lineTo(16.2f, 11.2f)
+            lineTo(13.6f, 11.2f)
+            lineTo(13.6f, 14.6f)
+            lineTo(10.4f, 14.6f)
+            lineTo(10.4f, 11.2f)
+            lineTo(7.8f, 11.2f)
+            close()
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -565,6 +597,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "gmessages" -> Glyphs.GoogleMessages
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
+    "reddit" -> Glyphs.Reddit
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
