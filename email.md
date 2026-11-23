@@ -27,6 +27,17 @@ into Matrix events.
 - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
+- **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
+  thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
+  except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
+  the account that received it.
+- **New email:** a new message with recipients, a subject and a body starts a new thread. It is
+  stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
+  sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
+  and the provisional conversation is removed.
+- **Sending account:** for a new email to a contact, the default account is the Gmail account the
+  user last sent to that address from; otherwise the primary account, the Gmail account added
+  first. The user can pick another.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
@@ -117,8 +128,15 @@ with one of two methods. Either way the credential goes to the secret store (see
 - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
   web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
   content, never scrolls inside, and is created only when the bubble comes on screen. Views are
-  reused as the list scrolls and their measured heights are remembered, so a long thread scrolls
-  smoothly.
+  reused as the list scrolls, so a long thread scrolls smoothly.
+- **Stable heights:** a bubble takes its final height before its web view has measured, so the
+  thread does not jump while emails load:
+  - its height is the one measured the last time it was shown at about the same width, which the
+    app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
+  - the page's measurements are coalesced: the bubble changes size once, animated, after the page
+    and its images have settled (about a second), and afterwards it only grows;
+  - an email whose remembered height still fits does not change size at all, so a reopened thread
+    lays out exactly, including where it opens at "New messages".
 - **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
   quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
   Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
