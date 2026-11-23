@@ -340,14 +340,14 @@ private fun ReviewRow(api: Api, r: BlastPreviewRecipient, onChannel: (Long) -> U
             Text(r.name.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium)
             Box {
                 Row(Modifier.clickable(enabled = r.channels.size > 1) { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(r.network, 13)
+                    NetworkIcon(r.network, 13)
                     val ch = r.channels.firstOrNull { it.conversationId == r.conversationId }
                     Text(" " + channelLabel(ch, r.network) + if (r.channels.size > 1) " ▾" else "",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     for (c in r.channels) {
-                        DropdownMenuItem(leadingIcon = { NetworkGlyph(c.network, 16) }, text = { Text(channelLabel(c, c.network)) },
+                        DropdownMenuItem(leadingIcon = { NetworkIcon(c.network, 16) }, text = { Text(channelLabel(c, c.network)) },
                             trailingIcon = { if (c.conversationId == r.conversationId) Text("✓") },
                             onClick = { menu = false; onChannel(c.conversationId) })
                     }
@@ -419,7 +419,7 @@ fun BlastScreen(api: Api, blastId: Long, onBack: () -> Unit, onOpenConversation:
                     val (status, failed) = recipientStatus(r)
                     Row(Modifier.fillMaxWidth().clickable { onOpenConversation(r.conversationId, r.name) }
                         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetworkGlyph(r.network, 16)
+                        NetworkIcon(r.network, 16)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(r.name.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium)
