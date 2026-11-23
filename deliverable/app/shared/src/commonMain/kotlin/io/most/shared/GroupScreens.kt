@@ -262,7 +262,7 @@ fun GroupScreen(
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
                     onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
-                    translate = translateSend, onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
                     onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer

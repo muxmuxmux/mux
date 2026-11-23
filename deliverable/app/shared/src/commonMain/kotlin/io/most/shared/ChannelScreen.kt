@@ -243,7 +243,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
                 onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread") { text, due -> api.scheduleSend(conversationId, text, due) } else null,
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
-                onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
+                api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }

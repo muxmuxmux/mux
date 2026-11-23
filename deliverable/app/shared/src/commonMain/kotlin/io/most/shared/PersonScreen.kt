@@ -348,7 +348,7 @@ fun PersonScreen(
                     // existing chat can be scheduled to.
                     onSchedule = if (targetConv != null && emailReply == null) { text, due -> api.scheduleSend(targetConv, text, due) } else null,
                     translate = translateSend.takeIf { targetConv != null && emailReply == null },
-                    onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     onSend = {
                     if (emailReply == null && translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()

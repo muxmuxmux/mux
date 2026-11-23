@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,9 +171,10 @@ fun ReplyComposer(
     onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
     translate: TranslateSend? = null,
     onSentInMode: () -> Unit = {},
+    api: Api? = null,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, onMakeDefault, contextBar,
-    onSchedule, translate, onSentInMode)
+    onSchedule, translate, onSentInMode, api)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -206,6 +209,8 @@ fun ReplyComposer(
     translate: TranslateSend? = null,
     /** After translate mode sent: the caller scrolls to the newest message. */
     onSentInMode: () -> Unit = {},
+    /** For translate mode's live preview (the item-text state). */
+    api: Api? = null,
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
     val scope = rememberCoroutineScope()
@@ -218,32 +223,23 @@ fun ReplyComposer(
     if (pickingTime) {
         SendTimePicker(initialMillis = laterAt, onDismiss = { pickingTime = false }, onPicked = { laterAt = it; pickingTime = false })
     }
-    // Translate mode: the target language and a live preview of the draft's translation.
+    // Translate mode: the target language and a live preview of the draft's translation, from G's
+    // engine. Only a Ready preview may be sent (views.md "Composer").
     val tr = LanguageTools.translation
+    val st = api?.itemTextState
     var translateTo by remember { mutableStateOf<String?>(null) }
-    var preview by remember { mutableStateOf("") }
-    var translatedFrom by remember { mutableStateOf<String?>(null) }
-    var translating by remember { mutableStateOf(false) }
-    LaunchedEffect(draft, translateTo) {
+    var preview by remember { mutableStateOf<TranslatePreview?>(null) }
+    var previewAttempt by remember { mutableStateOf(0) }
+    val draftNow = androidx.compose.runtime.rememberUpdatedState(draft)
+    LaunchedEffect(translateTo, previewAttempt) {
         val to = translateTo ?: return@LaunchedEffect
-        if (draft.isBlank()) { preview = ""; return@LaunchedEffect }
-        delay(300)
-        translating = true
-        try {
-            val src = tr.identify(draft)?.takeIf { it in tr.languages } ?: deviceLanguage()
-            translatedFrom = src
-            val missing = if (src == to) emptyList() else missingTranslationModels(src, to)
-            preview = when {
-                src == to -> draft
-                missing.isNotEmpty() -> { modeError = "Download ${missing.joinToString { languageName(it) }} in Translate and send… first"; "" }
-                else -> { modeError = null; tr.translate(draft, src, to) }
-            }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            modeError = e.message ?: "Translation failed"
-        } finally {
-            translating = false
-        }
+        val texts = st ?: return@LaunchedEffect
+        preview = null
+        @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        androidx.compose.runtime.snapshotFlow { draftNow.value.trim() }
+            .debounce(300)
+            .mapLatest { text -> if (text.isEmpty()) null else texts.translatePreview(text, to) }
+            .collect { preview = it }
     }
 
     // Send, in whichever mode is on.
@@ -262,13 +258,13 @@ fun ReplyComposer(
             }
             to != null && translate != null -> {
                 val original = draft.trim()
-                val text = preview.trim()
-                if (text.isEmpty()) return
+                // Only a Ready preview of exactly this draft is sent; never the original by mistake.
+                val ready = preview as? TranslatePreview.Ready ?: return
                 modeBusy = true
                 scope.launch {
                     try {
-                        translate.confirm(text, original, translatedFrom ?: deviceLanguage(), to, always = false)
-                        onDraft(""); preview = ""; modeError = null
+                        translate.confirm(ready.text, original, ready.from, ready.to, always = false)
+                        onDraft(""); preview = null; modeError = null
                         onSentInMode()
                     } catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not send it" }
                     finally { modeBusy = false }
@@ -280,7 +276,7 @@ fun ReplyComposer(
 
     val modeEntries = buildList {
         if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) { translateTo = null; pickingTime = true })
-        if (translate != null && tr.available) {
+        if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate) { laterAt = null; translateTo = translate.lastLang ?: translate.alwaysLang ?: "en" })
             // G's other entries (such as Stop translating); its own "Translate and send…" is this mode now.
             addAll(translate.entries().drop(1))
@@ -300,15 +296,34 @@ fun ReplyComposer(
             }
             translateTo?.let { to ->
                 var langMenu by remember { mutableStateOf(false) }
+                var askDownload by remember { mutableStateOf<List<String>?>(null) }
+                val p0 = preview
+                val line = when {
+                    st?.translationDownload != null -> "Downloading ${modelsPhrase(st.translationDownload ?: emptyList())}…"
+                    draft.isBlank() -> "Type a message to see its translation"
+                    p0 == null -> "Translating…"
+                    p0 is TranslatePreview.Ready -> p0.text
+                    p0 is TranslatePreview.NeedsModels -> "Needs the ${modelsPhrase(p0.langs)}. Tap Download."
+                    p0 is TranslatePreview.Failed -> p0.reason
+                    else -> ""
+                }
                 Box {
-                    ModeBar(Glyphs.Translate, "Translate to ${languageName(to)}",
-                        if (translating) "Translating…" else preview.ifBlank { "Type a message to see its translation" },
-                        onClick = { langMenu = true }, onClose = { translateTo = null; preview = "" })
+                    ModeBar(Glyphs.Translate, "Translate to ${languageName(to)}", line,
+                        onClick = { langMenu = true }, onClose = { translateTo = null; preview = null })
                     DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
-                        for (l in tr.languages.sortedBy { languageName(it) }) {
+                        if (p0 is TranslatePreview.NeedsModels) {
+                            DropdownMenuItem(text = { Text("Download…") }, onClick = { langMenu = false; askDownload = p0.langs })
+                            HorizontalDivider()
+                        }
+                        for (l in availableTargets().sortedBy { languageName(it) }) {
                             DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { langMenu = false; translateTo = l })
                         }
                     }
+                }
+                // Models download only after the user's tap and a confirmation naming them (views.md).
+                val dl = askDownload
+                if (dl != null && st != null) {
+                    TranslationModelDialog(st, dl, onDismiss = { askDownload = null }, onInstalled = { askDownload = null; previewAttempt++ })
                 }
             }
             modeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
@@ -324,7 +339,7 @@ fun ReplyComposer(
             Row(verticalAlignment = Alignment.Bottom) {
                 RoundedField(draft, onDraft, "Message", Modifier.weight(1f))
                 Spacer(Modifier.width(6.dp))
-                SendButton(p, emails, selected, sending || modeBusy, draft.isNotBlank(), emailReply != null, ::sendNow, onPick,
+                SendButton(p, emails, selected, sending || modeBusy, (if (translateTo != null) preview is TranslatePreview.Ready else draft.isNotBlank()), emailReply != null, ::sendNow, onPick,
                     onMakeDefault, modeEntries, later = laterAt != null)
             }
         }
