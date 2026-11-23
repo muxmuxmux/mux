@@ -122,6 +122,8 @@ type Core struct {
 	emailDrafts  emailDraftSync
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
+	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
+	bitchat bitchatRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
@@ -485,6 +487,9 @@ func (c *Core) Shutdown() {
 	}
 	c.peopleWG.Wait()
 	c.sourcesWG.Wait()
+	c.bitchat.mu.Lock()
+	c.bitchatStopLocked()
+	c.bitchat.mu.Unlock()
 	c.flushDrafts()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")

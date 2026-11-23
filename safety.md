@@ -71,6 +71,13 @@ those accounts.
   honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
   GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
 
+- Bitchat (see [bitchat.md](bitchat.md)) is off until the user turns it on, and asks for the
+  Bluetooth permissions only then. It creates its own new identity and never touches another
+  account. It sends only what the user typed (a queued private message is re-sent until a receipt
+  arrives); relaying other peers' packets is part of the mesh. The card states the privacy cost
+  first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
+  stable and in clear text.
+
 ## Session limits
 
 | Network | Limit and handling |
@@ -83,6 +90,7 @@ those accounts.
 | LINE | A single session |
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
+| Bitchat | No account; one local identity per device, kept until the user forgets it |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |

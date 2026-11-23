@@ -27,7 +27,8 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
-  Android 15 caps at 6 hours a day.
+  Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
 - The app asks for a battery-optimization exemption during onboarding and offers the connection
   doctor (see [login-and-health.md](login-and-health.md)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications

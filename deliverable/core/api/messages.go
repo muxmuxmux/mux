@@ -109,6 +109,10 @@ func (c *Core) features(convID int64) (*Features, error) {
 		}
 		return f, nil
 	}
+	if bitchatConversation(conv) {
+		c.bitchatFeatures(conv, f)
+		return f, nil
+	}
 	r, err := c.chatRoom(convID)
 	if err != nil {
 		f.UnavailableReason = err.Error()

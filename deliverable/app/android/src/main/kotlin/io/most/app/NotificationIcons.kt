@@ -24,6 +24,7 @@ object NotificationIcons {
         "reddit" -> R.drawable.ic_net_reddit
         "signal" -> R.drawable.ic_net_signal
         "discord" -> R.drawable.ic_net_discord
+        "bitchat" -> R.drawable.ic_net_bitchat
         "gmail", "email", "imap" -> R.drawable.ic_net_gmail
         "gcontacts", "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace

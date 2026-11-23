@@ -54,7 +54,9 @@ The core consists of these packages:
 - The bridgev2 network connectors provide the chat networks.
 - `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
-  phone's address book) and `devicecalendar` (the phone's calendar).
+  phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
+  mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
+  only carries its frames.
 
 ## Two ingestion paths into one store
 
