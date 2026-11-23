@@ -95,6 +95,7 @@ type Core struct {
 	tgHashInSecrets bool
 	bridges         map[string]*bridgeHandle
 	logins          map[string]*loginSession
+	dir             dirRuntime
 	ready           bool
 	startWG         sync.WaitGroup
 

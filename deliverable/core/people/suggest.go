@@ -99,7 +99,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		relation int
 	}
 	cands := make([]*cand, len(plans))
-	index := map[string][]int{} // word → candidate indexes, ascending
+	index := map[string][]int{}  // word → candidate indexes, ascending
 	nonDir := map[string][]int{} // the same, without directory persons
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}

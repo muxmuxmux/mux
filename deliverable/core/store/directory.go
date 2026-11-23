@@ -306,3 +306,28 @@ func digitsOnly(s string) string {
 	}
 	return b.String()
 }
+
+// RecordCorrespondents writes, for every email account, the addresses the user sent email to as
+// email provenance with the relation "correspondent"; uses holds how many emails were sent to each
+// (directory.md "Directory sources"). It reports how many rows were new.
+func (s *Store) RecordCorrespondents(ctx context.Context) (int, error) {
+	var before int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE origin = 'email'`).Scan(&before)
+	ts := now()
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_identity_source (identity_id, account_id, origin, relation, first_seen, last_seen, uses)
+		SELECT ii.identity_id, it.account_id, 'email', 'correspondent', MIN(it.ts), MAX(it.ts), COUNT(DISTINCT it.id)
+		FROM most_item it
+		JOIN most_account a ON a.id = it.account_id AND a.kind = 'email'
+		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
+		WHERE it.from_me = 1
+		GROUP BY ii.identity_id, it.account_id
+		ON CONFLICT (identity_id, account_id, origin) DO UPDATE SET
+			last_seen = MAX(last_seen, excluded.last_seen), uses = excluded.uses, relation = 'correspondent'`, ts)
+	if err != nil {
+		return 0, err
+	}
+	var after int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE origin = 'email'`).Scan(&after)
+	return after - before, nil
+}

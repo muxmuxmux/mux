@@ -164,6 +164,9 @@ func containsString(list []string, s string) bool {
 }
 
 // fold lowercases and strips accents, for search.
+// Fold makes a string comparable case- and accent-insensitively.
+func Fold(s string) string { return fold(s) }
+
 func fold(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(stripAccents(s)), func(r rune) bool {
 		return unicode.IsSpace(r)

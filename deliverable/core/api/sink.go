@@ -89,6 +89,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		evt.Msg("Connection dropped")
 	}
+	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")

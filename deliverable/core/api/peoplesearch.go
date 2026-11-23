@@ -1,0 +1,261 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"sync/atomic"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+// People search (directory.md "People search"): one request answers the local Chats, People and
+// Messages sections; live network results follow as search.results events (livesearch.go).
+
+// PeopleRow is a person in search results and the People directory.
+type PeopleRow struct {
+	*people.PersonSummary
+	// Known is the strongest way the person is known, in plain words ("In your LinkedIn
+	// connections").
+	Known string `json:"known,omitempty"`
+	// Reach lists the chat networks the person can be messaged on: an existing 1:1, or an identity on
+	// a network with a logged-in account.
+	Reach []string `json:"reach"`
+}
+
+// SearchResponse holds the local sections of a people search.
+type SearchResponse struct {
+	SearchID string           `json:"search_id"`
+	Chats    []*store.Thread  `json:"chats"`
+	People   []*PeopleRow     `json:"people"`
+	Messages []*searchResult  `json:"messages"`
+	Live     []*LiveSearching `json:"live"`
+}
+
+// LiveSearching names an account whose live results will follow as an event.
+type LiveSearching struct {
+	Network   string `json:"network"`
+	AccountID string `json:"account_id"`
+	Name      string `json:"name"`
+}
+
+type searchQueryParams struct {
+	Query string `json:"query"`
+	// Scope is hub, new_conversation, merge or directory.
+	Scope string `json:"scope"`
+	// Live asks the networks too (directory.md "Live search").
+	Live  bool `json:"live"`
+	Limit int  `json:"limit"`
+}
+
+var searchSeq atomic.Int64
+
+func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	switch method {
+	case "search.query":
+		p, err := parse[searchQueryParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.searchQuery(p)
+		return res, ok, err
+	case "search.cancel":
+		p, err := parse[struct {
+			SearchID string `json:"search_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.live().Cancel(p.SearchID)
+		return map[string]bool{"ok": true}, ok, nil
+	case "search.network":
+		p, err := parse[struct {
+			SearchID  string `json:"search_id"`
+			Query     string `json:"query"`
+			AccountID string `json:"account_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return c.searchNetworkNow(p.SearchID, p.AccountID, p.Query)
+	case "search.add_identity":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			UserID    string `json:"user_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.addLiveIdentity(p.AccountID, p.UserID)
+		return res, ok, err
+	}
+	return nil, false, nil
+}
+
+func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
+	ctx := c.ctx
+	q := strings.TrimSpace(p.Query)
+	limit := p.Limit
+	if limit <= 0 {
+		limit = 30
+	}
+	res := &SearchResponse{SearchID: fmt.Sprint("s", searchSeq.Add(1)), Chats: []*store.Thread{}, People: []*PeopleRow{}, Messages: []*searchResult{}, Live: []*LiveSearching{}}
+	if q == "" {
+		return res, nil
+	}
+	folded := people.Fold(q)
+	if p.Scope != "merge" && p.Scope != "directory" {
+		threads, err := c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000})
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range threads {
+			if strings.Contains(people.Fold(t.Title), folded) {
+				res.Chats = append(res.Chats, t)
+				if len(res.Chats) >= 10 {
+					break
+				}
+			}
+		}
+	}
+	persons, err := c.people.Search(ctx, q, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.peopleRows(persons)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.IsSelf {
+			continue
+		}
+		if p.Scope == "new_conversation" && c.people.IsMarketplaceOnly(r.PersonSummary) {
+			continue
+		}
+		res.People = append(res.People, r)
+		if len(res.People) >= limit {
+			break
+		}
+	}
+	if p.Scope != "merge" && p.Scope != "directory" {
+		msgs, err := c.search(q, 30)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range msgs {
+			if m.Kind == "item" {
+				res.Messages = append(res.Messages, m)
+			}
+		}
+	}
+	if p.Live {
+		res.Live = c.startLive(res.SearchID, q, res.People)
+	}
+	return res, nil
+}
+
+// peopleRows adds to persons how they are known and where they can be reached.
+func (c *Core) peopleRows(persons []*people.PersonSummary) ([]*PeopleRow, error) {
+	loggedIn := map[string]bool{}
+	accounts, err := c.Store.ListAccounts(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	accountNetwork := map[string]string{}
+	for _, a := range accounts {
+		accountNetwork[a.ID] = a.Network
+		if a.Kind == "chat" && a.State != "LOGGED_OUT" && a.State != "BAD_CREDENTIALS" {
+			loggedIn[a.Network] = true
+		}
+	}
+	out := make([]*PeopleRow, 0, len(persons))
+	for _, p := range persons {
+		r := &PeopleRow{PersonSummary: p, Reach: []string{}, Known: knownLine(p, accountNetwork)}
+		for _, ii := range p.Identities {
+			if isChatNetwork(ii.Network) && loggedIn[ii.Network] && !containsStr(r.Reach, ii.Network) {
+				r.Reach = append(r.Reach, ii.Network)
+			}
+		}
+		sort.Strings(r.Reach)
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// originRank orders provenance for the person's "known" line: chats first, then cards, directories,
+// email, lookups and searches.
+var originRank = map[string]int{store.OriginChat: 0, store.OriginCard: 1, store.OriginDirectory: 2, store.OriginEmail: 3, store.OriginLookup: 4, store.OriginSearch: 5}
+
+// knownLine is the strongest provenance of a person's identities in plain words (directory.md
+// "Provenance").
+func knownLine(p *people.PersonSummary, accountNetwork map[string]string) string {
+	best, bestRank := "", 99
+	for _, ii := range p.Identities {
+		if people.IsContactNetwork(ii.Network) {
+			if r := originRank[store.OriginCard]; r < bestRank {
+				best, bestRank = "In your contacts", r
+			}
+			continue
+		}
+		for _, s := range ii.Sources {
+			r, ok := originRank[s.Origin]
+			if !ok || r >= bestRank {
+				continue
+			}
+			network := accountNetwork[s.AccountID]
+			if network == "" {
+				network = ii.Network
+			}
+			best, bestRank = SourceText(s, network), r
+		}
+	}
+	return best
+}
+
+// SourceText says how an account knows an identity, in plain words.
+func SourceText(s *store.IdentitySource, network string) string {
+	name := networkDisplayName(network)
+	switch s.Origin {
+	case store.OriginChat:
+		return "Chatted on " + name
+	case store.OriginCard:
+		return "In your contacts"
+	case store.OriginEmail:
+		if s.Uses > 1 {
+			return fmt.Sprintf("You emailed them %d times", s.Uses)
+		}
+		return "You emailed them"
+	case store.OriginLookup:
+		return "Looked up by you"
+	case store.OriginSearch:
+		return "Found by search"
+	case store.OriginDirectory:
+		switch s.Relation {
+		case "connection":
+			return "In your " + name + " connections"
+		case "friend":
+			return name + " friend"
+		case "member":
+			return "Member of your " + name + " workspace"
+		case "address_book":
+			return "In your " + name + " contacts"
+		case "contact":
+			return "In your " + name + " contacts"
+		}
+		return "In your " + name + " directory"
+	}
+	return ""
+}
