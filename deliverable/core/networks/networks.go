@@ -15,7 +15,7 @@ import (
 type Settings struct {
 	Telegram struct {
 		APIID   int    `json:"api_id"`
-		APIHash string `json:"api_hash"`
+		APIHash string `json:"api_hash,omitempty"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
 }

@@ -150,8 +150,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("api_id and api_hash from my.telegram.org are required")
 		}
 		c.mu.Lock()
-		c.settings.Telegram.APIID, c.settings.Telegram.APIHash = p.APIID, p.APIHash
-		err = c.saveSettings()
+		err = c.setTelegramKeys(p.APIID, p.APIHash)
 		c.mu.Unlock()
 		if err != nil {
 			return nil, err
