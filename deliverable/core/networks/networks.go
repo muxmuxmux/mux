@@ -33,7 +33,7 @@ type Network struct {
 	New func(s *Settings) (bridgev2.NetworkConnector, error)
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
-	Wake func(ctx context.Context, client bridgev2.NetworkAPI) WakeResult
+	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
 	// LoginFlows lists the connector's login flow IDs most offers, in the connector's order, or is
 	// nil to offer them all (login-and-health.md).
 	LoginFlows []string
