@@ -303,8 +303,8 @@ func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID)
 		return 0, err
 	}
 	if created {
-		if phone := phoneFromUserID(c.Network, string(userID)); phone != "" {
-			if err = c.Store.AddIdentityKey(ctx, identityID, "phone", phone); err != nil {
+		for _, key := range people.KeysFromNativeID(c.Network, string(userID)) {
+			if err = c.Store.AddIdentityKey(ctx, identityID, key[0], key[1]); err != nil {
 				return 0, err
 			}
 		}
@@ -313,19 +313,6 @@ func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID)
 		}
 	}
 	return identityID, nil
-}
-
-// phoneFromUserID derives the E.164 key a network's user ID already carries (WhatsApp phone JIDs).
-func phoneFromUserID(network, userID string) string {
-	if network != "whatsapp" {
-		return ""
-	}
-	for _, r := range userID {
-		if r < '0' || r > '9' {
-			return ""
-		}
-	}
-	return people.NormalizePhone("+" + userID)
 }
 
 // saveEvent stores one timeline event as an item. It reports whether the item is new.

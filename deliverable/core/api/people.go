@@ -1,0 +1,340 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+// Person grouping, the hub's threads, the person view, merge management and pins (people.md,
+// views.md). Store writes mark people dirty through store.Hooks; a single loop recomputes grouping
+// and thread classification shortly after, then pushes hub.changed and people.changed events.
+
+// startPeople prepares grouping at startup: it repairs identity keys from the bridges' ghosts,
+// recomputes once, seeds hub pins from the networks' own pins, and starts the recompute loop.
+func (c *Core) startPeople() {
+	people.SetDefaultRegion(c.cfg.DefaultRegion)
+	c.people = people.NewEngine(c.Store)
+	c.peopleDirty = make(chan struct{}, 1)
+	if n, err := c.people.RekeyFromGhosts(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to re-derive identity keys")
+	} else if n > 0 {
+		c.log.Info().Int("identities", n).Msg("Re-derived identity keys")
+	}
+	start := time.Now()
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		c.log.Err(err).Msg("Failed to group people")
+	} else {
+		c.log.Info().Dur("took", time.Since(start)).Msg("Grouped people")
+	}
+	if _, err := c.Store.SeedPinsFromNetworks(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to seed hub pins")
+	}
+	// Hooks are attached after the first pass so its own writes do not queue a second one.
+	c.Store.Hooks = store.Hooks{
+		IdentityChanged:     func(int64) { c.markPeopleDirty() },
+		ConversationChanged: func(int64) { c.markPeopleDirty() },
+	}
+	c.peopleWG.Add(1)
+	go c.peopleLoop()
+}
+
+func (c *Core) markPeopleDirty() {
+	select {
+	case c.peopleDirty <- struct{}{}:
+	default:
+	}
+}
+
+// peopleLoop recomputes after writes settle: 400 ms after the last change, at most every 3 s while
+// history keeps syncing.
+func (c *Core) peopleLoop() {
+	defer c.peopleWG.Done()
+	const quiet, maxWait = 400 * time.Millisecond, 3 * time.Second
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.peopleDirty:
+		}
+		first := time.Now()
+		timer := time.NewTimer(quiet)
+	settle:
+		for {
+			select {
+			case <-c.ctx.Done():
+				timer.Stop()
+				return
+			case <-c.peopleDirty:
+				if time.Since(first) < maxWait {
+					timer.Reset(quiet)
+				}
+			case <-timer.C:
+				break settle
+			}
+		}
+		change, err := c.people.Recompute(c.ctx)
+		if err != nil {
+			if c.ctx.Err() == nil {
+				c.log.Err(err).Msg("Failed to regroup people")
+			}
+			continue
+		}
+		c.publishPeopleChange(change)
+	}
+}
+
+func (c *Core) publishPeopleChange(change *people.Change) {
+	if change.Empty() {
+		return
+	}
+	if change.Persons || len(change.Conversations) > 0 || change.Activities {
+		c.publish(map[string]any{"type": "hub.changed"})
+	}
+	if change.Persons || change.SuggestionsChanged {
+		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions())})
+	}
+}
+
+func (c *Core) publishHubChanged() {
+	c.publish(map[string]any{"type": "hub.changed"})
+}
+
+// threadParams names a thread by its local thread ID, or by a conversation (whose thread it is).
+type threadParams struct {
+	ThreadID       string `json:"thread_id"`
+	ConversationID int64  `json:"conversation_id"`
+}
+
+func (c *Core) resolveThread(p threadParams) (string, error) {
+	if p.ThreadID != "" {
+		_, _, err := store.ParseThreadID(p.ThreadID)
+		return p.ThreadID, err
+	}
+	if p.ConversationID == 0 {
+		return "", errors.New("thread_id or conversation_id is required")
+	}
+	conv, err := c.Store.GetConversation(c.ctx, p.ConversationID)
+	if err != nil {
+		return "", err
+	} else if conv == nil {
+		return "", errors.New("no such conversation")
+	}
+	return store.ThreadIDOf(conv), nil
+}
+
+type threadInfo struct {
+	ThreadID string `json:"thread_id"`
+	Kind     string `json:"kind"`
+	PersonID *int64 `json:"person_id,omitempty"`
+	Pinned   bool   `json:"pinned"`
+}
+
+func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
+	kind, id, err := store.ParseThreadID(threadID)
+	if err != nil {
+		return nil, err
+	}
+	info := &threadInfo{ThreadID: threadID, Kind: "group"}
+	if kind == 'p' {
+		info.Kind, info.PersonID = "person", &id
+	} else if conv, err := c.Store.GetConversation(c.ctx, id); err != nil {
+		return nil, err
+	} else if conv != nil {
+		info.Kind = conv.ThreadKind
+		if info.Kind == "person" {
+			info.Kind = "standalone"
+		}
+	}
+	pins, err := c.Store.PinnedThreads(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, info.Pinned = pins[threadID]
+	return info, nil
+}
+
+type mergeParams struct {
+	SuggestionID string  `json:"suggestion_id"`
+	PersonID     int64   `json:"person_id"`
+	PersonIDs    []int64 `json:"person_ids"`
+	IdentityIDs  []int64 `json:"identity_ids"`
+	Name         string  `json:"name"`
+}
+
+// handlePeople answers the people, person, hub-thread and pin methods; ok is false for any other.
+func (c *Core) handlePeople(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ctx := c.ctx
+	ok = true
+	switch method {
+	case "hub.threads":
+		f, err := parse[store.HubFilter](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		threads, err := c.Store.ListThreads(ctx, f)
+		return threads, ok, err
+
+	case "thread.get":
+		p, err := parse[threadParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		info, err := c.threadInfo(tid)
+		return info, ok, err
+
+	case "hub.pin", "hub.unpin":
+		p, err := parse[threadParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		tid, err := c.resolveThread(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "hub.pin" {
+			err = c.Store.PinThread(ctx, tid)
+		} else {
+			err = c.Store.UnpinThread(ctx, tid)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		info, err := c.threadInfo(tid)
+		return info, ok, err
+
+	case "hub.reorder_pins":
+		p, err := parse[struct {
+			ThreadIDs []string `json:"thread_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.ReorderPins(ctx, p.ThreadIDs); err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		return nil, ok, nil
+
+	case "person.get":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		d, err := c.people.Person(ctx, p.PersonID)
+		if err == nil && d == nil {
+			err = errors.New("no such person")
+		}
+		return d, ok, err
+
+	case "person.timeline":
+		p, err := parse[struct {
+			PersonID      int64 `json:"person_id"`
+			IncludeGroups *bool `json:"include_groups"`
+			BeforeTS      int64 `json:"before_ts"`
+			Limit         int   `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		include := true
+		if p.IncludeGroups != nil {
+			include = *p.IncludeGroups
+		} else if include, err = c.Store.PersonIncludeGroups(ctx, p.PersonID); err != nil {
+			return nil, ok, err
+		}
+		entries, err := c.Store.PersonTimeline(ctx, p.PersonID, include, p.BeforeTS, p.Limit)
+		return entries, ok, err
+
+	case "person.set_include_groups":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			Include  bool  `json:"include"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.Store.SetPersonIncludeGroups(ctx, p.PersonID, p.Include)
+
+	case "people.search":
+		p, err := parse[struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		if res == nil && err == nil {
+			res = []*people.PersonSummary{}
+		}
+		return res, ok, err
+
+	case "people.suggestions":
+		res, err := c.people.SuggestionViews(ctx)
+		return res, ok, err
+
+	case "people.merge", "people.accept":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var person int64
+		var change *people.Change
+		if method == "people.accept" {
+			person, change, err = c.people.Accept(ctx, p.SuggestionID, p.PersonIDs, p.IdentityIDs)
+		} else {
+			person, change, err = c.people.Merge(ctx, p.PersonIDs, p.IdentityIDs)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"person_id": person}, ok, nil
+
+	case "people.split":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		person, change, err := c.people.Split(ctx, p.PersonID, p.IdentityIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"person_id": person}, ok, nil
+
+	case "people.rename", "people.dismiss":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var change *people.Change
+		if method == "people.rename" {
+			change, err = c.people.Rename(ctx, p.PersonID, p.Name)
+		} else {
+			change, err = c.people.Dismiss(ctx, p.SuggestionID)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return nil, ok, nil
+
+	case "people.ops":
+		ops, err := c.people.Ops(ctx)
+		if ops == nil && err == nil {
+			ops = []people.Op{}
+		}
+		return ops, ok, err
+	}
+	return nil, false, nil
+}

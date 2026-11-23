@@ -1,0 +1,188 @@
+package io.most.shared
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The Merge contacts screen (people.md): search persons and identities across all networks, select
+ * several and merge them. Opened from a person, that person is preselected; opened to edit a
+ * suggestion, its persons are preselected and approving merges the edited group.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MergeScreen(
+    api: Api,
+    preselect: List<Long>,
+    suggestionId: String?,
+    onBack: () -> Unit,
+    onDone: (Long) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
+    val selected = remember { mutableStateListOf<PersonSummary>() }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(preselect) {
+        for (id in preselect) {
+            try {
+                val p = api.person(id)
+                if (selected.none { it.id == p.id }) {
+                    selected.add(PersonSummary(p.id, p.displayName, p.avatar, p.isSelf, p.networks, p.identities))
+                }
+            } catch (e: Exception) {
+                error = e.message
+            }
+        }
+    }
+    LaunchedEffect(query) {
+        delay(if (query.isBlank()) 0 else 250)
+        results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { error = e.message; emptyList() }
+    }
+
+    fun toggle(p: PersonSummary) {
+        val i = selected.indexOfFirst { it.id == p.id }
+        if (i >= 0) selected.removeAt(i) else selected.add(p)
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(if (suggestionId != null) "Edit suggestion" else "Merge contacts") },
+            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+        )
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (selected.isNotEmpty()) {
+                SectionLabel("Selected (${selected.size})")
+                for (p in selected.toList()) {
+                    PersonRow(p, api, onClick = { toggle(p) }, trailing = {
+                        TextButton(onClick = { toggle(p) }) { Text("Remove") }
+                    })
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                    Button(enabled = !busy && selected.size >= 2, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                val ids = selected.map { it.id }
+                                val res = if (suggestionId != null) api.acceptSuggestion(suggestionId, ids) else api.merge(ids)
+                                onDone(res.personId)
+                            } catch (e: Exception) {
+                                error = e.message
+                            }
+                            busy = false
+                        }
+                    }) { Text(if (suggestionId != null) "Approve" else "Merge ${selected.size}") }
+                }
+                HorizontalDivider()
+            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Search by name, phone, email or handle") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(results, key = { it.id }) { p ->
+                    val isSel = selected.any { it.id == p.id }
+                    PersonRow(p, api, onClick = { toggle(p) }, trailing = {
+                        Checkbox(checked = isSel, onCheckedChange = { toggle(p) })
+                    })
+                    HorizontalDivider(thickness = 0.5.dp)
+                }
+            }
+        }
+    }
+}
+
+/** The Suggestions screen (people.md): approve with one tap, edit, or dismiss for good. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SuggestionsScreen(api: Api, onBack: () -> Unit, onEdit: (SuggestionView) -> Unit, onOpenPerson: (Long) -> Unit) {
+    var list by remember { mutableStateOf<List<SuggestionView>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val refresh = remember { Channel<Unit>(CONFLATED) }
+
+    LaunchedEffect(api) {
+        launch { api.client.events.collect { if (it.isPeopleEvent()) refresh.trySend(Unit) } }
+        refresh.trySend(Unit)
+        refresh.receiveAsFlow().collect {
+            try { list = api.suggestions(); error = null } catch (e: Exception) { error = e.message }
+            delay(300)
+        }
+    }
+    fun act(block: suspend () -> Unit) {
+        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message } }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Suggestions") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            val l = list
+            when {
+                l == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
+                l.isEmpty() -> Text("No suggestions right now.", modifier = Modifier.padding(16.dp))
+                else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(l, key = { it.id }) { s ->
+                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                            Column(Modifier.padding(vertical = 6.dp)) {
+                                Text(
+                                    s.persons.joinToString(" and ") { p ->
+                                        "${p.displayName} (${p.networks.joinToString(", ") { networkLabel(it) }})"
+                                    } + " look like the same person",
+                                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
+                                )
+                                for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Button(onClick = { act { api.acceptSuggestion(s.id) } }) { Text("Approve") }
+                                    OutlinedButton(onClick = { onEdit(s) }) { Text("Edit") }
+                                    TextButton(onClick = { act { api.dismissSuggestion(s.id) } }) { Text("Dismiss") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

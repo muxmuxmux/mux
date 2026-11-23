@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -167,5 +167,36 @@ END;
 CREATE TRIGGER most_person_fts_ad AFTER DELETE ON most_person BEGIN
 	DELETE FROM most_fts WHERE rowid = old.id * 2 + 1;
 END;
+`,
+	// v2: person grouping, the merge-op log, hub pins and thread lookups (people.md, views.md).
+	`
+ALTER TABLE most_person ADD COLUMN is_self INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE most_person ADD COLUMN include_groups INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE most_activity ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE most_merge_op (
+	op_id TEXT PRIMARY KEY,
+	ts    INTEGER NOT NULL,
+	kind  TEXT NOT NULL,
+	args  TEXT NOT NULL
+);
+CREATE INDEX most_merge_op_order_idx ON most_merge_op(ts, op_id);
+
+CREATE TABLE most_pin (
+	thread_key TEXT PRIMARY KEY,
+	pinned     INTEGER NOT NULL,
+	position   INTEGER NOT NULL,
+	updated_ts INTEGER NOT NULL
+);
+
+-- Small key/value bookkeeping, such as one-time data migrations.
+CREATE TABLE most_meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+
+CREATE INDEX most_conversation_thread_person_idx ON most_conversation(thread_person_id);
+CREATE INDEX most_conversation_identity_identity_idx ON most_conversation_identity(identity_id);
+CREATE INDEX most_activity_thread_person_idx ON most_activity(thread_person_id);
 `,
 }

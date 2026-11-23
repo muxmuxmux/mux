@@ -126,6 +126,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            actions = { ThreadPinButton(api, conversationId) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {

@@ -25,6 +25,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -42,6 +43,9 @@ type Config struct {
 	DeviceName string   `json:"device_name,omitempty"`
 	// SendReadReceipts forwards "read" to the networks when a conversation is opened (default true).
 	SendReadReceipts *bool `json:"send_read_receipts,omitempty"`
+	// DefaultRegion is the ISO 3166 region phone numbers without a country code are read in
+	// (people.md); the UI passes the device locale's country when the user set none.
+	DefaultRegion string `json:"default_region,omitempty"`
 }
 
 type bridgeHandle struct {
@@ -75,6 +79,10 @@ type Core struct {
 	startWG  sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
+
+	people      *people.Engine
+	peopleDirty chan struct{}
+	peopleWG    sync.WaitGroup
 }
 
 // New opens the store and starts every configured network in the background.
@@ -134,6 +142,8 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, err
 	}
+
+	c.startPeople()
 
 	want := cfg.Networks
 	if len(want) == 0 {
@@ -379,6 +389,7 @@ func (c *Core) Shutdown() {
 	for _, br := range running {
 		br.StopWithTimeout(5 * time.Second)
 	}
+	c.peopleWG.Wait()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
