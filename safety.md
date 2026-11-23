@@ -26,6 +26,9 @@ those accounts.
 - Voice-note transcription and translation run on the device. Message text and audio are never
   sent to a cloud service, and models are downloaded only when the user taps Download, with their
   size shown (see [apps.md](apps.md#on-device-language-tools)).
+- Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
+  their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
+  app's manifest or switched off in code.
 - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
   step-by-step instructions, and the user creates them.
 

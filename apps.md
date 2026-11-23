@@ -213,6 +213,19 @@ can do it is used:
 
 The engine that made a translation is stored with it and shown in the message's **Info**.
 
+#### No phone-home from the libraries
+
+The language libraries' own background components were audited in the merged manifest:
+
+- ML Kit's data-transport upload is disabled (see below). Its init provider and component discovery
+  only register ML Kit's local components.
+- ONNX Runtime's telemetry provider is removed (see OPUS-MT below).
+- The GenAI Prompt API (Gemini Nano) adds no components of its own; it talks to Android's AICore
+  service on the device.
+
+After a dependency upgrade, the merged manifest is checked again for new providers, services or
+receivers that send data.
+
 #### ML Kit
 
 - ML Kit **Language ID** (`com.google.mlkit:language-id`) detects the source language for every
@@ -233,6 +246,10 @@ The engine that made a translation is stored with it and shown in the message's 
   against its SHA-256 (`deps.lock`), and kept in the app's private files.
 - They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
   greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
+- ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
+  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
+  provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
+  before any model is loaded, so ONNX Runtime sends nothing.
 - Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
   a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
   dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
