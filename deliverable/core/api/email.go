@@ -56,7 +56,8 @@ func (c *Core) openSecrets() error {
 
 // resummarizeEmails cleans, once, stored email summaries that still hold markup (email.md, Rendering).
 func (c *Core) resummarizeEmails() {
-	const key = "migrated:email_summaries_v1"
+	// v2 also unwraps <https://…> links and <name@host> addresses in plain-text summaries.
+	const key = "migrated:email_summaries_v2"
 	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
 		return
 	}

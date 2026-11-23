@@ -156,3 +156,38 @@ func TestResummarizeCleansStoredSummaries(t *testing.T) {
 		t.Fatalf("search %+v", hits)
 	}
 }
+
+// Plain text holds angle brackets that are not HTML: <https://…> links, possibly cut off, and
+// <name@host> addresses. They stay as text, without the brackets, in the summary.
+func TestSummariesKeepPlainTextBrackets(t *testing.T) {
+	cases := map[string]string{
+		"Use the first setting<<https://c.gle/AbC123> to keep it.":         "Use the first setting https://c.gle/AbC123 to keep it.",
+		"In Kith <https://www.example.com/url?q=https://github.com/x/Kith": "In Kith https://www.example.com/url?q=https://github.com/x/Kith",
+		"Write to Ana <ana@example.com> or call.":                          "Write to Ana ana@example.com or call.",
+		"Use a < b and c > d.":                                             "Use a < b and c > d.",
+		"<p>Real <b>markup</b> goes</p>":                                   "Real markup goes",
+	}
+	for in, want := range cases {
+		if got := EmailSummary("", in); strings.Join(strings.Fields(got), " ") != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestResummarizeUnwrapsBracketedLinks(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	convID, _, _ := st.EnsureConversation(ctx, "c1", "gmail:me@gmail.com", "email_thread")
+	it := &store.Item{AccountID: "gmail:me@gmail.com", ConversationID: convID, Kind: "email", NativeID: "n1", TS: 1,
+		Summary: "Using the first setting<<https://c.gle/AbC", Payload: []byte(`{"subject":"Privacy","text":"Using the first setting<<https://c.gle/AbC"}`)}
+	if _, err := st.InsertItem(ctx, it, false); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Resummarize(ctx, st, nil); err != nil || n != 1 {
+		t.Fatalf("resummarized %d, %v", n, err)
+	}
+	got, _ := st.GetItem(ctx, it.ID)
+	if got.Summary != "Privacy — Using the first setting https://c.gle/AbC" {
+		t.Fatalf("summary %q", got.Summary)
+	}
+}

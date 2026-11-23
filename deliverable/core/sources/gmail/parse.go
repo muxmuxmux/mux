@@ -342,7 +342,14 @@ func isBlock(a atom.Atom) bool {
 var invisible = strings.NewReplacer("\u200b", "", "\u200c", "", "\u200d", "", "\u2060", "", "\ufeff", "", "\u034f", "", "\u00ad", "")
 
 var (
-	tagRe       = regexp.MustCompile(`(?s)<(script|style|head|title)\b.*?</(script|style|head|title)\s*>|<!--.*?-->|<[a-zA-Z/!][^>]*>`)
+	// Only real HTML tags count: plain text legitimately holds <https://…> links and <name@host> addresses.
+	tagRe = regexp.MustCompile(`(?is)<(script|style|head|title)\b.*?</(script|style|head|title)\s*>|<!--.*?-->|<!doctype[^>]*>|` +
+		`</?(a|abbr|b|big|blockquote|body|br|center|code|col|colgroup|div|em|font|h[1-6]|head|hr|html|i|img|li|link|meta|ol|p|pre|` +
+		`s|small|span|strike|strong|sub|sup|table|tbody|td|tfoot|th|thead|title|tr|u|ul|section|article|header|footer|nav|main|` +
+		`style|script|o:p|v:[a-z]+|w:[a-z]+)\b[^>]*>`)
+	// <https://…> and <name@host> in plain text: the brackets go, the link or address stays. A link cut
+	// off by truncation has no closing bracket.
+	bracketedRe = regexp.MustCompile(`<+((?:https?://|mailto:)[^\s<>]*|[^\s<>@]+@[^\s<>]+)>*`)
 	htmlLikeRe  = regexp.MustCompile(`(?i)<(html|body|div|table|p|br|span|td|a)\b[^>]*>`)
 	hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|max-height\s*:\s*0|font-size\s*:\s*0|opacity\s*:\s*0|mso-hide\s*:\s*all)`)
 )
@@ -383,7 +390,7 @@ func CleanText(s string) string {
 // Rendering): "Subject — first lines", plain text only.
 func EmailSummary(subject, text string) string {
 	subject = strings.Join(strings.Fields(CleanText(subject)), " ")
-	body := Summary(CleanText(text), 280)
+	body := Summary(bracketedRe.ReplaceAllString(CleanText(text), " $1 "), 280)
 	switch {
 	case subject == "":
 		return body
