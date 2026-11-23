@@ -90,7 +90,7 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
     chrome: HubChrome = rememberHubChrome(api),
-    /** Entries at the bottom of the channel rail, above "+" (the profile switcher). */
+    /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
