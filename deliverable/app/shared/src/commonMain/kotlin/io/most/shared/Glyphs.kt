@@ -1,0 +1,267 @@
+package io.most.shared
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+// Small vector glyphs drawn by the app itself (views.md "Network branding"): simple, recognizable
+// network marks for badges, and the few UI icons the screens need. All use a 24×24 viewport and are
+// tinted by the caller.
+
+private fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+    ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .apply(block).build()
+
+private val Fill = SolidColor(Color.Black)
+
+private fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+    path(fill = null, stroke = Fill, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
+
+private fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+    path(fill = Fill, pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero, pathBuilder = block)
+
+object Glyphs {
+    /** WhatsApp: a round speech bubble with a tail at the lower left, holding a phone handset. */
+    val WhatsApp: ImageVector = glyph("whatsapp") {
+        stroked(1.9f) {
+            moveTo(4.2f, 19.8f)
+            lineTo(5.3f, 16.1f)
+            arcTo(8.4f, 8.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.1f, 18.9f)
+            close()
+        }
+        filled {
+            moveTo(9.3f, 7.4f)
+            curveTo(8.6f, 7.4f, 8.0f, 8.2f, 8.1f, 9.1f)
+            curveTo(8.4f, 11.9f, 11.6f, 15.2f, 14.6f, 15.8f)
+            curveTo(15.5f, 16.0f, 16.4f, 15.4f, 16.5f, 14.7f)
+            lineTo(16.6f, 14.1f)
+            lineTo(14.6f, 13.1f)
+            lineTo(13.7f, 14.0f)
+            curveTo(12.3f, 13.4f, 11.1f, 12.2f, 10.5f, 10.8f)
+            lineTo(11.4f, 9.9f)
+            lineTo(10.4f, 7.9f)
+            close()
+        }
+    }
+
+    /** Messenger: a speech bubble with a lightning zigzag cut out of it. */
+    val Messenger: ImageVector = glyph("messenger") {
+        filled(evenOdd = true) {
+            // The bubble.
+            moveTo(12f, 2.6f)
+            curveTo(6.6f, 2.6f, 2.5f, 6.5f, 2.5f, 11.5f)
+            curveTo(2.5f, 14.2f, 3.7f, 16.5f, 5.6f, 18.1f)
+            lineTo(5.6f, 21.4f)
+            lineTo(8.8f, 19.7f)
+            curveTo(9.8f, 20.0f, 10.9f, 20.2f, 12f, 20.2f)
+            curveTo(17.4f, 20.2f, 21.5f, 16.3f, 21.5f, 11.3f)
+            curveTo(21.5f, 6.4f, 17.4f, 2.6f, 12f, 2.6f)
+            close()
+            // The zigzag.
+            moveTo(6.4f, 14.2f)
+            lineTo(10.6f, 9.2f)
+            lineTo(13.1f, 11.2f)
+            lineTo(17.6f, 8.6f)
+            lineTo(13.4f, 13.6f)
+            lineTo(10.9f, 11.6f)
+            close()
+        }
+    }
+
+    /** Telegram: a paper plane flying to the upper right. */
+    val Telegram: ImageVector = glyph("telegram") {
+        filled(evenOdd = true) {
+            moveTo(2.6f, 11.2f)
+            lineTo(20.6f, 4.0f)
+            curveTo(21.3f, 3.7f, 21.9f, 4.3f, 21.7f, 5.1f)
+            lineTo(18.6f, 19.4f)
+            curveTo(18.4f, 20.2f, 17.6f, 20.5f, 16.9f, 20.0f)
+            lineTo(12.3f, 16.6f)
+            lineTo(10.0f, 18.8f)
+            curveTo(9.7f, 19.1f, 9.3f, 19.0f, 9.3f, 18.6f)
+            lineTo(9.4f, 14.9f)
+            lineTo(2.7f, 12.7f)
+            curveTo(1.9f, 12.4f, 1.9f, 11.5f, 2.6f, 11.2f)
+            close()
+            // The fold.
+            moveTo(9.4f, 14.9f)
+            lineTo(17.6f, 7.6f)
+            lineTo(8.3f, 13.4f)
+            close()
+        }
+    }
+
+    /** Google Messages: a rounded speech bubble with a tail at the lower right and two text lines. */
+    val GoogleMessages: ImageVector = glyph("gmessages") {
+        filled(evenOdd = true) {
+            moveTo(5.5f, 3.5f)
+            lineTo(18.5f, 3.5f)
+            curveTo(20.2f, 3.5f, 21.5f, 4.8f, 21.5f, 6.5f)
+            lineTo(21.5f, 20.8f)
+            lineTo(17.7f, 17.5f)
+            lineTo(5.5f, 17.5f)
+            curveTo(3.8f, 17.5f, 2.5f, 16.2f, 2.5f, 14.5f)
+            lineTo(2.5f, 6.5f)
+            curveTo(2.5f, 4.8f, 3.8f, 3.5f, 5.5f, 3.5f)
+            close()
+            moveTo(6.5f, 8.0f); lineTo(17.5f, 8.0f); lineTo(17.5f, 9.8f); lineTo(6.5f, 9.8f); close()
+            moveTo(6.5f, 11.4f); lineTo(14.0f, 11.4f); lineTo(14.0f, 13.2f); lineTo(6.5f, 13.2f); close()
+        }
+    }
+
+    /** Gmail: an envelope whose flap forms an M. */
+    val Gmail: ImageVector = glyph("gmail") {
+        stroked(1.9f) {
+            moveTo(4.5f, 5.5f); lineTo(19.5f, 5.5f)
+            curveTo(20.6f, 5.5f, 21.2f, 6.1f, 21.2f, 7.2f)
+            lineTo(21.2f, 16.8f)
+            curveTo(21.2f, 17.9f, 20.6f, 18.5f, 19.5f, 18.5f)
+            lineTo(4.5f, 18.5f)
+            curveTo(3.4f, 18.5f, 2.8f, 17.9f, 2.8f, 16.8f)
+            lineTo(2.8f, 7.2f)
+            curveTo(2.8f, 6.1f, 3.4f, 5.5f, 4.5f, 5.5f)
+            close()
+        }
+        stroked(2.2f) {
+            moveTo(3.4f, 6.6f); lineTo(12f, 13.0f); lineTo(20.6f, 6.6f)
+        }
+    }
+
+    /** Any other network: a plain speech bubble outline. */
+    val Generic: ImageVector = glyph("generic") {
+        stroked(1.9f) {
+            moveTo(5.5f, 4.5f); lineTo(18.5f, 4.5f)
+            curveTo(19.6f, 4.5f, 20.5f, 5.4f, 20.5f, 6.5f)
+            lineTo(20.5f, 14.5f)
+            curveTo(20.5f, 15.6f, 19.6f, 16.5f, 18.5f, 16.5f)
+            lineTo(10f, 16.5f); lineTo(6f, 20f); lineTo(6f, 16.5f); lineTo(5.5f, 16.5f)
+            curveTo(4.4f, 16.5f, 3.5f, 15.6f, 3.5f, 14.5f)
+            lineTo(3.5f, 6.5f)
+            curveTo(3.5f, 5.4f, 4.4f, 4.5f, 5.5f, 4.5f)
+            close()
+        }
+    }
+
+    /** Contacts: a person's head and shoulders. */
+    val Contact: ImageVector = glyph("contact") {
+        stroked(1.9f) {
+            moveTo(12f, 4f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 11.2f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 4f)
+            close()
+            moveTo(4.8f, 20f)
+            curveTo(5.4f, 16.4f, 8.3f, 14.2f, 12f, 14.2f)
+            curveTo(15.7f, 14.2f, 18.6f, 16.4f, 19.2f, 20f)
+        }
+    }
+
+    // ---- UI icons ----
+
+    val Search: ImageVector = glyph("search") {
+        stroked(2.2f) {
+            moveTo(10.5f, 4f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10.5f, 17f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10.5f, 4f)
+            close()
+            moveTo(15.3f, 15.3f); lineTo(20f, 20f)
+        }
+    }
+
+    val More: ImageVector = glyph("more") {
+        filled {
+            for (x in listOf(5f, 12f, 19f)) {
+                moveTo(x - 1.9f, 12f)
+                arcTo(1.9f, 1.9f, 0f, isMoreThanHalf = true, isPositiveArc = true, x + 1.9f, 12f)
+                arcTo(1.9f, 1.9f, 0f, isMoreThanHalf = true, isPositiveArc = true, x - 1.9f, 12f)
+                close()
+            }
+        }
+    }
+
+    val Pin: ImageVector = glyph("pin") {
+        filled {
+            moveTo(9f, 3.5f); lineTo(15f, 3.5f); lineTo(14.2f, 5f); lineTo(14.6f, 10.4f)
+            lineTo(17.5f, 13.2f); lineTo(17.5f, 14.6f); lineTo(12.8f, 14.6f); lineTo(12.4f, 21f)
+            lineTo(11.6f, 21f); lineTo(11.2f, 14.6f); lineTo(6.5f, 14.6f); lineTo(6.5f, 13.2f)
+            lineTo(9.4f, 10.4f); lineTo(9.8f, 5f); close()
+        }
+    }
+
+    val Close: ImageVector = glyph("close") {
+        stroked(2.2f) {
+            moveTo(6f, 6f); lineTo(18f, 18f)
+            moveTo(18f, 6f); lineTo(6f, 18f)
+        }
+    }
+
+    val Add: ImageVector = glyph("add") {
+        stroked(2.4f) {
+            moveTo(12f, 5f); lineTo(12f, 19f)
+            moveTo(5f, 12f); lineTo(19f, 12f)
+        }
+    }
+
+    /** New conversation: a pencil over a line. */
+    val Compose: ImageVector = glyph("compose") {
+        filled {
+            moveTo(4f, 17.2f); lineTo(4f, 20f); lineTo(6.8f, 20f); lineTo(16.4f, 10.4f); lineTo(13.6f, 7.6f); close()
+            moveTo(18.7f, 8.1f); lineTo(20f, 6.8f)
+            curveTo(20.4f, 6.4f, 20.4f, 5.8f, 20f, 5.4f)
+            lineTo(18.6f, 4f)
+            curveTo(18.2f, 3.6f, 17.6f, 3.6f, 17.2f, 4f)
+            lineTo(15.9f, 5.3f); close()
+        }
+    }
+
+    val ArrowDown: ImageVector = glyph("arrow_down") {
+        filled {
+            moveTo(7f, 9.5f); lineTo(17f, 9.5f); lineTo(12f, 15f); close()
+        }
+    }
+
+    val Back: ImageVector = glyph("back") {
+        stroked(2.2f) {
+            moveTo(20f, 12f); lineTo(5f, 12f)
+            moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f)
+        }
+    }
+}
+
+/** The glyph of a network, or the generic one. */
+fun networkGlyph(network: String): ImageVector = when (network) {
+    "whatsapp" -> Glyphs.WhatsApp
+    "messenger" -> Glyphs.Messenger
+    "telegram" -> Glyphs.Telegram
+    "gmessages" -> Glyphs.GoogleMessages
+    "gmail", "email", "imap" -> Glyphs.Gmail
+    "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    else -> Glyphs.Generic
+}
+
+/** One network's glyph in the neutral secondary colour. */
+@Composable
+fun NetworkGlyph(network: String, size: Int = 14, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = tint, modifier = Modifier.size(size.dp))
+}
+
+/** The networks a row spans, as a quiet row of glyphs (views.md "Network branding"). */
+@Composable
+fun NetworkBadges(networks: List<String>, size: Int = 13) {
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (n in networks) NetworkGlyph(n, size, LocalContentColor.current.copy(alpha = 0.6f))
+    }
+}

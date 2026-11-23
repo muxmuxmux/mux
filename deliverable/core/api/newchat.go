@@ -1,0 +1,301 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/provisionutil"
+	"maunium.net/go/mautrix/event"
+
+	"most/core/localmx"
+	"most/core/networks"
+	"most/core/people"
+	"most/core/store"
+)
+
+// Starting 1:1 chats and creating groups (chat-networks.md "Starting chats and groups",
+// views.md "New conversation" and "Reply channel"). Nothing here runs unless the UI asks, and the
+// UI asks only after an explicit tap.
+
+// NetworkChatCaps is what one network can do for new conversations.
+type NetworkChatCaps struct {
+	Network     string `json:"network"`
+	DisplayName string `json:"display_name"`
+	// AccountID is the logged-in account new chats go through ("" when there is none).
+	AccountID string `json:"account_id,omitempty"`
+	// StartChat reports whether a 1:1 can be started; StartReason says why not.
+	StartChat   bool   `json:"start_chat"`
+	StartReason string `json:"start_reason,omitempty"`
+	// CreateGroup reports whether groups can be created; GroupReason says why not.
+	CreateGroup bool   `json:"create_group"`
+	GroupReason string `json:"group_reason,omitempty"`
+	// Group limits: other members besides the user (0 = no limit), and whether a name is required.
+	GroupMinMembers   int  `json:"group_min_members,omitempty"`
+	GroupMaxMembers   int  `json:"group_max_members,omitempty"`
+	GroupNameRequired bool `json:"group_name_required,omitempty"`
+	GroupNameMaxLen   int  `json:"group_name_max_len,omitempty"`
+}
+
+func networkDisplayName(network string) string {
+	if n, err := networks.Get(network); err == nil {
+		return n.DisplayName
+	}
+	switch network {
+	case "gmail":
+		return "Gmail"
+	}
+	return network
+}
+
+// chatLogin returns a logged-in bridgev2 login of a network: the one of accountID when given and
+// logged in, otherwise the first logged-in one by login ID.
+func (c *Core) chatLogin(network, accountID string) (*bridgeHandle, *bridgev2.UserLogin, error) {
+	name := networkDisplayName(network)
+	h, err := c.bridge(network)
+	if err != nil {
+		c.mu.Lock()
+		known := c.bridges[network] != nil
+		c.mu.Unlock()
+		if !known {
+			return nil, nil, fmt.Errorf("%s isn't available in most", name)
+		}
+		return nil, nil, fmt.Errorf("%s isn't running right now", name)
+	}
+	user, err := h.br.GetUserByMXID(c.ctx, localmx.OwnerMXID)
+	if err != nil {
+		return nil, nil, err
+	}
+	logins := user.GetUserLogins()
+	sort.Slice(logins, func(i, j int) bool { return logins[i].ID < logins[j].ID })
+	var first *bridgev2.UserLogin
+	for _, l := range logins {
+		if l.Client == nil || !l.Client.IsLoggedIn() {
+			continue
+		}
+		if accountID != "" && localmx.AccountID(network, l.ID) == accountID {
+			return h, l, nil
+		}
+		if first == nil {
+			first = l
+		}
+	}
+	if first == nil {
+		return h, nil, fmt.Errorf("Not logged in to %s", name)
+	}
+	return h, first, nil
+}
+
+// chatCaps answers what a network can do for new conversations.
+func (c *Core) chatCaps(network string) *NetworkChatCaps {
+	caps := &NetworkChatCaps{Network: network, DisplayName: networkDisplayName(network)}
+	h, login, err := c.chatLogin(network, "")
+	if err != nil {
+		caps.StartReason, caps.GroupReason = err.Error(), err.Error()
+		return caps
+	}
+	caps.AccountID = localmx.AccountID(network, login.ID)
+	prov := h.br.Network.GetCapabilities().Provisioning
+	if _, ok := login.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && prov.ResolveIdentifier.CreateDM {
+		caps.StartChat = true
+	} else {
+		caps.StartReason = fmt.Sprintf("%s can't start new chats from most", caps.DisplayName)
+	}
+	group, hasGroup := prov.GroupCreation["group"]
+	if _, ok := login.Client.(bridgev2.GroupCreatingNetworkAPI); ok && hasGroup {
+		caps.CreateGroup = true
+		caps.GroupMinMembers = max(group.Participants.MinLength, 1)
+		caps.GroupMaxMembers = group.Participants.MaxLength
+		caps.GroupNameRequired = group.Name.Required
+		if group.Name.Allowed {
+			caps.GroupNameMaxLen = group.Name.MaxLength
+		}
+	} else {
+		caps.GroupReason = fmt.Sprintf("%s can't create groups from most", caps.DisplayName)
+	}
+	return caps
+}
+
+// allChatCaps lists the capabilities of every chat network linked into the core.
+func (c *Core) allChatCaps() []*NetworkChatCaps {
+	out := []*NetworkChatCaps{}
+	for _, id := range networks.IDs() {
+		out = append(out, c.chatCaps(id))
+	}
+	return out
+}
+
+// NewChatOption is a network a 1:1 with a person can be started on (views.md "Reply channel").
+type NewChatOption struct {
+	Network     string `json:"network"`
+	DisplayName string `json:"display_name"`
+	AccountID   string `json:"account_id,omitempty"`
+	IdentityID  int64  `json:"identity_id"`
+	Handle      string `json:"handle"`
+	Available   bool   `json:"available"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// isChatNetwork reports whether network is a bridge network linked into this build.
+func isChatNetwork(network string) bool {
+	_, err := networks.Get(network)
+	return err == nil
+}
+
+// bestIdentity orders a person's identities on one network for starting a chat: phone JIDs before
+// LIDs on WhatsApp, identities with a phone before those without, then by row ID.
+func identityRank(ii *people.IdentityInfo) int {
+	r := 0
+	if strings.HasPrefix(ii.NativeID, "lid-") || strings.HasPrefix(ii.NativeID, "bot-") {
+		r += 2
+	}
+	if len(ii.Phones) == 0 {
+		r++
+	}
+	return r
+}
+
+// newChatOptions lists, for a person, every chat network they have an identity on but no 1:1 with,
+// with whether a chat can be started there and why not.
+func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
+	have := map[string]bool{}
+	for _, ch := range d.Channels {
+		have[ch.Network] = true
+	}
+	byNetwork := map[string]*people.IdentityInfo{}
+	for _, ii := range d.Identities {
+		if !isChatNetwork(ii.Network) || have[ii.Network] {
+			continue
+		}
+		if cur := byNetwork[ii.Network]; cur == nil || identityRank(ii) < identityRank(cur) {
+			byNetwork[ii.Network] = ii
+		}
+	}
+	out := []*NewChatOption{}
+	for _, network := range networks.IDs() {
+		ii := byNetwork[network]
+		if ii == nil {
+			continue
+		}
+		opt := &NewChatOption{Network: network, DisplayName: networkDisplayName(network), IdentityID: ii.ID, Handle: identityHandle(ii)}
+		caps := c.chatCaps(network)
+		opt.AccountID, opt.Available, opt.Reason = caps.AccountID, caps.StartChat, caps.StartReason
+		if opt.Available && network == "gmessages" && len(ii.Phones) == 0 {
+			opt.Available, opt.Reason = false, "No phone number for this contact on Messages"
+		}
+		out = append(out, opt)
+	}
+	return out
+}
+
+func identityHandle(ii *people.IdentityInfo) string {
+	if len(ii.Phones) > 0 {
+		return ii.Phones[0]
+	}
+	if len(ii.Emails) > 0 {
+		return ii.Emails[0]
+	}
+	if ii.DisplayName != "" {
+		return ii.DisplayName
+	}
+	return ii.NativeID
+}
+
+// startChat starts (or finds) the 1:1 with an identity through its network's connector and returns
+// its conversation.
+func (c *Core) startChat(identityID int64, accountID string) (*store.Conversation, error) {
+	ident, err := c.Store.GetIdentity(c.ctx, identityID)
+	if err != nil {
+		return nil, err
+	} else if ident == nil {
+		return nil, errors.New("no such identity")
+	}
+	_, login, err := c.chatLogin(ident.Network, accountID)
+	if err != nil {
+		return nil, err
+	}
+	identifier := string(localmx.GhostMXID(ident.Network, networkid.UserID(ident.NativeID)))
+	if ident.Network == "gmessages" {
+		// Google Messages user IDs are per-login participant IDs; the phone number is the identifier.
+		keys, err := c.Store.IdentityKeys(c.ctx, identityID)
+		if err != nil {
+			return nil, err
+		}
+		identifier = ""
+		for _, k := range keys {
+			if k[0] == "phone" {
+				identifier = k[1]
+				break
+			}
+		}
+		if identifier == "" {
+			return nil, errors.New("no phone number for this contact on Messages")
+		}
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
+	defer cancel()
+	c.log.Info().Str("network", ident.Network).Int64("identity_id", identityID).Msg("Starting a chat the user asked for")
+	resp, err := provisionutil.ResolveIdentifier(ctx, login, identifier, true)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't start the chat: %w", err)
+	} else if resp == nil || resp.DMRoomID == "" {
+		return nil, errors.New("the network didn't return a chat for this contact")
+	}
+	return c.conversationForRoom(string(resp.DMRoomID), localmx.AccountID(ident.Network, login.ID), "dm")
+}
+
+// createGroup creates a group with identities on one network and returns its conversation.
+func (c *Core) createGroup(network, accountID, name string, identityIDs []int64) (*store.Conversation, error) {
+	if len(identityIDs) == 0 {
+		return nil, errors.New("pick at least one contact")
+	}
+	_, login, err := c.chatLogin(network, accountID)
+	if err != nil {
+		return nil, err
+	}
+	params := &bridgev2.GroupCreateParams{Type: "group"}
+	for _, idn := range identityIDs {
+		ident, err := c.Store.GetIdentity(c.ctx, idn)
+		if err != nil {
+			return nil, err
+		} else if ident == nil {
+			return nil, fmt.Errorf("no identity %d", idn)
+		} else if ident.Network != network {
+			return nil, fmt.Errorf("%s is not on %s", ident.DisplayName, networkDisplayName(network))
+		}
+		params.Participants = append(params.Participants, networkid.UserID(ident.NativeID))
+	}
+	if name = strings.TrimSpace(name); name != "" {
+		params.Name = &event.RoomNameEventContent{Name: name}
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
+	defer cancel()
+	c.log.Info().Str("network", network).Int("members", len(identityIDs)).Msg("Creating a group the user asked for")
+	resp, err := provisionutil.CreateGroup(ctx, login, params)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't create the group: %w", err)
+	} else if resp == nil || resp.MXID == "" {
+		return nil, errors.New("the network didn't return the new group")
+	}
+	return c.conversationForRoom(string(resp.MXID), localmx.AccountID(network, login.ID), "group")
+}
+
+// conversationForRoom returns the conversation of a room localmx created (or creates its row).
+func (c *Core) conversationForRoom(roomID, accountID, kind string) (*store.Conversation, error) {
+	convID, _, err := c.Store.ConversationIDByNativeID(c.ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
+	if convID == 0 {
+		if convID, _, err = c.Store.EnsureConversation(c.ctx, roomID, accountID, kind); err != nil {
+			return nil, err
+		}
+	}
+	c.markPeopleDirty()
+	return c.Store.GetConversation(c.ctx, convID)
+}

@@ -16,6 +16,7 @@ exactly one thread:
 | An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
+| A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
 - "Other participants" are the participant identities resolved to persons, excluding the user's own
   accounts.
@@ -28,6 +29,19 @@ exactly one thread:
   the user's own account (saved messages), is a standalone thread.
 - Merging the same group across networks into one thread is P2 (see [roadmap.md](roadmap.md)).
 
+### Marketplace threads
+
+Messenger delivers Facebook Marketplace chats as group portals under the Marketplace parent (portal
+`-12`, thread type Marketplace; see [chat-networks.md](chat-networks.md#facebook-marketplace)). They
+are about a listing, not about a person, so they are a thread kind of their own:
+
+- A Marketplace chat is classified as a **Marketplace thread**, never as a group or person thread.
+- Its row shows a "Marketplace" label, the listing title and the other party's name. Messenger titles
+  these chats "<other party> · <listing title>", which the row splits at the first " · ".
+- Marketplace threads never join a person thread and never appear in a person's shared groups or All
+  activity. Their participants are kept out of suggestions and the new-conversation contact list
+  unless they also take part in some other conversation (see [people.md](people.md)).
+
 ## Hub list
 
 The hub list is the first screen.
@@ -37,14 +51,73 @@ The hub list is the first screen.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
-- Each row shows the icons of the channels it spans, a preview of its latest item, and an unread
-  count.
-- The hub can be filtered by source network, account, Gmail label, unread only, and thread kind
-  (people, groups or standalone).
+- Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
+  unread count.
 - A person row shows the person's picture and name; a group or standalone row shows the
-  conversation's.
-- The hub links to the **Merge contacts** and **Suggestions** screens (see [people.md](people.md)),
-  and shows how many suggestions are open.
+  conversation's; a Marketplace row shows the listing as described in
+  [Marketplace threads](#marketplace-threads).
+
+### Top bar
+
+- The top bar shows the app name, a search action and a "…" overflow menu.
+- The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
+  see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
+  suggestions are open.
+
+### Search and filters
+
+- Search and the filters are hidden by default, so the list starts right under the top bar.
+- They appear when the user pulls the list down from its top, or taps the search action.
+- The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
+  by source network, account, Gmail label, unread only, and thread kind (people, groups, Marketplace
+  or standalone).
+- Closing search clears the query and hides the panel again. While a filter is active, a one-line
+  summary of it stays visible and reopens the panel.
+
+### Network branding
+
+Network identity is shown quietly:
+
+- Text labels for networks use the normal secondary text colour, never the network's brand colour.
+- An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
+  coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
+  Messages and Gmail itself; other networks show a neutral generic glyph.
+
+### Long-press menu
+
+Long-pressing a hub row opens its menu:
+
+- **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
+  [Pinning](#pinning)).
+- **Merge…** on a person row opens the Merge contacts screen (see [people.md](people.md)) with the
+  person preselected. Group, standalone and Marketplace rows have no Merge action, because merging the
+  same group across networks is P2.
+
+### New conversation
+
+A floating action button on the hub opens the **New conversation** screen. It combines search with
+starting chats. Nothing is resolved, created or sent until the user explicitly taps the action that
+does it.
+
+- A search field at the top searches contacts (persons), groups (group threads) and messages. With
+  an empty query, the screen lists the user's contacts by recent activity, then their groups.
+- Tapping a group opens its channel view. Tapping a message opens its conversation.
+- Tapping a contact shows the networks the contact can be reached on, one row per network with the
+  contact's handle there:
+  - a network that already has a 1:1 chat with the contact offers **Open**, which opens it;
+  - a network where the contact has an identity, the user has a logged-in account, and the connector
+    can start chats offers **Start chat**. Tapping it starts the 1:1 through the connector (see
+    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
+  - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
+    logged in to Telegram" or "Messenger can't start new chats from most".
+- **New group** switches the list to selection: the user selects contacts, picks a network and
+  optionally enters a name, then taps **Create group**.
+  - Only networks on which every selected contact has an identity, the user has a logged-in account,
+    and the connector can create groups are offered.
+  - The network's limits are explained before the button is enabled, for example "Messenger groups
+    need at least 2 other people" or "Telegram groups need a name". Contacts missing on a network are
+    named next to it.
+  - Tapping **Create group** creates the group through the connector and opens its channel view.
 
 ### Pinning
 
@@ -55,6 +128,9 @@ The user pins the chats and groups they care about to the top of the hub.
   in a channel view it pins the thread the conversation belongs to.
 - Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
   "move down". A newly pinned row goes to the end of the pinned rows.
+- Pinned rows are visibly pinned: each shows a small pin icon, and they sit under a subtle "Pinned"
+  section header. When anything is pinned, the other rows follow under a matching "All chats"
+  header.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -67,57 +143,97 @@ The user pins the chats and groups they care about to the top of the hub.
 
 ## Person view
 
-Clicking a person opens the person view. It shows every item involving any of the person's
-identities, collapsed by activity and sorted by `ts`.
+Clicking a person opens the person view: the person's 1:1 conversation across every network, merged
+into one chat.
 
-- It always includes the person's 1:1 chats on every network, 1:1 emails, and 1:1 events and
-  meetings.
-- When the groups toggle is on, it also includes the group chats the person is in, group email
-  threads that include them, and group events and meetings they attend.
-
-### The groups toggle
-
-A segmented control at the top of the person view switches between **1:1 only** and
-**include groups**.
-
-- **1:1 only** hides every group chat, group email thread and group event. What remains is exactly
-  the items of the person thread.
-- **Include groups** is the default. Group items appear interleaved in time, each labelled with its
-  group name ("in Fords Adam Nadja Eve").
-- Tapping a group item opens that group's channel view.
-- The choice is remembered per person.
+- It shows every item of the person thread: the person's 1:1 chats on every network, 1:1 emails,
+  and 1:1 events and meetings, collapsed by activity and sorted by `ts`.
+- It never shows group chats, group email threads or group events. Those are in the contact
+  profile's shared groups and in [All activity](#all-activity).
 
 ### Header
 
-The header shows the person's picture and name and lists their identities. It offers rename, split,
-"add contacts" (the Merge contacts screen with this person preselected) and pin, as described in
-[people.md](people.md) and [Pinning](#pinning).
+The header shows the person's picture and name, and a pin action (see [Pinning](#pinning)). Tapping
+the name or picture opens the [contact profile](#contact-profile).
 
-### Group rows
-
-So that busy groups do not drown the person's timeline, each group appears as a single row,
-"N new in Fords group", that expands inline.
-
-- The row sits in the timeline at the group's latest activity, and N is the group's unread count.
-- Expanding it shows the group's latest messages inline; tapping the row's title opens the group's
-  channel view.
-
-### Bubbles and reply
+### Bubbles
 
 - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
+  Tapping it opens that conversation's channel view.
 - Emails render as stripped bubbles that expand to the full HTML.
-- Reply defaults to the channel last used 1:1 with this person. The user can switch the channel
-  before sending.
+
+### Reply channel
+
+The composer sends on one of the person's channels. The **Send** button carries a channel dropdown.
+
+- The dropdown shows the chosen channel's network glyph next to Send. Tapping it lists every channel
+  the person is reachable on:
+  - every 1:1 conversation of the person thread, labelled by network, and by account when the user
+    has several accounts on one network;
+  - every chat network where the person has an identity, the user has a logged-in account, and the
+    connector can start chats, but no 1:1 conversation exists yet. It is labelled
+    "<network> · new chat".
+- A network that cannot be used is listed disabled with its reason, as in
+  [New conversation](#new-conversation).
+- The default is the 1:1 channel the user last sent on. When the user never sent to the person, it
+  is the most recently active 1:1 channel.
+- Sending on a "new chat" channel first starts the 1:1 through the connector (see
+  [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
+  The tap on Send is the explicit action; nothing is started earlier.
+- After a send, the channel used is the default for the next message.
 
 ### Query
 
-The person view is `items JOIN item_identity ON identity_id IN (the person's identities)`, filtered
-to `thread_kind = 'person'` when the toggle is set to 1:1 only.
+The person view is the items of the conversations whose `thread_kind` is `person` and whose
+`thread_person_id` is the person.
+
+## Contact profile
+
+The contact profile shows who a person is and what links their identities. It opens by tapping the
+name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
+group chat.
+
+- **Identities per network.** Each identity is one row under its network's heading (glyph and
+  network name), with its display name and handle: a phone number, an email address, or the
+  network's user name or ID.
+  - Identities on one network that share a phone number are one row. A WhatsApp phone number and
+    the LID WhatsApp pairs with it are the same account, so they show once.
+  - When the person has more than one identity, each row says why it belongs to the person, in plain
+    language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
+    "Linked automatically (same email)" or "Linked by a contact card".
+- **Actions:** **Merge with…** opens the Merge contacts screen with the person preselected;
+  **Split…** selects identities to split off into a person of their own; **Rename**; and **Pin** or
+  **Unpin** (see [people.md](people.md) and [Pinning](#pinning)).
+- **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
+  opens its channel view.
+- **Message** opens the person view.
+- **All activity** opens the [All activity](#all-activity) view.
+
+### All activity
+
+All activity is everything the person did or took part in, across 1:1s and groups, in one timeline.
+
+- It lists, oldest at the top and newest at the bottom like a chat:
+  - every item of the person thread (their 1:1 chats, emails, events and meetings);
+  - every message the person sent in a group chat;
+  - group email threads, and group events and meetings, that include the person.
+- It leaves out other people's group messages, so a busy group never drowns the person.
+- Each group item carries a chip naming where it happened ("in Fords Adam Nadja Eve") with the
+  network's glyph. Tapping the chip opens the group's channel view.
+- Days are separated by date headers.
+- All activity is read-only. Replies go through the person view or the group.
 
 ## Channel view
 
 The channel view shows a single conversation (one network chat, one email thread or one event),
 exactly like a normal chat app. It opens from a source badge, a group row or a standalone row.
+
+- The header shows the conversation's title and its network as a glyph and plain label.
+- In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile).
+- In a group chat, every incoming message shows its sender's name. Tapping the name opens that
+  sender's contact profile.
+- A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
+  label.
 
 ## Search
 

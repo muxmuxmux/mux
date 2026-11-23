@@ -8,7 +8,8 @@ Message blasts, incognito mode and send later are P2. Their tables are listed in
 A blast composes one message once and sends it to a list of persons or groups.
 
 - Each recipient gets an individual 1:1 message on that person's reply channel: the channel last
-  used, or one chosen per recipient. A blast never creates a group.
+  used, or one chosen per recipient (see [views.md](views.md#reply-channel)). A blast never creates
+  a group, and never starts a new 1:1: a "new chat" channel is not offered to a blast.
 - The body supports `{first_name}` personalization.
 - Before sending, a preview lists each recipient's channel and resolved text.
 - The UI shows each recipient's delivery and read status, and can retry failed sends.

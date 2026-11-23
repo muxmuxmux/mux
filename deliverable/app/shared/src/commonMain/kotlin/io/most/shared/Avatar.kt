@@ -3,9 +3,14 @@ package io.most.shared
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,7 +45,8 @@ private object AvatarCache {
 
 /**
  * A round avatar: the picture the network provides when there is one, otherwise the first letter of
- * the title. The small dot shows the network.
+ * the title. The badge shows the network's glyph in a small neutral circle (views.md "Network
+ * branding"); an empty network shows no badge.
  */
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44) {
@@ -59,6 +65,26 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
                 Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", fontSize = (size / 2.4).sp, fontWeight = FontWeight.Bold)
             }
         }
-        Box(Modifier.size((size / 3.2).dp).clip(CircleShape).background(networkColor(network)))
+        if (network.isNotBlank()) {
+            val badge = (size * 0.42f).coerceAtLeast(14f)
+            Box(
+                Modifier.offset(x = (badge * 0.18f).dp, y = (badge * 0.12f).dp).size(badge.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding((badge * 0.1f).dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(networkGlyph(network), contentDescription = networkLabel(network),
+                    tint = glyphTint(network), modifier = Modifier.size((badge * 0.62f).dp))
+            }
+        }
     }
+}
+
+/** The badge glyph's tint: the network's colour, muted toward the neutral text colour. */
+@Composable
+private fun glyphTint(network: String): Color {
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val brand = networkColor(network)
+    return if (brand == networkColor("")) neutral else lerp(neutral, brand, 0.7f)
 }

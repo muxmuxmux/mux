@@ -14,16 +14,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -65,6 +78,8 @@ fun HubScreen(
     onAccounts: () -> Unit,
     onMerge: () -> Unit,
     onSuggestions: () -> Unit,
+    onLogs: () -> Unit,
+    onMergePerson: (Long) -> Unit,
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -109,37 +124,105 @@ fun HubScreen(
         }
     }
 
+    // Search and filters stay hidden until the user pulls the list down or taps search (views.md).
+    var searchOpen by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val pullThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val pullToSearch = remember(pullThreshold) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    pulled += available.y
+                    if (pulled > pullThreshold && !searchOpen) searchOpen = true
+                } else if (consumed.y < 0f) {
+                    pulled = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                pulled = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+    fun closeSearch() { searchOpen = false; query = "" }
+    PlatformBackHandler(enabled = searchOpen) { closeSearch() }
+
     Scaffold(topBar = {
         TopAppBar(title = { Text("most") }, actions = {
-            TextButton(onClick = onMerge) { Text("Merge") }
-            if (suggestionCount > 0) TextButton(onClick = onSuggestions) { Text("Suggestions ($suggestionCount)") }
-            TextButton(onClick = onAccounts) { Text("Accounts") }
+            IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
+                Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
+                    modifier = Modifier.size(22.dp))
+            }
+            var overflow by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { overflow = true }) {
+                    Box {
+                        Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
+                        if (suggestionCount > 0) {
+                            Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        }
+                    }
+                }
+                DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                    DropdownMenuItem(text = { Text("Merge contacts") }, onClick = { overflow = false; onMerge() })
+                    DropdownMenuItem(
+                        text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
+                        onClick = { overflow = false; onSuggestions() },
+                    )
+                    DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
+                    DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                }
+            }
         })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             BackgroundHealthCard()
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Search") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted()) { filter = it }
+            if (searchOpen) {
+                LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search people and messages") },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
+                )
+                if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted()) { filter = it }
+            } else if (filter != HubFilter()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { searchOpen = true }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Filtered: ${filterSummary(filter)}", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text("Clear", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { filter = HubFilter() }.padding(4.dp))
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads
+            val pullable = Modifier.fillMaxSize().nestedScroll(pullToSearch)
             when {
                 query.isNotBlank() -> SearchResults(api, peopleHits, hits, onOpenPerson, onOpenConversation)
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() && filter == HubFilter() -> EmptyHub(accounts, onAccounts)
-                list.isEmpty() -> Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
+                list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
+                list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                    Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
+                }
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(list, key = { it.id }) { thread ->
+                    LazyColumn(pullable) {
+                        if (pinnedIds.isNotEmpty()) item(key = "header-pinned") { HubSectionHeader("Pinned") }
+                        itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
+                            if (pinnedIds.isNotEmpty() && !thread.pinned && index > 0 && list[index - 1].pinned) {
+                                HubSectionHeader("All chats")
+                            }
                             ThreadRow(
                                 thread, api,
                                 onClick = { onOpenThread(thread) },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
+                                onMerge = thread.personId?.takeIf { thread.kind == "person" }?.let { pid -> { onMergePerson(pid) } },
                                 onMove = { delta ->
                                     val i = pinnedIds.indexOf(thread.id)
                                     val j = i + delta
@@ -153,7 +236,7 @@ fun HubScreen(
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
                             )
                             HorizontalDivider(thickness = 0.5.dp)
-                        }
+                        } }
                     }
                 }
             }
@@ -238,14 +321,26 @@ fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
 }
 
-/** The networks a row spans, as coloured labels. */
+/** A subtle section header in the hub list ("Pinned", "All chats"). */
 @Composable
-fun NetworkBadges(networks: List<String>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (n in networks) {
-            Text(networkLabel(n), style = MaterialTheme.typography.labelSmall, color = networkColor(n))
-        }
-    }
+private fun HubSectionHeader(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp))
+}
+
+private fun filterSummary(f: HubFilter): String {
+    val parts = mutableListOf<String>()
+    f.kinds.forEach { parts += hubKindLabel(it) }
+    if (f.unreadOnly) parts += "Unread"
+    f.networks.forEach { parts += networkLabel(it) }
+    return parts.joinToString(" · ")
+}
+
+fun hubKindLabel(kind: String): String = when (kind) {
+    "person" -> "People"
+    "group" -> "Groups"
+    "marketplace" -> "Marketplace"
+    else -> "Other"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -256,6 +351,7 @@ private fun ThreadRow(
     onClick: () -> Unit,
     onPin: () -> Unit,
     onUnpin: () -> Unit,
+    onMerge: (() -> Unit)?,
     onMove: (Int) -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -276,7 +372,8 @@ private fun ThreadRow(
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (thread.pinned) {
-                        Text("Pinned ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
                     Text(formatTime(thread.lastActivityTs), style = MaterialTheme.typography.labelSmall)
                 }
@@ -308,6 +405,7 @@ private fun ThreadRow(
             } else {
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
+            if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
         }
     }
 }

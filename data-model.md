@@ -75,7 +75,6 @@ Groups are not persons. A group conversation lists its participant identities in
 
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
-- Each person remembers the person view's groups toggle (`include_groups`).
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
 
 ## Conversation
@@ -128,8 +127,9 @@ Zoom meeting and the invitation email. Its match keys are stored in
 
 ## Thread classification
 
-Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
-for person threads, `thread_person_id`. [views.md](views.md) defines how they are computed.
+Every conversation and every activity stores `thread_kind` (`person`, `group`, `marketplace` or
+`standalone`) and, for person threads, `thread_person_id`. [views.md](views.md) defines how they are
+computed; `marketplace` applies only to Messenger Marketplace chats.
 
 ## Pins
 
