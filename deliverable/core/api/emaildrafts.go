@@ -40,8 +40,10 @@ type emailDraftSync struct {
 type draftSyncState struct {
 	UID      uint32 `json:"uid"`
 	Validity uint32 `json:"validity"`
-	Hash     string `json:"hash"`
-	Synced   int64  `json:"synced"`
+	// MessageID finds the Gmail draft when its UID is not known (email.md, Drafts).
+	MessageID string `json:"message_id,omitempty"`
+	Hash      string `json:"hash"`
+	Synced    int64  `json:"synced"`
 }
 
 // StandaloneDraft is a draft of a new email (no thread), for the Drafts view.
@@ -56,7 +58,19 @@ type StandaloneDraft struct {
 	UID       uint32   `json:"uid,omitempty"`
 	Validity  uint32   `json:"validity,omitempty"`
 	ThrID     string   `json:"thrid,omitempty"`
+	MessageID string   `json:"message_id,omitempty"`
 	Hash      string   `json:"hash,omitempty"`
+}
+
+// inGmail reports whether a draft was saved to Gmail, by UID or at least by Message-ID.
+func (d *StandaloneDraft) inGmail() bool { return d.UID != 0 || d.MessageID != "" }
+
+func (d *StandaloneDraft) saved() gmail.SavedDraft {
+	return gmail.SavedDraft{UID: d.UID, Validity: d.Validity, ThrID: d.ThrID, MessageID: d.MessageID}
+}
+
+func (st draftSyncState) saved() gmail.SavedDraft {
+	return gmail.SavedDraft{UID: st.UID, Validity: st.Validity, MessageID: st.MessageID}
 }
 
 func textHash(s string) string {
@@ -145,8 +159,8 @@ func (c *Core) exportThreadDraft(accountID string, convID int64, key string) {
 	}
 	st := c.loadSync(accountID, key)
 	if strings.TrimSpace(text) == "" {
-		if st.UID != 0 {
-			if err = acc.DeleteDraft(ctx, st.UID, st.Validity); err != nil {
+		if st.UID != 0 || st.MessageID != "" {
+			if err = acc.DeleteDraft(ctx, st.saved()); err != nil {
 				c.log.Warn().Err(err).Msg("Failed to delete a Gmail draft")
 				return
 			}
@@ -154,7 +168,7 @@ func (c *Core) exportThreadDraft(accountID string, convID int64, key string) {
 		c.saveSync(accountID, key, nil)
 		return
 	}
-	if st.UID != 0 && st.Hash == textHash(text) {
+	if (st.UID != 0 || st.MessageID != "") && st.Hash == textHash(text) {
 		return // Gmail already has this text
 	}
 	out, err := acc.ReplyDraft(ctx, convID, text)
@@ -162,12 +176,13 @@ func (c *Core) exportThreadDraft(accountID string, convID int64, key string) {
 		c.log.Warn().Err(err).Msg("Cannot save this draft to Gmail")
 		return
 	}
-	uid, _, validity, err := acc.SaveDraft(ctx, out, st.UID, st.Validity)
+	saved, err := acc.SaveDraft(ctx, out, st.saved())
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to save a draft to Gmail")
 		return
 	}
-	c.saveSync(accountID, key, &draftSyncState{UID: uid, Validity: validity, Hash: textHash(text), Synced: time.Now().UnixMilli()})
+	c.saveSync(accountID, key, &draftSyncState{UID: saved.UID, Validity: saved.Validity, MessageID: saved.MessageID,
+		Hash: textHash(text), Synced: time.Now().UnixMilli()})
 }
 
 // ---- standalone drafts ----
@@ -236,7 +251,7 @@ func (c *Core) setStandalone(d *StandaloneDraft) (*StandaloneDraft, error) {
 		if err != nil {
 			return nil, err
 		}
-		d.UID, d.Validity, d.ThrID, d.Hash = cur.UID, cur.Validity, cur.ThrID, cur.Hash
+		d.UID, d.Validity, d.ThrID, d.Hash, d.MessageID = cur.UID, cur.Validity, cur.ThrID, cur.Hash, cur.MessageID
 		if d.AccountID == "" {
 			d.AccountID = cur.AccountID
 		}
@@ -271,14 +286,14 @@ func (c *Core) deleteStandalone(d *StandaloneDraft) error {
 	if err := c.dropStandalone(d.AccountID, d.ID); err != nil {
 		return err
 	}
-	if d.UID != 0 {
+	if d.inGmail() {
 		if acc := c.gmailByID(d.AccountID); acc != nil {
-			uid, validity := d.UID, d.Validity
+			prev := d.saved()
 			go func() {
 				lock := c.draftLock(d.AccountID)
 				lock.Lock()
 				defer lock.Unlock()
-				if err := acc.DeleteDraft(c.ctx, uid, validity); err != nil {
+				if err := acc.DeleteDraft(c.ctx, prev); err != nil {
 					c.log.Warn().Err(err).Msg("Failed to delete a Gmail draft")
 				}
 			}()
@@ -310,15 +325,15 @@ func (c *Core) exportStandalone(accountID, id string) {
 	if err != nil || d.AccountID != accountID {
 		return
 	}
-	if d.UID != 0 && d.Hash == textHash(standaloneBody(d)) {
+	if d.inGmail() && d.Hash == textHash(standaloneBody(d)) {
 		return
 	}
-	uid, thrid, validity, err := acc.SaveDraft(c.ctx, gmail.DraftOut{To: addrs(d.To), Cc: addrs(d.Cc), Subject: d.Subject, Text: d.Body}, d.UID, d.Validity)
+	saved, err := acc.SaveDraft(c.ctx, gmail.DraftOut{To: addrs(d.To), Cc: addrs(d.Cc), Subject: d.Subject, Text: d.Body}, d.saved())
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to save a draft to Gmail")
 		return
 	}
-	d.UID, d.ThrID, d.Validity, d.Hash = uid, thrid, validity, textHash(standaloneBody(d))
+	d.UID, d.ThrID, d.Validity, d.MessageID, d.Hash = saved.UID, saved.ThrID, saved.Validity, saved.MessageID, textHash(standaloneBody(d))
 	_ = c.putStandalone(d)
 }
 
@@ -362,12 +377,16 @@ func (c *Core) importDrafts(accountID string) error {
 	}
 	byThrID := map[string]*StandaloneDraft{}
 	byUID := map[uint32]*StandaloneDraft{}
+	byMessageID := map[string]*StandaloneDraft{}
 	for _, d := range standalone {
 		if d.ThrID != "" {
 			byThrID[d.ThrID] = d
 		}
 		if d.UID != 0 {
 			byUID[d.UID] = d
+		}
+		if d.MessageID != "" {
+			byMessageID[d.MessageID] = d
 		}
 	}
 	seenThreadKeys := map[string]bool{}
@@ -380,12 +399,17 @@ func (c *Core) importDrafts(accountID string) error {
 			key := "conv:" + native
 			seenThreadKeys[key] = true
 			st := c.loadSync(accountID, key)
-			if st.UID == g.UID && st.Validity == validity {
+			if (st.UID == g.UID && st.Validity == validity) || (st.MessageID != "" && st.MessageID == g.MessageID) {
+				// Ours, unchanged; learn its UID if the save could not see it.
+				if st.UID != g.UID || st.Validity != validity {
+					st.UID, st.Validity = g.UID, validity
+					c.saveSync(accountID, key, &st)
+				}
 				continue
 			}
 			local, _ := c.getDraft(key)
 			localChanged := strings.TrimSpace(local) != "" && textHash(local) != st.Hash
-			if localChanged && textHash(local) != textHash(g.Text) && st.UID != 0 {
+			if localChanged && textHash(local) != textHash(g.Text) && (st.UID != 0 || st.MessageID != "") {
 				// Both sides changed: keep Gmail's, and the most version as a draft of its own.
 				out, _ := acc.ReplyDraft(ctx, convID, local)
 				keep := &StandaloneDraft{ID: "m" + random.String(12), AccountID: accountID, Subject: out.Subject, Body: local,
@@ -403,21 +427,30 @@ func (c *Core) importDrafts(accountID string) error {
 			if err = c.replaceDraft(key, g.Text); err != nil {
 				return err
 			}
-			c.saveSync(accountID, key, &draftSyncState{UID: g.UID, Validity: validity, Hash: textHash(g.Text), Synced: time.Now().UnixMilli()})
+			c.saveSync(accountID, key, &draftSyncState{UID: g.UID, Validity: validity, MessageID: g.MessageID,
+				Hash: textHash(g.Text), Synced: time.Now().UnixMilli()})
 			changed = true
 			continue
 		}
 		// A new-email draft.
 		d := byUID[g.UID]
+		if d == nil && g.MessageID != "" {
+			d = byMessageID[g.MessageID]
+		}
 		if d == nil {
 			d = byThrID[g.ThrID]
 		}
-		if d != nil && d.UID == g.UID && d.Validity == validity {
+		if d != nil && ((d.UID == g.UID && d.Validity == validity) || (d.MessageID != "" && d.MessageID == g.MessageID)) {
+			// Ours, unchanged; learn its UID and thread if the save could not see them.
 			seenStandalone[d.ID] = true
+			if d.UID != g.UID || d.Validity != validity || d.ThrID == "" {
+				d.UID, d.Validity, d.ThrID = g.UID, validity, g.ThrID
+				_ = c.putStandalone(d)
+			}
 			continue
 		}
 		incoming := &StandaloneDraft{AccountID: accountID, Subject: g.Subject, Body: g.Text, UID: g.UID, Validity: validity,
-			ThrID: g.ThrID, UpdatedTS: g.Date.UnixMilli()}
+			ThrID: g.ThrID, MessageID: g.MessageID, UpdatedTS: g.Date.UnixMilli()}
 		for _, a := range g.To {
 			incoming.To = append(incoming.To, a.Addr)
 		}
@@ -435,7 +468,7 @@ func (c *Core) importDrafts(accountID string) error {
 			if d.Hash != "" && textHash(standaloneBody(d)) != d.Hash && textHash(standaloneBody(d)) != incoming.Hash {
 				// Both changed: the most version becomes its own draft.
 				keep := *d
-				keep.ID, keep.UID, keep.Validity, keep.ThrID, keep.Hash = "m"+random.String(12), 0, 0, "", ""
+				keep.ID, keep.UID, keep.Validity, keep.ThrID, keep.Hash, keep.MessageID = "m"+random.String(12), 0, 0, "", "", ""
 				_ = c.putStandalone(&keep)
 				id := keep.ID
 				c.scheduleDraft(accountID+"|"+standalonePrefix+id, func() { c.exportStandalone(accountID, id) })
@@ -454,7 +487,7 @@ func (c *Core) importDrafts(accountID string) error {
 	for k, v := range threadStates {
 		key := strings.TrimPrefix(k, threadSyncPrefix)
 		var st draftSyncState
-		if v == "" || json.Unmarshal([]byte(v), &st) != nil || st.UID == 0 || seenThreadKeys[key] {
+		if v == "" || json.Unmarshal([]byte(v), &st) != nil || (st.UID == 0 && st.MessageID == "") || seenThreadKeys[key] {
 			continue
 		}
 		local, _ := c.getDraft(key)
@@ -465,13 +498,13 @@ func (c *Core) importDrafts(accountID string) error {
 		c.saveSync(accountID, key, nil)
 	}
 	for _, d := range standalone {
-		if d.UID == 0 || seenStandalone[d.ID] {
+		if !d.inGmail() || seenStandalone[d.ID] {
 			continue
 		}
 		if textHash(standaloneBody(d)) == d.Hash {
 			_ = c.dropStandalone(accountID, d.ID)
 		} else {
-			d.UID, d.Validity, d.Hash = 0, 0, ""
+			d.UID, d.Validity, d.Hash, d.MessageID = 0, 0, "", ""
 			_ = c.putStandalone(d)
 			id := d.ID
 			c.scheduleDraft(accountID+"|"+standalonePrefix+id, func() { c.exportStandalone(accountID, id) })
