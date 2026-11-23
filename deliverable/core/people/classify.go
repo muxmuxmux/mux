@@ -70,18 +70,20 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	if err != nil {
 		return nil, false, err
 	}
+	// Both queries start from the email and event conversations (CROSS JOIN fixes the order), so
+	// they read only those conversations' items instead of every chat message.
 	itemMembers, err := pairsQuery(ctx, db, `
-		SELECT DISTINCT it.conversation_id, ii.identity_id FROM most_item it
-		JOIN most_item_identity ii ON ii.item_id = it.id
-		JOIN most_conversation c ON c.id = it.conversation_id
+		SELECT DISTINCT it.conversation_id, ii.identity_id FROM most_conversation c
+		CROSS JOIN most_item it ON it.conversation_id = c.id
+		CROSS JOIN most_item_identity ii ON ii.item_id = it.id
 		WHERE c.kind NOT IN ('dm', 'group')`)
 	if err != nil {
 		return nil, false, err
 	}
 	sentTo := map[int64]bool{}
 	rows, err = db.QueryContext(ctx, `
-		SELECT DISTINCT it.conversation_id FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id
-		WHERE it.from_me = 1 AND c.kind NOT IN ('dm', 'group')`)
+		SELECT c.id FROM most_conversation c WHERE c.kind NOT IN ('dm', 'group')
+		AND EXISTS (SELECT 1 FROM most_item it WHERE it.conversation_id = c.id AND it.from_me = 1)`)
 	if err != nil {
 		return nil, false, err
 	}

@@ -83,13 +83,16 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
 
 The hub list is the first screen.
 
-- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); every other row
-  is sorted in this order: unmuted rows with unread messages, then muted rows with unread messages,
-  then every other row by last activity, muted or not. The core sorts, so paging stays consistent.
+- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); then every
+  unmuted row by the time of its last message, whether it has unread messages or not; then every
+  muted row, also by the time of its last message. The core sorts, so paging stays consistent.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
-  muted profile.
+  muted profile. A pinned row stays with the pinned rows even when muted.
+- The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
+  block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
+  only muted rows, expanded.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
@@ -201,8 +204,8 @@ scrolling page.
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
   the networks) and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
-  thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
+  by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, muted
+  only (the **Muted** chip), and thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results

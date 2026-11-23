@@ -38,6 +38,8 @@ const (
 	bodyBatch    = 20
 	idleRestart  = 9 * time.Minute
 	fullRefresh  = 15 * time.Minute
+	// allFlagsRefresh is how often the flags of every stored message are refreshed.
+	allFlagsRefresh = 6 * time.Hour
 )
 
 // AccountID is the most account ID of a Gmail address.
@@ -75,7 +77,9 @@ type Account struct {
 	expunged    bool
 	flagSeqs    []uint32
 	lastState   string
-	mailboxes   mailboxes
+	// lastAllFlags is when every stored message's flags were last refreshed (session goroutine only).
+	lastAllFlags time.Time
+	mailboxes    mailboxes
 
 	wakeCh chan wakeReq
 	// busy is set while the session runs commands, which prove the connection is alive.
@@ -312,6 +316,7 @@ func (a *Account) session(ctx context.Context) error {
 		return fmt.Errorf("select %s: %w", mailbox, err)
 	}
 	a.log.Info().Str("mailbox", mailbox).Msg("Gmail connected")
+	a.lastAllFlags = time.Time{} // refresh everything once per connection
 	lastFull := time.Time{}
 	for {
 		// Flag changes arrive during IDLE; label changes (archiving elsewhere) do not, so recent
