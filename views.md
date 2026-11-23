@@ -84,7 +84,12 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
 The hub list is the first screen.
 
 - It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); every other row
-  is sorted by last activity.
+  is sorted in this order: unmuted rows with unread messages, then muted rows with unread messages,
+  then every other row by last activity, muted or not. The core sorts, so paging stays consistent.
+- **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
+  icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
+  chats are muted, when every account it is on is muted (account settings), or when it belongs to a
+  muted profile.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
