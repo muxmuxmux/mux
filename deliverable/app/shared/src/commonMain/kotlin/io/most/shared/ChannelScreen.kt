@@ -145,7 +145,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
+                    if (item.kind == "email") EmailBubble(item, conv?.title.orEmpty())
+                    else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
                         scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
                     })
                 }

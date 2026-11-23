@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 2
+const schemaVersion = 3
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -198,5 +198,15 @@ CREATE TABLE most_meta (
 CREATE INDEX most_conversation_thread_person_idx ON most_conversation(thread_person_id);
 CREATE INDEX most_conversation_identity_identity_idx ON most_conversation_identity(identity_id);
 CREATE INDEX most_activity_thread_person_idx ON most_activity(thread_person_id);
+`,
+	// v3: sync state of the native sources (email.md, contacts.md).
+	`
+CREATE TABLE most_source_state (
+	account_id TEXT NOT NULL,
+	key        TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	PRIMARY KEY (account_id, key)
+);
+CREATE INDEX most_item_account_idx ON most_item(account_id);
 `,
 }

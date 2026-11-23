@@ -129,7 +129,9 @@ private fun AccountRow(acc: Account) {
             Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("${networkLabel(acc.network)} · ${acc.remoteName.ifBlank { acc.id.substringAfter(':') }}", fontWeight = FontWeight.SemiBold)
+                val (title, subtitle) = accountTitle(acc)
+                Text(title, fontWeight = FontWeight.SemiBold)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
                 val since = if (acc.updatedTs > 0) " since " + formatTime(acc.updatedTs, withTime = true) else ""
                 Text(health.label + since, style = MaterialTheme.typography.bodySmall, color = health.color)
                 if (health.level == HealthLevel.Bad) {
@@ -141,6 +143,18 @@ private fun AccountRow(acc: Account) {
                 }
             }
         }
+    }
+}
+
+/**
+ * An account's title and subtitle. Google Messages carries SMS and RCS; the Google account it is
+ * paired through is only a subtitle, so it does not read as an email account.
+ */
+fun accountTitle(acc: Account): Pair<String, String> {
+    val name = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+    return when (acc.network) {
+        "gmessages" -> "Google Messages (SMS/RCS)" to if (name.isNotBlank()) "paired via $name" else ""
+        else -> "${networkLabel(acc.network)} · $name" to ""
     }
 }
 

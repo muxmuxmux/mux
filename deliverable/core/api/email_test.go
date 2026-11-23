@@ -1,0 +1,127 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"most/core/sources/gmail/gmailtest"
+)
+
+// TestGmailAppPasswordLogin logs in through the generic login API against a fake Gmail, then checks
+// that the account syncs, the app password stays out of the database and the log, and the account
+// comes back after a restart.
+func TestGmailAppPasswordLogin(t *testing.T) {
+	const addr, pass = "me.test@gmail.com", "abcdefghijklmnop"
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	f := gmailtest.New(t, addr, pass)
+	f.Add(&gmailtest.Msg{ThrID: 42, Labels: []string{`\Inbox`}, Raw: []byte("From: Nadja <nadja@example.com>\r\nTo: " + addr +
+		"\r\nSubject: Coffee?\r\nMessage-ID: <c1@example.com>\r\nDate: Mon, 16 Nov 2026 10:00:00 +0000\r\n\r\nTomorrow at 10?\r\n")})
+	testGmailServers = gmailServers{imap: f.Addr(), plain: true}
+	t.Cleanup(func() { testGmailServers = gmailServers{} })
+	dir := t.TempDir()
+	start := func() *Core {
+		core, err := New(Config{DataDir: dir, LogLevel: "debug", Networks: []string{"none"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core
+	}
+	core := start()
+	call := func(c *Core, req string) Response {
+		t.Helper()
+		var resp Response
+		if err := json.Unmarshal(c.Call([]byte(req)), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	step := func(resp Response) (*LoginStepResponse, string) {
+		t.Helper()
+		if !resp.OK {
+			t.Fatalf("login call failed: %s", resp.Error)
+		}
+		raw, _ := json.Marshal(resp.Result)
+		var out LoginStepResponse
+		_ = json.Unmarshal(raw, &out)
+		var generic struct {
+			Step struct {
+				Type         string `json:"type"`
+				StepID       string `json:"step_id"`
+				Instructions string `json:"instructions"`
+				UserInput    struct {
+					Fields []struct {
+						ID string `json:"id"`
+					} `json:"fields"`
+				} `json:"user_input"`
+			} `json:"step"`
+		}
+		_ = json.Unmarshal(raw, &generic)
+		if !out.Done && len(generic.Step.UserInput.Fields) != 2 {
+			t.Fatalf("expected the address and app password fields: %s", raw)
+		}
+		return &out, generic.Step.Instructions
+	}
+
+	nets := call(core, `{"method":"networks.list"}`)
+	if raw, _ := json.Marshal(nets.Result); !strings.Contains(string(raw), `"id":"gmail"`) {
+		t.Fatalf("Gmail is not offered: %s", raw)
+	}
+	s, instr := step(call(core, `{"method":"login.start","params":{"network":"gmail","flow_id":"app_password"}}`))
+	if !strings.Contains(instr, "apppasswords") {
+		t.Fatalf("instructions: %q", instr)
+	}
+	s, instr = step(call(core, `{"method":"login.submit","params":{"login_id":"`+s.LoginID+`","step_id":"most.gmail.app_password","input":{"email":"`+addr+`","app_password":"wrongwrongwrongw"}}}`))
+	if s.Done || !strings.Contains(instr, "did not accept") {
+		t.Fatalf("a wrong password must ask again: %q", instr)
+	}
+	s, _ = step(call(core, `{"method":"login.submit","params":{"login_id":"`+s.LoginID+`","step_id":"most.gmail.app_password","input":{"email":"`+addr+`","app_password":"abcd efgh ijkl mnop"}}}`))
+	if !s.Done {
+		t.Fatal("login did not complete")
+	}
+	accs := call(core, `{"method":"accounts.list"}`)
+	if raw, _ := json.Marshal(accs.Result); !strings.Contains(string(raw), `"id":"gmail:`+addr+`"`) || !strings.Contains(string(raw), `"kind":"email"`) {
+		t.Fatalf("accounts: %s", raw)
+	}
+	waitHub := func(c *Core) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			raw, _ := json.Marshal(call(c, `{"method":"hub.list","params":{"limit":10}}`).Result)
+			if strings.Contains(string(raw), `"title":"Coffee?"`) && strings.Contains(string(raw), `Tomorrow at 10?`) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the Gmail thread did not reach the hub")
+	}
+	waitHub(core)
+	core.Shutdown()
+
+	for _, name := range []string{"most.db", "most.db-wal", "settings.json", filepath.Join("logs", "most.log")} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err == nil && bytes.Contains(data, []byte(pass)) {
+			t.Fatalf("the app password leaked into %s", name)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "secrets.json")); err != nil || !bytes.Contains(data, []byte(pass)) {
+		t.Fatalf("the app password is not in the secret store: %v", err)
+	}
+
+	// After a restart the account reconnects from the secret store.
+	before := f.Logins()
+	core = start()
+	defer core.Shutdown()
+	deadline := time.Now().Add(10 * time.Second)
+	for f.Logins() == before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if f.Logins() == before {
+		t.Fatal("the account did not reconnect after a restart")
+	}
+}
