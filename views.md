@@ -100,6 +100,8 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
+- A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
+  "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
