@@ -54,7 +54,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val chatNetworks = setOf("whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack", "discord")
+/**
+ * Whether a network is a chat network a new conversation can go to. Everything but the known mail,
+ * code, contacts, calendar and file-import sources counts, so a newly added chat network (Reddit, Discord) needs no change.
+ */
+private fun isChatNetwork(n: String): Boolean =
+    n.isNotEmpty() && n !in setOf("gmail", "imap", "email", "github", "gcal") &&
+        !n.endsWith("contacts") && !n.endsWith("calendar") && !n.endsWith("export")
 
 /** The identity a new chat or group on a network goes to: phone JIDs before LIDs, then with a phone. */
 private fun bestIdentity(p: PersonSummary, network: String): IdentityInfo? =
@@ -100,7 +106,7 @@ fun NewConversationScreen(
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         contacts = try {
-            api.searchPeople(query, limit = 80, contacts = true).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
+            api.searchPeople(query, limit = 80, contacts = true).filter { p -> !p.isSelf && p.identities.any { isChatNetwork(it.network) } }
         } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         groups = try {
             api.threads(HubFilter(kinds = listOf("group")), limit = 200)
@@ -265,7 +271,7 @@ private fun ContactRow(p: PersonSummary, api: Api, checked: Boolean, onClick: ()
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            NetworkBadges(p.networks.filter { it in chatNetworks })
+            NetworkBadges(p.networks.filter { isChatNetwork(it) })
         }
         // Tapping the checkbox switches straight into group selection (views.md "New conversation").
         Checkbox(checked = checked, onCheckedChange = { onSelect() })
