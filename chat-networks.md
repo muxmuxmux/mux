@@ -171,7 +171,7 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
-| P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
+| **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
@@ -204,11 +204,11 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all six P1 connectors implement both interfaces. Their group limits differ:
+At the pinned release, all seven P1 connectors implement both interfaces. Their group limits differ:
 Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
-LinkedIn groups need both a name and at least 2 other people, and Slack groups are group DMs with 2
-to 8 other people. `most` never creates Slack channels. Reddit starts no chats or groups in `most`
-(see [Reddit](#reddit-p1)).
+Signal groups need a name of at most 32 characters, LinkedIn groups need both a name and at least 2
+other people, and Slack groups are group DMs with 2 to 8 other people. `most` never creates Slack
+channels. Reddit starts no chats or groups in `most` (see [Reddit](#reddit-p1)).
 
 ## WhatsApp LIDs
 
@@ -286,8 +286,14 @@ A message that passes the rules above is then delivered by the profiles its conv
 ## Building connectors
 
 - Bridges build with the `goolm` tag, so no libolm is needed.
-- On Android, the Signal connector links `libc++_shared.so`, which the APK ships in
-  `jniLibs/arm64-v8a`.
+- The Signal connector links the Rust `libsignal-ffi` through cgo (see [Signal](#signal-p1)). Its
+  C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`.
+- Building the core therefore needs, besides Go and the Android NDK 27.1, **rustup** with the Rust
+  toolchain libsignal pins (1.98.1 for libsignal v0.106.1), its `aarch64-linux-android` target, and
+  `cmake` for BoringSSL. `build-libsignal.sh` installs the pinned toolchain and target through rustup
+  when they are missing; Homebrew's `cargo` is not used, because it ignores the pin. The first build
+  takes a few minutes per target and several GB of temporary space, which the script frees. Building
+  with the `no_signal` tag leaves Signal out where no Rust toolchain is available.
 
 ## Google Messages: SMS, MMS and RCS (P1)
 
@@ -551,6 +557,53 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   catches up from the homeserver within the shared human-like backfill limits.
 - `most` starts no Reddit chats and creates no Reddit groups, and hides those actions for Reddit.
   It never leaves rooms, blocks or reports anyone on Reddit.
+
+## Signal (P1)
+
+Signal runs through mautrix-signal (`go.mau.fi/mautrix-signal`), a bridgev2 connector from the same
+monthly release set as the other connectors, pulled forward from P2 at the user's request. Its
+protocol code is signalmeow (Go) on top of Signal's own Rust library, `libsignal-ffi`, which it
+links through cgo.
+
+- **Login** offers only the connector's linked-device QR flow, named **Link as a device** and
+  recommended (see [login-and-health.md](login-and-health.md#sign-in-methods)). `most` becomes one of
+  the account's linked devices, like Signal Desktop; the phone stays the primary device and keeps the
+  number. The QR step shows the code in the generic QR step, with `most`'s own instructions: "On your
+  phone, open Signal, go to Settings → Linked devices → Link a new device, and scan this code." The
+  code refreshes every 45 seconds, up to 20 times. Signal > Linked devices then lists the device
+  under the device name from the network settings ("most" by default).
+- **Registering `most` as the primary device is never offered.** It would move the user's number
+  off their phone. Any such flow, or any flow other than the linked-device QR login, is hidden and
+  refused (see [safety.md](safety.md)). The user links the device himself.
+- **Several accounts** are several logins, one per Signal account, keyed by the account's ACI.
+  Linking the same account again replaces this device's link to it.
+- **Identities** are Signal users, keyed by their ACI (a UUID), or by their PNI (`pni_<uuid>`) for
+  someone known only by phone number. The connector reports the contact's phone number as a `tel:`
+  identifier in E.164 form when Signal shares it with the user, which becomes the identity's phone
+  key, so Signal identities auto-merge with WhatsApp, Google Messages and Telegram identities that
+  share the number (see [people.md](people.md#merge-rules)). A Signal username is not a key. Names
+  are the phone's contact name, else the Signal profile name, else the phone number or username.
+- **Capabilities** come from the connector: text with formatting, replies, reactions, edits,
+  deletes, read receipts, typing, disappearing messages (shown with their timer), polls, voice
+  messages, images, videos and files, 1:1 chats through `ResolveIdentifier`, and group creation.
+  Note to Self is a conversation like any other.
+- **History:** `most` links with message-history transfer allowed, as bridgev2 backfill is on. While
+  linking, Signal on the phone offers to transfer recent message history; if the user accepts, the
+  phone sends an encrypted backup once, and each conversation backfills from it within the shared
+  human-like limits. If the user declines, messages start at linking. Contacts and groups arrive
+  from the phone's sync after linking.
+- **Health:** signalmeow keeps its websockets alive and reconnects with backoff, so it has no wake
+  check. When the keepalive goes unanswered, the core makes it reconnect its websockets. If the user
+  removes the device in Signal > Linked devices, or the phone stays offline long enough for Signal to
+  unlink it, the account turns red with "log in again".
+- **Build:** `libsignal-ffi` is built from source at exactly the libsignal version the pinned
+  mautrix-signal requires (`deps.lock`), with that release's pinned Rust toolchain through rustup,
+  by `deliverable/scripts/build-libsignal.sh`: as a static library for `aarch64-linux-android` with
+  the Android NDK, and for the host so the core's tests run against it. The archives are cached in
+  `deliverable/build/third_party` and rebuilt only when the pin changes; `build-all.sh` and
+  `build-core-android.sh` run the script. The release bump stops when a new mautrix-signal needs
+  another libsignal. A macOS build of the core uses the same script's host build; the macOS app's
+  own packaging of it is still to do. Signal adds about 18 MB to `libmost.so`.
 
 ## NotificationListener fallback (P3, Android)
 

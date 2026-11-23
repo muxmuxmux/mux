@@ -19,6 +19,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
 | **P1** | Reddit chat and DMs, at the user's request ([chat-networks.md](chat-networks.md#reddit-p1)) | chat |
+| **P1** | Signal, as a linked device, pulled forward from P2 at the user's request | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
@@ -37,7 +38,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
-| P2 | Signal, Discord | chat |
+| P2 | Discord | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |
@@ -95,6 +96,11 @@ release set, logged in by the user on the phone (see
 The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `most` adds it with its own
 small connector on mautrix-go's Matrix client, logged in by the user in the webview (see
 [chat-networks.md](chat-networks.md#reddit-p1)). It needs no measurement gate of its own.
+
+The user also pulled Signal forward from P2. It is one more connector on the shared release set,
+logged in by the user as a linked device from the Signal app on the phone (see
+[chat-networks.md](chat-networks.md#signal-p1)). Unlike the others it links the Rust
+`libsignal-ffi`, built from source by the build scripts.
 
 The user also asked for GitHub as P1. It is a native source that polls GitHub's REST API with the
 user's own token (see [github.md](github.md)), so it needs no connector and no measurement gate.

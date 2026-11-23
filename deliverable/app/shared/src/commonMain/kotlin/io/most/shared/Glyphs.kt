@@ -174,6 +174,29 @@ object Glyphs {
         }
     }
 
+    /**
+     * Signal: most's own broadcast mark, a dot between two pairs of arcs, "((•))". It is not
+     * Signal's logo.
+     */
+    val Signal: ImageVector = glyph("signal") {
+        filled {
+            moveTo(9.8f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.2f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.8f, 12f)
+            close()
+        }
+        stroked(2f) {
+            moveTo(8.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 8.5f, 15.6f)
+            moveTo(15.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.5f, 15.6f)
+            moveTo(5.8f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.8f, 18.5f)
+            moveTo(18.2f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.2f, 18.5f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -606,6 +629,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
     "reddit" -> Glyphs.Reddit
+    "signal" -> Glyphs.Signal
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact

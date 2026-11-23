@@ -36,8 +36,10 @@ The login UI renders every part of a step that `most`'s connectors use:
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
   [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
-  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). A network can also give a
-  flow its own name, such as Slack's "Browser" for the connector's "Auth token & cookie".
+  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Signal offers only its linked-device QR login,
+  "Link as a device"; registering `most` as the primary device is never offered (see
+  [chat-networks.md](chat-networks.md#signal-p1)). A network can also give a flow its own name, such
+  as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
   steps a user agent when the connector sets none, and choose which of a field's sources a step
@@ -147,11 +149,14 @@ from the core's network list (each flow has `recommended` and `reason`):
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
 | Reddit | Browser | The only method; sign in on Reddit's own page |
+| Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
-The sheet repeats the network's warnings (the Meta pacing rule, the Google Messages pairing note)
+The sheet repeats the network's warnings and notes (the Meta pacing rule, the Google Messages
+pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
+linked devices)
 and, when the network already has an account, that logging in the same account again replaces this
 device's link to it.
 
