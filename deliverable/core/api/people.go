@@ -104,7 +104,7 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 		c.publish(map[string]any{"type": "hub.changed"})
 	}
 	if change.Persons || change.SuggestionsChanged {
-		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions())})
+		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
 	}
 }
 
