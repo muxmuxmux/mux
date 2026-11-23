@@ -11,19 +11,48 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Inline reply from a message notification. The text is typed by the user, never automated. */
+/**
+ * The actions on a message notification (apps.md). Reply sends the text the user typed, and only
+ * when the user tapped send; nothing here is ever sent automatically. Mark read marks the
+ * conversation read on its network.
+ */
 class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val conversationId = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
+        if (conversationId == 0L) return
+        when (intent.action) {
+            Notifications.ACTION_MARK_READ -> markRead(context, conversationId)
+            else -> reply(context, intent, conversationId)
+        }
+    }
+
+    private fun markRead(context: Context, conversationId: Long) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                AndroidCore.ensureStarted(context)
+                AndroidCore.call("channel.mark_read", buildJsonObject { put("conversation_id", conversationId) })
+            } catch (e: Exception) {
+                Log.w("most", "Mark read failed", e)
+            } finally {
+                // The local unread count is cleared even when the network is down.
+                Notifications.dismiss(context, conversationId)
+                pending.finish()
+            }
+        }
+    }
+
+    private fun reply(context: Context, intent: Intent, conversationId: Long) {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.KEY_REPLY)?.toString()?.trim()
-        if (conversationId == 0L || text.isNullOrEmpty()) return
+        if (text.isNullOrEmpty()) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 AndroidCore.ensureStarted(context)
                 AndroidCore.call("channel.send", buildJsonObject { put("conversation_id", conversationId); put("text", text) })
-                AndroidCore.call("channel.mark_read", buildJsonObject { put("conversation_id", conversationId) })
+                // Shown before marking read, so the read does not take the reply off screen.
                 Notifications.addOwnReply(context, conversationId, text)
+                AndroidCore.call("channel.mark_read", buildJsonObject { put("conversation_id", conversationId) })
             } catch (e: Exception) {
                 Log.w("most", "Reply failed", e)
                 Notifications.replyFailed(context, conversationId, e.message ?: "send failed")
