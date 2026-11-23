@@ -32,12 +32,13 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A chat bubble's text (views.md "Voice notes and translation"): the item's text, and for a voice
- * note its Transcribe action or transcript. A long-press opens the bubble's language menu. Bubble
- * renderers call this in place of a plain Text(item.summary).
+ * note its Transcribe action or transcript. Bubble renderers call this in place of a plain
+ * Text(item.summary). With [ownMenu], a long-press opens the bubble's language menu; a bubble that
+ * has its own long-press menu passes false and adds [LanguageMenuItems] to it instead.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageText(api: Api, item: Item) {
+fun MessageText(api: Api, item: Item, ownMenu: Boolean = true) {
     val st = api.itemTextState
     val voice = isVoiceNote(item)
     LaunchedEffect(item.id) {
@@ -45,30 +46,40 @@ fun MessageText(api: Api, item: Item) {
         st.load(item.id)
     }
     var menu by remember { mutableStateOf(false) }
-    var askModel by remember { mutableStateOf<String?>(null) }
-    fun transcribe(lang: String) {
-        if (st.activeModel == null) askModel = lang else st.transcribe(item, lang)
-    }
     val speech = LanguageTools.speech.available
 
     Box {
-        Column(Modifier.combinedClickable(onClick = {}, onLongClick = { if (voice && speech) menu = true })) {
+        val body = @Composable {
             Text(item.summary)
             if (voice && speech) {
                 if (st.texts.containsKey(item.id)) LaunchedEffect(item.id, st.globalPrefs, st.installedModels) { st.autoTranscribe(item) }
-                VoiceTranscript(st, item, onTranscribe = { transcribe("auto") })
+                VoiceTranscript(st, item, onTranscribe = { st.requestTranscription(item, "auto") })
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text("Transcribe again as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            for (lang in transcriptionLanguages) {
-                DropdownMenuItem(text = { Text(languageName(lang)) }, onClick = { menu = false; transcribe(lang) })
-            }
+        if (ownMenu) Column(Modifier.combinedClickable(onClick = {}, onLongClick = { if (hasLanguageMenu(item)) menu = true })) { body() }
+        else Column { body() }
+        if (ownMenu) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            LanguageMenuItems(api, item, close = { menu = false })
         }
     }
-    askModel?.let { lang ->
-        SpeechModelDialog(st, onDismiss = { askModel = null }, onInstalled = { askModel = null; st.transcribe(item, lang) })
+    st.modelRequest?.takeIf { it.first == item.id }?.let { (_, lang) ->
+        SpeechModelDialog(st, onDismiss = { st.modelRequest = null }, onInstalled = { st.modelRequest = null; st.transcribe(item, lang) })
+    }
+}
+
+/** True when the bubble's long-press menu has language entries for this item. */
+fun hasLanguageMenu(item: Item): Boolean = isVoiceNote(item) && LanguageTools.speech.available
+
+/** The language entries of a bubble's long-press menu: Transcribe again as, for voice notes. */
+@Composable
+fun LanguageMenuItems(api: Api, item: Item, close: () -> Unit) {
+    val st = api.itemTextState
+    if (isVoiceNote(item) && LanguageTools.speech.available) {
+        Text("Transcribe again as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        for (lang in transcriptionLanguages) {
+            DropdownMenuItem(text = { Text(languageName(lang)) }, onClick = { close(); st.requestTranscription(item, lang) })
+        }
     }
 }
 

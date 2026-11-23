@@ -34,6 +34,8 @@ and names the person.
     arrives later.
   - Telegram, Signal: the phone, when the contact shares it.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
+  - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
+    by a name suggestion or a manual merge.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
 
 ## Merge rules
@@ -122,8 +124,9 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, a person row's long-press menu
-and the contact profile's **Merge with…**.
+The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
+starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
+merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle.
 - The user selects several results and merges them into one person.
@@ -141,12 +144,14 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 
 ### Editing a person
 
-From the contact profile (or a person in the merge screen) the user sees all of the person's
-identities and can:
+From the contact profile, the [Edit screen](views.md#edit-screen) shows all of the person's
+identities checked, and everything else by search. In one save the user can:
 
-- split off one or more identities, which become a person of their own,
-- add more identities or persons by search, which merges them in,
-- rename the person.
+- uncheck identities to split them off, which become a person of their own,
+- check identities or persons to merge them in.
+
+The save writes one `merge` op of everything checked, then one `split` op of the unchecked
+identities from the rest. The profile also renames the person.
 
 ## Group merging
 

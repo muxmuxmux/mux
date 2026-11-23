@@ -6,7 +6,7 @@ set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT/core"
-for r in whatsapp telegram meta gmessages; do
+for r in whatsapp telegram meta gmessages linkedin; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
 done
 # Replace directives in dependencies do not propagate; copy mautrix-meta's.
@@ -32,7 +32,7 @@ info() {
   echo "# release_set: $TAG"
   echo "# format: <module> <version> <git commit> <repository>"
   echo
-  for r in whatsapp telegram meta gmessages; do info "go.mau.fi/mautrix-$r"; done
+  for r in whatsapp telegram meta gmessages linkedin; do info "go.mau.fi/mautrix-$r"; done
   echo
   echo "# Shared libraries resolved by that release set:"
   for m in maunium.net/go/mautrix go.mau.fi/whatsmeow go.mau.fi/util github.com/mattn/go-sqlite3; do info "$m"; done

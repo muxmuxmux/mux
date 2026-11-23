@@ -118,7 +118,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                 }
                 step == null -> {}
                 else -> {
-                    if (step.instructions.isNotBlank()) {
+                    // A cookie step's instructions are written for pasting cookies by hand; the web
+                    // view shows its own hint instead (login-and-health.md).
+                    if (step.instructions.isNotBlank() && step.type != "cookies") {
                         Text(step.instructions)
                         Spacer(Modifier.height(12.dp))
                     }

@@ -173,6 +173,14 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         }
     }
 
+    /** An item waiting for the user to pick and download a speech model, with the language asked for. */
+    var modelRequest by mutableStateOf<Pair<Long, String>?>(null)
+
+    /** Transcribes now, or first asks for a speech model when none is installed. */
+    fun requestTranscription(item: Item, language: String) {
+        if (activeModel == null) modelRequest = item.id to language else transcribe(item, language)
+    }
+
     /** Auto-transcribe: once per item per run, when it is on, a model is installed and no transcript exists. */
     fun autoTranscribe(item: Item) {
         if (globalPrefs?.get(PrefKeys.TRANSCRIBE_AUTO) != "1" || activeModel == null) return

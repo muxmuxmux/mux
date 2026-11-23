@@ -12,6 +12,9 @@ those accounts.
 - 2FA stays on for Meta accounts, and usage stays human-like.
 - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
   user's VocalCord notifications.
+- LinkedIn is logged in only through its cookie step in the webview, by the user, never with a
+  stored password. `most` never sends connection requests or InMail, and reads from LinkedIn only
+  what the connector needs for the conversations it syncs.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -29,7 +32,7 @@ those accounts.
 | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
 | Google Messages | Likely a single active web pairing **[unverified]** |
 | LINE | A single session |
-| LinkedIn | Probably several sessions |
+| LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
 
@@ -53,6 +56,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
 | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
 | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
+| LinkedIn restricts the account | Messaging or the whole account locked until identity is verified | LinkedIn's User Agreement forbids third-party software that automates activity or scrapes; it watches for unusual request patterns. No automated sends, the connector's default sync of 10 conversations, a login from a real webview whose browser headers the connector reuses, and the session left alone after login |
 | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |

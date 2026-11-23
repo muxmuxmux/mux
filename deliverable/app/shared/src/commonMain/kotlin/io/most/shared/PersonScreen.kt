@@ -76,7 +76,7 @@ fun PersonScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, threadId = "p:$personId")
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -108,7 +108,7 @@ fun PersonScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { reload(); error = null } catch (e: Exception) { error = e.message }
+            try { reload(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(400)
         }
     }
@@ -121,7 +121,7 @@ fun PersonScreen(
                     val older = api.timeline(personId, beforeTs = entries.first().ts, limit = 60)
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -131,7 +131,7 @@ fun PersonScreen(
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); error = null; refresh.trySend(Unit) } catch (e: Exception) { error = e.message }
+            try { block(); error = null; refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
 
@@ -160,6 +160,7 @@ fun PersonScreen(
                     TextButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
                         Text(if (p.pinned) "Unpin" else "Pin")
                     }
+                    ThreadMenuButton(api, threadId = p.threadId)
                 }
             },
         )
@@ -198,7 +199,7 @@ fun PersonScreen(
                             error = null
                             refresh.trySend(Unit)
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
                         } finally {

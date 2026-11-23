@@ -15,8 +15,61 @@ bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and t
 - `localmx` supports reactions, edits, redactions, read receipts, typing notifications, media and
   backfill.
 - It creates a conversation when the connector calls `CreateRoom`.
+- Every event `localmx` hands to `QueueMatrixEvent` names the owner as its sender, receipts and
+  typing included, so bridgev2 always resolves the user it acts for.
 
 whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
+
+## Message features
+
+The user's actions on a message become the Matrix events bridgev2 expects, and the connector turns
+them into the network's own action. Each one is sent only when the user taps it.
+
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages |
+|---|---|---|---|---|---|
+| Quoted reply | `m.room.message` with `m.in_reply_to` | yes | yes | yes | RCS only |
+| React | `m.reaction`; removing it redacts the reaction | 1 per person | 1 per person (3 with Premium), some chats limit the emoji | 1 per person | 1 per person |
+| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | yes | within 15 minutes, 5 times, text only | no |
+| Delete for everyone | `m.room.redaction` of the message | own messages, within 2 days | yes | yes | no |
+| Read receipt | ephemeral `m.receipt` | yes | yes | yes | yes |
+| Typing | ephemeral `m.typing` | yes | yes | yes | RCS only |
+
+- The UI offers an action only where the conversation's connector supports it: the core reads the
+  connector's room features (`GetCapabilities` for the portal) and its optional interfaces, and
+  passes them to the UI with the conversation (see [core-api.md](core-api.md)).
+- On a network that allows one reaction per person, a new reaction replaces the user's previous
+  one; bridgev2 redacts the old reaction itself.
+- Edits, reactions and deletes the user makes are stored at once as related items, like those that
+  arrive from the network. If the network rejects one, it is marked failed and no longer shown, and
+  the UI shows the error.
+
+Inbound, `localmx` keeps what the connectors report:
+
+- **Replies** keep their `m.in_reply_to` target, so the UI can quote it.
+- **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
+  message to `delivered`.
+- **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
+  messages up to that point as `read`; in a group, the first member's receipt does. Telegram
+  reports them only in 1:1 chats, and Google Messages groups only approximately.
+- **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
+  as an event that expires after the connector's timeout.
+
+## Incognito
+
+Incognito is a global setting, off by default, stored in the core's settings. While it is on:
+
+- the core never sends a read receipt or a typing notification to any network;
+- opening a chat still clears its unread count locally, and email is still marked `\Seen`;
+- the core never uses bridgev2's `ChatViewing`, whether Incognito is on or off.
+
+Some networks still reveal activity on their own, and the UI says so next to the toggle:
+
+- **WhatsApp** marks a chat read whenever the user sends anything in it: a message, a reaction, an
+  edit or a delete. bridgev2 sends this implicit receipt because the connector declares
+  `ImplicitReadReceipts`, and the connector has no option to turn it off.
+- **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
+- **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
+- **Google Messages** sends reads only through receipts, so Incognito covers it fully.
 
 ## Networks and priorities
 
@@ -26,9 +79,9 @@ whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
 | **P1** | WhatsApp | mautrix-whatsapp | Each install uses one of the 4 linked-device slots |
 | **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |
 | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
+| **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
-| P2 | LinkedIn | mautrix-linkedin | Pure Go |
 | P2 | Slack | mautrix-slack | Token or cookie login |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
@@ -57,8 +110,9 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all four P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, and Telegram groups need a name.
+At the pinned release, all five P1 connectors implement both interfaces. Their group limits differ:
+Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name, and
+LinkedIn groups need both a name and at least 2 other people.
 
 ## WhatsApp LIDs
 
@@ -116,10 +170,72 @@ When gmessages is disconnected, the Android app can read plain SMS from `Telepho
 `Telephony.Mms` (with `READ_SMS` and a `ContentObserver`). This fallback is read-only: it never sends
 and never takes the default-SMS role. RCS is never visible this way.
 
+## LinkedIn (P1)
+
+LinkedIn messaging runs through mautrix-linkedin (`go.mau.fi/mautrix-linkedin`), a pure Go bridgev2
+connector from the same monthly release set as the other connectors. It talks to the LinkedIn web
+app's own messaging API and realtime stream, as a logged-in browser does.
+
+- **Login** uses the connector's cookie flow in the embedded webview (see
+  [login-and-health.md](login-and-health.md#login-flows)). The user signs in on linkedin.com,
+  including any two-step verification or security check LinkedIn shows, and the step is submitted
+  when the feed loads. It collects:
+  - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
+    and carries the `li_at` session cookie;
+  - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
+  - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
+    same browser.
+- `most` offers only the cookie flow. The connector's email-and-password flow is hidden, because it
+  signs in from a non-browser client, which LinkedIn is likelier to challenge.
+- **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
+  name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
+  phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
+  or a manual merge (see [people.md](people.md#merge-rules)).
+- **Capabilities:** text, replies, reactions, edits and deletes within 60 minutes, typing
+  notifications, read receipts, images, videos, files and voice messages up to 20 MB, and message
+  requests. Formatting other than mentions is dropped. 1:1 chats start through `ResolveIdentifier`
+  on the identity's ghost; groups need a name and at least 2 other people.
+- **Chat sync** at login creates conversations for the 10 most recently active LinkedIn
+  conversations; older ones appear when a new message arrives. Backfill follows the shared
+  human-like limits.
+- **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
+  backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
+  "log in again".
+- LinkedIn's web app on a phone's webview may differ from the desktop one; whether it sends both
+  `X-LI-*` headers is **[unverified]** until the first login on the phone.
+
 ## NotificationListener fallback (P3, Android)
 
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
+
+## Incoming calls (P1)
+
+`most` never handles call audio or video. When a call arrives through a bridge, it tells the user and
+hands the call off to the network's own app.
+
+What the pinned connectors surface:
+
+| Network | While it rings | After it ends |
+|---|---|---|
+| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `most` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
+| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
+| Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| Google Messages | Not applicable | Not applicable |
+
+- These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
+  with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
+- A ringing call raises an incoming-call notification (see [apps.md](apps.md)). The ringing item
+  stays in the timeline as "Incoming voice call".
+- A missed call adds a "Missed voice call" (or video) item to the timeline:
+  - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
+    minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
+    device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
+    another device may show as missed.
+  - Telegram: from its "Call missed" notice.
+  - Messenger: from its missed-call log.
+- The caller's name and picture come from the person the caller's identity belongs to (see
+  [people.md](people.md)).
 
 ## Cross-network group merging
 

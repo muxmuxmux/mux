@@ -36,6 +36,15 @@ It also offers the actions the hub, person view and merge screens need:
   suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
   merge, split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
+  The core debounces writes; an empty draft deletes it
+- archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
+- reminders and snooze (see [views.md](views.md#reminders-and-snooze)): set and clear a thread's
+  reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
+  an event, so the platform can wake it with an alarm, and pushes each fired reminder that
+  notifies, for the platform to show
+- labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
+  a thread's labels, and the hub list filtered by label
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
@@ -47,6 +56,9 @@ It also offers the actions the hub, person view and merge screens need:
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
+- email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
+  read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
+  item, and the labels of an email account
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
@@ -55,6 +67,25 @@ It also offers the actions the hub, person view and merge screens need:
 
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
+
+Message actions (see [chat-networks.md](chat-networks.md#message-features)):
+
+- the features of a conversation: whether it supports reply, reactions (and how many per person),
+  edit and delete for everyone (with their maximum age), read receipts and typing;
+- send a text message, optionally as a reply to one of the conversation's items;
+- react to an item, and remove the user's own reaction;
+- edit the user's own message;
+- delete the user's own message for everyone;
+- mark a conversation read (the read receipt goes out unless Incognito is on);
+- typing started and stopped (dropped while Incognito is on);
+- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito)).
+
+Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
+request the network rejects answers with the network's error.
+
+Events the UI receives for messages include typing: the conversation, the sender's name, whether
+they are typing, and how long the indicator lasts. A change of Incognito arrives as a settings
+event.
 
 Every change these actions cause reaches the UI as events, like any other change.
 

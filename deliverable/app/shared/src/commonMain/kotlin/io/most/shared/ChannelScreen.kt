@@ -56,10 +56,19 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberDraft(api, conversationId = conversationId)
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
+    var replyingTo by remember { mutableStateOf<Item?>(null) }
+    var editing by remember { mutableStateOf<Item?>(null) }
+    val features by produceState(ChatFeatures(), conversationId, IncognitoState.on) {
+        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
+    }
+    val typers = rememberTypers(api, conversationId)
+    val reveal = rememberTimeReveal()
+    var unread by remember { mutableStateOf<UnreadMark?>(null) }
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -91,11 +100,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             try {
                 conv = api.conversation(conversationId)
                 reloadLatest()
+                if (!markedRead) {
+                    unread = unreadMark(items, conv?.unreadCount ?: 0)
+                    unread?.let { scrollToUnread(listState, it, items) }
+                }
                 if (!markedRead || (conv?.unreadCount ?: 0) > 0) {
                     markedRead = true
                     api.markRead(conversationId)
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
             delay(300)
@@ -110,7 +123,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 try {
                     val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                     if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loadingOlder = false
@@ -129,7 +142,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
                     else -> Modifier
                 }) {
-                    Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)
@@ -140,23 +155,51 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = {
+                ThreadPinButton(api, conversationId)
+                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId)
+                EmailThreadMenu(api, conv, onBack)
+            },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(items.asReversed(), key = { it.id }) { item ->
-                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty())
-                    else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
-                        scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
-                    })
+                val isGroup = conv?.kind != "dm"
+                item(key = "typing") { TypingLine(typers, isGroup) }
+                val actions = MessageActions(
+                    features = features,
+                    onReply = { editing = null; replyingTo = it },
+                    onEdit = { replyingTo = null; editing = it; draft = it.editableText().orEmpty() },
+                    onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
+                    onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
+                    onQuoteTap = { nativeId ->
+                        val rev = items.asReversed()
+                        val index = rev.indexOfFirst { it.nativeId == nativeId }
+                        val dividerPos = rev.indexOfFirst { it.id == unread?.firstUnreadId }
+                        // Rows: the typing line, then the messages, with the divider after the first unread one.
+                        val row = index + 1 + if (dividerPos in 0 until index) 1 else 0
+                        if (index >= 0) scope.launch { listState.animateScrollToItem(row) }
+                    },
+                    onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
+                )
+                val reversed = items.asReversed()
+                reversed.forEachIndexed { i, item ->
+                    item(key = item.id) {
+                        if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                        else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
+                    }
+                    if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            IncognitoChatNote(api)
+            TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && !IncognitoState.on)
+            replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
+            editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
@@ -166,69 +209,26 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 Button(enabled = draft.isNotBlank(), onClick = {
                     val text = draft.trim()
                     draft = ""
+                    val replyTo = replyingTo
+                    val edit = editing
+                    replyingTo = null
+                    editing = null
                     scope.launch {
                         try {
-                            api.send(conversationId, text)
+                            if (edit != null) api.editMessage(conversationId, edit.nativeId, text)
+                            else api.sendMessage(conversationId, text, replyTo?.nativeId)
                             error = null
                             reloadLatest()
                             listState.scrollToItem(0)
-                        } catch (e: Exception) {
+                        } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
                             draft = text
+                            replyingTo = replyTo
+                            editing = edit
                         }
                     }
                 }) { Text("Send") }
             }
-        }
-    }
-}
-
-@Composable
-private fun Bubble(api: Api, item: Item, showSender: Boolean, onSender: (Long) -> Unit = {}) {
-    val mine = item.fromMe
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            if (showSender && !mine && item.senderName.isNotBlank()) {
-                val sender = item.senderIdentityId
-                Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = if (sender != null) Modifier.clickable { onSender(sender) } else Modifier)
-            }
-            if (item.blobRef.isNotBlank() && !item.redacted) {
-                val image by produceState<ImageBitmap?>(null, item.blobRef) {
-                    value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { loadImageFile(it, 720) }
-                }
-                image?.let { Image(it, contentDescription = item.summary, modifier = Modifier.sizeIn(maxWidth = 300.dp, maxHeight = 360.dp).clip(RoundedCornerShape(8.dp))) }
-            }
-            when {
-                item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> MessageText(api, item)
-                else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val meta = buildString {
-                    append(formatTime(item.ts, withTime = true))
-                    if (item.edited) append(" · edited")
-                    if (mine) when (item.sendStatus) {
-                        "pending" -> append(" · sending")
-                        "retrying" -> append(" · retrying")
-                        "failed" -> append(" · failed")
-                        "sent" -> append(" · sent")
-                    }
-                }
-                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (item.sendStatus == "failed" && item.sendError.isNotBlank()) {
-                Text(item.sendError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            }
-        }
-        if (item.reactions.isNotEmpty()) {
-            Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
         }
     }
 }

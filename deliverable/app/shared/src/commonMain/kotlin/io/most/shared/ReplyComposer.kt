@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 /** Where the person view's next message goes: an existing 1:1, or a network to start one on. */
@@ -61,6 +63,17 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?): ReplyTarget? {
     return p.newChats.firstOrNull { it.available }?.let { ReplyTarget.New(it) }
 }
 
+/**
+ * An extra action in the Send dropdown, listed under the channels: the extension point for features
+ * such as send later or translation, so they need not change the composer itself.
+ */
+data class ComposerEntry(
+    val label: String,
+    val icon: ImageVector? = null,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 /** The person view's composer: a text field and a Send button that carries the reply-channel dropdown. */
 @Composable
 fun ReplyComposer(
@@ -71,7 +84,8 @@ fun ReplyComposer(
     draft: String,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
-) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend)
+    extraEntries: List<ComposerEntry> = emptyList(),
+) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries)
 
 /**
  * The composer over any set of channels: a person's 1:1s plus networks to start one on, or a merged
@@ -87,6 +101,7 @@ fun ReplyComposer(
     draft: String,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
+    extraEntries: List<ComposerEntry> = emptyList(),
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats)
     var menu by remember { mutableStateOf(false) }
@@ -133,6 +148,15 @@ fun ReplyComposer(
                             },
                             trailingIcon = { if (selected is ReplyTarget.New && selected.network == o.network) Text("✓") },
                             onClick = { menu = false; onPick(target) },
+                        )
+                    }
+                    if (extraEntries.isNotEmpty()) HorizontalDivider()
+                    for (x in extraEntries) {
+                        DropdownMenuItem(
+                            enabled = x.enabled,
+                            leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                            text = { Text(x.label) },
+                            onClick = { menu = false; x.onClick() },
                         )
                     }
                 }
