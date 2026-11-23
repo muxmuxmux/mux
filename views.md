@@ -578,8 +578,9 @@ the name or picture opens the [contact profile](#contact-profile).
 - Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
   the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
-  as tall as its content, a plain-text email as a text bubble, both with their quoted history
-  collapsed.
+  as tall as its content and as wide as the timeline, fitted to that width with no sideways
+  scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
+  on an HTML email opens it full screen with zoom and pan.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
