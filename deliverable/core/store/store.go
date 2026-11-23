@@ -800,8 +800,11 @@ func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64
 		WHERE it.id IN (
 			SELECT MAX(x.id) FROM most_item x
 			WHERE x.blob_ref <> '' AND x.relation_type = '' AND x.ts >= ?
-				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message'
-					AND CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'))
+				AND (x.event_type = 'm.sticker' OR (x.event_type = 'm.room.message' AND (
+					CAST(x.payload AS TEXT) LIKE '%"fi.mau.gif":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.loop":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.autoplay":true%'
+					OR CAST(x.payload AS TEXT) LIKE '%"mimetype":"image/gif"%')))
 				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = x.native_id AND d.relation_type = 'redaction')
 			GROUP BY x.blob_ref)
 		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)

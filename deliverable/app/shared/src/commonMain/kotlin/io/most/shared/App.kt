@@ -28,6 +28,9 @@ sealed interface Screen {
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
+    data class LogsFor(val network: String) : Screen
+    data class AccountSettings(val accountId: String) : Screen
+    data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Doctor : Screen
     data object Archived : Screen
@@ -37,6 +40,8 @@ sealed interface Screen {
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
+    data object Profiles : Screen
+    data class ProfileEdit(val profileId: String) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -53,7 +58,19 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
     val hubChrome = rememberHubChrome(api)
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
+    // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
+    val profiles = rememberProfileState(api)
+    profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Notification taps arrive here whether the app was open, in the background or starting.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AppNavigation.requests.collect { r ->
+            if (r == null) return@collect
+            applyNavRequest(stack, r)
+            if (r is NavRequest.Hub) profiles.select(r.profileId)
+            AppNavigation.consumed(r)
+        }
+    }
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -75,7 +92,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
                     onPeople = { push(Screen.People) },
-                    chrome = hubChrome)
+                    chrome = hubChrome,
+                    railBottomContent = { ProfileSwitcher(profiles) },
+                    profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -119,7 +138,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onLogs = { push(Screen.Logs) },
-                    onDoctor = { push(Screen.Doctor) })
+                    onDoctor = { push(Screen.Doctor) },
+                    onAccount = { push(Screen.AccountSettings(it)) },
+                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
+                is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
+                    onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
+                    onLogs = { push(Screen.LogsFor(it)) })
+                is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
+                    onTelegramSetup = { push(Screen.TelegramSetup) }, onDoctor = { push(Screen.Doctor) })
+                is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
@@ -137,6 +164,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
+                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
+                    onOpenThread = { push(threadScreen(it)) })
             } }
         }
     } }

@@ -34,6 +34,10 @@ kotlin {
             // On-device translation and language ID (apps.md "On-device language tools").
             implementation("com.google.mlkit:translate:17.0.3")
             implementation("com.google.mlkit:language-id:17.0.6")
+            // Gemini Nano through Android AICore, on the device, where the phone offers it.
+            implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
+            // OPUS-MT (Mongolian) on ONNX Runtime.
+            implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
         }
     }
 }

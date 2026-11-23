@@ -239,9 +239,9 @@ fun directoryLine(s: DirectoryStatus): String {
 private val modes = listOf("off" to "Off", "on_demand" to "On demand", "weekly" to "Weekly")
 
 /**
- * Accounts → Contacts (views.md "Contact settings"): each chat account's Sync contacts mode and
- * status, Remove synced contacts, the LinkedIn and Facebook file imports, and the global live-search
- * switch.
+ * Accounts → Contacts (views.md "Contact settings"): the global "Search networks while typing"
+ * switch and one status line per chat account's directory. Each account's mode, imports and Remove
+ * synced contacts are on its own settings page ([AccountDirectorySection]).
  */
 @Composable
 fun ContactDirectoriesCard(api: Api) {
@@ -249,7 +249,6 @@ fun ContactDirectoriesCard(api: Api) {
     var liveOn by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var importKind by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(reload) {
         try { statuses = api.directoryStatus(); liveOn = api.liveSearchOn() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
@@ -257,15 +256,6 @@ fun ContactDirectoriesCard(api: Api) {
     LaunchedEffect(Unit) {
         api.client.events.collect { if (it.type() == "directory.changed" || it.type() == "account.changed") reload++ }
     }
-    fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); error = null; reload++ } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
-    }
-    val pick = rememberPicker(onPicked = { _, file ->
-        val kind = importKind
-        importKind = null
-        if (file != null && kind != null) act { api.importContacts(kind, file.path) }
-    }, onError = { error = it })
-
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Contacts", style = MaterialTheme.typography.titleMedium)
@@ -276,38 +266,72 @@ fun ContactDirectoriesCard(api: Api) {
                     Text("Search networks while typing")
                     Text("Searches also ask your networks, within their limits.", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = liveOn, onCheckedChange = { on -> act { api.setLiveSearch(on) } })
+                Switch(checked = liveOn, onCheckedChange = { on ->
+                    scope.launch { try { api.setLiveSearch(on); reload++ } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
+                })
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             for (s in statuses) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), thickness = 0.5.dp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NetworkIcon(s.network, 16)
-                    Text("  " + s.name.ifBlank { networkLabel(s.network) }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    NetworkIcon(s.network, 14)
+                    Text("  " + directoryLine(s), style = MaterialTheme.typography.bodySmall)
                 }
-                if (s.canList) {
-                    Text("Sync contacts", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for ((id, label) in modes) FilterChip(selected = s.mode == id, onClick = { act { api.setDirectoryMode(s.accountId, id) } }, label = { Text(label) })
-                    }
-                } else if (s.network == "linkedin" || s.network == "messenger") {
-                    Text("most only searches ${networkLabel(s.network)} while you type; it never pages through your " +
-                        if (s.network == "linkedin") "connections." else "friends.", style = MaterialTheme.typography.bodySmall)
-                }
-                Text(statusLine(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (s.notice.isNotBlank()) Text(s.notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                if (s.lastError.isNotBlank()) Text(s.lastError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { act { api.removeDirectory(s.accountId) } }) { Text("Remove synced contacts") }
-                    if (s.network == "linkedin") OutlinedButton(onClick = { importKind = "linkedin_csv"; pick(PickSource.File) }) { Text("Import connections") }
-                    if (s.network == "messenger") OutlinedButton(onClick = { importKind = "facebook_json"; pick(PickSource.File) }) { Text("Import friends") }
-                }
-                if (s.network == "linkedin") Text("LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. Pick Connections.csv from the download.",
-                    style = MaterialTheme.typography.bodySmall)
-                if (s.network == "messenger") Text("Facebook → Settings → Download your information → Friends (JSON). Pick your_friends.json from the download.",
-                    style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+/**
+ * One chat account's contact directory on its settings page: Sync contacts (Off / On demand /
+ * Weekly, through the account's contacts-sync setting), its status and budget use, Remove synced
+ * contacts, and the LinkedIn and Facebook file imports.
+ */
+@Composable
+fun AccountDirectorySection(api: Api, accountId: String, network: String, mode: String, onMode: (String) -> Unit) {
+    var status by remember { mutableStateOf<DirectoryStatus?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    var importKind by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(reload, mode) {
+        status = try { api.directoryStatus().firstOrNull { it.accountId == accountId } } catch (e: Exception) { e.rethrowCancellation(); null }
+    }
+    LaunchedEffect(Unit) { api.client.events.collect { if (it.type() == "directory.changed") reload++ } }
+    fun act(block: suspend () -> Unit) {
+        scope.launch { try { block(); error = null; reload++ } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
+    }
+    val pick = rememberPicker(onPicked = { _, file ->
+        val kind = importKind
+        importKind = null
+        if (file != null && kind != null) act { api.importContacts(kind, file.path) }
+    }, onError = { error = it })
+    val s = status
+    Column {
+        if (s?.canList == true) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((id, label) in modes) FilterChip(selected = mode == id, onClick = { onMode(id) }, label = { Text(label) })
+            }
+        } else if (network == "linkedin" || network == "messenger") {
+            Text("most only searches ${networkLabel(network)} while you type; it never pages through your " +
+                if (network == "linkedin") "connections." else "friends.", style = MaterialTheme.typography.bodySmall)
+        } else if (s == null) {
+            Text("Shown once the account is connected.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (s != null) {
+            Text(statusLine(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.notice.isNotBlank()) Text(s.notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (s.lastError.isNotBlank()) Text(s.lastError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { act { api.removeDirectory(accountId) } }) { Text("Remove synced contacts") }
+            if (network == "linkedin") OutlinedButton(onClick = { importKind = "linkedin_csv"; pick(PickSource.File) }) { Text("Import connections") }
+            if (network == "messenger") OutlinedButton(onClick = { importKind = "facebook_json"; pick(PickSource.File) }) { Text("Import friends") }
+        }
+        if (network == "linkedin") Text("LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. Pick Connections.csv from the download.",
+            style = MaterialTheme.typography.bodySmall)
+        if (network == "messenger") Text("Facebook → Settings → Download your information → Friends (JSON). Pick your_friends.json from the download.",
+            style = MaterialTheme.typography.bodySmall)
     }
 }
 

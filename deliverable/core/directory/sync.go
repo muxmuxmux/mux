@@ -228,7 +228,12 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 // SetMode changes an account's sync mode. Turning it off closes an open pass without removing
 // anything.
 func SetMode(ctx context.Context, st *store.Store, t Target, mode string) (*State, error) {
-	s, err := LoadState(ctx, st, t.AccountID(), t.Network())
+	return SetModeFor(ctx, st, t.AccountID(), t.Network(), mode)
+}
+
+// SetModeFor is SetMode for an account that need not be logged in right now.
+func SetModeFor(ctx context.Context, st *store.Store, accountID, network, mode string) (*State, error) {
+	s, err := LoadState(ctx, st, accountID, network)
 	if err != nil {
 		return nil, err
 	}
@@ -237,5 +242,5 @@ func SetMode(ctx context.Context, st *store.Store, t Target, mode string) (*Stat
 	if mode == ModeOff {
 		s.PassOpen, s.Cursor, s.NextTS = false, "", 0
 	}
-	return s, s.Save(ctx, st, t.AccountID())
+	return s, s.Save(ctx, st, accountID)
 }

@@ -112,8 +112,11 @@ data class LiveResult(
     val results: List<LiveHit> = emptyList(),
 )
 
-suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30): SearchResponse =
-    client.request("search.query", buildJsonObject { put("query", query); put("scope", scope); put("live", live); put("limit", limit) })
+suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null): SearchResponse =
+    client.request("search.query", buildJsonObject {
+        put("query", query); put("scope", scope); put("live", live); put("limit", limit)
+        profileId?.let { put("profile_id", it) }
+    })
 
 suspend fun Api.searchCancel(searchId: String) {
     client.call("search.cancel", buildJsonObject { put("search_id", searchId) })
@@ -151,7 +154,7 @@ class LiveSearchState {
  * Returns the local response (null while the first one loads) and the live state.
  */
 @Composable
-fun rememberPeopleSearch(api: Api, query: String, scope: String): Pair<SearchResponse?, LiveSearchState> {
+fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null): Pair<SearchResponse?, LiveSearchState> {
     var response by remember { mutableStateOf<SearchResponse?>(null) }
     val live = remember { LiveSearchState() }
     LaunchedEffect(api) {
@@ -164,12 +167,12 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String): Pair<SearchRes
             }
         }
     }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, profileId) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
         if (q.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
         delay(200)
-        val res = try { api.searchQuery(q, scope) } catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
+        val res = try { api.searchQuery(q, scope, profileId = profileId) } catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId, q, res.live)
         response = res
     }
@@ -184,13 +187,15 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String): Pair<SearchRes
 fun UnifiedSearchResults(
     api: Api,
     query: String,
+    /** The active profile, or null to search everywhere (views.md "Search and filters"). */
+    profileId: String? = null,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     onAddTo: (Long) -> Unit,
 ) {
-    val (res, live) = rememberPeopleSearch(api, query, "hub")
+    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId)
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize()) {
         if (res == null) {

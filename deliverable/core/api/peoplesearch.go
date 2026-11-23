@@ -48,6 +48,10 @@ type searchQueryParams struct {
 	// Live asks the networks too (directory.md "Live search").
 	Live  bool `json:"live"`
 	Limit int  `json:"limit"`
+	// ProfileID scopes Chats, People and Messages to a profile (views.md "Search and filters");
+	// empty or Everything searches everywhere. Live network results are not scoped: they are people
+	// with no conversation yet.
+	ProfileID string `json:"profile_id"`
 }
 
 var searchSeq atomic.Int64
@@ -114,8 +118,16 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 		return res, nil
 	}
 	folded := people.Fold(q)
+	var inConvs, inPersons map[int64]bool
+	scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
+	if scoped {
+		var err error
+		if inConvs, inPersons, err = c.Store.ProfileScope(ctx, p.ProfileID); err != nil {
+			return nil, err
+		}
+	}
 	if p.Scope != "merge" && p.Scope != "directory" {
-		threads, err := c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000})
+		threads, err := c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID})
 		if err != nil {
 			return nil, err
 		}
@@ -143,6 +155,9 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 		if p.Scope == "new_conversation" && c.people.IsMarketplaceOnly(r.PersonSummary) {
 			continue
 		}
+		if scoped && !inPersons[r.ID] {
+			continue
+		}
 		res.People = append(res.People, r)
 		if len(res.People) >= limit {
 			break
@@ -154,7 +169,7 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 			return nil, err
 		}
 		for _, m := range msgs {
-			if m.Kind == "item" {
+			if m.Kind == "item" && (!scoped || m.Item != nil && inConvs[m.Item.ConversationID]) {
 				res.Messages = append(res.Messages, m)
 			}
 		}

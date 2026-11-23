@@ -10,7 +10,8 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "messenger", DisplayName: "Messenger", New: newMessenger, Wake: wakeMessenger})
+	register(&Network{ID: "messenger", DisplayName: "Messenger", New: newMessenger, Wake: wakeMessenger,
+		Recommended: "messenger", RecommendReason: "Least likely to be flagged"})
 }
 
 func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {

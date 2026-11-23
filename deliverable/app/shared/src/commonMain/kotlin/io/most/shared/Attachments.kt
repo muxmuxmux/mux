@@ -113,7 +113,7 @@ private fun formatDuration(ms: Long): String {
 private sealed interface Pending {
     data class File(val source: PickSource, val file: PickedFile, val kind: String) : Pending
     data object Location : Pending
-    data object Stickers : Pending
+    data object Event : Pending
     data object Recording : Pending
     data object Emoji : Pending
 }
@@ -150,6 +150,7 @@ fun ComposerMediaButtons(
         onError = { onError(it) },
     )
     val recorder = rememberVoiceRecorder()
+    val services = rememberDeviceServices()
 
     fun send(block: suspend (Long) -> Unit) {
         val conv = conversationId ?: return
@@ -162,53 +163,88 @@ fun ComposerMediaButtons(
         }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (canAttach) {
-            TextButton(onClick = { sheet = true }, modifier = Modifier.width(40.dp)) { Text("+", fontSize = 22.sp) }
-        }
-        TextButton(onClick = { pending = Pending.Emoji }, modifier = Modifier.width(40.dp)) { Text("☺", fontSize = 20.sp) }
-        if (canAttach && media.kinds.containsKey("voice")) {
-            TextButton(onClick = {
+    // The composer toolbar (views.md "Composer"): the supported attachment actions inline as outline
+    // icons, then emoji and the microphone. "+" appears only when not every action fits, and its
+    // sheet then holds just the ones that didn't.
+    class Action(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val run: () -> Unit)
+    val k = media.kinds
+    val actions = if (!canAttach) emptyList() else buildList {
+        if (k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
+        if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") { pick(PickSource.Gallery) })
+        if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
+        if (media.location) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
+        if (k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
+        if (k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
+    }
+    val voice = canAttach && k.containsKey("voice")
+    // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
+    val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        val slot = 36.dp
+        // Emoji and the microphone always stay; the rest fill what is left.
+        val fixed = 1 + (if (voice) 1 else 0)
+        val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)
+        val inline = if (actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
+        val overflow = actions.drop(inline.size)
+        overflowHolder[0] = overflow
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(slot)) {
+                    androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            for (a in inline) tool(a.icon, a.label, a.run)
+            if (overflow.isNotEmpty()) tool(Glyphs.Add, "More attachments") { sheet = true }
+            tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
+            if (voice) tool(Glyphs.Mic, "Voice message") {
                 recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
-            }, modifier = Modifier.width(40.dp)) { Text("🎤", fontSize = 18.sp) }
+            }
         }
     }
 
     if (sheet) {
         ModalBottomSheet(onDismissRequest = { sheet = false }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                @Composable
-                fun entry(label: String, glyph: String, enabled: Boolean, onClick: () -> Unit) {
-                    if (!enabled) return
-                    Row(Modifier.fillMaxWidth().clickable { sheet = false; onClick() }.padding(horizontal = 24.dp, vertical = 14.dp),
+                @Suppress("UNCHECKED_CAST")
+                for (a in overflowHolder[0] as List<Action>) {
+                    Row(Modifier.fillMaxWidth().clickable { sheet = false; a.run() }.padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(glyph, fontSize = 20.sp, modifier = Modifier.width(36.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        androidx.compose.material3.Icon(a.icon, contentDescription = null, modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Text(a.label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                val k = media.kinds
-                entry("Camera", "📷", k.containsKey("image")) { pick(PickSource.Camera) }
-                entry("Gallery", "🖼", k.containsKey("image") || k.containsKey("video")) { pick(PickSource.Gallery) }
-                entry("File", "📄", k.containsKey("file")) { pick(PickSource.File) }
-                entry("Location", "📍", media.location) { pending = Pending.Location }
-                entry("Contact", "👤", k.containsKey("file")) { pick(PickSource.Contact) }
-                entry("Event", "📅", k.containsKey("file")) { pick(PickSource.Event) }
-                entry("Sticker or GIF", "✨", k.containsKey("sticker") || k.containsKey("gif")) { pending = Pending.Stickers }
             }
         }
     }
+
 
     when (val p = pending) {
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
             onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo()) } },
             onDismiss = { pending = null })
-        Pending.Location -> LocationDialog(sending, onSend = { lat, lng -> send { api.sendLocation(it, lat, lng) } },
+        Pending.Location -> LocationPicker(services, sending, onSend = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
             onError = { onError(it) }, onDismiss = { pending = null })
-        Pending.Stickers -> StickerDialog(api, media, onSend = { item -> send { api.forward(item.nativeId, it) } }, onDismiss = { pending = null })
+        Pending.Event -> EventPicker(services, onPicked = { ev ->
+            val name = ev.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "event" } + ".ics"
+            val path = services.writeTempFile(name, buildIcs(ev, "${nowMillis()}-${ev.startMs}@most"))
+            pending = Pending.File(PickSource.Event, PickedFile(path, "text/calendar", name), "file")
+        }, onError = { onError(it) }, onDismiss = { pending = null })
         Pending.Recording -> RecordingDialog(recorder, media.kinds["voice"]?.maxDurationS ?: 0, sending,
             onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo()) } },
             onCancel = { recorder.cancel(); pending = null })
-        Pending.Emoji -> EmojiPickerDialog(allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null })
+        Pending.Emoji -> EmojiPickerDialog(allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
+            stickers = if (conversationId == null) null else StickerSource(api, media,
+                onSendItem = { item -> send { api.forward(item.nativeId, it) } },
+                onSendGif = { g ->
+                    send { conv ->
+                        val path = services.download(g.mp4Url, "giphy-${g.id}.mp4") ?: throw IllegalStateException("The GIF did not download")
+                        api.sendMedia(conv, "gif", PickedFile(path, "video/mp4", "giphy-${g.id}.mp4", g.width, g.height), replyTo = replyTo())
+                    }
+                }))
         null -> {}
     }
 }
@@ -239,7 +275,9 @@ private fun FilePreviewDialog(p: Pending.File, captions: Boolean, sending: Boole
                         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
                     Spacer(Modifier.height(8.dp))
                 }
-                if (img == null || p.kind == "file") Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val event = if (p.source == PickSource.Event) rememberDeviceServices().readText(f.path)?.let { parseIcs(it) } else null
+                if (event != null) EventCardContent(event)
+                else if (img == null || p.kind == "file") Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (f.durationMs > 0) Text(formatDuration(f.durationMs.toLong()), style = MaterialTheme.typography.labelMedium)
                 if (captions) {
                     Spacer(Modifier.height(8.dp))
@@ -250,86 +288,6 @@ private fun FilePreviewDialog(p: Pending.File, captions: Boolean, sending: Boole
         confirmButton = { TextButton(enabled = !sending, onClick = { onSend(caption) }) { Text(if (sending) "Sending…" else "Send") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun LocationDialog(sending: Boolean, onSend: (Double, Double) -> Unit, onError: (String) -> Unit, onDismiss: () -> Unit) {
-    var point by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    var text by remember { mutableStateOf("") }
-    var locating by remember { mutableStateOf(false) }
-    val locate = rememberLocationRequest(
-        onLocation = { lat, lng -> locating = false; point = lat to lng; text = "" },
-        onError = { locating = false; onError(it) },
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Send location") },
-        text = {
-            Column {
-                TextButton(enabled = !locating, onClick = { locating = true; locate() }) { Text(if (locating) "Finding you…" else "📍 Current location") }
-                OutlinedTextField(text, { text = it; point = parseLatLng(it) }, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Or enter a point: 48.1486, 17.1077 or a map link") }, maxLines = 3)
-                Spacer(Modifier.height(8.dp))
-                val pt = point
-                Text(if (pt != null) "Point: ${pt.first.toString().take(9)}, ${pt.second.toString().take(9)}"
-                    else if (text.isNotBlank()) "No coordinates found in this text" else "No point chosen yet",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (pt == null && text.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = point != null && !sending, onClick = { point?.let { onSend(it.first, it.second) } }) {
-                Text(if (sending) "Sending…" else "Send")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun StickerDialog(api: Api, media: MediaFeatures, onSend: (Item) -> Unit, onDismiss: () -> Unit) {
-    val items by produceState<List<Item>?>(null) {
-        value = try {
-            api.recentStickers().filter { if (it.eventType == "m.sticker") media.kinds.containsKey("sticker") else media.kinds.containsKey("gif") }
-        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-    }
-    var confirm by remember { mutableStateOf<Item?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Stickers and GIFs") },
-        text = {
-            val list = items
-            when {
-                list == null -> Text("Loading…")
-                list.isEmpty() -> Text("Stickers and GIFs you receive show up here.")
-                else -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 420.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(list, key = { it.id }) { item ->
-                        val bmp by produceState<ImageBitmap?>(null, item.blobRef) {
-                            value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let {
-                                if (item.eventType == "m.sticker") loadImageFile(it, 240) else loadVideoFrame(it, 240)
-                            }
-                        }
-                        Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { confirm = item }, contentAlignment = Alignment.Center) {
-                            bmp?.let { Image(it, contentDescription = item.summary, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth()) }
-                                ?: Text(if (item.eventType == "m.sticker") "Sticker" else "GIF", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-    confirm?.let { item ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(if (item.eventType == "m.sticker") "Send this sticker?" else "Send this GIF?") },
-            confirmButton = { TextButton(onClick = { confirm = null; onSend(item) }) { Text("Send") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
-        )
-    }
 }
 
 @Composable

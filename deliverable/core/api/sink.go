@@ -26,7 +26,17 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
 		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
 		// An email thread out of the Inbox (archived on the server) stays silent.
-		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
+		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network) &&
+			!c.accountMuted(ctx, it.AccountID),
+	}
+	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
+	// notifications"): loud, silent, held for a summary, or not at all.
+	if evt["notify"] == true && !it.FromMe {
+		fields, deliver := c.deliveryFields(ctx, conv.ID, it.Kind == "call")
+		for k, v := range fields {
+			evt[k] = v
+		}
+		evt["notify"] = deliver
 	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
@@ -96,6 +106,14 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	if !ok {
+		// A login that was just removed from this device can still report its disconnect; it must
+		// not come back as an account (login-and-health.md "Account settings").
+		c.mu.Lock()
+		h := c.bridges[bridgeID]
+		c.mu.Unlock()
+		if h == nil || h.br == nil || h.br.GetCachedUserLoginByID(st.RemoteID) == nil {
+			return
+		}
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
 		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))

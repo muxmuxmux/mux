@@ -91,7 +91,7 @@ func TestSlackRegistered(t *testing.T) {
 	if ua != SlackUserAgent || !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Mobile") || strings.Contains(ua, "Android") {
 		t.Errorf("browser step user agent = %q", ua)
 	}
-	if p.ExtractJS != SlackTokenExtractJS || !strings.Contains(p.ExtractJS, "lastActiveTeamId") {
+	if p.ExtractJS != SlackDOMReady(SlackTokenExtractJS) || !strings.Contains(p.ExtractJS, "lastActiveTeamId") {
 		t.Errorf("browser step extract_js is not most's")
 	}
 	fields := map[string]bridgev2.LoginCookieField{}
@@ -148,7 +148,7 @@ func TestSlackRegistered(t *testing.T) {
 		Fields: []bridgev2.LoginCookieField{{ID: "captcha_token", Required: true, Sources: []bridgev2.LoginCookieFieldSource{{Type: bridgev2.LoginCookieTypeSpecial, Name: "captcha_token"}}}},
 	}}
 	n.AdjustLoginStep(captcha)
-	if captcha.CookiesParams.UserAgent != SlackUserAgent || captcha.CookiesParams.ExtractJS != "captcha()" {
+	if captcha.CookiesParams.UserAgent != SlackUserAgent || captcha.CookiesParams.ExtractJS != SlackDOMReady("captcha()") {
 		t.Errorf("captcha step = %+v", captcha.CookiesParams)
 	}
 

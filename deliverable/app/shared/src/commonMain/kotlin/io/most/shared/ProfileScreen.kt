@@ -157,6 +157,7 @@ fun ProfileScreen(
                 }
                 Text("Set it with the pin next to a channel in the Send menu.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                RemoteImagesProfileRow(api, p.id)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 SectionLabel("Identities")
             }

@@ -28,8 +28,8 @@ The login UI renders every part of a step that `most`'s connectors use:
     request URL, because the webview does not show that header to the app. It is read again until
     the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
 - A network can list which of its connector's login flows `most` offers and in what order. Flows it
-  does not list are hidden, and starting one is refused. LinkedIn offers "Email and password" first,
-  then "Cookies" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
+  does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
+  password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
   [chat-networks.md](chat-networks.md#slack-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
@@ -42,13 +42,16 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
   connector returns instead, such as LinkedIn's choice of verification method. Going back does not
   end the login.
-- A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
-  to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
-  If the promise rejects, the login shows the error.
+- A cookie step's `extract_js` runs in every page the webview loads, once the page has a head and a
+  body, because scripts are injected before the page exists. The values its promise resolves to fill
+  their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read. If the
+  promise rejects, the login shows the error until the next page starts loading.
+- When Google refuses to sign in inside the webview ("disallowed_useragent"), the step says so and
+  suggests going back and signing in another way, such as with an email address.
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
-- The webview ignores links to app schemes such as `intent:` or `linkedin:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:` or `slack:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -62,6 +65,12 @@ The login UI renders every part of a step that `most`'s connectors use:
   instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+- A step is submitted once at a time. While a submit is in flight, Continue is off and a second
+  submit is ignored. A submit that waited while another one finished the login gets that success
+  rather than running again, and an attempt that fails after the login moved on or succeeded shows
+  no error.
+- When a phone site leaves required values missing, a note under the count suggests the desktop
+  site.
 
 ## Several accounts per network
 
@@ -77,15 +86,88 @@ Telegram accounts.
 - People grouping sees one identity per network user, whichever account saw it, so the same
   contact writing to both accounts is one person with two conversations. Each account's own user is
   the user, like a single account's: both count as self.
-- Accounts lists every account. A network that already has an account offers **Add another
-  account**, which opens the same login flows. Logging in a different account adds it beside the
-  existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
-  again replaces this device's link to it, which the screen says. The Meta pacing rule still
+- Accounts lists every account under its network (see [Accounts page](#accounts-page)). Each
+  network's **Add account** opens its sign-in methods. Logging in a different account adds it beside
+  the existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
+  again replaces this device's link to it, which the sheet says. The Meta pacing rule still
   applies: add Meta sessions one at a time, days apart.
 - Each account has its own notification channel (named after the network and the account), so two
   WhatsApp numbers can ring differently. A network with one account keeps its single channel.
 - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
   account on the device uses them.
+
+## Accounts page
+
+The Accounts page (reached from the hub menu and from the channel rail's **+**) is grouped by
+network.
+
+- Each network that has an account is a card: its glyph and name, then each account with its
+  health badge, its label (the user's name for it, or the network's account name) and how long the
+  state has held in friendly words ("Connected · 2 hours"). The card ends with an **Add account**
+  row, and its title opens the network's settings. Tapping an account opens its settings.
+- Networks without an account are listed compactly at the bottom under **Add a network**, one row
+  each; tapping a row opens its sign-in methods.
+- The connection doctor card and the Logs action stay at the top.
+
+### Sign-in methods
+
+**Add account** never shows the methods inline. It opens a sheet listing the network's methods with
+the recommended one first, marked **Recommended**, with a one-line reason. The recommendation comes
+from the core's network list (each flow has `recommended` and `reason`):
+
+| Network | Recommended | Why |
+|---|---|---|
+| WhatsApp | QR code | Most reliable |
+| Telegram | QR code | Most reliable; no code by SMS |
+| Messenger | Cookies (sign in on the web) | Least likely to be flagged |
+| LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
+| Slack | Browser | Works with every workspace's sign-in |
+| Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
+| Google Contacts | Sign in with Google | The only method |
+
+The sheet repeats the network's warnings (the Meta pacing rule, the Google Messages pairing note)
+and, when the network already has an account, that logging in the same account again replaces this
+device's link to it.
+
+### Network settings
+
+Each network has a settings screen with:
+
+- **Notifications:** a shortcut to the network's Android notification channel.
+- Options the core supports for that network. They are kept in `settings.json` and take effect the
+  next time `most` starts:
+  - Slack: **Mute channels by default** (on by default; DMs and mentions still notify).
+  - LinkedIn: **Conversations to sync**, how many recent conversations a sync fetches.
+- Telegram: how the connection is kept alive (see
+  [chat-networks.md](chat-networks.md#telegram-keepalive)) and the app keys setup.
+- The connection doctor's items that concern every network, as a link to the doctor.
+
+### Account settings
+
+Each account has a settings screen with:
+
+- **Label:** a name for the account that replaces the network's account name on Accounts and in
+  notifications. Empty restores the network's name.
+- **Notifications:** **On** or **Muted** (no notifications from this account; messages still
+  arrive), and a shortcut to the account's Android notification channel where it has one.
+- **Contacts sync**:
+  - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
+    use, **Remove synced contacts** and, for LinkedIn and Messenger, the file imports (see
+    [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
+  - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
+    says it syncs automatically.
+- **Info:** the login ID, the network, when it was added, its state and since when, and its last
+  error.
+- **Actions**, each something the core can do safely:
+  - **Reconnect:** disconnects and connects the account again, which also catches up on chats.
+  - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
+    account's chats and data.
+  - **View logs:** the diagnostic log filtered to the account's network.
+  - **Remove account:** removes the account from this device only. It never logs out or unlinks the
+    session on the network (see [safety.md](safety.md)): the network still lists this device (for
+    example under WhatsApp's Linked devices) until the user removes it there. The account's
+    conversations and messages are deleted from this device. The user confirms twice, and the
+    second confirmation says plainly what happens and what does not.
 
 ## Account health
 

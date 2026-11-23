@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +47,20 @@ fun NetworkChips(networks: List<String>, selected: String?, allSelected: Boolean
                 leadingIcon = { NetworkIcon(n, 14) }, label = { Text(chipLabel(n)) })
         }
     }
+}
+
+/**
+ * After a send, keeps the newest message in view (views.md "Composer"): call the returned function on
+ * send; it scrolls to the newest row now and again whenever the newest message changes during the next
+ * few seconds, so the sent message, which arrives a moment later, is shown too.
+ */
+@Composable
+fun rememberScrollToNewest(listState: androidx.compose.foundation.lazy.LazyListState, newestId: Long?): () -> Unit {
+    var armedUntil by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(newestId, armedUntil) {
+        if (nowMillis() < armedUntil) listState.scrollToItem(0)
+    }
+    return { armedUntil = nowMillis() + 8_000 }
 }
 
 /**

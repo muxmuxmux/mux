@@ -15,6 +15,8 @@ What should match across the Mac and the phone is the state the user curates:
   key; see [data-model.md](data-model.md#pins))
 - drafts, keyed the same way (see [data-model.md](data-model.md#drafts))
 - user labels and the threads that carry them
+- profiles: their settings, members, assignments and exclusions (the active profile stays per
+  device)
 
 In the MVP, user-curated state does not sync. Auto-merges are deterministic from the same contacts,
 so both devices mostly agree without it.

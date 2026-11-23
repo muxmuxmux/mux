@@ -20,6 +20,16 @@ type Settings struct {
 		APIHash string `json:"api_hash,omitempty"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
+	// Slack and LinkedIn options from the network settings screen (login-and-health.md "Network
+	// settings"); they take effect when the bridge next starts.
+	Slack struct {
+		// UnmuteChannels turns off "Mute channels by default".
+		UnmuteChannels bool `json:"unmute_channels,omitempty"`
+	} `json:"slack,omitzero"`
+	LinkedIn struct {
+		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
+		SyncConversations int `json:"sync_conversations,omitempty"`
+	} `json:"linkedin,omitzero"`
 	// Incognito withholds read receipts and typing from every network (chat-networks.md).
 	Incognito bool `json:"incognito,omitempty"`
 }
@@ -43,6 +53,10 @@ type Network struct {
 	FlowLabels map[string]bridgev2.LoginFlow
 	// FlowNames gives offered flows most's own names, by flow ID (login-and-health.md).
 	FlowNames map[string]string
+	// Recommended is the flow most recommends and a one-line reason (login-and-health.md "Sign-in
+	// methods"); the Accounts sheet lists it first, marked Recommended.
+	Recommended     string
+	RecommendReason string
 	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
 	// before the UI sees it (login-and-health.md). It must still collect the same fields.
 	AdjustLoginStep func(step *bridgev2.LoginStep)

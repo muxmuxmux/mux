@@ -9,6 +9,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/directory"
 	"most/core/store"
 )
 
@@ -184,5 +185,23 @@ func TestPeopleDirectory(t *testing.T) {
 	}
 	if rows := list(map[string]any{"everyone": true, "limit": 1, "offset": 1}); len(rows) != 1 {
 		t.Errorf("paging: %d", len(rows))
+	}
+}
+
+// TestAccountContactsSyncIsDirectoryMode: a chat account's contacts-sync setting on its settings
+// page is its directory mode (login-and-health.md "Contacts sync").
+func TestAccountContactsSyncIsDirectoryMode(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"})
+	var views []AccountView
+	_ = json.Unmarshal(call(t, c, "accounts.list", nil), &views)
+	if len(views) != 1 || views[0].Prefs.ContactsSync != "weekly" {
+		t.Fatalf("default: %+v", views)
+	}
+	call(t, c, "account.set_prefs", map[string]any{"account_id": "telegram:1", "contacts_sync": "off"})
+	st, err := directory.LoadState(ctx, c.Store, "telegram:1", "telegram")
+	if err != nil || st.Mode != "off" {
+		t.Fatalf("directory mode: %+v %v", st, err)
 	}
 }

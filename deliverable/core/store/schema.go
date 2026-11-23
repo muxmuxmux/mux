@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 8
+const schemaVersion = 9
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -260,7 +260,35 @@ CREATE TABLE IF NOT EXISTS most_pref (
 	PRIMARY KEY (scope, key)
 );
 `,
-	// v8: contact directories (directory.md, data-model.md "Identity sources"): how each account knows
+	// v8: profiles (data-model.md "Profiles"). New tables only, each IF NOT EXISTS, so it may be
+	// renumbered at merge. Global always exists.
+	`
+CREATE TABLE IF NOT EXISTS most_profile (
+	id          TEXT PRIMARY KEY,
+	name        TEXT NOT NULL,
+	icon        TEXT NOT NULL DEFAULT '',
+	color       TEXT NOT NULL DEFAULT '',
+	position    INTEGER NOT NULL,
+	notify      TEXT NOT NULL DEFAULT 'on',
+	muted_until INTEGER NOT NULL DEFAULT 0,
+	schedule    TEXT NOT NULL DEFAULT '',
+	outside     TEXT NOT NULL DEFAULT 'mute',
+	summary_ts  INTEGER NOT NULL DEFAULT 0,
+	created_ts  INTEGER NOT NULL,
+	updated_ts  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_profile_member (
+	profile_id TEXT NOT NULL REFERENCES most_profile(id) ON DELETE CASCADE,
+	member_key TEXT NOT NULL,
+	mode       TEXT NOT NULL DEFAULT 'include',
+	added_ts   INTEGER NOT NULL,
+	PRIMARY KEY (profile_id, member_key, mode)
+);
+CREATE INDEX IF NOT EXISTS most_profile_member_key_idx ON most_profile_member(member_key);
+INSERT OR IGNORE INTO most_profile (id, name, icon, color, position, created_ts, updated_ts)
+	VALUES ('global', 'Global', 'global', '', 0, 0, 0);
+`,
+	// v9: contact directories (directory.md, data-model.md "Identity sources"): how each account knows
 	// an identity, identity extras, person tiers and the identity search index. Self-contained, so it
 	// may be renumbered at merge.
 	`

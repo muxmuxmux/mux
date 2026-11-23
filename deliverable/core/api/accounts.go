@@ -1,0 +1,279 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/status"
+
+	"most/core/directory"
+	"most/core/networks"
+	"most/core/sources/gcontacts"
+	"most/core/sources/gmail"
+	"most/core/store"
+)
+
+// The Accounts page's per-account settings and actions (login-and-health.md "Accounts page").
+
+// AccountPrefs are the user's settings for one account, kept in most_meta.
+type AccountPrefs struct {
+	// Label replaces the network's account name; "" keeps it.
+	Label string `json:"label,omitempty"`
+	// Muted turns off notifications from this account; messages still arrive.
+	Muted bool `json:"muted,omitempty"`
+	// ContactsSync is "off", "on_demand" or "weekly". For a chat account it is the account's
+	// directory sync mode (directory.md "Sync modes"); for an address book "" keeps the source's own
+	// behaviour.
+	ContactsSync string `json:"contacts_sync,omitempty"`
+}
+
+// AccountView is an account with the user's settings, as accounts.list returns it.
+type AccountView struct {
+	*store.Account
+	Prefs AccountPrefs `json:"prefs"`
+	// CanRemove and CanReconnect say which actions this account offers.
+	CanRemove    bool `json:"can_remove"`
+	CanReconnect bool `json:"can_reconnect"`
+}
+
+func accountPrefsKey(id string) string { return "account_prefs:" + id }
+
+func (c *Core) accountPrefs(ctx context.Context, id string) AccountPrefs {
+	var p AccountPrefs
+	if raw, err := c.Store.Meta(ctx, accountPrefsKey(id)); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &p)
+	}
+	return p
+}
+
+// accountMuted reports whether the user muted notifications from the account.
+func (c *Core) accountMuted(ctx context.Context, id string) bool {
+	return c.accountPrefs(ctx, id).Muted
+}
+
+func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
+	v := &AccountView{Account: a, Prefs: c.accountPrefs(ctx, a.ID)}
+	if a.Kind == "chat" {
+		if st, err := directory.LoadState(ctx, c.Store, a.ID, a.Network); err == nil {
+			v.Prefs.ContactsSync = st.Mode
+		}
+	}
+	switch {
+	case a.BridgeID != "":
+		v.CanRemove, v.CanReconnect = true, true
+	case a.Network == gmail.Network || a.Network == gcontacts.Network:
+		v.CanRemove = true
+	}
+	return v
+}
+
+func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
+	accounts, err := c.Store.ListAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*AccountView, 0, len(accounts))
+	for _, a := range accounts {
+		out = append(out, c.accountView(ctx, a))
+	}
+	return out, nil
+}
+
+// setAccountPrefs changes the given settings of one account.
+func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSync *string) (*AccountView, error) {
+	acc, err := c.Store.GetAccount(c.ctx, id)
+	if err != nil {
+		return nil, err
+	} else if acc == nil {
+		return nil, errors.New("no such account")
+	}
+	p := c.accountPrefs(c.ctx, id)
+	if label != nil {
+		p.Label = strings.TrimSpace(*label)
+	}
+	if muted != nil {
+		p.Muted = *muted
+	}
+	if contactsSync != nil {
+		switch *contactsSync {
+		case "", "off", "on_demand", "weekly":
+			p.ContactsSync = *contactsSync
+			if acc.Kind == "chat" && *contactsSync != "" {
+				// The directory's own state is the source of truth for chat accounts.
+				if _, err = directory.SetModeFor(c.ctx, c.Store, acc.ID, acc.Network, *contactsSync); err != nil {
+					return nil, err
+				}
+				c.publishNextTimer()
+				c.publish(map[string]any{"type": "directory.changed"})
+			}
+		default:
+			return nil, fmt.Errorf("unknown contacts sync mode %q", *contactsSync)
+		}
+	}
+	raw, _ := json.Marshal(p)
+	if err = c.Store.SetMeta(c.ctx, accountPrefsKey(id), string(raw)); err != nil {
+		return nil, err
+	}
+	c.publishAccount(id)
+	return c.accountView(c.ctx, acc), nil
+}
+
+// bridgeLogin finds the bridgev2 login of an account.
+func (c *Core) bridgeLogin(acc *store.Account) (*bridgev2.UserLogin, error) {
+	h, err := c.bridge(acc.BridgeID)
+	if err != nil {
+		return nil, err
+	}
+	login := h.br.GetCachedUserLoginByID(networkid.UserLoginID(acc.LoginID))
+	if login == nil || login.Client == nil {
+		return nil, errors.New("this account is not loaded right now")
+	}
+	return login, nil
+}
+
+// reconnectAccount disconnects and connects a bridge account again, which also catches up on chats.
+func (c *Core) reconnectAccount(id string) error {
+	acc, err := c.Store.GetAccount(c.ctx, id)
+	if err != nil {
+		return err
+	} else if acc == nil {
+		return errors.New("no such account")
+	} else if acc.BridgeID == "" {
+		return errors.New("this account cannot be reconnected by hand")
+	}
+	login, err := c.bridgeLogin(acc)
+	if err != nil {
+		return err
+	}
+	c.log.Info().Str("network", acc.Network).Str("account", id).Msg("Reconnecting account at the user's request")
+	go func() {
+		login.Client.Disconnect()
+		login.Client.Connect(login.Log.WithContext(login.Bridge.BackgroundCtx))
+	}()
+	return nil
+}
+
+// removeAccount removes an account from this device only (safety.md): a bridge login is deleted
+// without logging out remotely, so the network still lists this device until the user removes it
+// there; a native source is stopped. The account's conversations and messages are deleted here.
+func (c *Core) removeAccount(id string) error {
+	acc, err := c.Store.GetAccount(c.ctx, id)
+	if err != nil {
+		return err
+	} else if acc == nil {
+		return errors.New("no such account")
+	}
+	log := c.log.With().Str("network", acc.Network).Str("account", id).Logger()
+	switch {
+	case acc.BridgeID != "":
+		login, err := c.bridgeLogin(acc)
+		if err != nil {
+			return err
+		}
+		// LogoutRemote stays false: most never logs out or unlinks a session (safety.md).
+		login.Delete(c.ctx, status.BridgeState{StateEvent: status.StateLoggedOut, Reason: "REMOVED_FROM_DEVICE"},
+			bridgev2.DeleteOpts{LogoutRemote: false, BlockingCleanup: true})
+	case acc.Network == gmail.Network:
+		c.mu.Lock()
+		h := c.gmail[id]
+		delete(c.gmail, id)
+		c.mu.Unlock()
+		if h != nil {
+			h.cancel()
+			<-h.done
+		}
+		_ = c.secrets.Delete(gmailSecretKey(id))
+	case acc.Network == gcontacts.Network:
+		c.mu.Lock()
+		h := c.contacts[id]
+		delete(c.contacts, id)
+		c.mu.Unlock()
+		if h != nil {
+			h.cancel()
+			<-h.done
+		}
+	default:
+		return errors.New("this account cannot be removed here")
+	}
+	if err = c.Store.DeleteAccountData(c.ctx, id); err != nil {
+		return err
+	}
+	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
+	log.Info().Msg("Removed account from this device (no remote logout)")
+	c.markPeopleDirty()
+	c.publish(map[string]any{"type": "account.removed", "account_id": id})
+	c.publish(map[string]any{"type": "hub.changed"})
+	return nil
+}
+
+// handleAccounts answers the account settings and action methods; ok is false for any other.
+func (c *Core) handleAccounts(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	switch method {
+	case "account.set_prefs":
+		p, err := parse[struct {
+			AccountID    string  `json:"account_id"`
+			Label        *string `json:"label"`
+			Muted        *bool   `json:"muted"`
+			ContactsSync *string `json:"contacts_sync"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		v, err := c.setAccountPrefs(p.AccountID, p.Label, p.Muted, p.ContactsSync)
+		return v, ok, err
+	case "account.reconnect", "account.remove":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "account.reconnect" {
+			return nil, ok, c.reconnectAccount(p.AccountID)
+		}
+		return nil, ok, c.removeAccount(p.AccountID)
+	case "network.settings":
+		c.mu.Lock()
+		s := c.settings
+		c.mu.Unlock()
+		return networkSettingsView(&s), ok, nil
+	case "network.set_settings":
+		p, err := parse[struct {
+			UnmuteSlackChannels       *bool `json:"slack_unmute_channels"`
+			LinkedInSyncConversations *int  `json:"linkedin_sync_conversations"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.mu.Lock()
+		if p.UnmuteSlackChannels != nil {
+			c.settings.Slack.UnmuteChannels = *p.UnmuteSlackChannels
+		}
+		if n := p.LinkedInSyncConversations; n != nil {
+			if *n < 0 || *n > 1000 {
+				c.mu.Unlock()
+				return nil, ok, errors.New("pick between 1 and 1000 conversations, or 0 for the default")
+			}
+			c.settings.LinkedIn.SyncConversations = *n
+		}
+		err = c.saveSettings()
+		s := c.settings
+		c.mu.Unlock()
+		return networkSettingsView(&s), ok, err
+	}
+	return nil, false, nil
+}
+
+func networkSettingsView(s *networks.Settings) map[string]any {
+	return map[string]any{
+		"slack_unmute_channels":       s.Slack.UnmuteChannels,
+		"linkedin_sync_conversations": s.LinkedIn.SyncConversations,
+		"applies":                     "next_start",
+	}
+}

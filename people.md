@@ -253,3 +253,14 @@ decides.
 - Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
   from its conversations' native IDs, so it survives recomputation.
 - Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.
+
+## Profiles
+
+A person can be a member of a profile (see [views.md](views.md#profiles)). The membership names one
+of the person's identities, like a pin, so it follows the person:
+
+- When two persons merge, the merged person is a member of every profile either was a member of.
+- When a split moves the named identity off the person, the membership is re-anchored to an
+  identity that stayed, so the person keeps it and the split-off identities do not.
+- A person member claims only the person's own thread (their 1:1 chats, 1:1 emails and 1:1 events),
+  never the groups they are in.

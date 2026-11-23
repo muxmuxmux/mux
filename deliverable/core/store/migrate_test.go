@@ -73,7 +73,7 @@ func TestUpgradeFromV1(t *testing.T) {
 	if hits, err := s.Search(ctx, "hello", 5); err != nil || len(hits) != 1 {
 		t.Fatalf("search after upgrade: %v %v", hits, err)
 	}
-	// v8: the chat participant is known from its account's chat, and the identity index has it.
+	// v9: the chat participant is known from its account's chat, and the identity index has it.
 	srcs, err := s.IdentitySources(ctx, []int64{1})
 	if err != nil || len(srcs[1]) != 1 || srcs[1][0].Origin != OriginChat || srcs[1][0].AccountID != "whatsapp:1613" {
 		t.Fatalf("backfilled provenance: %+v %v", srcs[1], err)

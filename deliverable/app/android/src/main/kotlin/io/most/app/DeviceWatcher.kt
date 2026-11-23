@@ -38,6 +38,7 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
                     if (power.isDeviceIdleMode) report("idle_enter", wake = false) else report("idle_exit", wake = true)
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> report("power_save", wake = false)
                 Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED -> report("charging", wake = false)
+                Intent.ACTION_TIMEZONE_CHANGED -> sendTimezone()
             }
         }
     }
@@ -64,8 +65,10 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        sendTimezone()
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
             .onFailure { Log.w(TAG, "No network callback", it) }
         scope.launch {
@@ -76,6 +79,19 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
             }
         }
         report("service_start", wake = false)
+    }
+
+    /**
+     * Tells the core the phone's time zone, which profile schedules and quiet hours are read in
+     * (chat-networks.md "Profiles and notifications"). Go's local zone is UTC on Android.
+     */
+    private fun sendTimezone() {
+        val zone = java.util.TimeZone.getDefault().id
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                AndroidCore.callBlocking("device.timezone", buildJsonObject { put("zone", zone) })
+            }.onFailure { Log.w(TAG, "Could not set the time zone", it) }
+        }
     }
 
     fun stop() {
