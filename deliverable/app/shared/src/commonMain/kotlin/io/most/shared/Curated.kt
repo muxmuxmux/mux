@@ -68,7 +68,7 @@ import kotlinx.serialization.json.put
 data class ReminderInfo(val dueTs: Long = 0, val notify: Boolean = false, val archive: Boolean = false, val createdTs: Long = 0, val firedTs: Long = 0)
 
 @Serializable
-data class ThreadState(val threadId: String = "", val archived: Boolean = false, val reminder: ReminderInfo? = null)
+data class ThreadState(val threadId: String = "", val archived: Boolean = false, val reminder: ReminderInfo? = null, val labels: List<Long> = emptyList())
 
 @Serializable
 private data class DraftText(val text: String = "")
@@ -150,7 +150,7 @@ fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0):
 // ---- reminders and snooze ----
 
 /** What the thread menu's dialog is choosing. */
-enum class ReminderMode { Remind, Snooze }
+enum class ReminderMode { Remind, Snooze, Labels }
 
 /** The preset times (views.md): later today (3 h, not after 21:00), tomorrow 9:00, next Monday 9:00. */
 fun reminderPresets(now: Long = nowMillis()): List<Pair<String, Long>> {
@@ -244,6 +244,7 @@ class ThreadActions internal constructor(private val api: Api, private val scope
         if (reminder != null) {
             DropdownMenuItem(text = { Text("Clear reminder") }, onClick = { dismiss(); act { api.clearReminder(threadId, conversationId) } })
         }
+        DropdownMenuItem(text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ReminderMode.Labels) })
         if (archived) {
             DropdownMenuItem(text = { Text("Unarchive") }, onClick = { dismiss(); act { api.unarchive(threadId, conversationId) } })
         } else {
@@ -256,6 +257,10 @@ class ThreadActions internal constructor(private val api: Api, private val scope
         val d = dialog ?: return
         val (threadId, rest) = d
         val (conversationId, mode) = rest
+        if (mode == ReminderMode.Labels) {
+            LabelPickerDialog(api, threadId, conversationId, onDone = { dialog = null; onChanged() })
+            return
+        }
         ReminderDialog(mode,
             onPick = { ts, archive ->
                 dialog = null
