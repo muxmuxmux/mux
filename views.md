@@ -84,6 +84,9 @@ The hub list is the first screen.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
+  person view's and channel view's headers and in the contact profile, ellipsized only when the
+  space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
@@ -316,7 +319,9 @@ the name or picture opens the [contact profile](#contact-profile).
 
 - Every bubble has a source badge: WhatsApp, Messenger, the Gmail account, SMS, calendar or Zoom.
   Tapping it opens that conversation's channel view.
-- Emails render as stripped bubbles that expand to the full HTML.
+- Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
+  as tall as its content, a plain-text email as a text bubble, both with their quoted history
+  collapsed.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge before the time. Each message offers the actions of its own conversation's network. Reply

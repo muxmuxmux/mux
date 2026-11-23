@@ -34,6 +34,8 @@ data class ChatFeatures(
     val typing: Boolean = false,
     val incognito: Boolean = false,
     val unavailableReason: String = "",
+    /** The chat in the network's own app, for cards whose buttons work only there. */
+    val openUrl: String = "",
     val networkMute: Boolean = false,
     val networkMarkUnread: Boolean = false,
     val networkDeleteChat: Boolean = false,
@@ -107,6 +109,8 @@ fun Item.isVideo(): Boolean = msgType() == "m.video"
 /** The caption of a media message: its body when the body is not just the file name. */
 fun Item.caption(): String {
     val p = payload as? JsonObject ?: return ""
+    // A Meta card's text is its title and caption; its body is a file name or a link.
+    if (isCard()) return summary
     val body = (p["body"] as? JsonPrimitive)?.content.orEmpty()
     val name = (p["filename"] as? JsonPrimitive)?.content.orEmpty()
     return if (name.isNotEmpty() && body != name) body.trim() else ""
@@ -144,3 +148,12 @@ val QuickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 /** Whether [ts] is still within a network's time limit ([maxAgeMs] 0 = no limit). */
 fun withinAge(ts: Long, maxAgeMs: Long, now: Long): Boolean = maxAgeMs <= 0 || now - ts <= maxAgeMs
 
+/** Whether the message is a Meta card (Marketplace offer, shipping update; chat-networks.md). */
+fun Item.isCard(): Boolean {
+    val p = payload as? JsonObject ?: return false
+    return listOf("com.beeper.meta.full_post_title", "com.beeper.meta.caption_body_text")
+        .any { (p[it] as? JsonPrimitive)?.content?.isNotBlank() == true }
+}
+
+/** Whether the card is a Marketplace offer, which is accepted or declined in Messenger. */
+fun Item.isOffer(): Boolean = isCard() && Regex("\\boffer(ed|s)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
