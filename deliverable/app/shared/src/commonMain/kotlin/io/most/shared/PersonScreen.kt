@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -72,16 +73,18 @@ fun PersonScreen(
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenProfile: (Long) -> Unit,
-    initialNetwork: String? = null,
+    initialNetworks: List<String> = emptyList(),
 ) {
     // The network chip (views.md "Network filter and search"); a filtered hub opens with its network.
-    var network by remember { mutableStateOf(initialNetwork) }
+    // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
+    var nets by remember { mutableStateOf(initialNetworks) }
+    val network = nets.singleOrNull()
+    val netsNow by rememberUpdatedState(nets)
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf<Long?>(null) }
-    val nets = listOfNotNull(network)
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -120,7 +123,7 @@ fun PersonScreen(
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(personId, network) {
+    LaunchedEffect(personId, nets) {
         entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
@@ -145,9 +148,11 @@ fun PersonScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = entries.first().ts, limit = 60))
+                    val asked = netsNow
+                    val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts, limit = 60))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
@@ -157,7 +162,7 @@ fun PersonScreen(
     }
 
     // Search within this contact, in the chosen network, through the core's full-text index.
-    LaunchedEffect(searchQuery, network) {
+    LaunchedEffect(searchQuery, nets) {
         if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
         searching = true
         delay(250)
@@ -214,7 +219,7 @@ fun PersonScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network) { network = it }
+            if (p != null) NetworkChips(p.channels.map { it.network }.distinct(), network, allSelected = nets.isEmpty(), active = nets) { nets = listOfNotNull(it) }
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
                     (network?.let { " on ${chipLabel(it)}" } ?: ""))

@@ -180,3 +180,14 @@ func (s *Store) RefreshConversationActivity(ctx context.Context, id int64) error
 		(SELECT MAX(ts) FROM most_item WHERE conversation_id = ? AND relation_type = ''), 0) WHERE id = ?`, id, id)
 	return err
 }
+
+// MoveItem moves an item and its relations into another conversation (a sent email joining its
+// Gmail thread).
+func (s *Store) MoveItem(ctx context.Context, itemID, convID int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET conversation_id = ? WHERE id = ? OR relates_to = (SELECT native_id FROM most_item WHERE id = ?)`,
+		convID, itemID, itemID)
+	if err == nil {
+		s.conversationChanged(convID)
+	}
+	return err
+}
