@@ -64,8 +64,8 @@ It also offers the actions the hub, person view and merge screens need:
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
 - email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
-  its quoted history split off and the Content-Security-Policy to render it under, and remembering
-  that a sender's remote images are always loaded
+  its quoted history split off and the Content-Security-Policy to render it under; approving remote
+  images for the people (or senders) of a set of emails; and a person's approval, with revoking it
 - email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
   subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
   with its default sending account and the accounts it can be sent from
