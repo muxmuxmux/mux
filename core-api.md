@@ -25,7 +25,7 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 The API answers at least these queries:
 
-- the hub list (see [views.md](views.md))
+- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`)
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
@@ -83,6 +83,11 @@ It also offers the actions the hub, person view and merge screens need:
 - email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
   its quoted history split off and the Content-Security-Policy to render it under; approving remote
   images for the people (or senders) of a set of emails; and a person's approval, with revoking it
+- email drafts (see [email.md](email.md)): the standalone drafts of new emails, and saving or
+  deleting one; sending a new email can name the draft it replaces
+- email attachments (see [email.md](email.md#rendering)): an email's attachment list, and one
+  attachment as a local file, with download progress as events and a preview-only mode that never
+  downloads
 - email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
   subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
   with its default sending account and the accounts it can be sent from

@@ -31,7 +31,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
-| **P1** | Phone calendar on Android: events in threads, Agenda, Upcoming, Join and event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
+| **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |
@@ -98,7 +98,7 @@ user's own token (see [github.md](github.md)), so it needs no connector and no m
 The user also asked for calendar integration, so the phone's calendar on Android is built now (see
 [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)). It reads the calendars
 the phone already syncs, so it needs no sign-in, scope or cloud setup. The Google Calendar API and
-Zoom stay P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan.
+Zoom stay P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, on hold.
 
 ## Phase 4: P2 wave
 

@@ -119,6 +119,7 @@ type Core struct {
 	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+	emailDrafts  emailDraftSync
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 

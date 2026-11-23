@@ -6,7 +6,7 @@ user actions.
 
 ```
 ┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
-│ hub list · person timeline · channel view · agenda · login/merge  │
+│ hub list · person timeline · channel view · login/merge           │
 └───────────────▲──────────────────────────────┬───────────────────┘
         events  │        (JSON over C ABI)      │ calls
 ┌───────────────┴──────────────────────────────▼───────────────────┐

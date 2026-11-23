@@ -190,6 +190,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

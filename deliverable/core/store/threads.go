@@ -52,7 +52,9 @@ type HubFilter struct {
 	Kinds      []string `json:"kinds,omitempty"`
 	UnreadOnly bool     `json:"unread_only,omitempty"`
 	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
-	MutedOnly       bool `json:"muted_only,omitempty"`
+	MutedOnly bool `json:"muted_only,omitempty"`
+	// HasDraft keeps only the threads with a composer draft (views.md "Drafts").
+	HasDraft        bool `json:"has_draft,omitempty"`
 	IncludeArchived bool `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
@@ -271,6 +273,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			continue
 		}
 		if f.MutedOnly && !t.Muted {
+			continue
+		}
+		if f.HasDraft && t.Draft == "" {
 			continue
 		}
 		sort.Strings(t.Networks)
