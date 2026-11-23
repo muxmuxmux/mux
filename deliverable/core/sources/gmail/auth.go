@@ -1,13 +1,17 @@
 package gmail
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-imap/client"
 	"github.com/emersion/go-sasl"
+
+	"most/core/sources/google"
 )
 
 // Auth logs an account in to IMAP and SMTP (email.md, Login).
@@ -46,4 +50,37 @@ func isNetworkError(err error) bool {
 	}
 	s := strings.ToLower(err.Error())
 	return strings.Contains(s, "connection closed") || strings.Contains(s, "connection reset") || strings.Contains(s, "broken pipe")
+}
+
+// TokenProvider hands out OAuth access tokens (google.TokenSource).
+type TokenProvider interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// OAuth logs in with XOAUTH2 and an access token from the account's Google grant (email.md, OAuth).
+type OAuth struct {
+	Username string
+	Tokens   TokenProvider
+}
+
+func (o OAuth) token() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return o.Tokens.Token(ctx)
+}
+
+func (o OAuth) LoginIMAP(c *client.Client) error {
+	tok, err := o.token()
+	if err != nil {
+		return err
+	}
+	return c.Authenticate(&google.XOAuth2{Username: o.Username, Token: tok})
+}
+
+func (o OAuth) SMTP() (sasl.Client, error) {
+	tok, err := o.token()
+	if err != nil {
+		return nil, err
+	}
+	return &google.XOAuth2{Username: o.Username, Token: tok}, nil
 }

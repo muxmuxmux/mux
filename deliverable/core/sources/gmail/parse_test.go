@@ -43,3 +43,19 @@ func TestParseMultipartWithInvite(t *testing.T) {
 		t.Fatal("BaseSubject")
 	}
 }
+
+func TestRenderHTMLInlinesCidAndBlocksRemote(t *testing.T) {
+	raw := "From: a@example.com\r\nSubject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=b\r\n\r\n" +
+		"--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hi <img src=\"cid:logo1\"> <img src=\"https://tracker.example/p.gif\"></p><script>alert(1)</script>\r\n" +
+		"--b\r\nContent-Type: image/png\r\nContent-ID: <logo1>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n"
+	out, remote, err := RenderHTML([]byte(raw), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !remote || !strings.Contains(out, "data:image/png;base64,iVBORw0KGgo=") || !strings.Contains(out, "img-src data:;") || !strings.Contains(out, "script-src 'none'") {
+		t.Fatalf("render: remote=%v\n%s", remote, out)
+	}
+	if out, _, _ = RenderHTML([]byte(raw), true); !strings.Contains(out, "img-src data: https: http:") {
+		t.Fatal("remote images not allowed when asked")
+	}
+}

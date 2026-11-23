@@ -27,6 +27,7 @@ import (
 	"most/core/networks"
 	"most/core/people"
 	"most/core/secrets"
+	"most/core/sources/google"
 	"most/core/store"
 )
 
@@ -88,6 +89,8 @@ type Core struct {
 	// Native sources (email.md): credentials and the running Gmail accounts.
 	secrets      secrets.Store
 	gmail        map[string]*gmailHandle
+	contacts     map[string]*contactsHandle
+	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
 }
@@ -112,7 +115,8 @@ func New(cfg Config) (*Core, error) {
 		_ = os.Setenv("HOME", cfg.DataDir)
 	}
 
-	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{}}
+	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
+		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}}
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}

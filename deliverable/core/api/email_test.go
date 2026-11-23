@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,12 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 		t.Fatal("the Gmail thread did not reach the hub")
 	}
 	waitHub(core)
+	var itemID int64
+	_ = core.Store.DB.QueryRow(`SELECT id FROM most_item WHERE kind = 'email'`).Scan(&itemID)
+	html := call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
+	if raw, _ := json.Marshal(html.Result); !html.OK || !strings.Contains(string(raw), "Tomorrow at 10?") {
+		t.Fatalf("email.html: %s %s", raw, html.Error)
+	}
 	core.Shutdown()
 
 	for _, name := range []string{"most.db", "most.db-wal", "settings.json", filepath.Join("logs", "most.log")} {
