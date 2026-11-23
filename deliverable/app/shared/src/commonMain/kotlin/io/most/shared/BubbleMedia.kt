@@ -144,5 +144,17 @@ fun FileChip(api: Api, item: Item, onError: (String) -> Unit = {}) {
     }
 }
 
+/**
+ * The way to a card's buttons, which work only in the network's app (chat-networks.md "Facebook
+ * Marketplace"). most never accepts or declines anything itself.
+ */
+@Composable
+fun CardLink(item: Item, openUrl: String) {
+    val open = rememberUrlOpener {}
+    Text(if (item.isOffer()) "Open in Messenger to accept or decline" else "Open in Messenger",
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { open(openUrl) }.padding(vertical = 4.dp))
+}
+
 /** Whether a bubble shows a file chip: files and audio that are not voice notes, stored here. */
 fun Item.hasFileChip(): Boolean = !redacted && blobRef.isNotBlank() && (msgType() == "m.file" || (msgType() == "m.audio" && !isVoiceNote(this)))

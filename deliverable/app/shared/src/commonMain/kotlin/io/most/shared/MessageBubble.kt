@@ -197,6 +197,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
             if (item.hasFileChip()) FileChip(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip(), api)
+                if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
                 BubbleMeta(item, badge)
             }
         }

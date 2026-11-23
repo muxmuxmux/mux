@@ -60,5 +60,9 @@ interface AudioPlayer {
 @Composable
 expect fun rememberAudioPlayer(): AudioPlayer
 
+/** Opens a web link, in the app that handles it (Messenger for messenger.com threads). */
+@Composable
+expect fun rememberUrlOpener(onError: (String) -> Unit): (url: String) -> Unit
+
 /** The first frame of a video, scaled down to [maxSize], or null. */
 expect fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap?
