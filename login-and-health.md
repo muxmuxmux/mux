@@ -62,6 +62,12 @@ The login UI renders every part of a step that `most`'s connectors use:
   instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+- A step is submitted once at a time. While a submit is in flight, Continue is off and a second
+  submit is ignored. A submit that waited while another one finished the login gets that success
+  rather than running again, and an attempt that fails after the login moved on or succeeded shows
+  no error.
+- When a phone site leaves required values missing, a note under the count suggests the desktop
+  site.
 
 ## Several accounts per network
 
