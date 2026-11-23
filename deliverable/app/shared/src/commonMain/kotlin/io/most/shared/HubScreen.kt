@@ -204,11 +204,6 @@ fun HubScreen(
             else Box(toggleRail) { Wordmark() }
         }, actions = {
             IncognitoBadge(api)
-            val searchShown = search.open
-            IconButton(onClick = { if (searchShown) closeSearch() else openSearch() }) {
-                Icon(if (searchShown) Glyphs.Close else Glyphs.Search, contentDescription = if (searchShown) "Close search" else "Search",
-                    modifier = Modifier.size(22.dp))
-            }
             var overflow by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { overflow = true }) {
@@ -249,6 +244,11 @@ fun HubScreen(
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         placeholder = { Text("Search people and messages") },
+                        trailingIcon = if (query.isEmpty()) null else { {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
+                            }
+                        } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                     )
                     if (query.isBlank()) HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
