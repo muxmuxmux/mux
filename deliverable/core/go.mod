@@ -17,6 +17,7 @@ require (
 	go.mau.fi/mautrix-telegram v0.2611.0
 	go.mau.fi/mautrix-whatsapp v0.2611.0
 	go.mau.fi/util v0.11.1
+	go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f
 	golang.org/x/net v0.62.0
 	golang.org/x/text v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -69,7 +70,6 @@ require (
 	github.com/yuin/goldmark v1.8.7 // indirect
 	go.mau.fi/libsignal v0.2.3 // indirect
 	go.mau.fi/webp v0.3.0 // indirect
-	go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f // indirect
 	go.mau.fi/zeroconfig v0.2.0 // indirect
 	go.mau.fi/zerozap v0.1.2 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect

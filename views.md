@@ -278,6 +278,10 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
+- An email thread's header has a menu with the thread actions of [email.md](email.md#actions):
+  archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
+  report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
+  shows a star when the message is starred.
 
 ## Search
 

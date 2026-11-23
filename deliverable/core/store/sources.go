@@ -158,3 +158,25 @@ func (s *Store) DeleteIdentity(ctx context.Context, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity WHERE id = ?`, id)
 	return err
 }
+
+// DeleteItem removes one item (an email deleted on the server or by the user).
+func (s *Store) DeleteItem(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_item WHERE id = ?`, id)
+	return err
+}
+
+// DeleteConversation removes a conversation with its items (an email thread with no messages left).
+func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, id)
+	if err == nil {
+		s.conversationChanged(id)
+	}
+	return err
+}
+
+// RefreshConversationActivity recomputes a conversation's last activity from its remaining items.
+func (s *Store) RefreshConversationActivity(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = COALESCE(
+		(SELECT MAX(ts) FROM most_item WHERE conversation_id = ? AND relation_type = ''), 0) WHERE id = ?`, id, id)
+	return err
+}

@@ -24,6 +24,8 @@ type Sink interface {
 	ItemAdded(ctx context.Context, it *store.Item, notify bool)
 	ItemChanged(ctx context.Context, conversationID int64, nativeID string)
 	ConversationChanged(ctx context.Context, conversationID int64)
+	// ConversationRemoved reports a conversation that no longer exists (an emptied email thread).
+	ConversationRemoved(ctx context.Context, conversationID int64)
 	// AccountState updates an account's health badge.
 	AccountState(ctx context.Context, accountID, state, errMsg string)
 }
