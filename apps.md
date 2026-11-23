@@ -5,7 +5,7 @@
 The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
 macOS. Every screen is built once:
 
-- the hub list, with the Agenda strip
+- the hub list
 - the person timeline
 - the channel view
 - compose

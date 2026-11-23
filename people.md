@@ -281,3 +281,12 @@ of the person's identities, like a pin, so it follows the person:
   identity that stayed, so the person keeps it and the split-off identities do not.
 - A person member claims only the person's own thread (their 1:1 chats, 1:1 emails and 1:1 events),
   never the groups they are in.
+
+## Event attendees
+
+Calendar event attendees are `email` identities, grouped like any other identity: by their email
+key with the person's other addresses, chats and contact cards, and by manual merges. The thread an
+event joins is decided by its exact set of other attendees as persons, after grouping (see
+[calendar-meetings.md](calendar-meetings.md#events-in-threads)): one person is that person's thread,
+exactly a group's members is that group's thread, anything else stands alone. Events never take part
+in group merging or group suggestions.
