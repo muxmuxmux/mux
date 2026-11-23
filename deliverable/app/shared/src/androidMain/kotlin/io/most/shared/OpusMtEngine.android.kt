@@ -74,7 +74,7 @@ internal suspend fun downloadVerified(url: String, dest: File, size: Long, sha25
 
 /** An OPUS-MT ONNX export (encoder plus decoder without cache) on ONNX Runtime. */
 internal class OnnxSeq2Seq(encoder: File, decoder: File) : Seq2SeqRunner {
-    private val env = OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment().also { it.setTelemetry(false) } // never phone home (safety.md)
     private val options = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
     }
