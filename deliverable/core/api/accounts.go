@@ -66,7 +66,7 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case a.Network == gmail.Network || a.Network == gcontacts.Network:
+	case a.Network == gmail.Network || a.Network == gcontacts.Network || a.Network == store.GitHubNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -197,6 +197,8 @@ func (c *Core) removeAccount(id string) error {
 			h.cancel()
 			<-h.done
 		}
+	case acc.Network == store.GitHubNetwork:
+		c.removeGitHub(acc)
 	default:
 		return errors.New("this account cannot be removed here")
 	}

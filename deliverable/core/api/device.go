@@ -84,6 +84,8 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	// GitHub polls once when the device wakes (github.md "Sync").
+	c.wakeGitHub()
 	// Native sources hold their own connections (email.md, Waking).
 	wg.Add(1)
 	go func() {

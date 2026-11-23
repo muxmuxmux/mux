@@ -47,7 +47,9 @@ type Options struct {
 	Log       zerolog.Logger
 	// API is GitHub's API base; tests point it at a fake server.
 	API string
-	Now func() time.Time
+	// Polled is called after each poll, so the core can re-arm its shared timer.
+	Polled func()
+	Now    func() time.Time
 }
 
 // Account polls one GitHub account's inbox and runs its actions.
@@ -157,6 +159,9 @@ func (a *Account) Run(ctx context.Context) {
 			return
 		}
 		a.reportPoll(ctx, err)
+		if a.opts.Polled != nil {
+			a.opts.Polled()
+		}
 		if errors.Is(err, ErrBadCredentials) {
 			// Wait for a new sign-in, which restarts the account.
 			<-ctx.Done()
