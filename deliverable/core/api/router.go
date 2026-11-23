@@ -262,6 +262,44 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.search(p.Query, p.Limit)
 
+	case "scheduled.add":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			Text           string `json:"text"`
+			ReplyTo        string `json:"reply_to"`
+			DueTS          int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.DueTS)
+
+	case "scheduled.list":
+		return c.scheduleList()
+
+	case "scheduled.update":
+		p, err := parse[struct {
+			ID    int64  `json:"id"`
+			Text  string `json:"text"`
+			DueTS int64  `json:"due_ts"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleUpdate(p.ID, p.Text, p.DueTS)
+
+	case "scheduled.cancel", "scheduled.send_now":
+		p, err := parse[struct {
+			ID int64 `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if method == "scheduled.cancel" {
+			return nil, c.scheduleCancel(p.ID)
+		}
+		return c.scheduleSendNow(p.ID)
+
 	case "device.state":
 		p, err := parse[deviceParams](params)
 		if err != nil {

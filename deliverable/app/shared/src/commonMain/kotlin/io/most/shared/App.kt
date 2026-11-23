@@ -27,6 +27,7 @@ sealed interface Screen {
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
+    data object Scheduled : Screen
     data object Doctor : Screen
     data object Archived : Screen
     data object Labels : Screen
@@ -54,6 +55,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onMerge = { push(Screen.Merge()) },
                     onSuggestions = { push(Screen.Suggestions) },
                     onLogs = { push(Screen.Logs) },
+                    onScheduled = { push(Screen.Scheduled) },
                     onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onMergeGroup = { push(Screen.GroupMerge(it)) },
@@ -103,6 +105,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
+                Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
