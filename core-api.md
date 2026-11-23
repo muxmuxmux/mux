@@ -35,8 +35,17 @@ It also offers the actions the hub, person view and merge screens need:
 - merge management (see [people.md](people.md)): search persons and identities, get a person, list
   suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
   merge, split and rename
-- the person view's groups toggle, remembered per person
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
+  person's shared groups, and the person's All activity timeline
+- reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
+  whether it can be used and why not
+- new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
+  capabilities of each network, starting a 1:1 with an identity, and creating a group from
+  identities on one network
+
+Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
+never starts them on its own.
 
 Every change these actions cause reaches the UI as events, like any other change.
 

@@ -33,6 +33,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - Notifications use MessagingStyle, with inline reply and one notification channel per source.
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+- The launcher icon is an adaptive icon with foreground, background and monochrome layers, all
+  vector drawables. It is `most`'s own bridge mark ("most" is Slovak for "bridge"): a bridge deck
+  over two arches above water, white on a teal-to-blue background. It is original and shows no
+  third-party brand. The monochrome layer is the same mark, for themed icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 
