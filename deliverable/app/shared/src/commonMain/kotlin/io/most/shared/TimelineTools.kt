@@ -33,18 +33,27 @@ fun chipLabel(network: String): String = when (network) {
 
 /** All, then one chip per network. Shown only when there is more than one network to pick from. */
 @Composable
-fun NetworkChips(networks: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    if (networks.size < 2 && selected == null) return
+fun NetworkChips(networks: List<String>, selected: String?, allSelected: Boolean = selected == null, active: List<String> = listOfNotNull(selected), onSelect: (String?) -> Unit) {
+    if (networks.size < 2 && allSelected) return
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("All") })
+        FilterChip(selected = allSelected, onClick = { onSelect(null) }, label = { Text("All") })
         for (n in networks) {
-            FilterChip(selected = selected == n, onClick = { onSelect(if (selected == n) null else n) },
-                leadingIcon = { NetworkGlyph(n, 14) }, label = { Text(chipLabel(n)) })
+            FilterChip(selected = n in active, onClick = { onSelect(if (selected == n) null else n) },
+                leadingIcon = { NetworkIcon(n, 14) }, label = { Text(chipLabel(n)) })
         }
     }
+}
+
+/**
+ * Prepends an older page to a filtered timeline. Returns null when the network filter changed while
+ * the page loaded: that page belongs to the old filter and must not mix into the new list.
+ */
+fun prependOlder(entries: List<TimelineEntry>, older: List<TimelineEntry>, requested: List<String>, current: List<String>): List<TimelineEntry>? {
+    if (requested != current) return null
+    return older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
 }
 
 /** The search field shown while searching within a contact or group. */
@@ -65,9 +74,9 @@ fun TimelineSearchResults(results: List<TimelineEntry>, searching: Boolean, modi
             val item = e.item ?: return@items
             Column(Modifier.fillMaxWidth().clickable { onPick(item) }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row {
-                    NetworkGlyph(e.network, 12)
+                    NetworkIcon(e.network, 12)
                     Text(" " + (if (item.fromMe) "You" else item.senderName.ifBlank { chipLabel(e.network) }) +
-                        (e.group?.let { " · in ${it.title}" } ?: "") + " · " + formatTime(item.ts, withTime = true),
+                        (e.group?.let { " · in ${it.title}" } ?: "") + " · " + friendlyTime(item.ts, MinuteClock.now),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

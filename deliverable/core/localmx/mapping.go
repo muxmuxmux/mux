@@ -22,6 +22,9 @@ type relatesTo struct {
 	InReplyTo *struct {
 		EventID string `json:"event_id"`
 	} `json:"m.in_reply_to"`
+	// IsFallingBack marks a thread message's m.in_reply_to as the fallback to the thread's latest
+	// message rather than a real reply.
+	IsFallingBack bool `json:"is_falling_back"`
 }
 
 type msgContent struct {
@@ -36,7 +39,11 @@ type msgContent struct {
 	NewContent json.RawMessage `json:"m.new_content"`
 	Voice      json.RawMessage `json:"org.matrix.msc3245.voice"`
 	Redacts    string          `json:"redacts"`
-	Poll       *struct {
+	// A Meta XMA or CTA card (Marketplace offers, shipping updates): mautrix-meta keeps its text in
+	// these extra fields and puts a file name or the card's link in the body.
+	CardTitle   string `json:"com.beeper.meta.full_post_title"`
+	CardCaption string `json:"com.beeper.meta.caption_body_text"`
+	Poll        *struct {
 		Question struct {
 			Text string `json:"org.matrix.msc1767.text"`
 			Body string `json:"body"`
@@ -93,6 +100,12 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		if c.RelatesTo != nil && c.RelatesTo.InReplyTo != nil {
 			m.ReplyTo = c.RelatesTo.InReplyTo.EventID
 		}
+		// A thread message without a real reply quotes the thread's first message, so a Slack
+		// thread reads in its channel's timeline (chat-networks.md "Slack").
+		if c.RelatesTo != nil && c.RelatesTo.RelType == "m.thread" && c.RelatesTo.EventID != "" &&
+			(c.RelatesTo.IsFallingBack || m.ReplyTo == "") {
+			m.ReplyTo = c.RelatesTo.EventID
+		}
 		return m, true
 	case "org.matrix.msc3381.poll.start", "m.poll.start":
 		q := ""
@@ -118,6 +131,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 }
 
 func summarize(evtType string, c *msgContent) string {
+	if card := CardText(c.CardTitle, c.CardCaption); card != "" {
+		return card
+	}
 	caption := ""
 	if c.FileName != "" && c.Body != c.FileName {
 		caption = oneLine(c.Body)
@@ -156,6 +172,19 @@ func summarize(evtType string, c *msgContent) string {
 		return withCaption("Location")
 	default:
 		return oneLine(c.Body)
+	}
+}
+
+// CardText is the readable text of a Meta card: its title and its caption, or "" when it has none.
+func CardText(title, caption string) string {
+	title, caption = strings.TrimSpace(title), strings.TrimSpace(caption)
+	switch {
+	case title != "" && caption != "" && caption != title:
+		return title + "\n" + caption
+	case title != "":
+		return title
+	default:
+		return caption
 	}
 }
 

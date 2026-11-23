@@ -64,13 +64,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
     var replyingTo by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
+    // An email bubble's Reply or Reply all puts the composer in reply mode (views.md "Reply channel").
+    var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     val features by produceState(ChatFeatures(), conversationId, IncognitoState.on) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
-    var unread by remember { mutableStateOf<UnreadMark?>(null) }
+    val opener = rememberUnreadOpener(conversationId, scope)
+    val unread = opener.mark
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -103,8 +106,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 conv = api.conversation(conversationId)
                 reloadLatest()
                 if (!markedRead) {
-                    unread = unreadMark(items, conv?.unreadCount ?: 0)
-                    unread?.let { scrollToUnread(listState, it, items) }
+                    // Open at the unread divider (views.md): rows are the typing line, then the
+                    // messages newest first, with the divider right after the first unread one.
+                    opener.onLoaded(listState, mapOf(conversationId to (conv?.unreadCount ?: 0)), { items },
+                        loadOlder = {
+                            val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
+                            if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
+                            older.isNotEmpty()
+                        },
+                        rowOf = { m -> items.asReversed().indexOfFirst { it.id == m.firstUnreadId } + 2 })
                 }
                 if (!markedRead || (conv?.unreadCount ?: 0) > 0) {
                     markedRead = true
@@ -149,7 +159,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkGlyph(it.network, 12)
+                            NetworkIcon(it.network, 12)
                             Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -158,9 +168,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
             actions = {
-                ThreadPinButton(api, conversationId)
-                if (conv?.kind != "email_thread") ThreadMenuButton(api, conversationId = conversationId,
-                    extra = { dismiss -> chatActions.HeaderItems(conv, features, dismiss) })
+                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
+                // button, as their menu is the email actions.
+                if (conv?.kind == "email_thread") ThreadPinButton(api, conversationId)
+                else ThreadMenuButton(api, conversationId = conversationId,
+                    extra = { dismiss ->
+                        ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                        chatActions.HeaderItems(conv, features, dismiss)
+                    })
                 EmailThreadMenu(api, conv, onBack)
             },
         )
@@ -195,7 +210,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val reversed = items.asReversed()
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
-                        if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                        if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
+                        }
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
                     }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
@@ -205,43 +222,52 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             IncognitoChatNote(api)
             chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && !IncognitoState.on)
-            replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
-            editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (editing == null) {
-                    ComposerMediaButtons(api, conversationId.takeIf { features.chat }, features,
-                        onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
-                        onSent = { replyingTo = null; scope.launch { reloadLatest(); listState.scrollToItem(0) } },
-                        onError = { error = it })
+            // The conversation's "always translate and send" setting applies here too (views.md).
+            val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
+                val replyTo = replyingTo
+                api.sendMessage(conversationId, text, replyTo?.nativeId).also {
+                    replyingTo = null
+                    reloadLatest()
+                    listState.scrollToItem(0)
                 }
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message") }, maxLines = 5,
-                )
-                Spacer(Modifier.width(4.dp))
-                SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
-                // The conversation's "always translate and send" setting applies here too (views.md).
-                val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
-                    val replyTo = replyingTo
-                    api.sendMessage(conversationId, text, replyTo?.nativeId).also {
-                        replyingTo = null
-                        reloadLatest()
-                        listState.scrollToItem(0)
+            }
+            translateSend.Sheet()
+            // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
+            val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
+                kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
+            ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
+                draft = draft, onDraft = { draft = it },
+                emailReply = emailReply, onCancelEmailReply = { emailReply = null },
+                contextBar = {
+                    replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
+                    editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
+                },
+                leading = {
+                    if (editing == null) {
+                        ComposerMediaButtons(api, conversationId.takeIf { features.chat }, features,
+                            onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
+                            onSent = { replyingTo = null; scope.launch { reloadLatest(); listState.scrollToItem(0) } },
+                            onError = { error = it })
                     }
-                }
-                translateSend.Sheet()
-                Button(enabled = draft.isNotBlank(), onClick = {
-                    if (editing == null && translateSend.interceptSend()) return@Button
+                    SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
+                },
+                onSend = {
+                    if (editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
                     val replyTo = replyingTo
                     val edit = editing
+                    val mail = emailReply
                     replyingTo = null
                     editing = null
+                    emailReply = null
                     scope.launch {
                         try {
-                            if (edit != null) api.editMessage(conversationId, edit.nativeId, text)
-                            else api.sendMessage(conversationId, text, replyTo?.nativeId)
+                            when {
+                                mail != null -> api.emailReply(mail.itemId, mail.all, text)
+                                edit != null -> api.editMessage(conversationId, edit.nativeId, text)
+                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId)
+                            }
                             error = null
                             reloadLatest()
                             listState.scrollToItem(0)
@@ -250,10 +276,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             draft = text
                             replyingTo = replyTo
                             editing = edit
+                            emailReply = mail
                         }
                     }
-                }) { Text("Send") }
-            }
+                })
         }
         }
     }

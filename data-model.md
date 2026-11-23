@@ -47,7 +47,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 | WhatsApp | JID / LID | phone (E.164) when known |
 | Signal / Telegram | UUID / user id | phone if shared |
 | iMessage / SMS / RCS | handle | phone **or** email |
-| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |
+| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: none at the pinned connector, see [people.md](people.md)) |
 | Email | address | email |
 | Google Calendar attendee | email | email |
 | Zoom participant / host | email or Zoom user id | email |
@@ -146,6 +146,14 @@ row ID. It is NULL for every other conversation. Like `thread_kind`, it is deriv
 `group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
 recomputes it, so it is never synced.
 
+## Default send channel
+
+A person's default send channel (see [views.md](views.md#reply-channel)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` (the same stable anchor form as a person pin, so it
+survives merges and splits and can sync), key `default_channel`. Its value names the channel without
+local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
+When the anchor's person holds several such preferences after a merge, the most recently set wins.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
@@ -214,8 +222,10 @@ kind.
 Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 
 - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
-- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
-  `translate.target` (the translation language, a BCP-47 code).
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
+  `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
+  channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
+  `acct:<account id>` or `label:<label id>`; absent for Inbox).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` (the last language translate-and-send used there).

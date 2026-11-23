@@ -76,9 +76,10 @@ func (c *fakeClient) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bri
 	return &bridgev2.UserInfo{Name: strPtr("Alice"), Identifiers: []string{"tel:+421900123456"}}, nil
 }
 func (c *fakeClient) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
-	if strings.HasPrefix(string(portal.ID), "group") {
+	if strings.HasPrefix(string(portal.ID), "group") || strings.HasPrefix(string(portal.ID), "market") {
+		// "market…" portals backfill on creation, as Messenger's Marketplace chats do.
 		return &bridgev2.ChatInfo{
-			Name: strPtr("Group"),
+			Name: strPtr("Group"), CanBackfill: strings.HasPrefix(string(portal.ID), "market"),
 			Members: &bridgev2.ChatMemberList{
 				IsFull: true,
 				MemberMap: bridgev2.ChatMemberMap{

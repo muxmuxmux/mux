@@ -317,6 +317,18 @@ actual fun rememberFileOpener(onError: (String) -> Unit): (path: String, mime: S
     }
 }
 
+@Composable
+actual fun rememberUrlOpener(onError: (String) -> Unit): (url: String) -> Unit {
+    val context = LocalContext.current
+    return { url ->
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            onError("No app on this phone opens this link")
+        }
+    }
+}
+
 private class AndroidAudioPlayer : AudioPlayer {
     private var player: MediaPlayer? = null
     private var current: String? = null

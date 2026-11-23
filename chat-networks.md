@@ -59,11 +59,11 @@ Inbound, `localmx` keeps what the connectors report:
 Mute, mark unread and delete chat act on one conversation. They reach the network where the
 connector supports them; otherwise they stay on this device, and the UI says so.
 
-| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn |
-|---|---|---|---|---|---|---|
-| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device |
-| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network |
-| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network |
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack |
+|---|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device |
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
@@ -143,9 +143,9 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Telegram | mautrix-telegram (Go) | The safest network and the debug target |
 | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
+| **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | P2 | Signal | mautrix-signal | Needs the Rust `libsignal-ffi` |
 | P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
-| P2 | Slack | mautrix-slack | Token or cookie login |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
 | P3 | X | mautrix-twitter | XChat E2EE supported |
@@ -173,9 +173,10 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all five P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name, and
-LinkedIn groups need both a name and at least 2 other people.
+At the pinned release, all six P1 connectors implement both interfaces. Their group limits differ:
+Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
+LinkedIn groups need both a name and at least 2 other people, and Slack groups are group DMs with 2
+to 8 other people. `most` never creates Slack channels.
 
 ## WhatsApp LIDs
 
@@ -193,6 +194,34 @@ the parent portal `-12`.
   reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
 - bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
   real thread. It is harmless upstream behaviour, and `most` leaves it alone.
+- Marketplace offers ("Saber offered you CA$250"), shipping updates, "marked as sold" and other
+  system cards arrive from mautrix-meta as XMA cards. Their text is in the event's
+  `com.beeper.meta.full_post_title` and `com.beeper.meta.caption_body_text` fields, and the body
+  holds the listing photo's file name or the card's link. `localmx` uses the card's title and
+  caption as the item's text, so the card is shown, searched and notified like a message.
+- Accept, Decline and other card buttons work only in Messenger itself: mautrix-meta does not bridge
+  them, and `most` never accepts or declines anything. A card shows its title and caption with
+  **Open in Messenger**, which opens the chat at `https://www.messenger.com/t/<thread>/`; an offer
+  says "Open in Messenger to accept or decline".
+- Messenger admin messages without a card (people joining or leaving) are dropped by mautrix-meta
+  itself and never reach `most`. Notices that do arrive (`m.notice`) are stored and shown like
+  messages.
+
+## Notifications
+
+One policy decides whether an incoming item notifies, whatever path bridgev2 delivered it on: a live
+message, a forward batch, the first messages of a new chat (bridgev2 backfills them when it creates
+the portal and drops the live copy), or the catch-up after a reconnect.
+
+- It notifies when it is from someone else, unread (the network did not report it read), not
+  history from before the conversation's oldest message, and less than an hour old.
+- Backward history and anything older than an hour never notify. A message already stored never
+  notifies again.
+- Only the user's mute silences a chat: a mute set in `most`, or the chat's own mute on the network.
+  Archiving in `most` does not silence it, because a new message unarchives the thread (see
+  [views.md](views.md#archive)).
+- A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
+  the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 
 ## Building connectors
 
@@ -241,7 +270,7 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 - **Login** offers two of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
-  - **Email and password**, the user's choice. The user types their LinkedIn email or phone number
+  - **Email and password (may not work)**, the user's choice. The user types their LinkedIn email or phone number
     and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
     verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
     likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
@@ -252,14 +281,22 @@ app's own messaging API and realtime stream, as a logged-in browser does.
     - when the connector cannot finish the sign-in itself, a choice between trying again and
       continuing in the webview, which then runs the cookie step below.
 
+    This flow often fails at its first request. The connector reads only LinkedIn's newer sign-in
+    page, the one that carries its form in a `__como_rehydration__` script, and LinkedIn does not
+    serve that page to every client. On another page the connector reports `unsupported_bootstrap`
+    and offers the webview instead. `most` cannot change this without changing the connector, so the
+    flow's label says it may not work.
+
     The password is used only for that sign-in. It is never stored or logged, by `most` or by the
     connector, which keeps only the session cookies and browser headers LinkedIn returns.
   - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
     two-step verification or security check LinkedIn shows, and the step is submitted when the
     feed loads.
 - The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
-  current, because LinkedIn's mobile sign-in page in a phone's webview shows little more than a
-  Google sign-in button. The cookie step collects:
+  current, so the connector's later requests carry the browser headers it expects. LinkedIn's
+  sign-in page is responsive and shows the same email-and-password form with the phone's own user
+  agent; the webview's site switch offers it (see
+  [login-and-health.md](login-and-health.md#login-flows)). The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
   - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
@@ -279,8 +316,70 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
   backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
   "log in again".
-- Whether LinkedIn's desktop page in a phone's webview shows its normal email-and-password form and
-  sends both `X-LI-*` headers is **[unverified]** until the first cookie login on the phone.
+- In a phone emulator, LinkedIn's sign-in page shows its email-and-password form with either user
+  agent, under a banner "An unexpected error has occurred", which also appears without `most`'s
+  page script. Whether the banner blocks signing in, and whether the page sends both `X-LI-*`
+  headers, is **[unverified]** until the first cookie login on the phone.
+
+## Slack (P1)
+
+Slack runs through mautrix-slack (`go.mau.fi/mautrix-slack`), a pure Go bridgev2 connector from the
+same monthly release set as the other connectors. It uses the Slack web client's own API and
+realtime connection with the user's browser session, as a logged-in browser does. It needs no Slack
+app and no workspace admin.
+
+- **Login** offers two of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **Browser**, a cookie step in the embedded webview. The user signs in on `slack.com/signin` the
+    way they would in a desktop browser: email code, password, or the workspace's single sign-on.
+    When Slack offers to open the desktop app, the step continues in the browser instead. The step
+    is submitted once the Slack web client has loaded the workspace. It collects:
+    - the workspace's `xoxc-` session token, from the web client's `localConfig_v2` in local
+      storage, for the workspace whose ID is in the page's `/client/<team>` address;
+    - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
+  - **Email code**, in `most`'s own form. The user types their Slack email address and the
+    six-character code Slack emails them, in a text field because the code has letters, then picks
+    the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`;
+    a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
+    sign-on or a browser sign-in continues as the Browser step above.
+  - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud
+    resource `most` never creates (see [safety.md](safety.md)).
+- The Browser step loads Slack with the same desktop Chrome user agent as LinkedIn's cookie step,
+  because Slack's web client does not run in a phone browser and sends it to the app store instead.
+  The connector's own requests with that session use a browser user agent too; `most` sets it to the
+  same desktop Chrome one, so Slack sees one browser.
+- **Several workspaces** are several logins, one per workspace (see
+  [login-and-health.md](login-and-health.md#several-accounts-per-network)). Each login is keyed by
+  the workspace and the user's ID in it, and its account is titled by the workspace's name. To add
+  another workspace, the user starts the login again and signs in to that workspace on Slack's page;
+  the webview's Slack session already knows the earlier ones, and the token is read for the
+  workspace the page has open. Logging in to the same workspace again refreshes its login.
+- **Conversations:** each channel, DM and group DM the user is in is one conversation. Public
+  channels are named `#name` and private ones `name`; DMs are `dm` conversations with the other
+  person; group DMs and channels are groups. The workspace itself becomes a bridgev2 space, which
+  `most` does not show. Channels start muted, the way Slack notifies by default only for DMs and
+  mentions; DMs and group DMs notify. Mute is per device for Slack.
+- **Threads:** Slack thread replies appear in their channel's timeline in time order, each as a
+  reply quoting the thread's first message. Replying to any message in a thread posts the reply in
+  that thread. Replying to a message outside a thread starts a thread under it, because Slack has
+  no quoted replies; bridgev2 turns every reply into a thread reply.
+- **Identities** are Slack users, keyed by workspace and user ID. Their names are their real name,
+  else their display name, else their username, without a network suffix; bots end in "(bot)".
+  The connector reports only Slack's internal user ID as an identifier, not the profile email, so
+  Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)).
+- **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
+  custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
+  read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
+  1:1 chats start through `ResolveIdentifier` on the identity's ghost.
+- **Chat sync** at login uses the channels and DMs of Slack's own boot response, the list the web
+  client loads, and fetches nothing else. Backfill follows the shared human-like limits.
+- **Health:** the connector keeps its realtime connection alive itself and reconnects with
+  backoff, so it has no wake check. When Slack ends the session (`invalid_auth`), the account turns
+  red with "log in again".
+- Whether Slack's sign-in page in a phone's webview shows the desktop sign-in and lets the user
+  pick another workspace while already signed in to one is **[unverified]** until the first login
+  on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

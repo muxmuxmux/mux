@@ -132,7 +132,24 @@ data class PersonDetail(
     val channels: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
+    val defaultChannel: DefaultChannel? = null,
 )
+
+/** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
+@Serializable
+data class DefaultChannel(val conversationId: Long = 0, val address: String = "", val accountId: String = "")
+
+/** Sets a person's default send channel to [target], or clears it when null. */
+suspend fun Api.setDefaultChannel(personId: Long, target: ReplyTarget?) {
+    client.call("person.set_default_channel", buildJsonObject {
+        put("person_id", personId)
+        when (target) {
+            is ReplyTarget.Existing -> put("conversation_id", target.channel.id)
+            is ReplyTarget.Email -> { put("address", target.option.address); put("account_id", target.option.defaultAccountId) }
+            else -> {}
+        }
+    })
+}
 
 /** A network a 1:1 with a person can be started on (views.md "Reply channel"). */
 @Serializable
@@ -204,6 +221,9 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
     client.request("thread.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.threadInfo(threadId: String): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("thread_id", threadId) })
 
 suspend fun Api.pin(threadId: String): ThreadInfo =
     client.request("hub.pin", buildJsonObject { put("thread_id", threadId) })

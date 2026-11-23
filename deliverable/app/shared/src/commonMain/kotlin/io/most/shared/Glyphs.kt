@@ -1,6 +1,9 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
@@ -9,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -122,6 +126,19 @@ object Glyphs {
             close()
             moveTo(6.5f, 8.0f); lineTo(17.5f, 8.0f); lineTo(17.5f, 9.8f); lineTo(6.5f, 9.8f); close()
             moveTo(6.5f, 11.4f); lineTo(14.0f, 11.4f); lineTo(14.0f, 13.2f); lineTo(6.5f, 13.2f); close()
+        }
+    }
+
+    /**
+     * Slack: a hash drawn as a pinwheel of four rounded bars, each bar running from the centre square
+     * out past one side.
+     */
+    val Slack: ImageVector = glyph("slack") {
+        stroked(3f) {
+            moveTo(9.5f, 3.5f); lineTo(9.5f, 14.5f)
+            moveTo(9.5f, 9.5f); lineTo(20.5f, 9.5f)
+            moveTo(14.5f, 9.5f); lineTo(14.5f, 20.5f)
+            moveTo(3.5f, 14.5f); lineTo(14.5f, 14.5f)
         }
     }
 
@@ -377,22 +394,35 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "telegram" -> Glyphs.Telegram
     "gmessages" -> Glyphs.GoogleMessages
     "linkedin" -> Glyphs.LinkedIn
+    "slack" -> Glyphs.Slack
     "gmail", "email", "imap" -> Glyphs.Gmail
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }
 
-/** One network's glyph in the neutral secondary colour. */
+/**
+ * A network's icon, the one style used everywhere (views.md "Network branding"): the app's glyph in
+ * the theme's main text colour, as in the channel rail, never a brand colour.
+ */
 @Composable
-fun NetworkGlyph(network: String, size: Int = 14, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = tint, modifier = Modifier.size(size.dp))
+fun NetworkIcon(network: String, size: Int = 14) {
+    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(size.dp))
+}
+
+/** [NetworkIcon] in a small neutral circle, for avatar badges and icons on coloured surfaces. */
+@Composable
+fun NetworkIconChip(network: String, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+    }
 }
 
 /** The networks a row spans, as a quiet row of glyphs (views.md "Network branding"). */
 @Composable
 fun NetworkBadges(networks: List<String>, size: Int = 13) {
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (n in networks) NetworkGlyph(n, size, LocalContentColor.current.copy(alpha = 0.6f))
+        for (n in networks) NetworkIcon(n, size)
     }
 }
