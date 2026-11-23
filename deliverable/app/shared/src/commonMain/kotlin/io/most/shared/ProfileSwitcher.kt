@@ -133,7 +133,7 @@ fun ColumnScope.ProfileSwitcher(state: ProfileState) {
         Column(
             Modifier.fillMaxWidth().combinedClickable(
                 onClick = { open = true },
-                onLongClick = { state.onEditProfiles(if (p.builtin || p.id == EverythingProfileId) null else p.id) },
+                onLongClick = { state.onEditProfiles(if (p.id == EverythingProfileId) null else p.id) },
             ).padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -151,12 +151,11 @@ fun ColumnScope.ProfileSwitcher(state: ProfileState) {
     }
 }
 
-/** The top bar's chip for a custom profile or Everything (views.md "Top bar"); nothing under Global. */
+/** The top bar's chip with the active profile, Global included, while there is a custom profile (views.md "Top bar"). */
 @Composable
 fun ProfileChip(state: ProfileState) {
-    if (state.custom.isEmpty() && state.active != EverythingProfileId) return
+    if (state.custom.isEmpty()) return
     val p = state.activeProfile
-    if (p.builtin) return
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(start = 8.dp)) {
         Row(

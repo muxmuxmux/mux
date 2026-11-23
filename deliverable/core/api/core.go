@@ -421,7 +421,7 @@ func (c *Core) upsertLoginAccount(networkID string, loginID networkid.UserLoginI
 func (c *Core) publishAccount(accountID string) {
 	acc, err := c.Store.GetAccount(c.ctx, accountID)
 	if err == nil && acc != nil {
-		c.publish(map[string]any{"type": "account.changed", "account": acc})
+		c.publish(map[string]any{"type": "account.changed", "account": c.accountView(c.ctx, acc)})
 	}
 }
 

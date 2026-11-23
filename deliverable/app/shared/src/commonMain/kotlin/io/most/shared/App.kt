@@ -28,6 +28,9 @@ sealed interface Screen {
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
+    data class LogsFor(val network: String) : Screen
+    data class AccountSettings(val accountId: String) : Screen
+    data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Doctor : Screen
     data object Archived : Screen
@@ -57,6 +60,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Notification taps arrive here whether the app was open, in the background or starting.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AppNavigation.requests.collect { r ->
+            if (r == null) return@collect
+            applyNavRequest(stack, r)
+            if (r is NavRequest.Hub) profiles.select(r.profileId)
+            AppNavigation.consumed(r)
+        }
+    }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
@@ -123,7 +135,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onLogs = { push(Screen.Logs) },
-                    onDoctor = { push(Screen.Doctor) })
+                    onDoctor = { push(Screen.Doctor) },
+                    onAccount = { push(Screen.AccountSettings(it)) },
+                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
+                is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
+                    onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
+                    onLogs = { push(Screen.LogsFor(it)) })
+                is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
+                    onTelegramSetup = { push(Screen.TelegramSetup) }, onDoctor = { push(Screen.Doctor) })
+                is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })

@@ -112,7 +112,8 @@ private fun RailDivider() {
 
 /**
  * The channel rail: a compact left column of the hub with Inbox and one icon per channel, each with an
- * unread badge, and a "+" entry that adds an account. [HubRailLayout] slides it in and out.
+ * unread badge. A fixed bottom holds a plain "+" that adds an account and, at the very bottom, the
+ * profile switcher (views.md "Channel rail"). [HubRailLayout] slides it in and out.
  */
 @Composable
 fun ChannelRail(
@@ -122,21 +123,36 @@ fun ChannelRail(
     onPick: (RailChannel?) -> Unit,
     onAddAccount: () -> Unit,
     labels: List<RailChannel> = emptyList(),
-    /** Extra entries at the bottom of the rail, above "+" (the profile switcher). */
+    /** The rail's very bottom, below "+" (the profile switcher). */
     bottomContent: @Composable ColumnScope.() -> Unit = {},
 ) {
-    RailColumn {
-        RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
-        for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag) { onPick(c) }
-        if (labels.isNotEmpty()) {
-            // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
-            RailDivider()
-            for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
-                tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
+    Column(
+        Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
+            .statusBarsPadding().navigationBarsPadding().padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The channels scroll; the bottom stays in place.
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
+            for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag) { onPick(c) }
+            if (labels.isNotEmpty()) {
+                // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
+                RailDivider()
+                for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
+                    tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
+            }
         }
         RailDivider()
+        // A plain icon on the rail's background, without a tile.
+        Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp))
+        }
         bottomContent()
-        RailEntry("Add account", null, false, 0, icon = Glyphs.Add, onClick = onAddAccount)
     }
 }
 

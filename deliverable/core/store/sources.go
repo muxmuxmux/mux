@@ -191,3 +191,25 @@ func (s *Store) MoveItem(ctx context.Context, itemID, convID int64) error {
 	}
 	return err
 }
+
+// DeleteAccountData deletes an account and everything stored for it on this device: its
+// conversations (their items follow by cascade) and its source state (login-and-health.md
+// "Account settings"). Identities and persons stay; regrouping drops what no longer applies.
+func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		`DELETE FROM most_item WHERE account_id = ?`,
+		`DELETE FROM most_conversation WHERE account_id = ?`,
+		`DELETE FROM most_source_state WHERE account_id = ?`,
+		`DELETE FROM most_account WHERE id = ?`,
+	} {
+		if _, err = tx.ExecContext(ctx, q, accountID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

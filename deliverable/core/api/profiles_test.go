@@ -121,6 +121,27 @@ func TestProfileSummary(t *testing.T) {
 	}
 }
 
+func TestGlobalIsRenamedAndNamesItsNotifications(t *testing.T) {
+	c, events := newBareCore(t)
+	conv := groupConversation(t, c, "!g:most.local", "Fords")
+	var g store.Profile
+	_ = json.Unmarshal(call(t, c, "profiles.update", map[string]any{"id": store.GlobalProfile, "name": "Personal", "icon": "home", "color": "green"}), &g)
+	if g.Name != "Personal" || g.Icon != "home" || g.Color != "green" {
+		t.Fatalf("global = %+v", g)
+	}
+	it := &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message", NativeID: "!g/2", TS: time.Now().UnixMilli(), Summary: "ping"}
+	// Without a custom profile Global stays unnamed in notifications.
+	(*sink)(c).ItemAdded(c.ctx, it, true)
+	if evt := lastEvent(events(), "item.added"); evt["profile_name"] != nil {
+		t.Fatalf("event without custom profiles = %v", evt)
+	}
+	call(t, c, "profiles.create", map[string]any{"name": "Work"})
+	(*sink)(c).ItemAdded(c.ctx, it, true)
+	if evt := lastEvent(events(), "item.added"); evt["profile_name"] != "Personal" || evt["profile_color"] != "green" || evt["profile_id"] != nil {
+		t.Fatalf("global event = %v", evt)
+	}
+}
+
 func lastEvent(evts []map[string]any, typ string) map[string]any {
 	for i := len(evts) - 1; i >= 0; i-- {
 		if evts[i]["type"] == typ {

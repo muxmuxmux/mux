@@ -111,9 +111,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
   pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
   opens or closes the channel rail.
-- While a custom profile or Everything is active (see [Profiles](#profiles)), a small chip after the
-  title shows the profile's icon and name in its colour. Tapping it opens the profile switcher.
-  Under Global no chip shows.
+- While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
+  shows the active profile's icon and name in its colour, Global and Everything included. Tapping
+  it opens the profile switcher. Without a custom profile no chip shows.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
@@ -166,8 +166,11 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- At the bottom of the rail, under a divider, the **profile switcher** shows the active profile (see
-  [Profiles](#profiles)); below it, a **+** entry ("Add account") opens the Accounts screen.
+- The bottom of the rail stays in place while the channels above it scroll. Under a divider, a plain
+  **+** icon ("Add account", drawn on the rail's background without a tile) opens the Accounts
+  screen (see [login-and-health.md](login-and-health.md#accounts-page)); below it, at the very
+  bottom left, the **profile switcher** shows the active profile (see [Profiles](#profiles)). From
+  the bottom up: profile switcher, **+**, then the channels.
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -383,10 +386,15 @@ profile, and switches between profiles from the channel rail or with a swipe.
 
 ### Global, custom profiles and Everything
 
-- **Global** is built in. It cannot be renamed or deleted. It holds every conversation that no
-  custom profile claims, plus the threads the user explicitly put into Global.
-- A **custom profile** has a name, an icon from a fixed set, a colour from the labels' palette of
-  eight, and a place in the user's order. Its members are **accounts** and **persons**.
+- Every profile has a name, an icon from a fixed set, a colour from the labels' palette of eight,
+  and notification settings (see [Profile notifications](#profile-notifications)).
+- **Global** is built in and cannot be deleted. It holds every conversation that no custom profile
+  claims, plus the threads the user explicitly put into Global; it has no members. Otherwise it is a
+  profile like any other: the user can rename it (for example to "Personal") and choose its icon and
+  colour, and it shows with that name, icon and colour in the switcher, the top-bar chip and
+  notifications. It is called Global here; its default name is "Global".
+- A **custom profile** also has a place in the user's order, after Global. Its members are
+  **accounts** and **persons**.
 - **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
   secondary entry in the switcher, has no members and no notification settings, and the swipe never
   lands on it.
@@ -446,9 +454,9 @@ Membership is decided per conversation:
 
 ### Profile editor
 
-**Edit profiles…** opens the list of custom profiles, which can be reordered by **Move up** and
-**Move down**, and **New profile**. Long-pressing the switcher opens the active custom profile's
-editor directly. A profile's editor holds:
+**Edit profiles…** opens the list of profiles: Global first, then the custom profiles, which can be
+reordered by **Move up** and **Move down**, and **New profile**. Long-pressing the switcher opens the
+active profile's editor directly (the list under Everything). A custom profile's editor holds:
 
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
@@ -458,7 +466,8 @@ editor directly. A profile's editor holds:
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
   the profile claimed falls back to the other profiles or Global.
 
-The Global entry of the list opens Global's notification settings and its assigned threads.
+The Global entry of the list opens Global's editor: its name, icon and colour, its notification
+settings and its assigned threads, with no Accounts, People or Delete.
 
 ### Matches and ambiguity
 
@@ -862,8 +871,12 @@ channel view. Email bubbles are not transcribed or translated.
 - The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
   Show original". Tapping it switches between the original and the translation.
 - When the message is already in the translation language, or its language cannot be recognized
-  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
-  and keeps the original.
+  or translated on the device, the bubble says so and keeps the original.
+- A translation made by OPUS-MT, the engine used for Mongolian (see
+  [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
+  translation (OPUS-MT)" in the line under it, so it is never mistaken for a reliable one.
+- The message's **Info** names the engine that translated it (Gemini Nano, ML Kit or OPUS-MT) and,
+  for a voice note, the speech model that transcribed it.
 - The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
   every incoming message with text in that conversation is shown translated, with the same toggle
   back to the original. The user's own messages are left as they are.
@@ -871,8 +884,9 @@ channel view. Email bubbles are not transcribed or translated.
 
 #### Translation models
 
-- Each language needs its own translation model, about 30 MB, downloaded once. English is always
-  needed, because translations go through English.
+- Each language needs its own translation model, downloaded once: about 30 MB per ML Kit language
+  (English is always needed, because translations go through English), and about 114 MB per
+  direction for Mongolian (OPUS-MT, Mongolian → English and English → Mongolian).
 - When a translation needs a model that is not installed, the app asks first, naming the languages
   and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
   downloaded before the user taps **Download**. The Voice and translation screen lists the
@@ -892,6 +906,7 @@ The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Tran
   latest incoming message. Detection never replaces a picked source, and the target is never
   swapped.
 - Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- An OPUS-MT preview carries the same "Low-quality translation (OPUS-MT)" label above the text.
 - **Send** is enabled only once a translation was made. The draft is never sent untranslated in its
   place: when the source and target are the same language, a language cannot be translated on the
   device ("Mongolian can't be translated on this device"), a model is missing or the engine fails,
@@ -911,7 +926,9 @@ The **Voice and translation** screen, from the hub's overflow menu, holds:
 - the speech model: installed or not, its size, **Download** and **Delete**;
 - **Auto-transcribe voice notes**, on or off;
 - the **translation language**;
-- the installed translation models, each with its size and **Delete**;
+- the installed translation models, each with its size and **Delete**, and the two OPUS-MT
+  Mongolian models with **Download** or **Delete**;
+- whether Gemini Nano is available on this phone;
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 

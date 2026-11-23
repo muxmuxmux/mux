@@ -103,9 +103,9 @@ private fun levelColor(level: String): Color = when (level) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogsScreen(api: Api, onBack: () -> Unit) {
+fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     var networks by remember { mutableStateOf<List<String>>(emptyList()) }
-    var filter by remember { mutableStateOf("") } // "" all, "core", or a bridge id
+    var filter by remember { mutableStateOf(initialFilter) } // "" all, "core", or a bridge id
     var warningsOnly by remember { mutableStateOf(false) }
     var autoRefresh by remember { mutableStateOf(true) }
     var debug by remember { mutableStateOf(false) }
