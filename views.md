@@ -13,10 +13,10 @@ exactly one thread:
 | A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person | the **person thread** for that person, with all channels merged into one row | "Nadja" (her WhatsApp + Messenger + emails + 1:1 calls and events) |
 | A group chat with more than one other participant | a **group thread**, one per group | "Fords Adam Nadja Eve" |
 | An email thread with more than one other participant | a **group thread** | "Re: Christmas plans" (Nadja, Marta, you) |
-| An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
+| An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
-| An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
+| An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
 - "Other participants" are the participant identities resolved to persons, excluding the user's own
@@ -94,9 +94,9 @@ The hub list is the first screen.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
-- For events and meetings, the sort key is the start time once it is in the past.
-- Events and meetings in progress or starting in the next 24 hours also show in a pinned **Agenda**
-  strip at the top of the hub (see [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)).
+- An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
+  the midnight of its day), and sorts by that time (see
+  [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
@@ -128,8 +128,7 @@ The hub list is the first screen.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Upcoming** (see
-  [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)), **Accounts**,
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
   **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
@@ -157,6 +156,8 @@ list) is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
   filter.
+- Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
+  to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account. A network with several accounts gets one entry per account.
   Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
@@ -345,8 +346,17 @@ Text typed in any composer is kept as a draft until it is sent.
   several drafts (its person view and one of its channel views), the newest is shown.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
 - Clearing the text in the composer deletes the draft.
+- Email drafts also sync with Gmail (see [email.md](email.md)): a reply draft of an email thread
+  is that thread's draft, and drafts of new emails are listed in the Drafts view.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
+- While any draft exists, the [channel rail](#channel-rail) shows a **Drafts** entry directly below
+  Inbox, with a badge counting the drafts. Tapping it filters the hub to the threads that have a
+  draft (the core's `has_draft` filter on the hub list); the top bar shows "Drafts". The entry
+  disappears when the last draft is sent or cleared, and the hub goes back to Inbox if it was
+  selected.
+- A draft of a new email that has no thread yet (a synced Gmail draft) also counts, and shows in
+  the Drafts list as its own row; tapping it opens the composer with the draft.
 
 ### Archive
 
@@ -581,7 +591,8 @@ the name or picture opens the [contact profile](#contact-profile).
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content and as wide as the timeline, fitted to that width with no sideways
   scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
-  on an HTML email opens it full screen with zoom and pan.
+  on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
+  cards that open on tap (see [email.md](email.md#rendering)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply

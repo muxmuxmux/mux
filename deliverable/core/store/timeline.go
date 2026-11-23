@@ -42,6 +42,9 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 	}
 	where := []string{`it.relation_type = ''`, `(` + scope + `)`}
 	args := append([]any(nil), scopeArgs...)
+	// Calendar events show only once they have surfaced (calendar-meetings.md "Surfacing").
+	where = append(where, EventSurfacedSQL)
+	args = append(args, now())
 	if len(q.Networks) > 0 {
 		where = append(where, `it.account_id IN (SELECT id FROM most_account WHERE network IN (`+placeholders(len(q.Networks))+`))`)
 		for _, n := range q.Networks {

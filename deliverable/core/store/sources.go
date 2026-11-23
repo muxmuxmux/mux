@@ -213,3 +213,23 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 	}
 	return tx.Commit()
 }
+
+// SourceStatesWithPrefix returns an account's sync-state values whose key starts with prefix, by key.
+func (s *Store) SourceStatesWithPrefix(ctx context.Context, accountID, prefix string) (map[string]string, error) {
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix)
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, value FROM most_source_state WHERE account_id = ? AND key LIKE ? ESCAPE '\' AND value <> ''`,
+		accountID, esc+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err = rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
