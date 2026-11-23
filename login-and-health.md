@@ -35,7 +35,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
-  [chat-networks.md](chat-networks.md#slack-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#slack-p1)). Discord offers "QR code" first, then "Browser",
+  then "Token (advanced)", and hides its email-and-password flow (see
+  [chat-networks.md](chat-networks.md#discord-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
@@ -55,7 +57,10 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:` or `slack:`, which would otherwise
+- A QR step whose code is a link the network's app on this same device can open offers a button
+  to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
+  link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:` or `discord:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -145,6 +150,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Messenger | Cookies (sign in on the web) | Least likely to be flagged |
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
+| Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
@@ -180,6 +186,10 @@ Each account has a settings screen with:
     [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
   - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
     says it syncs automatically.
+- **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that
+  bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
+  one on. A change takes effect when the account next connects; after any change the section offers
+  **Reconnect now** once. While the account is not connected the section says so instead of a list.
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:

@@ -172,6 +172,12 @@ list) is narrowed to the space beside it.
   each with the repository glyph and its name as its tag; tapping one filters to that repository
   and the top bar shows "owner/name". Only organizations and repositories with a thread in the
   active profile are listed, at most 12 organizations and 12 repositories.
+- Discord guilds follow the same pattern: while the hub is filtered to a Discord account (or to
+  Discord, with one account), or to one of its guilds, the rail lists that account's bridged guilds
+  that have a conversation right under its entry, most recently active first, at most 12, each a
+  small tile with the Discord glyph, its unread badge and the guild's name (at most 8 characters)
+  as its tag. Tapping a guild filters the hub to that guild's channels, and the top bar shows the
+  guild's name. DMs and group DMs are under the account's own entry only.
 - Hub rows stay one per thread: each GitHub issue, pull request or discussion is its own row titled
   "owner/repo#123 Title", never merged per repository or organization.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
@@ -248,7 +254,7 @@ Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn, Slack, Gmail and GitHub (a neutral generic glyph for other
+  Telegram, Google Messages, LinkedIn, Slack, Discord, Gmail and GitHub (a neutral generic glyph for other
   sources), drawn in
   the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
