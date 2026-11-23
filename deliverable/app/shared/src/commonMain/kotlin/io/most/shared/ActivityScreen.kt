@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -41,12 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** The day an item falls on, for date headers: "Today" for today's items, else the short date. */
-private fun dayLabel(ts: Long): String {
-    val s = formatTime(ts)
-    // formatTime gives a time for today's items and a date (never containing ':') otherwise.
-    return if (':' in s) "Today" else s
-}
+/** The day an item falls on, for date headers (views.md "Times"). */
+private fun dayLabel(ts: Long): String = friendlyDay(ts, MinuteClock.now)
 
 /**
  * All activity (views.md): everything the person did or took part in, across 1:1s and groups. Only
@@ -71,6 +68,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     var searching by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf<Long?>(null) }
     val nets = listOfNotNull(network)
+    val netsNow by rememberUpdatedState(nets)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(personId, network) {
@@ -99,9 +97,11 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
             if (hasOlder && !loading && entries.isNotEmpty() && last >= entries.size - 5) {
                 loading = true
                 try {
-                    val older = api.activity(personId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
+                    val asked = netsNow
+                    val older = api.activity(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
@@ -191,7 +191,7 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NetworkGlyph(group.network, 12)
+                NetworkIcon(group.network, 12)
                 Text(" in ${group.title.ifBlank { "a group" }}", style = MaterialTheme.typography.labelSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -209,11 +209,10 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
             }
             Row(Modifier.clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
                 if (group == null) {
-                    NetworkGlyph(network, 12)
-                    Text(" " + networkLabel(network) + " · ", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    NetworkIcon(network, 12)
+                    Text(" ", style = MaterialTheme.typography.labelSmall)
                 }
-                Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

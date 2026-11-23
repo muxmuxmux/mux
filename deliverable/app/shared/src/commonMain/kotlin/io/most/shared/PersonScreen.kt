@@ -114,10 +114,13 @@ fun PersonScreen(
         opener.onLoaded(listState, p.channels.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
-                val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = first.ts, limit = 60))
+                val asked = netsNow
+                val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = first.ts, limit = 60))
                 if (older.isEmpty()) hasOlder = false
-                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                older.isNotEmpty()
+                // A page asked under another network filter never mixes in; paging stops then.
+                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
+                merged?.let { entries = it }
+                merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
@@ -148,9 +151,11 @@ fun PersonScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.timeline(personId, TimelineQuery(networks = netsNow, beforeTs = entries.first().ts, limit = 60))
+                    val asked = netsNow
+                    val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts, limit = 60))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
@@ -337,12 +342,10 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(network, 12)
-                    Text(" " + networkLabel(network), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    NetworkIcon(network, 12)
                 }
                 val meta = buildString {
-                    append(formatTime(item.ts, withTime = true))
+                    append(friendlyTime(item.ts, MinuteClock.now))
                     if (item.edited) append(" · edited")
                     if (mine && item.sendStatus == "failed") append(" · failed")
                     if (mine && item.sendStatus == "pending") append(" · sending")

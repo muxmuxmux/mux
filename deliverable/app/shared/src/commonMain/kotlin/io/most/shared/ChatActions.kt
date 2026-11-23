@@ -154,7 +154,7 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
             else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(list, key = { it.id }) { t ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetworkGlyph(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
+                        NetworkIcon(t.previewNetwork.ifBlank { t.networks.firstOrNull().orEmpty() }, 16)
                         Text("  " + t.title.ifBlank { "Unnamed chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -182,7 +182,7 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit) {
         title = { Text("Message info") },
         text = {
             Column {
-                Text("${if (item.fromMe) "Sent" else "Received"} ${formatTime(item.ts, withTime = true)}")
+                Text("${if (item.fromMe) "Sent" else "Received"} ${exactTime(item.ts)}")
                 Text("Status: $status")
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")

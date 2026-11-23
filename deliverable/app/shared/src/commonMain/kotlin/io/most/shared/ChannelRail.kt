@@ -2,17 +2,17 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -26,8 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,24 +66,12 @@ fun railChannels(accounts: List<Account>): List<RailChannel> {
     return chats + mail
 }
 
-/** Opens the rail on a rightward swipe anywhere on the hub. */
-fun Modifier.swipeRightToOpen(threshold: Float, onOpen: () -> Unit): Modifier = pointerInput(threshold) {
-    var dragged = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { dragged = 0f },
-        onHorizontalDrag = { _, dx ->
-            dragged += dx
-            if (dragged > threshold) {
-                dragged = Float.NEGATIVE_INFINITY // once per gesture
-                onOpen()
-            }
-        },
-    )
-}
+/** The channel rail's width (views.md "Channel rail"). */
+val RailWidth = 92.dp
 
 /**
- * The channel rail: a narrow left panel with Inbox and one icon per channel, each with an unread
- * badge. Tapping outside or swiping left closes it.
+ * The channel rail: a narrow left column of the hub with Inbox and one icon per channel, each with an
+ * unread badge, and a "+" entry that adds an account. [HubRailLayout] slides it in and out.
  */
 @Composable
 fun ChannelRail(
@@ -92,37 +79,33 @@ fun ChannelRail(
     selected: RailChannel?,
     unread: (RailChannel?) -> Int,
     onPick: (RailChannel?) -> Unit,
-    onClose: () -> Unit,
+    onAddAccount: () -> Unit,
     labels: List<RailChannel> = emptyList(),
+    /** Extra entries at the bottom of the rail, above "+" (the profile switcher). */
+    bottomContent: @Composable ColumnScope.() -> Unit = {},
 ) {
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).clickable(onClick = onClose))
-        Column(
-            Modifier.fillMaxHeight().width(92.dp).background(MaterialTheme.colorScheme.surfaceContainer)
-                .pointerInput(Unit) {
-                    var dragged = 0f
-                    detectHorizontalDragGestures(onDragStart = { dragged = 0f }, onHorizontalDrag = { _, dx ->
-                        dragged += dx
-                        if (dragged < -60f) { dragged = Float.POSITIVE_INFINITY; onClose() }
-                    })
-                }
-                .statusBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
-            for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c)) { onPick(c) }
-            if (labels.isNotEmpty()) {
-                // The user's labels (views.md "Labels").
-                Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color) { onPick(c) }
-            }
+    Column(
+        Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
+            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RailEntry("Inbox", null, selected == null, unread(null)) { onPick(null) }
+        for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c)) { onPick(c) }
+        if (labels.isNotEmpty()) {
+            // The user's labels (views.md "Labels").
+            Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color) { onPick(c) }
         }
+        Box(Modifier.width(48.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        bottomContent()
+        RailEntry("Add account", null, false, 0, icon = Glyphs.Add, onClick = onAddAccount)
     }
 }
 
 @Composable
-private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null, onClick: () -> Unit) {
+private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
+    icon: ImageVector? = null, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -133,9 +116,10 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                     .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                if (color != null) LabelDot(color, 18)
+                if (icon != null) Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+                else if (color != null) LabelDot(color, 18)
                 else if (network == null) Icon(Glyphs.Inbox, contentDescription = label, modifier = Modifier.size(24.dp))
-                else NetworkGlyph(network, 24, MaterialTheme.colorScheme.onSurface)
+                else NetworkIcon(network, 24)
             }
             if (unread > 0) {
                 Box(Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
@@ -154,7 +138,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (channel.color != null) LabelDot(channel.color, 14)
-        else NetworkGlyph(channel.network, 22, MaterialTheme.colorScheme.onSurface)
+        else NetworkIcon(channel.network, 22)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

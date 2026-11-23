@@ -42,6 +42,7 @@ sealed interface Screen {
 @Composable
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
+    MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -49,6 +50,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
 
     val accounts = rememberAccounts(api)
+    // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
+    val hubChrome = rememberHubChrome(api)
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
@@ -69,7 +72,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onArchived = { push(Screen.Archived) },
                     onLabels = { push(Screen.Labels) },
                     onBlasts = { push(Screen.Blasts) },
-                    onVoiceSettings = { push(Screen.VoiceSettings) })
+                    onVoiceSettings = { push(Screen.VoiceSettings) },
+                    chrome = hubChrome)
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },

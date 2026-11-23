@@ -72,6 +72,23 @@ The UI renders what the core returns over the C ABI and forwards user actions to
     sent automatically. The sent reply then shows in the notification, or why it failed.
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
+- **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
+  shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
+  the stored file, kept in the app's cache and shared with System UI through the app's
+  FileProvider, read-only. A voice note shows "Voice message" and a file shows "File: <name>". If
+  a picture cannot be read, the message shows its text label instead.
+- **Lock screen:** every message notification has a public version for a secure lock screen that
+  hides sensitive content. It names only the network and the number of new messages, with no
+  sender, text or picture; Android's lock-screen settings decide which version is shown.
+- **Network icon:** the notification's small icon, shown in the status bar and the notification
+  header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
+  email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
+  drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
+- **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
+  the network's glyph in a small chip at the lower right, like the hub's avatars.
+- **Profiles (planned):** the group key, the channel and a header badge are chosen per profile,
+  so that Work and Personal profiles can later group, ring and look apart. Until profiles exist,
+  every notification uses the one default profile, which behaves as described above.
 - The core decides which messages notify, the same way for every delivery path (see
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.

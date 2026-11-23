@@ -123,7 +123,7 @@ fun ReplyComposer(
             Box {
                 Row(Modifier.clickable { menu = true }.padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NetworkGlyph(selected.network, 16, onPrimary)
+                    NetworkIconChip(selected.network, 20)
                     Icon(Glyphs.ArrowDown, contentDescription = "Choose channel", tint = onPrimary, modifier = Modifier.size(16.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -132,7 +132,7 @@ fun ReplyComposer(
                     for (c in p.channels) {
                         val target = ReplyTarget.Existing(c)
                         DropdownMenuItem(
-                            leadingIcon = { NetworkGlyph(c.network, 18) },
+                            leadingIcon = { NetworkIcon(c.network, 18) },
                             text = { Text(replyLabel(p, target)) },
                             trailingIcon = { if (selected is ReplyTarget.Existing && selected.channel.id == c.id) Text("✓") },
                             onClick = { menu = false; onPick(target) },
@@ -142,7 +142,7 @@ fun ReplyComposer(
                         val target = ReplyTarget.New(o)
                         DropdownMenuItem(
                             enabled = o.available,
-                            leadingIcon = { NetworkGlyph(o.network, 18) },
+                            leadingIcon = { NetworkIcon(o.network, 18) },
                             text = {
                                 Column {
                                     Text(replyLabel(p, target))

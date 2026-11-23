@@ -99,8 +99,6 @@ fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActio
 @Composable
 fun SourceBadge(network: String, onClick: () -> Unit) {
     Row(Modifier.clickable(onClick = onClick).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        NetworkGlyph(network, 12)
-        Text(" " + networkLabel(network), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+        NetworkIcon(network, 12)
     }
 }

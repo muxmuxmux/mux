@@ -151,7 +151,7 @@ fun ProfileScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NetworkGlyph(row.network, 20)
+                    NetworkIcon(row.network, 20)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(networkLabel(row.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,7 +184,7 @@ fun ProfileScreen(
                         Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(formatTime(g.lastActivityTs), style = MaterialTheme.typography.labelSmall)
+                    FriendlyTime(g.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
