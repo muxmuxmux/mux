@@ -70,29 +70,44 @@ func newMessageID(address string) string {
 	return "most." + hex.EncodeToString(b[:]) + "@" + domain
 }
 
-// BuildReply composes a plain-text reply to the latest message of a thread.
+// BuildReply composes a plain-text reply-all to the latest message of a thread.
 func (a *Account) BuildReply(latest *Payload, latestFromMe bool, text string, now time.Time) (*Outgoing, error) {
-	to, cc := a.replyRecipients(latest, latestFromMe)
+	return a.buildReplyTo(latest, latestFromMe, true, text, now)
+}
+
+// buildReplyTo answers one message: its Reply-To or sender, and with all everyone else on it.
+func (a *Account) buildReplyTo(orig *Payload, origFromMe, all bool, text string, now time.Time) (*Outgoing, error) {
+	to, cc := a.replyRecipients(orig, origFromMe)
+	if !all {
+		cc = nil
+	}
 	if len(to) == 0 {
 		to, cc = cc, nil
 	}
 	if len(to) == 0 {
-		return nil, errors.New("this thread has nobody to reply to")
+		return nil, errors.New("this email has nobody to reply to")
 	}
-	out := &Outgoing{MessageID: newMessageID(a.opts.Address), To: to, Cc: cc}
-	base := BaseSubject(latest.Subject)
-	out.Subject = "Re: " + base
+	base := BaseSubject(orig.Subject)
+	subject := "Re: " + base
 	if base == "" {
-		out.Subject = "Re:"
+		subject = "Re:"
 	}
-	if latest.MessageID != "" {
-		out.InReplyTo = latest.MessageID
-		out.References = append(append([]string(nil), latest.References...), latest.MessageID)
-		if len(out.References) > 20 {
+	var inReplyTo string
+	var refs []string
+	if orig.MessageID != "" {
+		inReplyTo = orig.MessageID
+		refs = append(append([]string(nil), orig.References...), orig.MessageID)
+		if len(refs) > 20 {
 			// Keep the thread root and the most recent ancestors, as RFC 5322 suggests.
-			out.References = append(out.References[:1], out.References[len(out.References)-19:]...)
+			refs = append(refs[:1], refs[len(refs)-19:]...)
 		}
 	}
+	return a.buildMessage(to, cc, subject, inReplyTo, refs, text, now)
+}
+
+// buildMessage writes a plain-text message from the account.
+func (a *Account) buildMessage(to, cc []Address, subject, inReplyTo string, refs []string, text string, now time.Time) (*Outgoing, error) {
+	out := &Outgoing{MessageID: newMessageID(a.opts.Address), To: to, Cc: cc, Subject: subject, InReplyTo: inReplyTo, References: refs}
 	var h mail.Header
 	h.SetDate(now)
 	h.SetAddressList("From", []*mail.Address{{Address: a.opts.Address}})
@@ -100,11 +115,11 @@ func (a *Account) BuildReply(latest *Payload, latestFromMe bool, text string, no
 	if len(cc) > 0 {
 		h.SetAddressList("Cc", mailAddrs(cc))
 	}
-	h.SetSubject(out.Subject)
+	h.SetSubject(subject)
 	h.SetMessageID(out.MessageID)
-	if out.InReplyTo != "" {
-		h.SetMsgIDList("In-Reply-To", []string{out.InReplyTo})
-		h.SetMsgIDList("References", out.References)
+	if inReplyTo != "" {
+		h.SetMsgIDList("In-Reply-To", []string{inReplyTo})
+		h.SetMsgIDList("References", refs)
 	}
 	h.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
 	h.Set("Content-Transfer-Encoding", "quoted-printable")
@@ -131,40 +146,86 @@ func mailAddrs(list []Address) []*mail.Address {
 	return out
 }
 
-// Reply sends text as a reply-all in a thread. It is only ever called for a message the user typed
-// and sent (safety.md). The item is stored at once as pending; SMTP runs in the background and the
-// copy Gmail files in All Mail later merges into the same item by Message-ID.
+// Reply sends text as a reply-all to a thread's latest email. It is only ever called for a message
+// the user typed and sent (safety.md). The item is stored at once as pending; SMTP runs in the
+// background and the copy Gmail files in All Mail later merges into the same item by Message-ID.
 func (a *Account) Reply(ctx context.Context, convID int64, text string) (*store.Item, error) {
-	st := a.opts.Store
+	items, err := a.opts.Store.ConversationItems(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == "email" {
+			return a.ReplyTo(ctx, items[i].ID, true, text)
+		}
+	}
+	return nil, errors.New("this thread has no email to reply to")
+}
+
+// ReplyTo answers one email (email.md, Replying to one message), in that email's conversation.
+func (a *Account) ReplyTo(ctx context.Context, itemID int64, all bool, text string) (*store.Item, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, errors.New("empty message")
 	}
-	items, err := st.ConversationItems(ctx, convID)
+	orig, err := a.opts.Store.GetItem(ctx, itemID)
 	if err != nil {
 		return nil, err
+	} else if orig == nil || orig.Kind != "email" || orig.AccountID != a.opts.AccountID {
+		return nil, errors.New("no such email in this account")
 	}
-	var latest *store.Item
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Kind == "email" {
-			latest = items[i]
-			break
-		}
-	}
-	if latest == nil {
-		return nil, errors.New("this thread has no email to reply to")
-	}
-	lp, err := DecodePayload(latest.Payload)
+	op, err := DecodePayload(orig.Payload)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	out, err := a.BuildReply(lp, latest.FromMe, text, now)
+	out, err := a.buildReplyTo(op, orig.FromMe, all, text, now)
 	if err != nil {
 		return nil, err
 	}
+	return a.storeOutgoing(ctx, orig.ConversationID, op.GmThrID, out, text, now)
+}
+
+// SendNew sends a new email, starting a new thread (email.md, New email). Its conversation is
+// provisional until Gmail's copy moves the item into the Gmail thread.
+func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text string) (*store.Item, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, errors.New("empty message")
+	}
+	if len(to) == 0 {
+		return nil, errors.New("no recipient")
+	}
+	for _, x := range append(append([]Address(nil), to...), cc...) {
+		if people.NormalizeEmail(x.Addr) == "" {
+			return nil, fmt.Errorf("%q is not an email address", x.Addr)
+		}
+	}
+	now := time.Now()
+	out, err := a.buildMessage(to, cc, strings.TrimSpace(subject), "", nil, text, now)
+	if err != nil {
+		return nil, err
+	}
+	st := a.opts.Store
+	convID, _, err := st.EnsureConversation(ctx, a.opts.AccountID+"/out/"+out.MessageID, a.opts.AccountID, "email_thread")
+	if err != nil {
+		return nil, err
+	}
+	title := out.Subject
+	if title == "" {
+		title = "(no subject)"
+	}
+	if err = st.SetConversationTitle(ctx, convID, title); err != nil {
+		return nil, err
+	}
+	return a.storeOutgoing(ctx, convID, "", out, text, now)
+}
+
+// storeOutgoing stores a message being sent as a pending item and hands it to SMTP.
+func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string, out *Outgoing, text string, now time.Time) (*store.Item, error) {
+	st := a.opts.Store
 	p := &Payload{
-		MessageID: out.MessageID, GmThrID: lp.GmThrID, Subject: out.Subject,
+		MessageID: out.MessageID, GmThrID: thrid, Subject: out.Subject,
 		From: Address{Addr: a.opts.Address}, To: out.To, Cc: out.Cc,
 		InReplyTo: out.InReplyTo, References: out.References, Text: text, Seen: true,
 	}

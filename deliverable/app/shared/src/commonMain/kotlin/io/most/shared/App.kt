@@ -17,11 +17,11 @@ sealed interface Screen {
     data object Accounts : Screen
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
-    data class Person(val personId: Long, val network: String? = null) : Screen
+    data class Person(val personId: Long, val networks: List<String> = emptyList()) : Screen
     data class Profile(val personId: Long) : Screen
     data class Activity(val personId: Long) : Screen
     data object NewConversation : Screen
-    data class Group(val conversationId: Long, val network: String? = null) : Screen
+    data class Group(val conversationId: Long, val networks: List<String> = emptyList()) : Screen
     data class GroupProfile(val conversationId: Long) : Screen
     data class EditGroup(val conversationId: Long) : Screen
     data class EditPerson(val personId: Long) : Screen
@@ -54,9 +54,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
-            when (val s = current) {
+            // Each stack entry gets its own state, so two person views in a row never share a filter.
+            androidx.compose.runtime.key(stack.size, current) { when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, network -> push(threadScreen(t, network)) },
+                    onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
@@ -72,7 +73,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
                     chrome = hubChrome)
-                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
@@ -84,7 +85,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetwork = s.network,
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
@@ -126,7 +127,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-            }
+            } }
         }
     } }
 }
@@ -154,11 +155,11 @@ fun networkColor(network: String): Color = when (network) {
 }
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread, network: String? = null): Screen {
+fun threadScreen(t: Thread, networks: List<String> = emptyList()): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person, network)
-        t.groupId != 0L -> Screen.Group(t.groupId, network)
+        t.kind == "person" && person != null -> Screen.Person(person, networks)
+        t.groupId != 0L -> Screen.Group(t.groupId, networks)
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

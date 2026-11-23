@@ -6,6 +6,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"most/core/localmx"
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -22,7 +23,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	evt := map[string]any{
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
-		"conversation": conv, "notify": notify && !conv.Muted && !conv.Archived,
+		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
+		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
+		// An email thread out of the Inbox (archived on the server) stays silent.
+		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
 	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {

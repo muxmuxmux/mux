@@ -101,7 +101,7 @@ data class PreparedEmail(val body: String, val quoted: String?, val response: Em
 object EmailRenderCache {
     private const val MAX = 64
     private val prepared = LinkedHashMap<String, PreparedEmail>(16, 0.75f, true)
-    private val heights = HashMap<String, Int>()
+    private val heights = HashMap<String, Pair<Int, Int>>()
 
     fun get(key: String): PreparedEmail? = prepared[key]
 
@@ -110,10 +110,12 @@ object EmailRenderCache {
         while (prepared.size > MAX) prepared.remove(prepared.keys.first())
     }
 
-    fun height(key: String): Int = heights[key] ?: 0
+    /** The settled height in dp of an email view at about this width, if one was measured this session. */
+    fun height(key: String, widthDp: Int): Int? =
+        heights[key]?.takeIf { kotlin.math.abs(it.first - widthDp) <= 24 }?.second
 
-    fun setHeight(key: String, px: Int) {
-        heights[key] = px
+    fun setHeight(key: String, widthDp: Int, heightDp: Int) {
+        heights[key] = widthDp to heightDp
     }
 }
 
