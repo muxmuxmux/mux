@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -79,7 +87,45 @@ fun VoiceSettingsScreen(api: Api, onBack: () -> Unit) {
     }
 }
 
-/** The translation part of the settings screen; empty until translation is available. */
+/** The translation part of the settings screen: the translation language and the installed models. */
 @Composable
 internal fun TranslationSettings(api: Api) {
+    val st = api.itemTextState
+    val tr = LanguageTools.translation
+    var pick by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { st.refreshTranslationModels() }
+    Text("Translation", style = MaterialTheme.typography.titleMedium)
+    if (!tr.available) {
+        Text("Translation is not available on this device.")
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Translation language")
+            Text("Received messages are translated into it.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            TextButton(onClick = { pick = true }) { Text(languageName(st.translationTarget())) }
+            DropdownMenu(expanded = pick, onDismissRequest = { pick = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                for (l in tr.languages.sortedBy { languageName(it) }) {
+                    DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pick = false; st.setGlobal(TranslatePrefs.TARGET, l) })
+                }
+            }
+        }
+    }
+    Text("Installed translation models", style = MaterialTheme.typography.labelLarge)
+    val installed = st.translationModels.sortedBy { languageName(it) }
+    if (installed.isEmpty()) {
+        Text("None yet. A model is downloaded, after you confirm, the first time a translation needs it.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    for (l in installed) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("${languageName(l)} · about ${formatSize(TRANSLATION_MODEL_BYTES)}", Modifier.weight(1f))
+            TextButton(onClick = { st.deleteTranslationModel(l) }) { Text("Delete") }
+        }
+    }
+    Text("Mongolian can be recognized but not translated on this device.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

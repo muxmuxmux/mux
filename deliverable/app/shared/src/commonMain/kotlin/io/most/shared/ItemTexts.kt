@@ -85,6 +85,23 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         private set
     val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
 
+    // ---- translation state (Translation.kt) ----
+    /** item ID → translation languages whose models are missing; the bubble asks before downloading. */
+    val needModels = mutableStateMapOf<Long, List<String>>()
+    /** item ID → true while the bubble shows the original instead of the translation. */
+    val showOriginal = mutableStateMapOf<Long, Boolean>()
+    /** item ID → true while it is being translated. */
+    val translating = mutableStateMapOf<Long, Boolean>()
+    /** item ID → why it was not translated ("Already in English"). */
+    val translateErrors = mutableStateMapOf<Long, String>()
+    internal val autoTranslated = mutableSetOf<Long>()
+    /** The translation models being downloaded, or null. */
+    var translationDownload by mutableStateOf<List<String>?>(null)
+        internal set
+    var translationError by mutableStateOf<String?>(null)
+    var translationModels by mutableStateOf<Set<String>>(emptySet())
+        internal set
+
     var installedModels by mutableStateOf(LanguageTools.speech.installedModels())
         private set
     var download by mutableStateOf<ModelDownload?>(null)

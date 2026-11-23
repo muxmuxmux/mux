@@ -77,7 +77,8 @@ The hub list is the first screen.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count.
+  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
+  time come only from that network's or account's conversations.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -93,9 +94,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts**, **Voice and translation** (see
-  [Voice notes and translation](#voice-notes-and-translation)), **Logs** and **Incognito**. The overflow button shows a small
-  dot while suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.
@@ -142,6 +143,11 @@ Network identity is shown quietly:
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
   Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+- **Several accounts on one network.** When the user has more than one account on a network, the
+  account a conversation is on is named next to the network, as a short account label such as
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
+  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
 
@@ -315,6 +321,23 @@ the name or picture opens the [contact profile](#contact-profile).
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
+### Network filter and search
+
+- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
+  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
+  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
+  [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
+  row, only that network's or account's items show. The chips switch back to All. A merged group
+  opens the same way.
+- **Search within this contact:** a search action in the header opens a field that searches the
+  person's items full-text (the FTS index), within the selected network. Results list as snippets;
+  tapping one closes search and shows the timeline from that message on, scrolled to it and
+  highlighted.
+- The core does the filtering: the person timeline request takes networks, accounts and a search
+  query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
+- All activity and a merged group's view offer the same network chips and search.
+
 ### Reply channel
 
 The composer sends on one of the person's channels. The **Send** button carries a channel dropdown.
@@ -355,7 +378,8 @@ group chat.
     the LID WhatsApp pairs with it are the same account, so they show once.
   - When the person has more than one identity, each row says why it belongs to the person, in plain
     language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
-    "Linked automatically (same email)" or "Linked by a contact card".
+    "Linked automatically (same email)", "Same phone number in your contacts" or "Same email in your
+    contacts" (linked through a contact card). The card itself shows "In your contacts".
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one

@@ -77,7 +77,7 @@ fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
 private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
     if (identityRows(all).size <= 1) return null
     val labels = row.identities.mapNotNull { ident -> linkLabel(all.filter { o -> o.id == ident.id || row.identities.none { it.id == o.id } }, ident) }
-    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it == "Linked by a contact card" } ?: labels.firstOrNull()
+    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it.endsWith("in your contacts") || it == "In your contacts" || it == "Linked by a contact card" } ?: labels.firstOrNull()
 }
 
 /** The contact profile (views.md): identities per network, merge, split, rename, pin, shared groups. */
@@ -89,7 +89,7 @@ fun ProfileScreen(
     onBack: () -> Unit,
     onMessage: (Long) -> Unit,
     onAllActivity: (Long) -> Unit,
-    onMergeWith: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
@@ -97,8 +97,6 @@ fun ProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    var splitting by remember { mutableStateOf(false) }
-    val splitSel = remember { mutableStateListOf<Int>() } // row indexes
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -150,11 +148,9 @@ fun ProfileScreen(
             items(rows.size) { i ->
                 val row = rows[i]
                 Row(
-                    Modifier.fillMaxWidth().let { m -> if (splitting) m.clickable { if (i in splitSel) splitSel.remove(i) else splitSel.add(i) } else m }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (splitting) Checkbox(checked = i in splitSel, onCheckedChange = { if (it) splitSel.add(i) else splitSel.remove(i) })
                     NetworkGlyph(row.network, 20)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -170,18 +166,9 @@ fun ProfileScreen(
             }
             item {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (splitting) {
-                        Button(enabled = splitSel.isNotEmpty() && splitSel.size < rows.size, onClick = {
-                            val ids = splitSel.flatMap { rows[it].identities.map { ii -> ii.id } }
-                            splitting = false; splitSel.clear()
-                            act { api.split(p.id, ids) }
-                        }) { Text("Split off ${splitSel.size}") }
-                        TextButton(onClick = { splitting = false; splitSel.clear() }) { Text("Cancel") }
-                    } else {
-                        TextButton(onClick = { onMergeWith(p.id) }) { Text("Merge with…") }
-                        if (rows.size > 1) TextButton(onClick = { splitting = true; splitSel.clear() }) { Text("Split…") }
-                        TextButton(onClick = { renaming = true }) { Text("Rename") }
-                    }
+                    // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
+                    TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
+                    TextButton(onClick = { renaming = true }) { Text("Rename") }
                 }
                 HorizontalDivider()
                 SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")

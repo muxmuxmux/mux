@@ -74,18 +74,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun HubScreen(
     api: Api,
-    onOpenThread: (Thread) -> Unit,
+    onOpenThread: (Thread, String?) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
     onMerge: () -> Unit,
     onSuggestions: () -> Unit,
     onLogs: () -> Unit,
-    onMergePerson: (Long) -> Unit,
+    onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
-    onMergeGroup: (Long) -> Unit,
+    onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
+    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
 ) {
@@ -170,6 +171,11 @@ fun HubScreen(
     PlatformBackHandler(enabled = searchOpen && !railOpen) { closeSearch() }
     PlatformBackHandler(enabled = railOpen) { railOpen = false }
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    // The network a person or merged group opens filtered to (views.md "Network filter and search"):
+    // the hub's one network, or the network of its one account.
+    val activeNetwork: String? = (channel?.apply(filter) ?: filter).let { f ->
+        f.networks.singleOrNull() ?: f.accountIds.singleOrNull()?.let { id -> accounts.firstOrNull { it.id == id }?.network }
+    }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
@@ -201,6 +207,7 @@ fun HubScreen(
                     )
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
+                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
@@ -223,7 +230,7 @@ fun HubScreen(
                     placeholder = { Text("Search people and messages") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                 )
-                if (query.isBlank()) HubFilters(filter, accounts.map { it.network }.distinct().sorted(), labels) { filter = it }
+                if (query.isBlank()) HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
             } else if (filter != HubFilter()) {
                 Row(
                     Modifier.fillMaxWidth().clickable { searchOpen = true }.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -258,13 +265,13 @@ fun HubScreen(
                                 onClick = {
                                     // Opening a thread whose reminder came due clears its mark (views.md).
                                     if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                                    onOpenThread(thread)
+                                    onOpenThread(thread, activeNetwork)
                                 },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
                                 onMerge = when {
-                                    thread.kind == "person" && thread.personId != null -> { { onMergePerson(thread.personId) } }
-                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onMergeGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+                                    thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
+                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
                                     else -> null
                                 },
                                 onMove = { delta ->
@@ -493,7 +500,15 @@ private fun ThreadRow(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) { NetworkBadges(thread.networks); LabelDots(labelColors) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NetworkBadges(thread.networks)
+                    // With several accounts on a network, name the account(s) this row is on (views.md).
+                    val accounts = LocalAccounts.current
+                    val labels = thread.accountIds.mapNotNull { id -> accountLabel(accounts, id) }
+                    if (labels.isNotEmpty()) Text("  " + labels.joinToString(", "), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LabelDots(labelColors)
+                }
                 reminderLabel(thread.reminder)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -507,7 +522,7 @@ private fun ThreadRow(
             } else {
                 DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(text = { Text("Merge…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) DropdownMenuItem(text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
         }
     }

@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +68,15 @@ fun GroupScreen(
     onOpenProfile: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    initialNetwork: String? = null,
 ) {
+    var network by remember { mutableStateOf(initialNetwork) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var highlight by remember { mutableStateOf<Long?>(null) }
+    val nets = listOfNotNull(network)
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -90,13 +99,14 @@ fun GroupScreen(
         reply = g.conversations.firstOrNull { cur is ReplyTarget.Existing && it.id == cur.channel.id }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull { it.id == g.replyConversationId }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull()?.let { ReplyTarget.Existing(it) }
-        val latest = api.groupTimeline(conversationId)
+        val latest = api.groupTimeline(conversationId, TimelineQuery(networks = nets))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
         for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, network) {
+        entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
@@ -119,7 +129,7 @@ fun GroupScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.groupTimeline(conversationId, beforeTs = entries.first().ts)
+                    val older = api.groupTimeline(conversationId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
                 } catch (e: Exception) { e.rethrowCancellation();
@@ -129,6 +139,17 @@ fun GroupScreen(
             }
         }
     }
+
+    LaunchedEffect(searchQuery, network) {
+        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
+        searching = true
+        delay(250)
+        searchResults = try {
+            api.groupTimeline(conversationId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
+        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        searching = false
+    }
+    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
     Scaffold(topBar = {
@@ -144,10 +165,35 @@ fun GroupScreen(
                 }
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = { ThreadPinButton(api, conversationId); ThreadMenuButton(api, conversationId = conversationId) },
+            actions = {
+                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
+                }
+                ThreadPinButton(api, conversationId)
+                ThreadMenuButton(api, conversationId = conversationId)
+            },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            if (g != null) NetworkChips(g.conversations.map { it.network }.distinct(), network) { network = it }
+            if (searchOpen) {
+                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
+                if (searchQuery.isNotBlank()) {
+                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
+                        scope.launch {
+                            try {
+                                entries = jumpPage(hit, { q -> api.groupTimeline(conversationId, q) }, nets)
+                                hasOlder = true
+                                highlight = hit.id
+                                searchOpen = false; searchQuery = ""
+                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
+                                if (idx >= 0) listState.scrollToItem(idx)
+                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                        }
+                    }
+                    return@Column
+                }
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
@@ -159,18 +205,27 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
-                    if (item.kind == "message") {
-                        MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal,
-                            actions = timeline.actionsFor(item,
-                                onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
-                                onEdit = { draft = it.editableText().orEmpty() },
-                                onSender = onSender),
-                            badge = { SourceBadge(e.network, onBadge) })
-                    } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
+                    Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
+                        if (item.kind == "message") {
+                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal,
+                                actions = timeline.actionsFor(item,
+                                    onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
+                                    onEdit = { draft = it.editableText().orEmpty() },
+                                    onSender = onSender),
+                                badge = { SourceBadge(e.network, onBadge) })
+                        } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
+                    }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
+                (target as? ReplyTarget.Existing)?.let { t ->
+                    timeline.send(t.channel.id, text).also { refresh.trySend(Unit); listState.scrollToItem(0) }
+                }
+            }
+            translateSend.Sheet()
             if (g != null && target is ReplyTarget.Existing) {
                 timeline.ContextBar(onCancelEdit = { draft = "" })
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
@@ -181,7 +236,8 @@ fun GroupScreen(
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
-                    extraEntries = listOf(later.entry(draft, target.channel.id)), onSend = {
+                    extraEntries = listOf(later.entry(draft, target.channel.id)) + translateSend.entries(), onSend = {
+                    if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
                     sending = true
@@ -241,7 +297,7 @@ fun GroupProfileScreen(
     api: Api,
     conversationId: Long,
     onBack: () -> Unit,
-    onMerge: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
 ) {
@@ -275,7 +331,7 @@ fun GroupProfileScreen(
                     Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onMerge(g.id) }) { Text("Merge…") }
+                        Button(onClick = { onEdit(g.id) }) { Text("Edit") }
                         OutlinedButton(onClick = { act { if (g.pinned) api.unpin(g.threadId) else api.pin(g.threadId) } }) {
                             Text(if (g.pinned) "Unpin" else "Pin")
                         }
@@ -295,7 +351,6 @@ fun GroupProfileScreen(
                         Text(c.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (g.merged) Text("Linked by you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (g.merged) TextButton(onClick = { act { api.splitGroup(c.id) } }) { Text("Split") }
                 }
             }
             item {
@@ -305,74 +360,6 @@ fun GroupProfileScreen(
             items(g.members, key = { "p${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
             }
-        }
-    }
-}
-
-/** Merge groups: pick group threads to merge with the preselected one (views.md "Merged groups"). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun GroupMergeScreen(api: Api, preselect: Long, onBack: () -> Unit, onDone: (Long) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var groups by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    val selected = remember { mutableStateListOf<Long>() }
-    var start by remember { mutableStateOf<Thread?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        try {
-            val all = api.threads(HubFilter(kinds = listOf("group")), limit = 400).filter { it.conversationKind == "group" }
-            start = all.firstOrNull { preselect == it.conversationId || preselect == it.groupId || preselect in it.conversationIds }
-            groups = all.filter { it.id != start?.id }
-        } catch (e: Exception) { e.rethrowCancellation();
-            error = e.message
-        }
-    }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("Merge groups") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-        )
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            start?.let { s ->
-                Text("Merge into ${s.title.ifBlank { "this group" }} (${s.networks.joinToString(", ") { networkLabel(it) }})",
-                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search groups") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(groups.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }, key = { it.id }) { t ->
-                    val id = t.groupId.takeIf { it != 0L } ?: t.conversationId
-                    Row(Modifier.fillMaxWidth().clickable { if (id in selected) selected.remove(id) else selected.add(id) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = id in selected, onCheckedChange = { if (it) selected.add(id) else selected.remove(id) })
-                        Avatar(t.title, t.networks.firstOrNull() ?: "", t.avatar, api, size = 36)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            NetworkBadges(t.networks)
-                        }
-                    }
-                    HorizontalDivider(thickness = 0.5.dp)
-                }
-            }
-            Button(enabled = start != null && selected.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().padding(12.dp), onClick = {
-                val s = start ?: return@Button
-                busy = true
-                scope.launch {
-                    try {
-                        val anchor = api.mergeGroups(listOf(s.groupId.takeIf { it != 0L } ?: s.conversationId) + selected)
-                        onDone(anchor)
-                    } catch (e: Exception) { e.rethrowCancellation();
-                        error = e.message
-                    } finally {
-                        busy = false
-                    }
-                }
-            }) { Text(if (busy) "Merging…" else "Merge ${selected.size + 1} groups") }
         }
     }
 }

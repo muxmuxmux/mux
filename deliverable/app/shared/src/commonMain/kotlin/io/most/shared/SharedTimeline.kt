@@ -66,14 +66,17 @@ class TimelineActions internal constructor(private val api: Api, private val sco
         )
     }
 
-    /** Sends the composer's text: the edit in progress, or a message to [conversationId] as a reply. */
-    suspend fun send(conversationId: Long, text: String) {
+    /** Sends the composer's text: the edit in progress (returning null), or a message to [conversationId], as a reply when one is set. */
+    suspend fun send(conversationId: Long, text: String): Item? {
         val edit = editing
         val reply = replyingTo?.takeIf { it.conversationId == conversationId }
-        if (edit != null) api.editMessage(edit.conversationId, edit.nativeId, text)
-        else api.sendMessage(conversationId, text, reply?.nativeId)
+        val sent = if (edit != null) {
+            api.editMessage(edit.conversationId, edit.nativeId, text)
+            null
+        } else api.sendMessage(conversationId, text, reply?.nativeId)
         editing = null
         replyingTo = null
+        return sent
     }
 
     /** The "Replying to" or "Editing" bar above the composer. */

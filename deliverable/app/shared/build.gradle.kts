@@ -29,6 +29,9 @@ kotlin {
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.10.1")
             implementation("androidx.webkit:webkit:1.14.0")
+            // On-device translation and language ID (apps.md "On-device language tools").
+            implementation("com.google.mlkit:translate:17.0.3")
+            implementation("com.google.mlkit:language-id:17.0.6")
         }
     }
 }

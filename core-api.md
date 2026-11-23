@@ -43,6 +43,10 @@ It also offers the actions the hub, person view and merge screens need:
   reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
   an event, so the platform can wake it with an alarm, and pushes each fired reminder that
   notifies, for the platform to show
+- blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
+  and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
+  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's
+  queue itself, throttled, and never creates a blast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
@@ -53,6 +57,9 @@ It also offers the actions the hub, person view and merge screens need:
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
 
+- the person timeline, All activity and a merged group's timeline take optional networks, accounts
+  and a full-text query, and a page can end before or start at a time, so the views filter and jump
+  to a search result in the core
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
@@ -103,3 +110,7 @@ Every change these actions cause reaches the UI as events, like any other change
 Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin
 code) delivers its data through `ingest`. An ingested item enters the store along the same native
 source path as email, so it is grouped into persons and deduplicated like any other item.
+
+Native address books arrive through `contacts.device_sync` (see [contacts.md](contacts.md)): the
+platform sends every contact (key, name, phones, emails, thumbnail) with the region its phone numbers
+are read in, and the core makes the contact cards match that list exactly, removing the rest.

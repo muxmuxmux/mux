@@ -55,6 +55,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
+- Each dropped connection is logged at info with what the phone was doing. For Telegram, the log
+  also keeps gotd's own reason for the drop (normally a debug-level line) at info, with the time
+  since the last pong; gotd's other debug lines are still left out unless the debug switch is on.
 
 ### Android notifications
 
@@ -152,7 +155,7 @@ taps.
 | Android on-device `SpeechRecognizer` | Yes | Not offered as an on-device pack **[unverified]** | No |
 | ML Kit GenAI speech recognition | Yes | No | No |
 
-- Cost: `libmost_whisper.so` adds about 2 MB to the APK (arm64 only). Transcribing uses several CPU
+- Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
   cores for a few seconds per minute of audio with the base model, and longer with small.
 
 ### Translation: ML Kit
@@ -175,7 +178,9 @@ taps.
   Mongolian messages are recognized as Mongolian but cannot be translated on the device; the bubble
   says so. No on-device engine `most` can ship covers Mongolian translation, and cloud translation is
   ruled out.
-- Cost: ML Kit Translation and Language ID add about 5 MB to the APK.
+- Cost: ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's
+  native library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about
+  1.3 MB), and their Java code with Google Play services' base libraries.
 
 ### macOS
 

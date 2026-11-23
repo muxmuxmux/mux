@@ -44,16 +44,27 @@ fun MessageText(api: Api, item: Item, ownMenu: Boolean = true) {
     LaunchedEffect(item.id) {
         st.loadGlobal()
         st.load(item.id)
+        st.loadConversation(item.conversationId)
     }
     var menu by remember { mutableStateOf(false) }
     val speech = LanguageTools.speech.available
+    val translation = LanguageTools.translation.available
 
     Box {
         val body = @Composable {
-            Text(item.summary)
-            if (voice && speech) {
-                if (st.texts.containsKey(item.id)) LaunchedEffect(item.id, st.globalPrefs, st.installedModels) { st.autoTranscribe(item) }
-                VoiceTranscript(st, item, onTranscribe = { st.requestTranscription(item, "auto") })
+            if (voice) {
+                Text(item.summary)
+                if (speech) {
+                    if (st.texts.containsKey(item.id)) LaunchedEffect(item.id, st.globalPrefs, st.installedModels) { st.autoTranscribe(item) }
+                    VoiceTranscript(st, item, onTranscribe = { st.requestTranscription(item, "auto") })
+                }
+            } else {
+                val shown = st.shownText(item, item.summary)
+                Text(shown.text)
+                TranslationNote(st, item, shown)
+            }
+            if (translation && st.texts.containsKey(item.id)) {
+                LaunchedEffect(item.id, st.conversationPrefs[item.conversationId], st.text(item.id, "transcript")) { st.autoTranslate(item) }
             }
         }
         if (ownMenu) Column(Modifier.combinedClickable(onClick = {}, onLongClick = { if (hasLanguageMenu(item)) menu = true })) { body() }
@@ -68,9 +79,13 @@ fun MessageText(api: Api, item: Item, ownMenu: Boolean = true) {
 }
 
 /** True when the bubble's long-press menu has language entries for this item. */
-fun hasLanguageMenu(item: Item): Boolean = isVoiceNote(item) && LanguageTools.speech.available
+fun hasLanguageMenu(item: Item): Boolean =
+    item.kind == "message" && ((isVoiceNote(item) && LanguageTools.speech.available) || LanguageTools.translation.available)
 
-/** The language entries of a bubble's long-press menu: Transcribe again as, for voice notes. */
+/**
+ * The language entries of a bubble's long-press menu: Transcribe again as, for voice notes, and
+ * Translate and Always translate incoming.
+ */
 @Composable
 fun LanguageMenuItems(api: Api, item: Item, close: () -> Unit) {
     val st = api.itemTextState
@@ -81,6 +96,7 @@ fun LanguageMenuItems(api: Api, item: Item, close: () -> Unit) {
             DropdownMenuItem(text = { Text(languageName(lang)) }, onClick = { close(); st.requestTranscription(item, lang) })
         }
     }
+    TranslateMenuItems(st, item, close)
 }
 
 @Composable
@@ -96,8 +112,10 @@ private fun VoiceTranscript(st: ItemTextState, item: Item, onTranscribe: () -> U
             Text(busy, style = MaterialTheme.typography.labelSmall, color = muted)
         }
         t != null -> Column(Modifier.padding(top = 4.dp)) {
-            Text(t.text)
+            val shown = st.shownText(item, t.text)
+            Text(shown.text)
             Text("Transcript · ${languageName(t.lang)}", style = MaterialTheme.typography.labelSmall, color = muted)
+            TranslationNote(st, item, shown)
         }
         error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(error, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
