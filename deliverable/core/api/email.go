@@ -54,8 +54,33 @@ func (c *Core) openSecrets() error {
 	return c.moveTelegramHash()
 }
 
+// resummarizeEmails cleans, once, stored email summaries that still hold markup (email.md, Rendering).
+func (c *Core) resummarizeEmails() {
+	const key = "migrated:email_summaries_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	readRaw := func(ref string) ([]byte, error) {
+		path, err := c.blobs.PathFor(c.blobs.URI(ref))
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(path)
+	}
+	n, err := gmail.Resummarize(c.ctx, c.Store, readRaw)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clean email summaries")
+		return
+	}
+	if n > 0 {
+		c.log.Info().Int("emails", n).Msg("Cleaned email summaries")
+	}
+	_ = c.Store.SetMeta(c.ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
+	c.resummarizeEmails()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list Gmail accounts")

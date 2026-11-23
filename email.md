@@ -123,6 +123,12 @@ with one of two methods. Either way the credential goes to the secret store (see
 
 ## Rendering
 
+- **Summary:** every email has a one-line plain-text summary, "Subject — first lines", which
+  notifications, hub previews and search use. It comes from the plain-text part, or from the HTML
+  when that is all the email has (or when its text part is really HTML): tags, style and script
+  blocks, comments, hidden preheader text and zero-width padding are dropped, entities decoded,
+  whitespace collapsed, quoted history and signatures removed, and the result truncated. Stored
+  summaries that still hold markup are cleaned once when the core starts.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
