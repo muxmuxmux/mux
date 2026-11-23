@@ -48,7 +48,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
 
-    MostTheme {
+    val accounts = rememberAccounts(api)
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             when (val s = current) {
@@ -124,7 +125,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
             }
         }
-    }
+    } }
 }
 
 @Composable

@@ -55,9 +55,13 @@ private val railOrder = listOf("whatsapp", "messenger", "telegram", "gmessages",
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
-    val chats = accounts.filter { it.kind == "chat" }.map { it.network }.distinct()
-        .sortedBy { n -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
-        .map { RailChannel("net:$it", networkLabel(it), it) }
+    // A network with several accounts gets one entry per account, named by it (views.md).
+    val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
+        .sortedBy { (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
+        .flatMap { (n, accts) ->
+            if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
+            else accts.sortedBy { it.id }.map { RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id) }
+        }
     val mail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
         .map { RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id) }
     return chats + mail
