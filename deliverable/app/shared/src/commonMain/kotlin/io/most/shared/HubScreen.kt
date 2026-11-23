@@ -172,6 +172,7 @@ fun HubScreen(
             if (c != null) Box(Modifier.clickable { railOpen = true }) { RailTitle(c) }
             else Box(Modifier.clickable { railOpen = true }) { Wordmark() }
         }, actions = {
+            IncognitoBadge(api)
             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = if (searchOpen) "Close search" else "Search",
                     modifier = Modifier.size(22.dp))
@@ -195,6 +196,7 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                    IncognitoMenuItem(api) { overflow = false }
                 }
             }
         })

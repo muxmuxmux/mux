@@ -91,8 +91,13 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts** and **Logs**. The overflow button shows a small dot while
-  suggestions are open.
+  [Labels](#labels)), **Accounts**, **Logs** and **Incognito**. The overflow button shows a small
+  dot while suggestions are open.
+- **Incognito** toggles the global Incognito setting (see
+  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
+  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
+  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
+  label.
 
 ### Channel rail
 
@@ -392,6 +397,58 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+
+### Message bubbles
+
+- A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
+  and the first line of its text, or "Original message not loaded" when it is not on this device.
+  Tapping the quote scrolls to the quoted message when it is loaded.
+- Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
+  more than one person used it, with the emoji large enough to read at a glance. The user's own
+  reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
+  user's own.
+- Images and videos fill the bubble's width edge to edge, with no inner padding and with the
+  bubble's rounded corners. A caption, if any, goes below the media.
+- In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
+  sender show the name once.
+- Swiping the message list to the left reveals each message's sent time on the right, like
+  iMessage: the exact time, and a relative time ("5 min ago") where it fits. The list springs back
+  on release.
+- When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
+  where they start, and the chat scrolls to it. The divider stays where it is while the chat stays
+  open, even as the messages are marked read.
+- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+  deleted" in italics instead of its text.
+- The user's own messages show their status next to the time: a clock while sending, one tick when
+  sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
+  error when it failed.
+- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
+  newest message, until they stop or the indicator times out.
+- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
+  composer.
+
+### Message actions
+
+Long-pressing a message opens its menu. Each action appears only where the conversation's network
+supports it (see [chat-networks.md](chat-networks.md#message-features)); nothing is sent until the
+user taps an action.
+
+- A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
+  already the user's reaction.
+- **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
+  button. The next message sent is a reply to it.
+- **Edit** (own text messages, within the network's time limit) puts the text into the composer
+  with an "Editing" bar; sending saves the edit.
+- **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
+  then deletes the message on the network.
+- **Copy** copies the message text.
+
+### Typing and read receipts
+
+- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
+  is on.
+- Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
+  seconds without typing or when the message is sent, unless Incognito is on.
 
 ## Search
 

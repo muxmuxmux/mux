@@ -15,8 +15,61 @@ bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and t
 - `localmx` supports reactions, edits, redactions, read receipts, typing notifications, media and
   backfill.
 - It creates a conversation when the connector calls `CreateRoom`.
+- Every event `localmx` hands to `QueueMatrixEvent` names the owner as its sender, receipts and
+  typing included, so bridgev2 always resolves the user it acts for.
 
 whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
+
+## Message features
+
+The user's actions on a message become the Matrix events bridgev2 expects, and the connector turns
+them into the network's own action. Each one is sent only when the user taps it.
+
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages |
+|---|---|---|---|---|---|
+| Quoted reply | `m.room.message` with `m.in_reply_to` | yes | yes | yes | RCS only |
+| React | `m.reaction`; removing it redacts the reaction | 1 per person | 1 per person (3 with Premium), some chats limit the emoji | 1 per person | 1 per person |
+| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | yes | within 15 minutes, 5 times, text only | no |
+| Delete for everyone | `m.room.redaction` of the message | own messages, within 2 days | yes | yes | no |
+| Read receipt | ephemeral `m.receipt` | yes | yes | yes | yes |
+| Typing | ephemeral `m.typing` | yes | yes | yes | RCS only |
+
+- The UI offers an action only where the conversation's connector supports it: the core reads the
+  connector's room features (`GetCapabilities` for the portal) and its optional interfaces, and
+  passes them to the UI with the conversation (see [core-api.md](core-api.md)).
+- On a network that allows one reaction per person, a new reaction replaces the user's previous
+  one; bridgev2 redacts the old reaction itself.
+- Edits, reactions and deletes the user makes are stored at once as related items, like those that
+  arrive from the network. If the network rejects one, it is marked failed and no longer shown, and
+  the UI shows the error.
+
+Inbound, `localmx` keeps what the connectors report:
+
+- **Replies** keep their `m.in_reply_to` target, so the UI can quote it.
+- **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
+  message to `delivered`.
+- **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
+  messages up to that point as `read`; in a group, the first member's receipt does. Telegram
+  reports them only in 1:1 chats, and Google Messages groups only approximately.
+- **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
+  as an event that expires after the connector's timeout.
+
+## Incognito
+
+Incognito is a global setting, off by default, stored in the core's settings. While it is on:
+
+- the core never sends a read receipt or a typing notification to any network;
+- opening a chat still clears its unread count locally, and email is still marked `\Seen`;
+- the core never uses bridgev2's `ChatViewing`, whether Incognito is on or off.
+
+Some networks still reveal activity on their own, and the UI says so next to the toggle:
+
+- **WhatsApp** marks a chat read whenever the user sends anything in it: a message, a reaction, an
+  edit or a delete. bridgev2 sends this implicit receipt because the connector declares
+  `ImplicitReadReceipts`, and the connector has no option to turn it off.
+- **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
+- **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
+- **Google Messages** sends reads only through receipts, so Incognito covers it fully.
 
 ## Networks and priorities
 
