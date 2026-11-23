@@ -31,14 +31,17 @@ class MostService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        // Bitchat in Always mode adds connectedDevice (bitchat.md "Permissions").
-        val bitchat = BitchatRadio.foregroundType(this)
+        // Every start names its type: specialUse, plus connectedDevice while Bitchat runs in Always
+        // mode (bitchat.md "Permissions"). Before Android 14 there is no specialUse constant, so the
+        // manifest's declared types are named instead of passing none.
+        val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+        val bitchat = if (Build.VERSION.SDK_INT >= 34) BitchatRadio.foregroundType(this) else 0
         try {
-            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), type or bitchat)
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base or bitchat)
         } catch (e: SecurityException) {
             Log.w("most", "connectedDevice refused; running as specialUse only", e)
-            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), type)
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base)
         }
         try {
             AndroidCore.ensureStarted(this)
