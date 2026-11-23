@@ -250,6 +250,12 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     "Only pair after you decided where Google Messages should run.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
+            if (net.id == "signal") Text(
+                "most links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
+                    "On your phone, open Signal → Settings → Linked devices → Link a new device, and scan the code. " +
+                    "Signal allows up to 5 linked devices.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (!net.running) Text("${net.displayName} is still starting.", style = MaterialTheme.typography.bodySmall)
             for (flow in flows) {
                 Card(Modifier.fillMaxWidth().padding(top = 8.dp).clickable(enabled = net.running) { onPick(flow) }) {

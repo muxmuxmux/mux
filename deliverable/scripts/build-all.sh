@@ -1,11 +1,13 @@
 #!/bin/sh
-# Full build: host tests and build of the Go core, the Android libmost.so, then the debug APK and the
-# shared UI unit tests.
+# Full build: the Signal connector's libsignal-ffi, host tests and build of the Go core, the Android
+# libmost.so, then the debug APK and the shared UI unit tests. Needs rustup (build-libsignal.sh).
 # Output: deliverable/app/android/build/outputs/apk/debug/android-debug.apk
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 
+echo "== libsignal-ffi (host; cached after the first build)"
+"$ROOT/scripts/build-libsignal.sh" host
 echo "== go test (host)"
 (cd "$ROOT/core" && go vet ./... && go test ./... && go build ./...)
 echo "== libmost.so (android/arm64)"
