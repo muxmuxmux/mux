@@ -65,6 +65,22 @@ A contact card is an identity on a contacts network: `gcontacts` (P1), `androidc
 - Its display name and avatar are the card's name and photo.
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
+- File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
+  `linkedinexport` and `fbexport`.
+
+### Identity sources
+
+`identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`
+records how each account knows an identity (see [directory.md](directory.md#provenance)):
+
+- `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
+  account and origin.
+- `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
+  `member`, `correspondent`), empty for other origins.
+- `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
+  messages that kept a `search` row alive.
+- An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
+  display and search.
 
 ## Person
 
@@ -77,6 +93,8 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+- Each person stores its `tier` (`engaged`, `card` or `directory`, see
+  [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
 ## Conversation
 
@@ -256,9 +274,12 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
   - the `most_*` tables for the model above
-  - an FTS5 index over item summaries, stripped bodies and person names
+  - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
+    handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
-    account's UIDVALIDITY and last seen UID
+    account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
+    too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
+    backoff, the day's budget use, the last full pass, the count and the last error
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 

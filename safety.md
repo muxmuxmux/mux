@@ -15,8 +15,14 @@ those accounts.
 - LinkedIn is logged in only by the user, with email and password or through its cookie step in
   the webview. Email and password is offered first because the user chose it, with a hint that
   LinkedIn may ask the user to verify it's them. The password is never stored or logged. `most` never sends connection
-  requests or InMail, and reads from LinkedIn only what the connector needs for the conversations
-  it syncs.
+  requests or InMail. It reads from LinkedIn only what the connector needs for the conversations
+  it syncs, plus the connector's messaging typeahead search while the user types in a search field,
+  within the limits of [directory.md](directory.md#rate-limits). It never pages through connections
+  or profiles; the user's connections come from their own `Connections.csv` export.
+- Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
+  pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
+  Messenger friends or LinkedIn connections is not done; it needs the user's approval of a
+  single-page test first.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
