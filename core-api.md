@@ -49,6 +49,15 @@ It also offers the actions the hub, person view and merge screens need:
   queue itself, throttled, and never creates a blast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
+- profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
+  settings and unread thread counts (and Everything's count); create, update (name, icon, colour,
+  notification settings), delete and reorder a profile; add or remove an account or person member;
+  assign a thread to a profile, return it to automatic, exclude it from a profile or undo an
+  exclusion; the profiles a thread is in and why; a profile's matches with their reasons and
+  ambiguities; the hub list, the Archived list, message search and person search scoped to a
+  profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
+  how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
+  pushes each summary it announces
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with

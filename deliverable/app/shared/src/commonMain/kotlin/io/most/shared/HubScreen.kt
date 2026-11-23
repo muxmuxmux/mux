@@ -106,12 +106,17 @@ fun HubScreen(
     var filter by chrome::filter
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    // The active profile scopes the hub, the rail and search (views.md "Profiles").
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId
+    val profileActions = rememberProfileActions(api)
+    var searchEverywhere by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter, channel) {
+    LaunchedEffect(api, filter, channel, profileId) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
         if (chrome.pendingChannel != null) {
@@ -128,9 +133,9 @@ fun HubScreen(
         refresh.receiveAsFlow().collect {
             try {
                 val effective = channel?.apply(filter) ?: filter
-                val t = api.threads(effective)
+                val t = api.threads(effective.copy(profileId = profileId))
                 threads = t
-                allThreads = if (effective == HubFilter()) t else api.threads()
+                allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
                 suggestionCount = api.suggestions().size + api.groupSuggestions().size
@@ -141,13 +146,14 @@ fun HubScreen(
             delay(500) // at most two refreshes a second while history is syncing
         }
     }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, profileId, searchEverywhere) {
         if (query.isBlank()) {
             hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
         }
         delay(250)
-        peopleHits = try { api.searchPeople(query, limit = 8).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-        hits = try { api.search(query) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        val searchScope = profileId.takeUnless { searchEverywhere }
+        peopleHits = try { api.searchPeople(query, limit = 8, profileId = searchScope).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        hits = try { api.search(query, searchScope) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
@@ -175,7 +181,7 @@ fun HubScreen(
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
     val effectiveFilter = channel?.apply(filter) ?: filter
-    fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter, t)
+    fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter.copy(profileId = profileId), t)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
@@ -187,12 +193,12 @@ fun HubScreen(
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = railChannels(accounts),
+            channels = profileRailChannels(railChannels(accounts), allThreads, profileId, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
             onAddAccount = onAccounts,
-            labels = labelRailChannels(labels),
+            labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
         )
     }, profileSwipe = profileSwipe) {
@@ -200,8 +206,14 @@ fun HubScreen(
         TopAppBar(title = {
             val c = channel
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
-            if (c != null) Box(toggleRail) { RailTitle(c) }
-            else Box(toggleRail) { Wordmark() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f, fill = false)) {
+                    if (c != null) Box(toggleRail) { RailTitle(c) }
+                    else Box(toggleRail) { Wordmark() }
+                }
+                // The active profile, unless Global (views.md "Top bar").
+                profiles?.let { ProfileChip(it) }
+            }
         }, actions = {
             IncognitoBadge(api)
             var overflow by remember { mutableStateOf(false) }
@@ -264,7 +276,10 @@ fun HubScreen(
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {
-                query.isNotBlank() -> SearchResults(api, peopleHits, hits, onOpenPerson, onOpenConversation)
+                query.isNotBlank() -> Column {
+                    ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
+                    SearchResults(api, peopleHits, hits, onOpenPerson, onOpenConversation)
+                }
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
@@ -302,6 +317,7 @@ fun HubScreen(
                                 menuExtras = { dismiss ->
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
+                                    profileActions.MenuItem(thread.id, dismiss)
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
@@ -316,6 +332,7 @@ fun HubScreen(
     }
     threadActions.Dialogs()
     chatActions.Dialogs()
+    profileActions.Dialogs()
     }
 }
 
@@ -407,7 +424,8 @@ fun SectionLabel(text: String) {
  * otherwise none, meaning all.
  */
 fun hubScope(filter: HubFilter, t: Thread): List<String> {
-    val narrowed = filter.networks.isNotEmpty() || filter.accountIds.isNotEmpty() || filter.labelIds.isNotEmpty()
+    val narrowed = filter.networks.isNotEmpty() || filter.accountIds.isNotEmpty() || filter.labelIds.isNotEmpty() ||
+        filter.profileId != null
     return if (narrowed) t.networks else emptyList()
 }
 

@@ -47,6 +47,8 @@ object TranslatePrefs {
     const val SEND = "translate.send"
     /** Per conversation: the last language translate-and-send used. */
     const val SEND_LAST = "translate.send_last"
+    /** Per conversation: the source language the user last picked for translate-and-send. */
+    const val SEND_FROM = "translate.send_from"
 }
 
 /** The text of a message that can be translated: its body for text messages, a voice note's transcript. */
@@ -303,6 +305,7 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
 suspend fun ItemTextState.recordTranslatedSend(sent: Item?, original: String, from: String, to: String, conversationId: Long?, always: Boolean) {
     conversationId?.let { conv ->
         setConversation(conv, TranslatePrefs.SEND_LAST, to)
+        setConversation(conv, TranslatePrefs.SEND_FROM, from)
         setConversation(conv, TranslatePrefs.SEND, if (always) to else "")
     }
     if (sent != null) {
@@ -344,7 +347,10 @@ class TranslateSend internal constructor(
         if (!LanguageTools.translation.available) return emptyList()
         val always = alwaysLang
         val out = mutableListOf(ComposerEntry(
-            label = if (always != null) "Translate and send → ${languageName(always)}…" else "Translate and send…",
+            label = when {
+                always != null -> "Translate and send → ${languageName(always)}…"
+                else -> pairLabel()?.let { "Translate and send ($it)…" } ?: "Translate and send…"
+            },
             enabled = draft().isNotBlank(),
             onClick = { presetAlways = always != null; open = true },
         ))
@@ -370,6 +376,30 @@ class TranslateSend internal constructor(
 
     internal val lastLang: String?
         get() = conversationId?.let { st.conversationPrefs[it]?.get(TranslatePrefs.SEND_LAST) }
+
+    /** The source language the user last picked here; detection only fills a source that is not set. */
+    internal val lastFrom: String?
+        get() = conversationId?.let { st.conversationPrefs[it]?.get(TranslatePrefs.SEND_FROM) }
+
+    /** The user's last pair in this conversation, "English → Slovak", for the composer to show. */
+    fun pairLabel(): String? {
+        val to = alwaysLang ?: lastLang ?: return null
+        return (lastFrom?.let { languageName(it) + " → " } ?: "→ ") + languageName(to)
+    }
+
+    /**
+     * The source and target the sheet starts with. The user's explicit choices win: Always, then the
+     * last pair picked here. A null source is detected from the draft; a null target falls back to
+     * the language of the latest incoming message.
+     */
+    internal fun startPair(): Pair<String?, String?> = lastFrom to (alwaysLang ?: lastLang)
+
+    /** Stores an explicit pick at once, so it is the default next time even if nothing was sent. */
+    internal fun picked(from: String?, to: String?) {
+        val conv = conversationId ?: return
+        from?.let { st.setConversation(conv, TranslatePrefs.SEND_FROM, it) }
+        to?.let { st.setConversation(conv, TranslatePrefs.SEND_LAST, it) }
+    }
 }
 
 @Composable
@@ -401,8 +431,10 @@ private fun TranslateSendSheet(
     onClose: () -> Unit, onSent: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf<String?>(ctl.alwaysLang) }
-    var from by remember { mutableStateOf<String?>(null) }
+    val start = remember { ctl.startPair() }
+    var target by remember { mutableStateOf(start.second) }
+    // An explicit source (picked now or last time) is used exactly; only a missing one is detected.
+    var from by remember { mutableStateOf(start.first) }
     var result by remember { mutableStateOf<TranslatePreview?>(null) }
     var preview by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -413,7 +445,7 @@ private fun TranslateSendSheet(
 
     LaunchedEffect(Unit) {
         // views.md: the language of the latest incoming message, then the last one used here.
-        if (target == null) target = ctl.conversationId?.let { latestIncomingLanguage(api, it) } ?: ctl.lastLang ?: "en"
+        if (target == null) target = ctl.conversationId?.let { latestIncomingLanguage(api, it) } ?: "en"
         ready = true
     }
     LaunchedEffect(ready, target, from, attempt) {
@@ -440,9 +472,9 @@ private fun TranslateSendSheet(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("From ", style = MaterialTheme.typography.bodyMedium)
-                    LanguagePicker(from, listOfNotNull(st.translationTarget(), "en", "sk")) { from = it }
+                    LanguagePicker(from, listOfNotNull(st.translationTarget(), "en", "sk")) { from = it; ctl.picked(it, null) }
                     Text(" to ", style = MaterialTheme.typography.bodyMedium)
-                    LanguagePicker(target, listOfNotNull(ctl.alwaysLang, ctl.lastLang, "sk", "en")) { target = it }
+                    LanguagePicker(target, listOfNotNull(ctl.alwaysLang, ctl.lastLang, "sk", "en")) { target = it; ctl.picked(null, it) }
                 }
                 Spacer(Modifier.size(8.dp))
                 when {

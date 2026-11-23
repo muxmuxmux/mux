@@ -86,9 +86,25 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
   the network's glyph in a small chip at the lower right, like the hub's avatars.
-- **Profiles (planned):** the group key, the channel and a header badge are chosen per profile,
-  so that Work and Personal profiles can later group, ring and look apart. Until profiles exist,
-  every notification uses the one default profile, which behaves as described above.
+- **Profiles** (see [views.md](views.md#profiles)): the profile that owns a notification (see
+  [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.
+  - Each custom profile has its own notification **channel group**, named after the profile, with one
+    channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a
+    whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes
+    them. Global keeps the per-source channels above.
+  - Each custom profile's notifications stack under their own **summary**, titled with the profile's
+    name; Global's stack as before.
+  - The small icon stays the network's glyph. The header text names the profile before the network
+    ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
+    on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
+    text names the profile either way.
+  - A message delivered **silently** is posted on the same channel with no sound, vibration or
+    heads-up. A held message is not posted, but is kept in the conversation's notification, so the
+    next message that does notify shows it too.
+  - A **summary** the core announces is posted as one notification in the profile's stack: "Work · 12
+    messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.
+  - Calls keep the "Calls" channel and reminders the "Reminders" channel.
+- The app tells the core the phone's time zone at start and when it changes, for schedules.
 - The core decides which messages notify, the same way for every delivery path (see
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.

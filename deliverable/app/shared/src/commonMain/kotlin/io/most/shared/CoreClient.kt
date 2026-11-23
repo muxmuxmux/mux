@@ -73,8 +73,9 @@ class Api(val client: CoreClient) {
         client.call("login.cancel", buildJsonObject { put("login_id", loginId) })
     }
 
-    suspend fun search(query: String): List<SearchHit> =
-        client.request("search", buildJsonObject { put("query", query); put("limit", 50) })
+    /** Full-text search; [profileId] scopes message hits to a profile (views.md "Search and filters"). */
+    suspend fun search(query: String, profileId: String? = null): List<SearchHit> =
+        client.request("search", buildJsonObject { put("query", query); put("limit", 50); profileId?.let { put("profile_id", it) } })
 
     suspend fun mediaPath(uri: String): String? = try {
         val res = client.call("media.path", buildJsonObject { put("uri", uri) }) as? JsonObject
