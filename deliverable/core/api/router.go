@@ -333,6 +333,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "blast.") {
+			if result, ok, err := c.handleBlasts(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "item.text") || strings.HasPrefix(method, "prefs.") {
+			if result, ok, err := c.handleItemTexts(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err
@@ -344,6 +354,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 // sendText sends a text message the user typed, through the conversation's connector.
 func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error) {
+	return c.sendMessage(convID, text, replyTo, true)
+}
+
+// sendMessage sends text; clearDraft deletes the conversation's draft (a composer's send, not a
+// blast's).
+func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) (*store.Item, error) {
 	if text == "" {
 		return nil, errors.New("empty message")
 	}
@@ -355,7 +371,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
-		if err == nil {
+		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}
 		return it, err
@@ -381,7 +397,9 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 		return nil, err
 	}
 	(*sink)(c).ItemAdded(c.ctx, it, false)
-	c.clearConversationDraft(convID)
+	if clearDraft {
+		c.clearConversationDraft(convID)
+	}
 	res := h.br.QueueMatrixEvent(c.ctx, evt)
 	if res.Error != nil {
 		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())

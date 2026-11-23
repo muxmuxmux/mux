@@ -516,26 +516,48 @@ func TestSelfPersonAndThreads(t *testing.T) {
 	}
 
 	// Person timeline: 1:1 items only (views.md).
-	tl, err := f.s.PersonTimeline(ctx, p, 0, 50)
+	tl, err := f.s.PersonTimeline(ctx, p, store.TimelineQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tl) != 3 || tl[0].Item.NativeID != "m1" || tl[2].Item.NativeID != "m5" {
 		t.Errorf("1:1 timeline: %+v", tl)
 	}
+	// Network filter, search and a page from a time on (views.md "Network filter and search").
+	natives := func(entries []*store.TimelineEntry) string {
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Item.NativeID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, c := range []struct {
+		q    store.TimelineQuery
+		want string
+	}{
+		{store.TimelineQuery{Networks: []string{"whatsapp"}}, "m1,m2,m5"},
+		{store.TimelineQuery{Networks: []string{"telegram"}}, ""},
+		{store.TimelineQuery{AccountIDs: []string{"whatsapp:16135550000"}, Query: "m5"}, "m5"},
+		{store.TimelineQuery{AfterTS: 200}, "m2,m5"},
+		{store.TimelineQuery{BeforeTS: 300, Limit: 1}, "m2"},
+	} {
+		got, err := f.s.PersonTimeline(ctx, p, c.q)
+		if err != nil || natives(got) != c.want {
+			t.Errorf("timeline %+v = %q, %v; want %q", c.q, natives(got), err, c.want)
+		}
+	}
 
 	// All activity: the 1:1 items plus what the person wrote in groups, never others' group messages.
 	add(group, "m6", 250, false, &nadja)
-	act, err := f.s.PersonActivity(ctx, p, 0, 50)
+	act, err := f.s.PersonActivity(ctx, p, store.TimelineQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var natives []string
-	for _, e := range act {
-		natives = append(natives, e.Item.NativeID)
+	if got := natives(act); got != "m1,m2,m6,m5" || act[2].Group == nil || act[2].Group.ID != group || act[0].Group != nil {
+		t.Errorf("all activity: %v", got)
 	}
-	if strings.Join(natives, ",") != "m1,m2,m6,m5" || act[2].Group == nil || act[2].Group.ID != group || act[0].Group != nil {
-		t.Errorf("all activity: %v", natives)
+	if got, _ := f.s.PersonActivity(ctx, p, store.TimelineQuery{Query: "m6"}); natives(got) != "m6" {
+		t.Errorf("all activity search: %v", natives(got))
 	}
 	d := f.person(p)
 	if d.ReplyConversationID != dm2 {
@@ -754,7 +776,7 @@ func TestGroupMerging(t *testing.T) {
 	if len(threads) != 2 || threads[0].GroupID != wa || len(threads[0].ConversationIDs) != 2 || threads[0].ID != store.ConversationThreadID(wa) {
 		t.Fatalf("hub rows: %+v", threads)
 	}
-	tl, _ := f.s.GroupTimeline(ctx, fb, 0, 50)
+	tl, _ := f.s.GroupTimeline(ctx, fb, store.TimelineQuery{Limit: 50})
 	if len(tl) != 2 || tl[0].Item.ConversationID != wa || tl[1].Item.ConversationID != fb {
 		t.Errorf("merged timeline: %+v", tl)
 	}

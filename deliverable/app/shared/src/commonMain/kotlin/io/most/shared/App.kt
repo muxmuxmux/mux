@@ -17,13 +17,14 @@ sealed interface Screen {
     data object Accounts : Screen
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     data object TelegramSetup : Screen
-    data class Person(val personId: Long) : Screen
+    data class Person(val personId: Long, val network: String? = null) : Screen
     data class Profile(val personId: Long) : Screen
     data class Activity(val personId: Long) : Screen
     data object NewConversation : Screen
-    data class Group(val conversationId: Long) : Screen
+    data class Group(val conversationId: Long, val network: String? = null) : Screen
     data class GroupProfile(val conversationId: Long) : Screen
-    data class GroupMerge(val conversationId: Long) : Screen
+    data class EditGroup(val conversationId: Long) : Screen
+    data class EditPerson(val personId: Long) : Screen
     data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
@@ -31,6 +32,10 @@ sealed interface Screen {
     data object Doctor : Screen
     data object Archived : Screen
     data object Labels : Screen
+    data object Blasts : Screen
+    data object NewBlast : Screen
+    data class Blast(val blastId: Long) : Screen
+    data object VoiceSettings : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -43,12 +48,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
 
-    MostTheme {
+    val accounts = rememberAccounts(api)
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             when (val s = current) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t -> push(threadScreen(t)) },
+                    onOpenThread = { t, network -> push(threadScreen(t, network)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
@@ -56,22 +62,26 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onSuggestions = { push(Screen.Suggestions) },
                     onLogs = { push(Screen.Logs) },
                     onScheduled = { push(Screen.Scheduled) },
-                    onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
+                    onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
-                    onMergeGroup = { push(Screen.GroupMerge(it)) },
+                    onEditGroup = { push(Screen.EditGroup(it)) },
                     onArchived = { push(Screen.Archived) },
-                    onLabels = { push(Screen.Labels) })
-                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
+                    onLabels = { push(Screen.Labels) },
+                    onBlasts = { push(Screen.Blasts) },
+                    onVoiceSettings = { push(Screen.VoiceSettings) })
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.GroupProfile -> GroupProfileScreen(api, s.conversationId, onBack = { pop() },
-                    onMerge = { push(Screen.GroupMerge(it)) },
+                    onEdit = { push(Screen.EditGroup(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
-                is Screen.GroupMerge -> GroupMergeScreen(api, s.conversationId, onBack = { pop() },
-                    onDone = { replace(Screen.Group(it)) })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() },
+                is Screen.EditGroup -> EditGroupScreen(api, s.conversationId, onBack = { pop() },
+                    onDone = { pop() })
+                is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
+                    onDone = { pop() })
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetwork = s.network,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
@@ -80,7 +90,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         if (stack.getOrNull(stack.lastIndex - 1) == Screen.Person(id)) pop() else replace(Screen.Person(id))
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
-                    onMergeWith = { push(Screen.Merge(preselect = listOf(it))) },
+                    onEdit = { push(Screen.EditPerson(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -108,10 +118,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
+                Screen.Blasts -> BlastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBlast) }, onOpen = { push(Screen.Blast(it)) })
+                Screen.NewBlast -> NewBlastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Blast(it)) })
+                is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
+                Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -137,11 +151,11 @@ fun networkColor(network: String): Color = when (network) {
 }
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread): Screen {
+fun threadScreen(t: Thread, network: String? = null): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person)
-        t.groupId != 0L -> Screen.Group(t.groupId)
+        t.kind == "person" && person != null -> Screen.Person(person, network)
+        t.groupId != 0L -> Screen.Group(t.groupId, network)
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

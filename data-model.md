@@ -189,12 +189,45 @@ person thread covers all of the person's 1:1 channels.
 - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
   added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
   Deleting a label deletes its `label_thread` rows.
+## Item texts
+
+Text the device derives from an item, for voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)), is stored in
+`item_text(item_native_id, kind, lang, source_lang, text, engine, updated_ts)`, one row per item and
+kind.
+
+- `kind` is one of:
+  - `transcript`: a voice note's transcript; `lang` is the language it was heard in;
+  - `translation`: a received message (or its transcript) translated; `lang` is the target and
+    `source_lang` the detected source language;
+  - `original`: the user's own text before translate-and-send; `lang` is its language and
+    `source_lang` is empty. The item itself holds the translation that was sent.
+- `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
+  `mlkit`.
+- Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
+  device. A new transcript or translation of the same kind replaces the old one.
+- These rows are local caches of on-device work, except `original`, which only this device has.
+  They are never sent to a network or a cloud service.
+
+## Preferences
+
+Small user settings are stored in `pref(scope, key, value, updated_ts)`.
+
+- `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
+- Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model) and
+  `translate.target` (the translation language, a BCP-47 code).
+- Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
+  `translate.send` (the target language while Always for this conversation is on) and
+  `translate.send_last` (the last language translate-and-send used there).
+- Removing a setting deletes its row.
 
 ## Outbound tables (P2)
 
-- `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
-  channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
-  `sent`, `delivered`, `read` or `failed`.
+- `blast(id, body_template, created_ts, confirmed_ts, status)` and `blast_recipient(id, blast_id,
+  position, thread_key, person_id, conversation_id, network, name, text, status, error,
+  item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
+  text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
+  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's

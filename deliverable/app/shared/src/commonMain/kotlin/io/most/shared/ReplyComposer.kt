@@ -166,11 +166,16 @@ fun ReplyComposer(
 }
 
 /** "WhatsApp", "WhatsApp · Nadja" when the person has several 1:1s on one network, "Telegram · new chat". */
-private fun replyLabel(p: PersonDetail, t: ReplyTarget): String = when (t) {
-    is ReplyTarget.New -> "${networkLabel(t.network)} · new chat"
-    is ReplyTarget.Existing -> {
-        val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel
-        val several = p.channels.count { it.network == c.network } > 1
-        networkLabel(c.network) + if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+@Composable
+private fun replyLabel(p: PersonDetail, t: ReplyTarget): String {
+    val accounts = LocalAccounts.current
+    return when (t) {
+        is ReplyTarget.New -> networkWithAccount(accounts, t.network, t.option.accountId) + " · new chat"
+        is ReplyTarget.Existing -> {
+            val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel
+            // With several accounts on a network, the account names the channel (views.md).
+            val several = p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1
+            networkWithAccount(accounts, c.network, c.accountId) + if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+        }
     }
 }

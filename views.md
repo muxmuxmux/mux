@@ -75,7 +75,8 @@ The hub list is the first screen.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count.
+  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
+  time come only from that network's or account's conversations.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -91,8 +92,9 @@ The hub list is the first screen.
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Accounts**, **Logs** and **Incognito**. The overflow button shows a small
-  dot while suggestions are open.
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
+  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
+  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
   [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
   a short note says what it withholds and what networks still reveal ("No read receipts or typing.
@@ -139,6 +141,11 @@ Network identity is shown quietly:
 - An avatar's badge is the network's logo as a small vector glyph in a neutral circle, instead of a
   coloured dot. The app draws simple, recognizable glyphs for WhatsApp, Messenger, Telegram, Google
   Messages, LinkedIn and Gmail itself; other networks show a neutral generic glyph.
+- **Several accounts on one network.** When the user has more than one account on a network, the
+  account a conversation is on is named next to the network, as a short account label such as
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
+  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
 
@@ -303,6 +310,23 @@ the name or picture opens the [contact profile](#contact-profile).
   Tapping it opens that conversation's channel view.
 - Emails render as stripped bubbles that expand to the full HTML.
 
+### Network filter and search
+
+- **Network chips** at the top: **All**, then one per network the person has a 1:1 conversation on
+  (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that network's items.
+  The Send dropdown then defaults to that network's 1:1 channel, when there is one.
+- **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
+  [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
+  row, only that network's or account's items show. The chips switch back to All. A merged group
+  opens the same way.
+- **Search within this contact:** a search action in the header opens a field that searches the
+  person's items full-text (the FTS index), within the selected network. Results list as snippets;
+  tapping one closes search and shows the timeline from that message on, scrolled to it and
+  highlighted.
+- The core does the filtering: the person timeline request takes networks, accounts and a search
+  query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
+- All activity and a merged group's view offer the same network chips and search.
+
 ### Reply channel
 
 The composer sends on one of the person's channels. The **Send** button carries a channel dropdown.
@@ -322,6 +346,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
 - After a send, the channel used is the default for the next message.
+- The dropdown also offers **Translate and send…** (see
+  [Translating what the user sends](#translating-what-the-user-sends)).
 
 ### Query
 
@@ -449,6 +475,92 @@ user taps an action.
   is on.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
   seconds without typing or when the message is sent, unless Incognito is on.
+
+## Voice notes and translation
+
+Voice notes can be transcribed and messages translated. Both run **on the device only**: no message
+text or audio is ever sent to a cloud service for them. The engines and their language coverage are
+in [apps.md](apps.md#on-device-language-tools).
+
+They work in every timeline that shows chat bubbles: the person view, a merged group and the
+channel view. Email bubbles are not transcribed or translated.
+
+### Transcribing voice notes
+
+- A voice note's bubble (an audio message the network marks as a voice message) shows a
+  **Transcribe** action. Other audio files and videos have no Transcribe action.
+- Tapping Transcribe transcribes the note on the device and shows the text inside the bubble under
+  the voice-note label, with the language it was heard in ("Transcript · Slovak").
+- The language is detected automatically. The bubble's long-press menu offers **Transcribe again
+  as** English, Slovak, Mongolian or Auto, for when detection picked the wrong language.
+- While it runs, the bubble shows "Transcribing…". A failure shows its reason and **Retry**.
+- A transcript is stored locally per item (see [data-model.md](data-model.md#item-texts)), so it is
+  done once and shows immediately the next time.
+- **Auto-transcribe** is a setting, off by default. When it is on and a speech model is installed,
+  every voice note is transcribed without a tap as soon as it is shown in a timeline.
+
+#### Speech model
+
+- Transcription needs a speech model that is not part of the app. The first Transcribe tap, or the
+  **Voice and translation** screen, offers the models with their download sizes:
+  - **Base**, about 60 MB: faster, good for English;
+  - **Small**, about 190 MB: slower, noticeably better for Slovak and Mongolian.
+- Nothing is downloaded until the user taps **Download** for a model. The download shows its
+  progress and can be cancelled. The file is checked against its known SHA-256 and kept in the app's
+  private files. The Voice and translation screen shows the installed model and can delete it.
+
+### Translating what the user receives
+
+- A long-press on a message bubble with text opens a small menu with **Translate**.
+- Translate detects the message's language on the device and translates it into the **translation
+  language**, a setting that defaults to the device's language when it can be translated into, and
+  English otherwise.
+- The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
+  Show original". Tapping it switches between the original and the translation.
+- When the message is already in the translation language, or its language cannot be recognized
+  or translated on the device, the bubble says so ("Mongolian can't be translated on this device")
+  and keeps the original.
+- The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
+  every incoming message with text in that conversation is shown translated, with the same toggle
+  back to the original. The user's own messages are left as they are.
+- Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Translation models
+
+- Each language needs its own translation model, about 30 MB, downloaded once. English is always
+  needed, because translations go through English.
+- When a translation needs a model that is not installed, the app asks first, naming the languages
+  and the size ("Download Slovak and English translation models, about 30 MB each?"). Nothing is
+  downloaded before the user taps **Download**. The Voice and translation screen lists the
+  installed models and can delete them.
+
+### Translating what the user sends
+
+The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
+
+- It opens the translate-and-send sheet: the target language, which defaults to the language of the
+  conversation's latest incoming message, then the last language used in the conversation; the
+  translated text as a preview, which the user can still edit; and a choice between **Once** and
+  **Always for this conversation**.
+- Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
+- **Always for this conversation** stores the language as a per-conversation setting. From then on,
+  each tap on the composer's Send in that conversation opens the sheet with the translation preview
+  first, and the dropdown offers **Stop translating** instead.
+- Sending on a channel with no conversation yet (a "new chat" channel) offers only Once.
+- The message the network receives is the translation. The user's original text is kept locally
+  on the sent item, and its bubble says "Translated from English · Show original".
+- The channel view's plain Send button follows the conversation's Always setting in the same way.
+
+### Voice and translation settings
+
+The **Voice and translation** screen, from the hub's overflow menu, holds:
+
+- the speech model: installed or not, its size, **Download** and **Delete**;
+- **Auto-transcribe voice notes**, on or off;
+- the **translation language**;
+- the installed translation models, each with its size and **Delete**;
+- a line saying that transcription and translation run on the device and never send message text or
+  audio anywhere.
 
 ## Search
 

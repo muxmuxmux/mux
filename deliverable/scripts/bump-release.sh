@@ -17,6 +17,8 @@ go mod tidy
 go vet ./... && go test ./... && go build ./...
 
 lock="$ROOT/deps.lock"
+# Pins of native libraries (whisper.cpp) are not Go modules; carry them over unchanged.
+native=$(sed -n '/^# ---- native (kept by bump-release.sh) ----$/,$p' "$lock")
 info() {
   v=$(go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' "$1")
   p=$(go list -m -f '{{if .Replace}}{{.Replace.Path}}{{else}}{{.Path}}{{end}}' "$1")
@@ -39,5 +41,6 @@ info() {
   echo "github.com/imroc/req/v3 => $(info github.com/imroc/req/v3)"
   echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
+  if [ -n "$native" ]; then echo; echo "$native"; fi
 } > "$lock"
 cat "$lock"

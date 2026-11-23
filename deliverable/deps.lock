@@ -23,3 +23,13 @@ github.com/mattn/go-sqlite3  v1.14.53                            93c7e0a2ec6762a
 github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56  b49593750e568c42d33e2cec1de78f31efcca804  https://github.com/beeper/req
 
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
+
+# ---- native (kept by bump-release.sh) ----
+# On-device transcription (apps.md "On-device language tools"), built from source by
+# app/android/src/main/cpp/CMakeLists.txt, which checks the release tarball's SHA-256
+# (ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720).
+github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1af  https://github.com/ggml-org/whisper.cpp
+# Speech models, downloaded on the user's tap from huggingface.co/ggerganov/whisper.cpp and checked
+# by the app (SpeechModels in app/shared):
+#   ggml-base-q5_1.bin   59707625 bytes   sha256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
+#   ggml-small-q5_1.bin  190085487 bytes  sha256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb

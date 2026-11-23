@@ -121,6 +121,71 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   user turns it off **[unverified on One UI]**. The app checks
   `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
   notification instead, and the connection doctor links to the "Full-screen notifications" setting.
+## On-device language tools
+
+Voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)) run entirely on the device. Message text and audio
+never leave it for these features; the only network traffic is the one-time model downloads the user
+taps.
+
+### Transcription: whisper.cpp
+
+- The engine is **whisper.cpp** (pinned in `deps.lock`), built from source into the app as a JNI
+  library, `libmost_whisper.so`, with a **multilingual** Whisper model: `ggml-base-q5_1` (about
+  60 MB) or `ggml-small-q5_1` (about 190 MB), downloaded on the user's tap from the whisper.cpp model
+  repository on Hugging Face, checked against its pinned SHA-256 and stored in the app's private
+  files.
+- The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
+  the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
+  thread.
+- Why whisper.cpp and not the platform's on-device recognizer:
+  - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
+    microphone audio. Since API 33 it can read audio from a file descriptor
+    (`RecognizerIntent.EXTRA_AUDIO_SOURCE`), but which languages it covers depends on the
+    recognition service and the language packs installed on the phone.
+  - ML Kit's on-device speech recognition (GenAI, alpha) takes files, but covers about 15 locales
+    in its basic mode and about 20 in its advanced mode.
+  - Neither covers Slovak or Mongolian. Whisper's multilingual models cover English, Slovak and
+    Mongolian, take a file directly, and behave the same on every phone and on macOS.
+- Language coverage:
+
+| Engine | English | Slovak | Mongolian |
+|---|---|---|---|
+| whisper.cpp (multilingual base or small) | Yes, good | Yes; small is clearly better than base | Yes, but weak: expect rough transcripts |
+| Android on-device `SpeechRecognizer` | Yes | Not offered as an on-device pack **[unverified]** | No |
+| ML Kit GenAI speech recognition | Yes | No | No |
+
+- Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
+  cores for a few seconds per minute of audio with the base model, and longer with small.
+
+### Translation: ML Kit
+
+- The engine is Google **ML Kit on-device Translation** (`com.google.mlkit:translate`), with ML Kit
+  **Language ID** (`com.google.mlkit:language-id`) to detect the source language.
+- ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
+  send the input or its output to Google. Language ID's model ships inside the app; each translation
+  model, about 30 MB, is downloaded from Google on the user's tap.
+- ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
+  Google data-transport library. `most` removes that library's upload service from the app's
+  manifest, so these metrics are not sent.
+- Language coverage:
+
+| | English | Slovak | Mongolian |
+|---|---|---|---|
+| ML Kit Translation (59 languages) | Yes | Yes | **No** |
+| ML Kit Language ID (over 100 languages) | Yes | Yes | Yes (Cyrillic) |
+
+  Mongolian messages are recognized as Mongolian but cannot be translated on the device; the bubble
+  says so. No on-device engine `most` can ship covers Mongolian translation, and cloud translation is
+  ruled out.
+- Cost: ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's
+  native library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about
+  1.3 MB), and their Java code with Google Play services' base libraries.
+
+### macOS
+
+- The macOS app uses the same whisper.cpp build and models. Translation on macOS uses Apple's
+  on-device Translation framework, because ML Kit is Android only.
 
 ## Push fallback
 

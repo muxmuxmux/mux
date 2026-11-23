@@ -148,7 +148,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)
-                            Text(" " + networkLabel(it.network), style = MaterialTheme.typography.labelSmall,
+                            Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -207,7 +207,18 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 )
                 Spacer(Modifier.width(4.dp))
                 SendLaterButton(api, conversationId, draft, onScheduled = { draft = "" }, onError = { error = it })
+                // The conversation's "always translate and send" setting applies here too (views.md).
+                val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
+                    val replyTo = replyingTo
+                    api.sendMessage(conversationId, text, replyTo?.nativeId).also {
+                        replyingTo = null
+                        reloadLatest()
+                        listState.scrollToItem(0)
+                    }
+                }
+                translateSend.Sheet()
                 Button(enabled = draft.isNotBlank(), onClick = {
+                    if (editing == null && translateSend.interceptSend()) return@Button
                     val text = draft.trim()
                     draft = ""
                     val replyTo = replyingTo
