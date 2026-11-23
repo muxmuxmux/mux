@@ -143,8 +143,9 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
-  into the timeline where they happen. An event conversation's `last_activity_ts` is the start of
-  its latest instance that has already started, or 0 while all are in the future.
+  into the timeline where they happen. An event conversation's `last_activity_ts` is the surface
+  time of its latest surfaced instance, or 0 while none has surfaced (see
+  [calendar-meetings.md](calendar-meetings.md#surfacing)).
 - `summary` is the one-line text shown in list rows.
 
 ### Participants
