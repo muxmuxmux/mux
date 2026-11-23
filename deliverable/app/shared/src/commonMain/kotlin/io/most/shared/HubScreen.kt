@@ -206,7 +206,7 @@ fun HubScreen(
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
         TopAppBar(title = {
-            val c = channel
+            val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {

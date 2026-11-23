@@ -57,6 +57,13 @@ fun spaceRailChannel(key: String, name: String = ""): RailChannel? {
     return RailChannel(key, label, "discord", accountId = account, tag = label.take(8).trimEnd(), space = key)
 }
 
+/** A guild channel named by its guild, for one remembered from its key alone; others as they are. */
+fun withSpaceName(c: RailChannel, threads: List<Thread>): RailChannel {
+    val key = c.space ?: return c
+    val name = threads.firstNotNullOfOrNull { t -> t.spaces.firstOrNull { spaceKey(it.accountId, it.id) == key }?.name }
+    return if (name.isNullOrBlank() || name == c.label) c else c.copy(label = name)
+}
+
 /**
  * The rail's channels with the bridged guilds of the selected Discord account listed under its
  * entry (views.md "Channel rail"), like GitHub's organizations: while Discord, one of its accounts
