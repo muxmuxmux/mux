@@ -79,8 +79,9 @@ The hub list is the first screen.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
-- Rows are separated by subtle dividers, inset like Material list dividers so they start after the
-  avatar. The Archived list and search results use the same dividers.
+- Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
+  alone separates them.
+- Each row's time uses the shared [time format](#times).
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
@@ -205,13 +206,13 @@ does it.
 The user pins the chats and groups they care about to the top of the hub.
 
 - Any hub row can be pinned or unpinned from its long-press menu: a person thread, a group thread or
-  a standalone thread. The person view's and the channel view's headers offer the same pin action;
-  in a channel view it pins the thread the conversation belongs to.
+  a standalone thread. The channel view's, person view's and group view's headers offer **Pin** or
+  **Unpin** in their "…" menu, not as a separate button; in a channel view it pins the thread the
+  conversation belongs to.
 - Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
   "move down". A newly pinned row goes to the end of the pinned rows.
-- Pinned rows are visibly pinned: each shows a small pin icon, and they sit under a subtle "Pinned"
-  section header. When anything is pinned, the other rows follow under a matching "All chats"
-  header.
+- Pinned rows are visibly pinned by a small pin icon. There are no section headers: the pinned rows
+  simply come first.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -311,8 +312,9 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name, a pin action (see [Pinning](#pinning)) and a menu
-with Remind me…, Snooze… and Archive (see [Reminders and snooze](#reminders-and-snooze)). Tapping
+The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
+[Pinning](#pinning)), Remind me…, Snooze… and Archive (see
+[Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles
@@ -358,8 +360,17 @@ The composer sends on one of the person's channels. The **Send** button carries 
     "<network> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
-- The default is the 1:1 channel the user last sent on. When the user never sent to the person, it
-  is the most recently active 1:1 channel.
+- The channel chosen when the view opens, in order:
+  1. while a network filter is active (a chip, or a filtered hub), that network's 1:1 (filtered to
+     Email means email);
+  2. otherwise the contact's **default send channel**, if the user set one;
+  3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
+     the most recently active 1:1 channel.
+- **Default send channel.** Each dropdown entry offers **Make default** (a pin icon on the entry), and
+  the contact profile shows and changes it. It can be a specific 1:1 (network and account) or an
+  email address. The Send chip marks the default with a small dot; **Clear default** removes it. If
+  the default channel no longer exists, the composer silently falls back to the next rule and shows
+  that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
@@ -367,9 +378,29 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
-- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) set the composer's
-  target to that message, so the reply goes out with its threading headers without picking a
-  thread in the dropdown.
+- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) put the composer
+  in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
+  the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar
+  returns to the dropdown's channel.
+
+### Composer
+
+The same composer serves the channel view, the person view and the merged group view.
+
+- **Toolbar.** A slim row above the text field holds the extra buttons: attachments (+), emoji, the
+  microphone, Send later, Translate and the other features' entries. The text field gets the full
+  width below it.
+- **Field.** A rounded text field with comfortable padding and the placeholder "Message"; the
+  placeholder never names the channel. It grows smoothly, line by line, up to about six lines, then
+  scrolls.
+- **Send.** The Send button sits to the right of the field and carries the channel dropdown chip
+  (the network glyph, plus the default-channel dot). A single-channel chat has no dropdown.
+- **Subject.** While an email address is the target, a Subject field shows above the text field.
+  Drafts keep the subject too.
+- **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
+  that names it, with a close button.
+- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
+  not a line.
 - The dropdown also offers **Translate and send…** (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 
@@ -414,6 +445,19 @@ All activity is everything the person did or took part in, across 1:1s and group
   network's glyph. Tapping the chip opens the group's channel view.
 - Days are separated by date headers.
 - All activity is read-only. Replies go through the person view or the group.
+
+## Times
+
+Every time in the app uses one format: hub rows, message and email bubbles, the swipe-left times
+and Info, All activity, notifications, Scheduled and reminders.
+
+- Past: "now" (under a minute), "5 min ago", "2 h ago", "Yesterday", "3 days ago" (within a week),
+  then "Mar 14", and "Mar 14, 2025" for another year.
+- Future (Scheduled, reminders): "in 5 min", "in 2 h", "Tomorrow 9:00", then the weekday and time
+  within a week ("Mon 9:00"), then "Mar 14, 9:00".
+- Where there is room for detail (the swipe-left times and Info), the exact time follows under the
+  relative one, such as "Mon 14:05".
+- Relative times update live every minute; only the time texts change, not the screens around them.
 
 ## Edit screen
 

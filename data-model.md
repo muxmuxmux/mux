@@ -146,6 +146,14 @@ row ID. It is NULL for every other conversation. Like `thread_kind`, it is deriv
 `group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
 recomputes it, so it is never synced.
 
+## Default send channel
+
+A person's default send channel (see [views.md](views.md#reply-channel)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` (the same stable anchor form as a person pin, so it
+survives merges and splits and can sync), key `default_channel`. Its value names the channel without
+local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
+When the anchor's person holds several such preferences after a merge, the most recently set wins.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
