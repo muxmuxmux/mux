@@ -1,6 +1,11 @@
 package io.most.shared
 
 import androidx.compose.foundation.Image
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -154,11 +159,16 @@ private fun UserInputStep(step: LoginStep, busy: Boolean, onSubmit: (Map<String,
     val fields = step.userInput?.fields.orEmpty()
     val values = remember(step.stepId) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.id, it.defaultValue) } } }
     for (f in fields) {
+        if (f.type == "select" && f.options.isNotEmpty()) {
+            SelectField(f, values[f.id].orEmpty()) { values[f.id] = it }
+            continue
+        }
         val keyboard = when (f.type) {
             "phone_number" -> KeyboardType.Phone
             "2fa_code" -> KeyboardType.Number
             "email" -> KeyboardType.Email
             "password" -> KeyboardType.Password
+            "url", "domain" -> KeyboardType.Uri
             else -> KeyboardType.Text
         }
         OutlinedTextField(
@@ -171,10 +181,31 @@ private fun UserInputStep(step: LoginStep, busy: Boolean, onSubmit: (Map<String,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
-        if (f.options.isNotEmpty()) Text("Options: " + f.options.joinToString(", "), style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(8.dp))
-    Button(enabled = !busy, onClick = { onSubmit(values.toMap()) }) { Text(if (busy) "Working…" else "Continue") }
+    // A required picker needs a choice before the step can go on.
+    val missingChoice = fields.any { it.type == "select" && it.options.isNotEmpty() && !it.optional && values[it.id].isNullOrEmpty() }
+    Button(enabled = !busy && !missingChoice, onClick = { onSubmit(values.toMap()) }) { Text(if (busy) "Working…" else "Continue") }
+}
+
+/** A bridgev2 "select" input field, shown as a picker of its options (login-and-health.md). */
+@Composable
+private fun SelectField(f: InputField, selected: String, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).selectableGroup()) {
+        Text(f.name + if (f.optional) " (optional)" else "", style = MaterialTheme.typography.titleSmall)
+        if (f.description.isNotBlank()) Text(f.description, style = MaterialTheme.typography.bodySmall)
+        for (option in f.options) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .selectable(selected = option == selected, onClick = { onSelect(option) }, role = Role.RadioButton)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = option == selected, onClick = null)
+                Text(option, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalEncodingApi::class)
