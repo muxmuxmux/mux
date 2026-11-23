@@ -175,29 +175,71 @@ taps.
 - Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
   cores for a few seconds per minute of audio with the base model, and longer with small.
 
-### Translation: ML Kit
+### Translation: three engines, routed per language pair
 
-- The engine is Google **ML Kit on-device Translation** (`com.google.mlkit:translate`), with ML Kit
-  **Language ID** (`com.google.mlkit:language-id`) to detect the source language.
+Translation uses up to three on-device engines. For each source and target pair the first one that
+can do it is used:
+
+1. **Gemini Nano** through ML Kit GenAI's Prompt API (`com.google.mlkit:genai-prompt`), only when
+   the phone reports the on-device model as available. It runs in Android's AICore on the device;
+   `most` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+   the Galaxy S23 it is expected to be unavailable and is skipped. The app checks it at run time.
+2. **ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.
+3. **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
+   Mongolian → English and `opus-mt-en-mul` (target token `>>mon<<`) for English → Mongolian. A
+   pair such as Slovak → Mongolian pivots through English: ML Kit for Slovak → English, then
+   OPUS-MT.
+
+The engine that made a translation is stored with it and shown in the message's **Info**.
+
+#### ML Kit
+
+- ML Kit **Language ID** (`com.google.mlkit:language-id`) detects the source language for every
+  engine.
 - ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
   send the input or its output to Google. Language ID's model ships inside the app; each translation
   model, about 30 MB, is downloaded from Google on the user's tap.
 - ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
   Google data-transport library. `most` removes that library's upload service from the app's
   manifest, so these metrics are not sent.
-- Language coverage:
+
+#### OPUS-MT
+
+- The models are the int8-quantized ONNX exports of `opus-mt-mul-en` and `opus-mt-en-mul` published
+  as `Xenova/opus-mt-mul-en` and `Xenova/opus-mt-en-mul` on Hugging Face: an encoder, a decoder,
+  the source SentencePiece model and the vocabulary, about 114 MB per direction. Each direction is
+  downloaded only on the user's tap with its size shown, from a pinned revision, checked file by file
+  against its SHA-256 (`deps.lock`), and kept in the app's private files.
+- They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
+  greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
+- Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
+  a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
+  dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
+  against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
+  server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
+  published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
+  directions.
+- **Quality is low.** Short, simple sentences come out usable; longer or colloquial ones often come
+  out wrong. Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
+  and in the translate-and-send preview.
+
+#### Coverage
 
 | | English | Slovak | Mongolian |
 |---|---|---|---|
-| ML Kit Translation (59 languages) | Yes | Yes | **No** |
+| ML Kit Translation (59 languages) | Yes | Yes | No |
+| OPUS-MT (`mul-en`, `en-mul`) | Yes | Through English | Yes, low quality |
+| Gemini Nano | Where available **[unverified]** | Where available **[unverified]** | Where available **[unverified]** |
 | ML Kit Language ID (over 100 languages) | Yes | Yes | Yes (Cyrillic) |
 
-  Mongolian messages are recognized as Mongolian but cannot be translated on the device; the bubble
-  says so. No on-device engine `most` can ship covers Mongolian translation, and cloud translation is
-  ruled out.
-- Cost: ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's
-  native library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about
-  1.3 MB), and their Java code with Google Play services' base libraries.
+#### Cost
+
+- ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's native
+  library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about 1.3 MB), and
+  their Java code with Google Play services' base libraries.
+- ONNX Runtime (arm64 only) and the GenAI Prompt API library add to the APK as well.
+- OPUS-MT models: about 114 MB per direction, downloaded on demand. While a model is loaded it uses
+  about 250 MB of memory; it is released after a few minutes without use.
 
 ### macOS
 
