@@ -209,6 +209,30 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
 
+## Telegram keepalive
+
+Telegram keeps a connection open only as long as the client asks it to. gotd, the MTProto library in
+mautrix-telegram, sends `ping_delay_disconnect` with `disconnect_delay` = ping interval + ping
+timeout, and Telegram closes the socket that many seconds after the last such ping.
+
+- The connector's defaults are a 30 s interval and a 10 s timeout, so a 40 s delay. While the
+  phone's CPU sleeps with the screen off, Go's timers stop and gotd sends no ping, so Telegram
+  closed the socket 40 s into every sleep. The phone logs showed it: every drop was gotd's
+  "read length: EOF" from DC 1 almost exactly 40 s after the last pong, followed by a reconnect.
+- `most` sets a 270 s interval and a 30 s timeout, so a 300 s delay. An idle connection now
+  survives sleeps of up to five minutes, which are most of them, because other wake-ups (other
+  networks' traffic, alarms, the screen) let gotd's timer catch up in between.
+- The cost is slower detection of a dead connection while the phone is awake: a half-open socket
+  is noticed within about five minutes instead of 40 s. A network change is noticed sooner, because
+  it breaks the socket outright.
+- `most` keeps sending `ping_delay_disconnect` rather than plain pings, because without it Telegram
+  falls back to a server-side idle timeout that is not documented **[unverified]**.
+- Telegram's own apps use shorter delays (Telegram Desktop about 60 s **[unverified]**), but they
+  are awake while they run or get push notifications when they are not; `most` has to keep its own
+  socket through the phone's sleep.
+- These are the connector's `ping.interval_seconds` and `ping.timeout_seconds` settings, set in
+  `most`'s own code; mautrix-telegram and gotd are not changed.
+
 ## Incoming calls (P1)
 
 `most` never handles call audio or video. When a call arrives through a bridge, it tells the user and
