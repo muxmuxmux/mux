@@ -72,8 +72,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
     sent automatically. The sent reply then shows in the notification, or why it failed.
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
-- No notification is shown for the conversation open on screen, for muted or archived
-  conversations, or for the user's own messages.
+- The core decides which messages notify, the same way for every delivery path (see
+  [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
+  except for the conversation open on screen.
 
 ### Reminders and alarms (Android)
 

@@ -316,6 +316,15 @@ func (c *Core) startAll() {
 		}
 	}
 	c.mu.Unlock()
+	// Meta cards stored before localmx read their text show it now (chat-networks.md).
+	if n, err := c.Store.RefreshCardSummaries(c.ctx, func(evtType string, payload []byte) (string, bool) {
+		m, ok := localmx.MapEvent(evtType, payload, "")
+		return m.Summary, ok && m.RelationType == ""
+	}); err != nil {
+		c.log.Err(err).Msg("Failed to refresh card summaries")
+	} else if n > 0 {
+		c.log.Info().Int("items", n).Msg("Refreshed Meta card summaries")
+	}
 	for _, id := range ids {
 		if c.ctx.Err() != nil {
 			return
