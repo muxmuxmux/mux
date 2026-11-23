@@ -705,7 +705,9 @@ conversations. It replaces separate merge and split flows.
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
   was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
   conversation goes back to being a group of its own.
-- Suggestions keep their one-tap **Merge**.
+- Suggestions keep their one-tap **Merge**. Several candidates for one person (or group) show as
+  one matching card with the candidates to pick from (see [people.md](people.md#suggestions-1)).
+  Each candidate shows its picture, networks, how it is known and the reason.
 
 ## Channel view
 

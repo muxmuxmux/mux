@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 
 	"github.com/rs/zerolog"
@@ -141,4 +142,28 @@ func (lw *levelWriter) WriteLevel(l zerolog.Level, p []byte) (int, error) {
 		return len(p), nil
 	}
 	return lw.w.Write(p)
+}
+
+// closedSafeFile drops writes once the log file is closed, so a late line from a connector's
+// goroutine after Shutdown is not an error.
+type closedSafeFile struct {
+	mu     sync.RWMutex
+	f      *os.File
+	closed bool
+}
+
+func (c *closedSafeFile) Write(p []byte) (int, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.closed {
+		return len(p), nil
+	}
+	return c.f.Write(p)
+}
+
+func (c *closedSafeFile) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	return c.f.Close()
 }

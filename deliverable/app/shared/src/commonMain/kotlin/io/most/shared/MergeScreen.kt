@@ -147,6 +147,8 @@ fun SuggestionsScreen(
 ) {
     var list by remember { mutableStateOf<List<SuggestionView>?>(null) }
     var groups by remember { mutableStateOf<List<GroupSuggestionView>>(emptyList()) }
+    // Cards skipped for now (people.md): group anchors by conversation ID, person anchors by minus their ID.
+    val skipped = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
@@ -174,50 +176,102 @@ fun SuggestionsScreen(
                 l == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 l.isEmpty() && groups.isEmpty() -> Text("No suggestions right now.", modifier = Modifier.padding(16.dp))
                 else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(groups, key = { it.id }) { s ->
-                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(
-                                    s.conversations.joinToString(" and ") { c -> "${c.title.ifBlank { "Unnamed group" }} (${networkLabel(c.network)})" } +
-                                        " look like the same group",
-                                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-                                Text(s.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp))
-                                for (c in s.conversations) {
-                                    Row(Modifier.fillMaxWidth().clickable { onOpenGroup(c.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    // One matching card per anchor group or person (people.md "Suggestions"); a single
+                    // candidate keeps the simple card.
+                    val groupCards = groupByAnchor(groups.filter { it.conversations.size == 2 },
+                        members = { it.conversations[0] to it.conversations[1] }, key = { it.id }, recency = { it.lastActivityTs })
+                        .filter { it.anchor.id !in skipped }
+                    items(groupCards, key = { "g${it.anchor.id}" }) { m ->
+                        if (m.candidates.size == 1) {
+                            val (s, _) = m.candidates[0]
+                            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                                Column(Modifier.padding(vertical = 6.dp)) {
+                                    Text(
+                                        s.conversations.joinToString(" and ") { c -> "${c.title.ifBlank { "Unnamed group" }} (${networkLabel(c.network)})" } +
+                                            " look like the same group",
+                                        fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
+                                    )
+                                    Text(s.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp))
+                                    for (c in s.conversations) {
+                                        Row(Modifier.fillMaxWidth().clickable { onOpenGroup(c.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Avatar(c.title, c.network, c.avatar, api, size = 36)
+                                            Text("  " + c.title.ifBlank { "Unnamed group" }, maxLines = 1)
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
-                                        Avatar(c.title, c.network, c.avatar, api, size = 36)
-                                        Text("  " + c.title.ifBlank { "Unnamed group" }, maxLines = 1)
+                                        Button(onClick = { act { api.acceptGroupSuggestion(s.id) } }) { Text("Merge") }
+                                        TextButton(onClick = { act { api.dismissGroupSuggestion(s.id) } }) { Text("Dismiss") }
                                     }
                                 }
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Button(onClick = { act { api.acceptGroupSuggestion(s.id) } }) { Text("Merge") }
-                                    TextButton(onClick = { act { api.dismissGroupSuggestion(s.id) } }) { Text("Dismiss") }
-                                }
                             }
+                        } else {
+                            MatchingCard(
+                                "Is ${m.anchor.title.ifBlank { "this group" }} (${networkLabel(m.anchor.network)}) the same group as…",
+                                m, candidateKey = { it.id },
+                                candidate = { s, c ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                                        Avatar(c.title, c.network, c.avatar, api, size = 40)
+                                        Column(Modifier.padding(start = 10.dp)) {
+                                            Text(c.title.ifBlank { "Unnamed group" }, fontWeight = FontWeight.Medium, maxLines = 1)
+                                            Text(networkLabel(c.network), style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(s.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                },
+                                // The rest are dismissed for this pair first, then the chosen merge into the anchor.
+                                onMerge = { yes, no -> act {
+                                    for ((s, _) in no) api.dismissGroupSuggestion(s.id)
+                                    api.mergeGroups(listOf(m.anchor.id) + yes.map { it.second.id })
+                                } },
+                                onDismissAll = { act { for ((s, _) in m.candidates) api.dismissGroupSuggestion(s.id) } },
+                                onSkip = { skipped += m.anchor.id },
+                            )
                         }
                     }
-                    items(l, key = { it.id }) { s ->
-                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(
-                                    s.persons.joinToString(" and ") { p ->
-                                        "${p.displayName} (${p.networks.joinToString(", ") { networkLabel(it) }})"
-                                    } + " look like the same person",
-                                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-                                if (s.reason.isNotBlank()) Text(s.reason, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
-                                for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Button(onClick = { act { api.acceptSuggestion(s.id) } }) { Text("Approve") }
-                                    OutlinedButton(onClick = { onEdit(s) }) { Text("Edit") }
-                                    TextButton(onClick = { act { api.dismissSuggestion(s.id) } }) { Text("Dismiss") }
+                    val personCards = groupByAnchor(l.filter { it.persons.size == 2 },
+                        members = { it.persons[0] to it.persons[1] }, key = { it.id },
+                        recency = { it.lastActivityTs })
+                        .filter { -it.anchor.id !in skipped }
+                    items(personCards, key = { "p${it.anchor.id}" }) { m ->
+                        if (m.candidates.size == 1) {
+                            val (s, _) = m.candidates[0]
+                            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                                Column(Modifier.padding(vertical = 6.dp)) {
+                                    Text(
+                                        s.persons.joinToString(" and ") { p ->
+                                            "${p.displayName} (${p.networks.joinToString(", ") { networkLabel(it) }})"
+                                        } + " look like the same person",
+                                        fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
+                                    )
+                                    if (s.reason.isNotBlank()) Text(s.reason, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
+                                    for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Button(onClick = { act { api.acceptSuggestion(s.id) } }) { Text("Approve") }
+                                        OutlinedButton(onClick = { onEdit(s) }) { Text("Edit") }
+                                        TextButton(onClick = { act { api.dismissSuggestion(s.id) } }) { Text("Dismiss") }
+                                    }
                                 }
                             }
+                        } else {
+                            val a = m.anchor
+                            MatchingCard(
+                                "Is ${a.displayName.ifBlank { "this contact" }} (${a.networks.filter { !it.endsWith("contacts") }.joinToString(", ") { networkLabel(it) }}) the same as…",
+                                m, candidateKey = { it.id },
+                                candidate = { s, c -> PersonCandidate(api, c, s.reason) },
+                                // The rest are dismissed for this pair first, then the chosen merge into the anchor.
+                                onMerge = { yes, no -> act {
+                                    for ((s, _) in no) api.dismissSuggestion(s.id)
+                                    api.merge(listOf(a.id) + yes.map { it.second.id })
+                                } },
+                                onDismissAll = { act { for ((s, _) in m.candidates) api.dismissSuggestion(s.id) } },
+                                onSkip = { skipped += -a.id },
+                            )
                         }
                     }
                 }

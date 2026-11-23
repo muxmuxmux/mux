@@ -208,10 +208,23 @@ merging and splitting.
 The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsApp) and Nadia Nadja
 (Messenger) look like the same person".
 
-- **Approve** merges the suggestion with one tap.
-- **Edit** opens the proposed group: the user can remove members, add more contacts by search, and
-  then approve the edited group.
-- **Dismiss** hides the suggestion for good.
+- **One card per anchor.** When one person has several candidates ("Matt" could be "Matt A" or
+  "Matt B"), they form one matching card: "Is Matt (WhatsApp) the same as…", with the candidates
+  listed beneath. Each candidate shows its picture, name, networks, how it is known (its identities)
+  and the reason.
+  - The anchor is the person in the most suggestions; on a tie, the more recently active one. Each
+    person anchors at most one card. The core's ranking orders the cards and the candidates.
+  - The user checks the candidate to merge, or several if they are truly one person, then taps
+    **Merge**: the checked candidates are merged into the anchor and the unchecked ones are
+    dismissed for this pair. **Dismiss all** dismisses every candidate; **Skip** hides the card until
+    the screen is opened again.
+- A suggestion with a single candidate keeps the simple card:
+  - **Approve** merges the suggestion with one tap.
+  - **Edit** opens the proposed group: the user can remove members, add more contacts by search,
+    and then approve the edited group.
+  - **Dismiss** hides the suggestion for good.
+- Group suggestions (see [Group merging](#group-merging)) are grouped the same way, around the
+  group with the most suggestions: "Is Fords (WhatsApp) the same group as…".
 
 ### Editing a person
 
