@@ -76,6 +76,8 @@ fun MergeScreen(
         delay(if (query.isBlank()) 0 else 250)
         results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
+    // Live network results, so a person with no chat can be merged in (directory.md "People search").
+    val (_, live) = rememberPeopleSearch(api, query, "merge")
 
     fun toggle(p: PersonSummary) {
         val i = selected.indexOfFirst { it.id == p.id }
@@ -127,6 +129,7 @@ fun MergeScreen(
                     })
                     HorizontalDivider(thickness = 0.5.dp)
                 }
+                livePickSections(api, live, (results + selected).map { it.id }.toSet()) { p -> if (selected.none { it.id == p.id }) selected.add(p) }
             }
         }
     }

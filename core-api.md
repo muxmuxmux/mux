@@ -29,6 +29,10 @@ The API answers at least these queries:
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
+- people search (see [directory.md](directory.md#people-search)): one request returns the local
+  Chats, People and Messages sections at once with a search ID; live network results arrive as
+  events per network and account (results, or limited, or error), and the UI cancels a search when
+  its query changes. A separate request runs the explicit "Search <network> for …" tap
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -61,7 +65,10 @@ It also offers the actions the hub, person view and merge screens need:
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
-  whether it can be used and why not
+  whether it can be used and why not, and each identity's provenance
+- contact directories (see [directory.md](directory.md)): the People directory list (filtered by
+  network, account, origin and tier, paged), each account's directory status and mode, setting the
+  mode, a profile refresh, removing an account's synced contacts, and importing an export file
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network

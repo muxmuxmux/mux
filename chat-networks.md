@@ -193,6 +193,10 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   with the group type `group`.
 - The resulting portal reaches `localmx` through `CreateRoom` like any other portal, and becomes a
   conversation.
+- **Contact lists and user search** use the same provisioning paths: `provisionutil.GetContactList`
+  (WhatsApp, Telegram, Google Messages) and `provisionutil.SearchUsers` (WhatsApp, Telegram,
+  Messenger, LinkedIn, Slack). bridgev2 updates each result's ghost, so `localmx` writes it as an
+  identity without a conversation (see [directory.md](directory.md)).
 - What each network supports comes from the connector: whether its login client implements the
   interface, and the `Provisioning` capabilities in `GetCapabilities()` (`CreateDM`, and per group
   type the participant minimum and maximum and whether a name is required). The UI hides or
@@ -362,6 +366,9 @@ app's own messaging API and realtime stream, as a logged-in browser does.
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
   or a manual merge (see [people.md](people.md#merge-rules)).
+- **People with no conversation** are found through the connector's messaging typeahead search while
+  the user types in a search field, and through the user's `Connections.csv` export (see
+  [directory.md](directory.md)). `most` does not page through connections.
 - **Capabilities:** text, replies, reactions, edits and deletes within 60 minutes, typing
   notifications, read receipts, images, videos, files and voice messages up to 20 MB, and message
   requests. Formatting other than mentions is dropped. 1:1 chats start through `ResolveIdentifier`
@@ -429,7 +436,8 @@ app and no workspace admin.
   else their display name, else their username, without a network suffix; bots end in "(bot)".
   The connector reports only Slack's internal user ID as an identifier, not the profile email, so
   Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
-  [people.md](people.md#merge-rules)).
+  [people.md](people.md#merge-rules)). Workspace members with no conversation come from the
+  workspace's member list (see [directory.md](directory.md)).
 - **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
   custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
   read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.

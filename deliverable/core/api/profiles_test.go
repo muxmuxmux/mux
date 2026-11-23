@@ -88,7 +88,10 @@ func TestProfilesAPI(t *testing.T) {
 func TestProfileSummary(t *testing.T) {
 	c, events := newBareCore(t)
 	conv := groupConversation(t, c, "!g:most.local", "Fords")
+	// The core's own goroutines read the location too (the shared timer), so set it under its lock.
+	c.profiles.mu.Lock()
 	c.profiles.loc = time.UTC
+	c.profiles.mu.Unlock()
 	var work store.Profile
 	_ = json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &work)
 	call(t, c, "profiles.set_account", map[string]any{"profile_id": work.ID, "account_id": "whatsapp:1", "member": true})
