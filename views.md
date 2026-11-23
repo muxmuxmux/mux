@@ -710,11 +710,15 @@ channel view. Email bubbles are not transcribed or translated.
 
 The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Translate and send…**.
 
-- It opens the translate-and-send sheet: the source language, detected from the draft and otherwise
-  the user's translation language, which the user can change; the target language, which defaults
-  to the language of the conversation's latest incoming message, then the last language used in the
-  conversation; the translated text as a preview, which the user can still edit; and a choice
-  between **Once** and **Always for this conversation**.
+- It opens the translate-and-send sheet: the source and target languages, the translated text as a
+  preview, which the user can still edit, and a choice between **Once** and **Always for this
+  conversation**.
+- A language the user picked is used exactly. The sheet starts with the pair last picked in this
+  conversation, which the Send dropdown also shows ("Translate and send (English → Slovak)…").
+  Only a source the user has not set is detected from the draft, falling back to the user's
+  translation language; only a target not set yet defaults to the language of the conversation's
+  latest incoming message. Detection never replaces a picked source, and the target is never
+  swapped.
 - Nothing is sent until the user taps **Send** in the sheet. Cancel keeps the draft.
 - **Send** is enabled only once a translation was made. The draft is never sent untranslated in its
   place: when the source and target are the same language, a language cannot be translated on the
