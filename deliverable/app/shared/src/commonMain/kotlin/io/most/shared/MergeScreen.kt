@@ -234,7 +234,7 @@ fun SuggestionsScreen(
                     }
                     val personCards = groupByAnchor(l.filter { it.persons.size == 2 },
                         members = { it.persons[0] to it.persons[1] }, key = { it.id },
-                        recency = { it.lastActivityTs })
+                        recency = { it.lastActivityTs }, rank = { tierRank(it.tier) })
                         .filter { -it.anchor.id !in skipped }
                     items(personCards, key = { "p${it.anchor.id}" }) { m ->
                         if (m.candidates.size == 1) {

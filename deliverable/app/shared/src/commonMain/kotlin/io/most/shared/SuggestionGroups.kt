@@ -31,26 +31,30 @@ data class Matching<A, S>(val anchor: A, val candidates: List<Pair<S, A>>)
 
 /**
  * Groups pair suggestions into one matching card per anchor. The anchor of a suggestion is the member
- * in the most suggestions, then the more recently active one; each anchor gets one card, and cards keep
- * the core's order (by their first suggestion).
+ * of the higher tier ([rank], lower first), then the one in the most suggestions, then the more
+ * recently active one; each anchor gets one card, and cards and candidates keep the core's order.
  */
-fun <S, A> groupByAnchor(suggestions: List<S>, members: (S) -> Pair<A, A>, key: (A) -> Long, recency: (A) -> Long): List<Matching<A, S>> {
+fun <S, A> groupByAnchor(
+    suggestions: List<S>,
+    members: (S) -> Pair<A, A>,
+    key: (A) -> Long,
+    recency: (A) -> Long,
+    rank: (A) -> Int = { 0 },
+): List<Matching<A, S>> {
     val count = HashMap<Long, Int>()
     for (s in suggestions) {
         val (a, b) = members(s)
         count[key(a)] = (count[key(a)] ?: 0) + 1
         count[key(b)] = (count[key(b)] ?: 0) + 1
     }
-    fun weight(x: A) = (count[key(x)] ?: 0) to recency(x)
+    val byWeight = compareBy<A>({ -rank(it) }, { count[key(it)] ?: 0 }, { recency(it) })
     val assigned = HashSet<Int>()
     val anchors = HashSet<Long>()
     val out = mutableListOf<Matching<A, S>>()
     for ((i, s) in suggestions.withIndex()) {
         if (i in assigned) continue
         val (a, b) = members(s)
-        val wa = weight(a)
-        val wb = weight(b)
-        val aFirst = wa.first > wb.first || (wa.first == wb.first && wa.second >= wb.second)
+        val aFirst = byWeight.compare(a, b) >= 0
         var anchor = if (aFirst) a else b
         if (key(anchor) in anchors) anchor = if (aFirst) b else a
         anchors += key(anchor)
@@ -111,6 +115,13 @@ fun <A, S> MatchingCard(
     }
 }
 
+/** A person's tier for anchoring: engaged, then card, then directory (people.md "Tiers and directory identities"). */
+fun tierRank(tier: String): Int = when (tier) {
+    "card" -> 1
+    "directory" -> 2
+    else -> 0
+}
+
 /** One candidate person: picture, name, networks, how it is known and the reason. */
 @Composable
 fun PersonCandidate(api: Api, p: PersonSummary, reason: String) {
@@ -124,6 +135,12 @@ fun PersonCandidate(api: Api, p: PersonSummary, reason: String) {
             Text(identityRows(p.identities).joinToString(" · ") { "${networkLabel(it.network)} ${it.handles.firstOrNull() ?: it.name}" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
+            // A directory person has no chat: say how it is known instead (directory.md "Provenance").
+            if (p.tier == "directory") {
+                val known = p.identities.mapNotNull { provenanceText(it.sources, it.network) }.distinct()
+                if (known.isNotEmpty()) Text(known.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
     }
