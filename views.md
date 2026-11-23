@@ -95,8 +95,8 @@ narrow panel on the left with one icon per channel.
 
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account, labelled with the account's address. Later entries for
-  Marketplace and groups follow the same pattern.
+  Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
+  have no entry of their own; they are under Messenger.
 - Each entry is the network's glyph (see [Network branding](#network-branding)) with its name under
   it, and a badge with the number of unread threads on that channel.
 - Tapping an entry closes the rail and filters the hub to that channel: the network for a chat
@@ -111,8 +111,8 @@ narrow panel on the left with one icon per channel.
 - Search and the filters are hidden by default, so the list starts right under the top bar.
 - They appear when the user pulls the list down from its top, or taps the search action.
 - The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, unread only, and thread kind (people, groups, Marketplace
-  or standalone).
+  by source network, account, Gmail label, unread only, and thread kind (people, groups or
+  standalone). Marketplace chats have no filter of their own; they show under Messenger.
 - Closing search clears the query and hides the panel again. While a filter is active, a one-line
   summary of it stays visible and reopens the panel.
 

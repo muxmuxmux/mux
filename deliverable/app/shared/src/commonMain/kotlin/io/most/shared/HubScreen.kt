@@ -270,8 +270,7 @@ fun HubScreen(
     }
     if (railOpen) {
         ChannelRail(
-            channels = railChannels(accounts) + listOfNotNull(
-                RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace").takeIf { allThreads.any { it.kind == "marketplace" } }),
+            channels = railChannels(accounts),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { channel = it; railOpen = false },
@@ -287,7 +286,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, onChange: (Hub
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val kinds = listOf("person" to "People", "group" to "Groups", "marketplace" to "Marketplace", "standalone" to "Other")
+        val kinds = listOf("person" to "People", "group" to "Groups", "standalone" to "Other")
         FilterChip(selected = filter.kinds.isEmpty(), onClick = { onChange(filter.copy(kinds = emptyList())) }, label = { Text("All") })
         for ((kind, label) in kinds) {
             FilterChip(selected = kind in filter.kinds, label = { Text(label) }, onClick = {
