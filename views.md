@@ -453,6 +453,31 @@ user taps an action.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
 - **Info** shows the message's sent time, its status, and the network and account it is on.
 
+### Attachments and emoji
+
+The composer has an attachment button and an emoji button, in the channel view and in the person
+view's reply composer.
+
+- The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
+  **Contact**, **Event** and **Sticker or GIF**. An entry appears only when the conversation's
+  network takes that kind (see [chat-networks.md](chat-networks.md#sending-media)).
+- A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
+  captions) and **Send**. Nothing is sent before Send.
+- **Location** offers **Current location** (asking for the location permission the first time) and
+  **Enter a point**, which takes coordinates or a pasted map link. Both show the point before Send.
+- **Contact** picks one phone contact and sends it as a contact card. **Event** picks an `.ics` file.
+- **Sticker or GIF** lists the stickers and GIFs the user has received, newest first; tapping one
+  asks to send it.
+- When the draft is empty, a microphone button replaces Send. Tapping it records a voice note
+  (asking for the microphone permission the first time), showing the elapsed time with **Cancel**
+  and **Send**. Recording stops at the network's maximum length.
+- The emoji button opens an emoji picker with categories; tapping an emoji inserts it into the
+  draft. The message menu's reaction row has a **+** that opens the same picker to react with any
+  emoji the network allows.
+- Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
+  video or a file opens it in the system's viewer. A received GIF shows its first frame until
+  tapped.
+
 ### Chat menu
 
 A chat conversation's header "…" menu holds **Mute** or **Unmute**, **Mark unread** and **Delete

@@ -84,6 +84,39 @@ Message actions that stay on this device:
   "Forwarded" label.
 - **Info** shows what the store knows: when it was sent, its status, and the network and account.
 
+## Sending media
+
+The user can send media, a location, a contact card or a calendar event in any chat whose network
+takes it. Each is sent only after the user picks or records it and taps Send.
+
+- The app copies the picked file into the core's blob store, and the core sends a Matrix event whose
+  `url` is that blob (`mxc://most.local/…`). bridgev2 hands the connector the file through
+  `localmx`'s `DownloadMedia`, the same path forwarding uses.
+- The core reads the connector's room features (`RoomFeatures.File` and `LocationMessage`) and offers
+  only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
+  kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
+  fails gets an error and is not sent; it never appears as a failed message.
+
+| Kind | Matrix event | Sent as |
+|---|---|---|
+| Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |
+| Video | `m.video` | the picked file |
+| GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |
+| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
+| Audio file | `m.audio` | the picked file |
+| Document or file | `m.file` | the picked file |
+| Sticker | `m.sticker` | a sticker the user received before, or a picked WebP |
+| Location | `m.location` with `geo:` URI | the current position, or a point the user enters |
+| Contact card | `m.file`, `text/vcard` | a `.vcf` built from one picked phone contact |
+| Calendar event | `m.file`, `text/calendar` | the picked `.ics` file |
+
+- No connector sends a native contact or calendar message from Matrix, so contact cards and
+  calendar events arrive as files.
+- A picked point is entered as coordinates or pasted as a map link; there is no map in the app.
+- Stickers and GIFs the user has received are offered again in the sticker and GIF picker, newest
+  first, so they can be sent without a file. Sending one points at the same stored file.
+- Voice notes stay under the network's maximum duration; recording stops at it.
+
 ## Incognito
 
 Incognito is a global setting, off by default, stored in the core's settings. While it is on:
