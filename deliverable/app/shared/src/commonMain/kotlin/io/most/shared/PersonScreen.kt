@@ -100,6 +100,7 @@ fun PersonScreen(
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
+    val opener = rememberUnreadOpener(personId, scope)
 
     suspend fun reload() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
@@ -109,6 +110,16 @@ fun PersonScreen(
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
         entries = older + latest
+        // Open at the unread divider before marking read (views.md "Message bubbles").
+        opener.onLoaded(listState, p.channels.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
+            loadOlder = {
+                val first = entries.firstOrNull() ?: return@onLoaded false
+                val older = api.timeline(personId, TimelineQuery(networks = nets, beforeTs = first.ts, limit = 60))
+                if (older.isEmpty()) hasOlder = false
+                else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                older.isNotEmpty()
+            },
+            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
         for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
     }
 
@@ -237,6 +248,9 @@ fun PersonScreen(
                     val item = e.item ?: return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
                     val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
+                    // The unread divider sits above the first unread message (views.md).
+                    Column {
+                    if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         if (item.kind == "message") {
@@ -247,6 +261,7 @@ fun PersonScreen(
                                     onSender = {}),
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
+                    }
                     }
                 }
                 if (entries.isEmpty() && p != null) {
