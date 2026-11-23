@@ -86,6 +86,7 @@ fun HubScreen(
     onMergeGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
     onLabels: () -> Unit = {},
+    onBlasts: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -197,6 +198,7 @@ fun HubScreen(
                     )
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
+                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                 }

@@ -30,6 +30,9 @@ sealed interface Screen {
     data object Doctor : Screen
     data object Archived : Screen
     data object Labels : Screen
+    data object Blasts : Screen
+    data object NewBlast : Screen
+    data class Blast(val blastId: Long) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -58,7 +61,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onNewConversation = { push(Screen.NewConversation) },
                     onMergeGroup = { push(Screen.GroupMerge(it)) },
                     onArchived = { push(Screen.Archived) },
-                    onLabels = { push(Screen.Labels) })
+                    onLabels = { push(Screen.Labels) },
+                    onBlasts = { push(Screen.Blasts) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -105,6 +109,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
+                Screen.Blasts -> BlastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBlast) }, onOpen = { push(Screen.Blast(it)) })
+                Screen.NewBlast -> NewBlastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Blast(it)) })
+                is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
             }
         }
