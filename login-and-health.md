@@ -27,13 +27,25 @@ The login UI renders every part of a step that `most`'s connectors use:
   - A `Cookie` request header is read from the webview's cookie store for the latest matching
     request URL, because the webview does not show that header to the app. It is read again until
     the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
-- LinkedIn's login is one such cookie step on linkedin.com, submitted when the feed loads (see
-  [chat-networks.md](chat-networks.md#linkedin-p1)). A network can hide login flows of its connector
-  that `most` does not offer; LinkedIn's email-and-password flow is hidden.
+- A network can list which of its connector's login flows `most` offers and in what order. Flows it
+  does not list are hidden, and starting one is refused. LinkedIn offers "Email and password" first,
+  then "Cookies" (see [chat-networks.md](chat-networks.md#linkedin-p1)).
+- A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
+  password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
+  steps a user agent when the connector sets none.
+- A password field is masked. Values typed into a login step are passed to the connector and never
+  stored or written to the log; the log names only the step and its first field.
+- A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
+  connector returns instead, such as LinkedIn's choice of verification method. Going back does not
+  end the login.
 - A cookie step's `extract_js` runs in every page the webview loads. The values its promise resolves
   to fill their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read.
   If the promise rejects, the login shows the error.
 - A cookie step's `initial_cookies` are set before its URL loads.
+- When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
+  that match it: not mobile, the user agent's platform, and its Chrome version.
+- The webview ignores links to app schemes such as `intent:` or `linkedin:`, which would otherwise
+  replace the sign-in page with an error page.
 - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
   instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
