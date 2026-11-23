@@ -65,7 +65,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}}
 		cands[ci] = c
-		if p.self {
+		if p.self || snap.onlyInMarketplace(p.members) {
 			continue
 		}
 		seenName := map[string]bool{}
