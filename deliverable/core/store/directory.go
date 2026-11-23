@@ -1,0 +1,308 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+// Identity provenance and directory imports (directory.md "Provenance", data-model.md "Identity
+// sources").
+
+// Provenance origins.
+const (
+	OriginChat      = "chat"
+	OriginDirectory = "directory"
+	OriginEmail     = "email"
+	OriginSearch    = "search"
+	OriginLookup    = "lookup"
+	OriginCard      = "card"
+)
+
+// IdentitySource is one way an account knows an identity.
+type IdentitySource struct {
+	AccountID string `json:"account_id"`
+	Origin    string `json:"origin"`
+	Relation  string `json:"relation,omitempty"`
+	FirstSeen int64  `json:"first_seen"`
+	LastSeen  int64  `json:"last_seen"`
+	Uses      int    `json:"uses,omitempty"`
+}
+
+// AddIdentitySource records that an account knows an identity through origin, refreshing last_seen,
+// the relation (when given) and the directory generation.
+func (s *Store) AddIdentitySource(ctx context.Context, identityID int64, accountID, origin, relation string, gen int64) error {
+	return addIdentitySource(ctx, s.DB, identityID, accountID, origin, relation, gen)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func addIdentitySource(ctx context.Context, db execer, identityID int64, accountID, origin, relation string, gen int64) error {
+	ts := now()
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO most_identity_source (identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (identity_id, account_id, origin) DO UPDATE SET
+			last_seen = excluded.last_seen,
+			relation = CASE WHEN excluded.relation <> '' THEN excluded.relation ELSE relation END,
+			sync_gen = MAX(sync_gen, excluded.sync_gen)`,
+		identityID, accountID, origin, relation, ts, ts, gen)
+	return err
+}
+
+// UseIdentity counts a use of an identity (a tap, a merge or a message), which keeps a search
+// result from expiring, and promotes it to a lookup of that account.
+func (s *Store) UseIdentity(ctx context.Context, identityID int64, accountID string) error {
+	if _, err := s.DB.ExecContext(ctx, `UPDATE most_identity_source SET uses = uses + 1 WHERE identity_id = ?`, identityID); err != nil {
+		return err
+	}
+	if accountID == "" {
+		return nil
+	}
+	return s.AddIdentitySource(ctx, identityID, accountID, OriginLookup, "", 0)
+}
+
+// IdentitySources lists how each account knows the given identities, by identity.
+func (s *Store) IdentitySources(ctx context.Context, ids []int64) (map[int64][]*IdentitySource, error) {
+	out := map[int64][]*IdentitySource{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT identity_id, account_id, origin, relation, first_seen, last_seen, uses
+		FROM most_identity_source WHERE identity_id IN (`+placeholders(len(ids))+`) ORDER BY identity_id, account_id, origin`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		src := &IdentitySource{}
+		if err = rows.Scan(&id, &src.AccountID, &src.Origin, &src.Relation, &src.FirstSeen, &src.LastSeen, &src.Uses); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], src)
+	}
+	return out, rows.Err()
+}
+
+// DirectoryEntry is one person a directory, search or lookup returned.
+type DirectoryEntry struct {
+	Network  string
+	NativeID string
+	// MXID is the ghost's Matrix ID for bridge networks, so the identity matches the one localmx
+	// writes for the same ghost.
+	MXID   string
+	Name   string
+	Avatar string
+	// Keys are normalized (type, value) pairs.
+	Keys     [][2]string
+	Extra    map[string]string
+	Relation string
+}
+
+// ImportIdentities writes a page of directory entries in one transaction: the identities, their
+// names (a new name only fills an empty one, so a chat name is not overwritten), keys and extras,
+// and the account's provenance with the generation. It reports the identity IDs in entry order and
+// fires one identity change for the whole page.
+func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, gen int64, entries []DirectoryEntry) ([]int64, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	ids := make([]int64, len(entries))
+	for i, e := range entries {
+		var mx any
+		if e.MXID != "" {
+			mx = e.MXID
+		}
+		// "dir" marks an identity a directory created, which CollectOrphanIdentities may remove.
+		if _, err = tx.ExecContext(ctx, `INSERT INTO most_identity (network, native_id, mxid, extra) VALUES (?, ?, ?, '{"dir":"1"}') ON CONFLICT DO NOTHING`, e.Network, e.NativeID, mx); err != nil {
+			return nil, err
+		}
+		var id int64
+		var curName, curExtra string
+		if err = tx.QueryRowContext(ctx, `SELECT id, display_name, extra FROM most_identity WHERE network = ? AND native_id = ?`, e.Network, e.NativeID).Scan(&id, &curName, &curExtra); err != nil {
+			return nil, err
+		}
+		ids[i] = id
+		if e.Name != "" && curName == "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, e.Name, id); err != nil {
+				return nil, err
+			}
+		}
+		if e.Avatar != "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar = ''`, e.Avatar, id); err != nil {
+				return nil, err
+			}
+		}
+		if len(e.Extra) > 0 {
+			merged := map[string]string{}
+			_ = json.Unmarshal([]byte(curExtra), &merged)
+			changed := false
+			for k, v := range e.Extra {
+				if v != "" && merged[k] != v {
+					merged[k], changed = v, true
+				}
+			}
+			if changed {
+				raw, _ := json.Marshal(merged)
+				if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET extra = ? WHERE id = ?`, string(raw), id); err != nil {
+					return nil, err
+				}
+			}
+		}
+		for _, k := range e.Keys {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, id, k[0], k[1]); err != nil {
+				return nil, err
+			}
+		}
+		if err = addIdentitySource(ctx, tx, id, accountID, origin, e.Relation, gen); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.identityChanged(ids[0])
+	return ids, nil
+}
+
+// FinishDirectoryPass removes the account's directory rows that the finished pass gen did not see,
+// then deletes identities left with no provenance, conversation or item. It reports how many
+// directory rows were removed.
+func (s *Store) FinishDirectoryPass(ctx context.Context, accountID string, gen int64) (int, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?`, accountID, gen)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		if _, err = s.CollectOrphanIdentities(ctx); err != nil {
+			return int(n), err
+		}
+	}
+	return int(n), nil
+}
+
+// RemoveAccountSources drops an account's provenance of the given origins (Remove synced
+// contacts), then collects orphaned identities.
+func (s *Store) RemoveAccountSources(ctx context.Context, accountID string, origins ...string) (int, error) {
+	if len(origins) == 0 {
+		return 0, errors.New("no origins")
+	}
+	args := []any{accountID}
+	for _, o := range origins {
+		args = append(args, o)
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin IN (`+placeholders(len(origins))+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if _, err = s.CollectOrphanIdentities(ctx); err != nil {
+		return int(n), err
+	}
+	return int(n), nil
+}
+
+// ExpireSearchSources deletes search rows last seen before cutoff that were never used.
+func (s *Store) ExpireSearchSources(ctx context.Context, cutoff int64) (int, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE origin = 'search' AND uses = 0 AND last_seen < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		_, err = s.CollectOrphanIdentities(ctx)
+	}
+	return int(n), err
+}
+
+// CollectOrphanIdentities deletes identities that only provenance kept: they had provenance once,
+// have none now, and take part in no conversation and no item. Identities that never had any
+// provenance row are older than provenance and are left alone; so are contact cards, whose sources
+// manage them.
+func (s *Store) CollectOrphanIdentities(ctx context.Context) (int, error) {
+	res, err := s.DB.ExecContext(ctx, `
+		DELETE FROM most_identity WHERE id IN (
+			SELECT i.id FROM most_identity i
+			WHERE json_extract(i.extra, '$.dir') = '1'
+			AND NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.sender_identity_id = i.id))`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.identityChanged(0)
+	}
+	return int(n), nil
+}
+
+// SearchIdentityIDs returns the IDs of identities whose name or handle matches the typed words, and
+// of identities with a phone key containing the query's digits (at least 3), up to limit.
+func (s *Store) SearchIdentityIDs(ctx context.Context, query string, limit int) ([]int64, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	var ids []int64
+	seen := map[int64]bool{}
+	add := func(rows *sql.Rows, err error) error {
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err != nil {
+				return err
+			}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		return rows.Err()
+	}
+	if m := s.ftsMatch(query); m != "" {
+		if err := add(s.DB.QueryContext(ctx, `SELECT rowid FROM most_identity_fts WHERE most_identity_fts MATCH ? LIMIT ?`, m, limit)); err != nil {
+			return nil, err
+		}
+	}
+	digits := digitsOnly(query)
+	if len(digits) >= 3 && len(digits)*2 >= len(strings.TrimSpace(query)) {
+		if err := add(s.DB.QueryContext(ctx, `SELECT DISTINCT identity_id FROM most_identity_key WHERE type = 'phone' AND value LIKE ? LIMIT ?`, "%"+digits+"%", limit)); err != nil {
+			return nil, err
+		}
+	}
+	if strings.Contains(query, "@") {
+		if err := add(s.DB.QueryContext(ctx, `SELECT DISTINCT identity_id FROM most_identity_key WHERE type = 'email' AND value LIKE ? LIMIT ?`, "%"+strings.ToLower(strings.TrimSpace(query))+"%", limit)); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+func digitsOnly(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}

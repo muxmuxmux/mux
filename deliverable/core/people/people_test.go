@@ -14,7 +14,7 @@ import (
 	"most/core/store"
 )
 
-func openStore(t *testing.T) *store.Store {
+func openStore(t testing.TB) *store.Store {
 	t.Helper()
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
 	if err != nil {
@@ -29,13 +29,15 @@ func openStore(t *testing.T) *store.Store {
 }
 
 type fixture struct {
-	t   *testing.T
+	t   testing.TB
 	ctx context.Context
 	s   *store.Store
 	e   *Engine
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureTB(t) }
+
+func newFixtureTB(t testing.TB) *fixture {
 	SetDefaultRegion("CA")
 	s := openStore(t)
 	return &fixture{t: t, ctx: context.Background(), s: s, e: NewEngine(s)}
