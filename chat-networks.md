@@ -546,8 +546,9 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
 - Marking read sends the private read receipt and the read marker (`m.read.private` and
   `m.fully_read`), which clear Reddit's unread badge. Reddit does not report other people's read
   receipts, so Reddit messages never show "read". Incognito withholds both, as on every network.
-- **History:** the first sync loads the last 20 messages of each room; scrolling back pages through
-  older history from the homeserver, within the shared human-like backfill limits.
+- **History:** the first sync loads the last 20 messages of each room, the way the web client opens.
+  After a gap (the phone was offline long enough that Reddit's sync skips messages), the chat
+  catches up from the homeserver within the shared human-like backfill limits.
 - `most` starts no Reddit chats and creates no Reddit groups, and hides those actions for Reddit.
   It never leaves rooms, blocks or reports anyone on Reddit.
 
