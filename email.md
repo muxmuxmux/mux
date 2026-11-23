@@ -198,6 +198,18 @@ with one of two methods. Either way the credential goes to the secret store (see
   viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
   inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
   away from the list, and scaling its picture blurs the text.
+- **Attachments** show under the email's body, one card each: a file-type icon, the file name and
+  its size. Images shown inside the HTML through `cid:` are not listed, unless the email also marks
+  them as attachments.
+  - **Previews:** an image attachment shows a thumbnail and a PDF its first page, but only when the
+    email's raw MIME is already cached on the device; otherwise the card shows the icon. Nothing is
+    downloaded for a preview.
+  - **Tap** opens the attachment in the system viewer. The core takes it from the cached raw MIME,
+    or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection,
+    streaming it to a file in the app's storage, up to 50 MB. The card shows the download's
+    progress and any error.
+  - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
+  - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 

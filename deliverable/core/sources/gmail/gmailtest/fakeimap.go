@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"regexp"
 	"slices"
@@ -21,20 +22,21 @@ import (
 // IMAP is a fake Gmail IMAP server: one All Mail mailbox, the X-GM-* fetch items, UID SEARCH,
 // UID STORE and IDLE.
 type IMAP struct {
-	t        *testing.T
-	ln       net.Listener
-	user     string
-	pass     string
-	mu       sync.Mutex
-	msgs     []*Msg
-	nextUID  uint32
-	validity uint32
-	conns    map[*fakeConn]bool
-	stores   []string
-	logins   int
-	token    string
-	moved    []string
-	stalled  bool
+	t           *testing.T
+	ln          net.Listener
+	user        string
+	pass        string
+	mu          sync.Mutex
+	msgs        []*Msg
+	nextUID     uint32
+	validity    uint32
+	conns       map[*fakeConn]bool
+	stores      []string
+	logins      int
+	token       string
+	moved       []string
+	partFetches int
+	stalled     bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
 }
@@ -494,6 +496,17 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 					data = header
 				case section == "TEXT":
 					data = body
+				case section != "" && section[0] >= '0' && section[0] <= '9':
+					// A numbered part, or its MIME header.
+					path, mimeOnly := strings.CutSuffix(section, ".MIME")
+					h, b := partOf(m.Raw, path)
+					data = b
+					if mimeOnly {
+						data = h
+					}
+					c.f.mu.Lock()
+					c.f.partFetches++
+					c.f.mu.Unlock()
 				case strings.HasPrefix(section, "HEADER.FIELDS"):
 					for _, l := range strings.Split(string(header), "\r\n") {
 						if strings.HasPrefix(strings.ToUpper(l), "MESSAGE-ID:") {
@@ -652,4 +665,49 @@ func (f *IMAP) Drop() {
 	for c := range f.conns {
 		_ = c.c.Close()
 	}
+}
+
+// PartFetches counts fetches of single numbered parts.
+func (f *IMAP) PartFetches() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.partFetches
+}
+
+// partOf returns the MIME header and the raw (still encoded) body of a numbered part.
+func partOf(raw []byte, path string) (header, body []byte) {
+	h, b := splitMessage(raw)
+	for _, step := range strings.Split(path, ".") {
+		n, err := strconv.Atoi(step)
+		if err != nil {
+			return nil, nil
+		}
+		_, params, err := mime.ParseMediaType(headerValue(h, "Content-Type"))
+		boundary := params["boundary"]
+		if err != nil || boundary == "" {
+			if n == 1 {
+				return h, b // the single body of a non-multipart entity
+			}
+			return nil, nil
+		}
+		chunks := strings.Split(string(b), "--"+boundary)
+		// chunks[0] is the preamble; the last is the closing "--" epilogue.
+		if n >= len(chunks)-1 {
+			return nil, nil
+		}
+		chunk := strings.TrimPrefix(chunks[n], "\r\n")
+		chunk = strings.TrimSuffix(chunk, "\r\n")
+		h, b = splitMessage([]byte(chunk))
+	}
+	return h, b
+}
+
+func headerValue(h []byte, key string) string {
+	lines := strings.Split(strings.ReplaceAll(string(h), "\r\n\t", " "), "\r\n")
+	for _, l := range lines {
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(k), key) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
