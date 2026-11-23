@@ -34,6 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -162,8 +166,12 @@ fun ReplyComposer(
     onCancelEmailReply: () -> Unit = {},
     onMakeDefault: ((ReplyTarget?) -> Unit)? = null,
     contextBar: @Composable () -> Unit = {},
+    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    translate: TranslateSend? = null,
+    onSentInMode: () -> Unit = {},
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
-    emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, onMakeDefault, contextBar)
+    emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, onMakeDefault, contextBar,
+    onSchedule, translate, onSentInMode)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -192,36 +200,151 @@ fun ReplyComposer(
     onMakeDefault: ((ReplyTarget?) -> Unit)? = null,
     /** Bars above the toolbar, such as "Replying to …" or "Editing". */
     contextBar: @Composable () -> Unit = {},
+    /** Schedules [text] for a time (send-later mode); null when the target can't be scheduled. */
+    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    /** The conversation's translate-and-send (translate mode); null when not offered. */
+    translate: TranslateSend? = null,
+    /** After translate mode sent: the caller scrolls to the newest message. */
+    onSentInMode: () -> Unit = {},
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
+    val scope = rememberCoroutineScope()
+    var modeError by remember { mutableStateOf<String?>(null) }
+    var modeBusy by remember { mutableStateOf(false) }
+    // Send later mode (views.md "Composer"): the chosen time, and whether the picker is open.
+    var laterAt by remember { mutableStateOf<Long?>(null) }
+    var pickingTime by remember { mutableStateOf(false) }
+    if (onSchedule == null && laterAt != null) laterAt = null
+    if (pickingTime) {
+        SendTimePicker(initialMillis = laterAt, onDismiss = { pickingTime = false }, onPicked = { laterAt = it; pickingTime = false })
+    }
+    // Translate mode: the target language and a live preview of the draft's translation.
+    val tr = LanguageTools.translation
+    var translateTo by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf("") }
+    var translatedFrom by remember { mutableStateOf<String?>(null) }
+    var translating by remember { mutableStateOf(false) }
+    LaunchedEffect(draft, translateTo) {
+        val to = translateTo ?: return@LaunchedEffect
+        if (draft.isBlank()) { preview = ""; return@LaunchedEffect }
+        delay(300)
+        translating = true
+        try {
+            val src = tr.identify(draft)?.takeIf { it in tr.languages } ?: deviceLanguage()
+            translatedFrom = src
+            val missing = if (src == to) emptyList() else missingTranslationModels(src, to)
+            preview = when {
+                src == to -> draft
+                missing.isNotEmpty() -> { modeError = "Download ${missing.joinToString { languageName(it) }} in Translate and send… first"; "" }
+                else -> { modeError = null; tr.translate(draft, src, to) }
+            }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            modeError = e.message ?: "Translation failed"
+        } finally {
+            translating = false
+        }
+    }
+
+    // Send, in whichever mode is on.
+    fun sendNow() {
+        val due = laterAt
+        val to = translateTo
+        when {
+            due != null && onSchedule != null -> {
+                val text = draft.trim()
+                modeBusy = true
+                scope.launch {
+                    try { onSchedule(text, due); onDraft(""); laterAt = null; modeError = null }
+                    catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
+                    finally { modeBusy = false }
+                }
+            }
+            to != null && translate != null -> {
+                val original = draft.trim()
+                val text = preview.trim()
+                if (text.isEmpty()) return
+                modeBusy = true
+                scope.launch {
+                    try {
+                        translate.confirm(text, original, translatedFrom ?: deviceLanguage(), to, always = false)
+                        onDraft(""); preview = ""; modeError = null
+                        onSentInMode()
+                    } catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not send it" }
+                    finally { modeBusy = false }
+                }
+            }
+            else -> onSend()
+        }
+    }
+
+    val modeEntries = buildList {
+        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) { translateTo = null; pickingTime = true })
+        if (translate != null && tr.available) {
+            add(ComposerEntry("Translate…", Glyphs.Translate) { laterAt = null; translateTo = translate.lastLang ?: translate.alwaysLang ?: "en" })
+            // G's other entries (such as Stop translating); its own "Translate and send…" is this mode now.
+            addAll(translate.entries().drop(1))
+        }
+        addAll(extraEntries)
+    }
+
     Surface(tonalElevation = 2.dp, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).animateContentSize()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp).animateContentSize()) {
             contextBar()
             emailReply?.let { r ->
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }
-            // The toolbar: extra buttons above the field, so the field keeps the full width.
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                leading()
-                for (x in extraEntries) {
-                    TextButton(enabled = x.enabled, onClick = x.onClick) {
-                        x.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-                        Text(x.label.removeSuffix("…"), style = MaterialTheme.typography.labelLarge)
+            laterAt?.let { due ->
+                ModeBar(Glyphs.Clock, "Send ${friendlyTime(due, MinuteClock.now)} · ${exactTime(due)}", "Tap to change the time",
+                    onClick = { pickingTime = true }, onClose = { laterAt = null })
+            }
+            translateTo?.let { to ->
+                var langMenu by remember { mutableStateOf(false) }
+                Box {
+                    ModeBar(Glyphs.Translate, "Translate to ${languageName(to)}",
+                        if (translating) "Translating…" else preview.ifBlank { "Type a message to see its translation" },
+                        onClick = { langMenu = true }, onClose = { translateTo = null; preview = "" })
+                    DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
+                        for (l in tr.languages.sortedBy { languageName(it) }) {
+                            DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { langMenu = false; translateTo = l })
+                        }
                     }
                 }
             }
+            modeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 8.dp)) }
+            // The toolbar: attachment, emoji and voice icons above the field, which keeps the full width.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 32.dp).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { leading() }
             if (selected is ReplyTarget.Email && emailReply == null) {
-                RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 6.dp), singleLine = true)
+                RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 RoundedField(draft, onDraft, "Message", Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                SendButton(p, emails, selected, sending, draft.isNotBlank(), emailReply != null, onSend, onPick, onMakeDefault)
+                Spacer(Modifier.width(6.dp))
+                SendButton(p, emails, selected, sending || modeBusy, draft.isNotBlank(), emailReply != null, ::sendNow, onPick,
+                    onMakeDefault, modeEntries, later = laterAt != null)
             }
+        }
+    }
+}
+
+/** A mode's bar above the field (send later, translate): an icon, a title, a line, and ×. */
+@Composable
+private fun ModeBar(icon: ImageVector, title: String, line: String, onClick: () -> Unit, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+        .background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = onClick).padding(start = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+            Icon(Glyphs.Close, contentDescription = "Cancel", modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -229,16 +352,19 @@ fun ReplyComposer(
 /** A rounded, borderless text field on a raised container. */
 @Composable
 private fun RoundedField(value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier, singleLine: Boolean = false) {
-    TextField(
-        value = value, onValueChange = onValue, modifier = modifier.animateContentSize(),
-        placeholder = { Text(placeholder) }, singleLine = singleLine, maxLines = if (singleLine) 1 else 6,
-        shape = RoundedCornerShape(22.dp),
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+    // A compact field (views.md "Composer"): 10 dp vertical padding instead of a 56 dp text field.
+    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onValue, singleLine = singleLine, maxLines = if (singleLine) 1 else 6,
+        textStyle = style, cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = modifier.animateContentSize(),
+        decorationBox = { inner ->
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (value.isEmpty()) Text(placeholder, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                inner()
+            }
+        },
     )
 }
 
@@ -254,17 +380,26 @@ private fun SendButton(
     onSend: () -> Unit,
     onPick: (ReplyTarget) -> Unit,
     onMakeDefault: ((ReplyTarget?) -> Unit)?,
+    modeEntries: List<ComposerEntry> = emptyList(),
+    later: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val choices = p.channels.size + p.newChats.size + emails.size
-    Row(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary),
+    Row(Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(MaterialTheme.colorScheme.primary),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
-        Text(if (sending) "Sending…" else "Send", color = onPrimary.copy(alpha = if (enabled) 1f else 0.55f),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clickable(enabled = enabled, onClick = onSend).padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp))
-        if (choices < 2 && onMakeDefault == null) {
+        // In send-later mode the button shows a clock and "Later" (views.md "Composer").
+        Row(Modifier.clickable(enabled = enabled, onClick = onSend).padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (later) {
+                Icon(Glyphs.Clock, contentDescription = null, tint = onPrimary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(if (sending) "Sending…" else if (later) "Later" else "Send", color = onPrimary.copy(alpha = if (enabled) 1f else 0.55f),
+                style = MaterialTheme.typography.labelLarge)
+        }
+        if (choices < 2 && onMakeDefault == null && modeEntries.isEmpty()) {
             Spacer(Modifier.width(6.dp))
             return@Row
         }
@@ -327,6 +462,16 @@ private fun SendButton(
                 if (onMakeDefault != null && p.defaultChannel != null) {
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Clear default") }, onClick = { menu = false; onMakeDefault(null) })
+                }
+                // Send later…, Translate… and the other features' entries (views.md "Composer").
+                if (modeEntries.isNotEmpty()) HorizontalDivider()
+                for (x in modeEntries) {
+                    DropdownMenuItem(
+                        enabled = x.enabled,
+                        leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                        text = { Text(x.label) },
+                        onClick = { menu = false; x.onClick() },
+                    )
                 }
             }
         }
