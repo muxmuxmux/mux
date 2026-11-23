@@ -281,9 +281,10 @@ fun ReplyComposer(
         if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate) {
                 laterAt = null
-                // The conversation's stored pair is the default (translate.send_from, translate.send_last).
-                translateFrom = translate.conversationId?.let { st?.conversationPrefs?.get(it)?.get("translate.send_from") }?.ifBlank { null }
-                translateTo = translate.lastLang ?: translate.alwaysLang ?: "en"
+                // The conversation's stored pair is the default: Always, then the last pair picked here.
+                val (f, t) = translate.startPair()
+                translateFrom = f?.ifBlank { null }
+                translateTo = t?.ifBlank { null } ?: "en"
             })
             // G's other entries (such as Stop translating); its own "Translate and send…" is this mode now.
             addAll(translate.entries().drop(1))
@@ -318,8 +319,10 @@ fun ReplyComposer(
                     // "Slovak → English", or "Detected English → Slovak" while the source is detected.
                     val from = translateFrom
                     val shownFrom = from ?: (p0 as? TranslatePreview.Ready)?.from ?: (p0 as? TranslatePreview.NeedsModels)?.from
-                    val pair = (if (from == null) "Detect" + (shownFrom?.let { " (${languageName(it)})" } ?: "") else languageName(from)) +
-                        " → " + languageName(to)
+                    // An explicit pair that is the conversation's stored one uses G's label for it.
+                    val stored = translate?.takeIf { from != null && it.startPair() == (from to to) }?.pairLabel()
+                    val pair = stored ?: ((if (from == null) "Detect" + (shownFrom?.let { " (${languageName(it)})" } ?: "") else languageName(from)) +
+                        " → " + languageName(to))
                     ModeBar(Glyphs.Translate, "Translate $pair", line,
                         onClick = { langMenu = true }, onClose = { translateTo = null; preview = null })
                     DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
@@ -334,14 +337,14 @@ fun ReplyComposer(
                             onClick = { langMenu = false; translateFrom = null })
                         for (l in langs) {
                             DropdownMenuItem(text = { Text(languageName(l) + if (from == l) "  ✓" else "") },
-                                onClick = { langMenu = false; translateFrom = l })
+                                onClick = { langMenu = false; translateFrom = l; translate?.picked(l, null) })
                         }
                         HorizontalDivider()
                         Text("To", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         for (l in langs) {
                             DropdownMenuItem(text = { Text(languageName(l) + if (to == l) "  ✓" else "") },
-                                onClick = { langMenu = false; translateTo = l })
+                                onClick = { langMenu = false; translateTo = l; translate?.picked(null, l) })
                         }
                     }
                 }
