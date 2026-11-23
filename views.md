@@ -694,8 +694,8 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
-  not a line.
+- The composer sits on the screen's background, with no tinted or raised surface and no line; the
+  field and the Send pill carry the only fills.
 
 ### Query
 
