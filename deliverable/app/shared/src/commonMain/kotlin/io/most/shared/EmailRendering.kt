@@ -71,9 +71,10 @@ suspend fun Api.emailRemoteImagesPerson(personId: Long, revoke: Boolean = false)
 expect fun sanitizeEmailHtml(html: String): String
 
 /**
- * One email in the platform web view. [inline] views are as tall as their content (reported through
- * [onHeight] in pixels), never scroll inside and cannot be zoomed; the full-screen view scrolls and
- * pinch-zooms. Links are never followed in the view: they go to [onLink].
+ * One email in the platform web view. [inline] views fit their content to their width (scaling it by
+ * [zoom], and reporting a better fit through [onZoom]), are as tall as their content (reported through
+ * [onHeight] in pixels), take no gestures but taps, and call [onPinch] on a two-finger pinch; the
+ * full-screen view scrolls and pinch-zooms. Links are never followed in the view: they go to [onLink].
  */
 @Composable
 expect fun EmailWebView(
@@ -84,7 +85,22 @@ expect fun EmailWebView(
     onHeight: (Int) -> Unit,
     onLink: (String) -> Unit,
     modifier: Modifier,
+    zoom: Float = 1f,
+    onZoom: (Float) -> Unit = {},
+    onPinch: () -> Unit = {},
 )
+
+/**
+ * The document scaled by CSS zoom so content wider than the view fits its width (email.md, Fit to
+ * width); sideways overflow left after scaling is clipped.
+ */
+fun withZoom(document: String, zoom: Float): String {
+    if (zoom >= 0.999f) return document
+    val z = ((zoom * 1000).toInt() / 1000.0).toString()
+    val style = "<style>html{zoom:$z;}html,body{overflow-x:hidden;}</style>"
+    val at = document.indexOf("</head>")
+    return if (at < 0) style + document else document.substring(0, at) + style + document.substring(at)
+}
 
 /** Wraps sanitized HTML in a page with the core's CSP, the device-width viewport and a light card. */
 fun buildEmailDocument(sanitizedBody: String, csp: String): String = buildString {
@@ -94,8 +110,9 @@ fun buildEmailDocument(sanitizedBody: String, csp: String): String = buildString
     append("<meta name=\"color-scheme\" content=\"light\">")
     // Emails are designed for a light background: they render on a light card in both themes.
     append("<style>html,body{margin:0;padding:0;background:#ffffff;color:#202124;}")
-    append("body{padding:8px;font-family:sans-serif;font-size:15px;line-height:1.4;word-wrap:break-word;overflow-wrap:break-word;}")
-    append("img{max-width:100%;height:auto;}pre{white-space:pre-wrap;}")
+    append("body{padding:8px;font-family:sans-serif;font-size:15px;line-height:1.4;word-wrap:break-word;overflow-wrap:anywhere;}")
+    // Fit the bubble's width: images shrink, long words and URLs wrap, even inside table cells.
+    append("img{max-width:100%;height:auto;}pre{white-space:pre-wrap;}td,th,a{overflow-wrap:anywhere;word-break:break-word;}")
     append("blockquote{margin:0 0 0 8px;padding-left:8px;border-left:2px solid #ccc;}</style>")
     append("</head><body>").append(sanitizedBody).append("</body></html>")
 }
@@ -113,6 +130,14 @@ object EmailRenderCache {
     private const val MAX = 64
     private val prepared = LinkedHashMap<String, PreparedEmail>(16, 0.75f, true)
     private val heights = HashMap<String, Pair<Int, Int>>()
+    private val zooms = HashMap<String, Pair<Int, Float>>()
+
+    /** The zoom that fitted an email view to about this width this session. */
+    fun zoom(key: String, widthDp: Int): Float? = zooms[key]?.takeIf { kotlin.math.abs(it.first - widthDp) <= 8 }?.second
+
+    fun setZoom(key: String, widthDp: Int, zoom: Float) {
+        zooms[key] = widthDp to zoom
+    }
 
     fun get(key: String): PreparedEmail? = prepared[key]
 

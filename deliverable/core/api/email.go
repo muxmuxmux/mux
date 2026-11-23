@@ -354,6 +354,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			Key    string `json:"key"`
 			Width  int    `json:"width"`
 			Height int    `json:"height"`
+			Zoom   int    `json:"zoom"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -371,13 +372,16 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height {
+		if p.Zoom < 0 || p.Zoom > 100 {
+			p.Zoom = 0
+		}
+		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height && cur.Zoom == p.Zoom {
 			return nil, true, nil
 		}
 		if payload.ViewHeights == nil {
 			payload.ViewHeights = map[string]gmail.ViewHeight{}
 		}
-		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height}
+		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height, Zoom: p.Zoom}
 		raw, err := json.Marshal(payload)
 		if err != nil {
 			return nil, true, err

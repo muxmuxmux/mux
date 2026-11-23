@@ -84,10 +84,12 @@ data class EmailPayload(
 
 /** A rendered height the app measured earlier, in dp at a width in dp. */
 @Serializable
-data class ViewHeight(val w: Int = 0, val h: Int = 0)
+data class ViewHeight(val w: Int = 0, val h: Int = 0, val z: Int = 0)
 
-suspend fun Api.emailViewHeight(itemId: Long, key: String, width: Int, height: Int) {
-    client.call("email.view_height", buildJsonObject { put("item_id", itemId); put("key", key); put("width", width); put("height", height) })
+suspend fun Api.emailViewHeight(itemId: Long, key: String, width: Int, height: Int, zoomPercent: Int = 0) {
+    client.call("email.view_height", buildJsonObject {
+        put("item_id", itemId); put("key", key); put("width", width); put("height", height); put("zoom", zoomPercent)
+    })
 }
 
 fun Item.emailPayload(): EmailPayload? =
@@ -108,7 +110,8 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
                 // Long-press opens the email's menu (Reply, Reply all and the actions).
                 .combinedClickable(onClick = {}, onLongClick = { menuOpen.value = true })
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                // An HTML email fills the bubble edge to edge (email.md, Width).
+                .padding(horizontal = if (html) 4.dp else 10.dp, vertical = 6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (mine) "You" else email.from.label.ifBlank { item.senderName }, style = MaterialTheme.typography.labelMedium,
@@ -217,7 +220,7 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
     error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
     val heights = remember(item.id, item.payload) { item.emailPayload()?.viewHeights.orEmpty() }
     // Until the email is prepared the view is a placeholder of its stable height (email.md, Rendering).
-    InlineEmailView(api, item.id, "main", p?.body, remoteOn, heights) { link = it }
+    InlineEmailView(api, item.id, "main", p?.body, remoteOn, heights, onPinch = { fullScreen = true }) { link = it }
     // One action row of constant height, so buttons appearing never move the thread.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
         if (p?.quoted != null) {
@@ -227,7 +230,7 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
         }
         TextButton(onClick = { fullScreen = true }, enabled = p != null) { Text("Full screen", style = MaterialTheme.typography.labelMedium) }
     }
-    if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights) { link = it }
+    if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights, onPinch = { fullScreen = true }) { link = it }
     if (p == null) return
     if (fullScreen) {
         Dialog(onDismissRequest = { fullScreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -267,7 +270,7 @@ private const val SETTLE_MS = 1200L
 @Composable
 private fun InlineEmailView(
     api: Api, itemId: Long, part: String, document: String?, allowRemote: Boolean,
-    stored: Map<String, ViewHeight>, onLink: (String) -> Unit,
+    stored: Map<String, ViewHeight>, onPinch: () -> Unit = {}, onLink: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value.toInt()
@@ -283,6 +286,14 @@ private fun InlineEmailView(
         var settled by remember(stateKey) { mutableStateOf((remembered ?: PlaceholderHeight.value.toInt()).dp) }
         var exact by remember(stateKey) { mutableStateOf(remembered != null) }
         var innerPx by remember(stateKey) { mutableStateOf(0) }
+        // The CSS zoom that fits the content to this width (email.md, Fit to width), remembered with the height.
+        var zoom by remember(stateKey, widthDp) {
+            mutableStateOf(
+                EmailRenderCache.zoom(stateKey, widthDp)
+                    ?: (stored[reportKey] ?: stored["$part/false"])?.takeIf { kotlin.math.abs(it.w - widthDp) <= 8 && it.z in 1..99 }?.let { it.z / 100f }
+                    ?: 1f,
+            )
+        }
         val density = LocalDensity.current
         val innerDp = with(density) { innerPx.toDp() }
         val shown by animateDpAsState(settled, animationSpec = tween(220), label = "email height")
@@ -291,7 +302,8 @@ private fun InlineEmailView(
         fun commit(h: Dp) {
             settled = h
             EmailRenderCache.setHeight(stateKey, widthDp, h.value.toInt())
-            scope.launch { runCatching { api.emailViewHeight(itemId, reportKey, widthDp, h.value.toInt()) } }
+            val z = if (zoom < 0.999f) (zoom * 100).toInt().coerceIn(1, 99) else 0
+            scope.launch { runCatching { api.emailViewHeight(itemId, reportKey, widthDp, h.value.toInt(), z) } }
         }
 
         LaunchedEffect(stateKey, document) {
@@ -315,6 +327,14 @@ private fun InlineEmailView(
                     onLink = onLink,
                     // Measured at its natural height: it starts tiny so the page is not stretched.
                     modifier = Modifier.fillMaxWidth().height(if (innerPx > 0) innerDp else 1.dp),
+                    zoom = zoom,
+                    onZoom = { z ->
+                        // The page reloads scaled: its height is measured again from scratch.
+                        zoom = z
+                        innerPx = 0
+                        EmailRenderCache.setZoom(stateKey, widthDp, z)
+                    },
+                    onPinch = onPinch,
                 )
             }
         }
