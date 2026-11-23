@@ -16,6 +16,9 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Hub, person view, contact profile and All activity | feature |
 | **P1** | New conversation: start 1:1 chats and create groups | feature |
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
+| **P1** | Drafts in every composer, kept on the device | feature |
+| **P1** | Chat reminders ("Remind me") and snooze | feature |
+| **P1** | Archive and the Archived view (local only) | feature |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |

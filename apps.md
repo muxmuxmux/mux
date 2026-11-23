@@ -72,6 +72,17 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - No notification is shown for the conversation open on screen, for muted or archived
   conversations, or for the user's own messages.
 
+### Reminders and alarms (Android)
+
+- The core tells the app the next time a reminder or snooze is due. The app sets an exact alarm
+  for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
+  then asks the core to fire what is due.
+- The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
+  If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
+- A reminder that fires posts a notification on its own "Reminders" channel, naming the chat.
+  Tapping it opens the chat.
+- The same mechanism serves any other on-device schedule the core keeps.
+
 ## Push fallback
 
 If Android background execution fails the Phase 0 exit criteria, the fallback is push through the

@@ -81,13 +81,18 @@ The hub list is the first screen.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
   [Marketplace threads](#marketplace-threads).
+- A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
+  [Drafts](#drafts)).
+- Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
+  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  [Reminders and snooze](#reminders-and-snooze)).
 
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
+  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Accounts** and **Logs**. The overflow button shows a small dot while
   suggestions are open.
 
 ### Channel rail
@@ -136,6 +141,9 @@ Long-pressing a hub row opens its menu:
 - **Merge…** on a person row opens the Merge contacts screen (see [people.md](people.md)) with the
   person preselected. On a group row it opens the Merge groups screen with the group preselected (see
   [Merged groups](#merged-groups)). Standalone and Marketplace rows have no Merge action.
+- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
+  reminder** while one is set or has come due.
+- **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 
 ### New conversation
 
@@ -185,6 +193,63 @@ The user pins the chats and groups they care about to the top of the hub.
   pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
   pinned become the initial hub pins.
 
+### Drafts
+
+Text typed in any composer is kept as a draft until it is sent.
+
+- Every composer keeps its draft: the channel view's (chats and email replies) per conversation,
+  and the person view's and a merged group's per thread.
+- The core saves the draft as the user types, a moment after typing pauses, so it survives closing
+  the app or the phone restarting. Reopening the conversation or thread restores the text.
+- The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
+  several drafts (its person view and one of its channel views), the newest is shown.
+- Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
+- Clearing the text in the composer deletes the draft.
+- Drafts are user-curated state, stored by a stable thread key like pins (see
+  [data-model.md](data-model.md#drafts)).
+
+### Archive
+
+Archive hides a chat from the hub without leaving or deleting it.
+
+- **Archive** on a hub row's long-press menu hides the whole thread: for a person thread, every 1:1
+  channel of the person.
+- Archive is local to `most`. It never reaches the networks: the chat stays where it was in
+  WhatsApp, Telegram or Gmail.
+- A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
+  activity. Messages older than the archive (history arriving later) do not.
+- The **Archived** view, from the top bar's overflow menu, lists the archived threads newest first,
+  each with **Unarchive** on its long-press menu. Opening one works as from the hub.
+- Archived threads are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
+  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
+  Archived view.
+
+### Reminders and snooze
+
+**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
+set time, or until a new message arrives.
+
+- Both are on a hub row's long-press menu and in the header of the person view, the channel view
+  and a merged group, and apply to the whole thread.
+- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
+  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
+- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
+  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
+- At the due time:
+  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
+  - a snoozed chat returns to the hub without a notification;
+  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
+    user opens it or taps **Clear reminder**.
+- A hidden thread also comes back early when a new message arrives, like any archived thread. That
+  ends a snooze; a reminder still fires at its time.
+- A thread has at most one reminder or snooze; setting a new one replaces it.
+- Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
+  the due time, even in Doze. Anything that came due while the device was off fires when the core
+  next starts.
+- Reminders are user-curated state, stored by a stable thread key (see
+  [data-model.md](data-model.md#archive-reminders-and-labels)).
+
 ## Person view
 
 Clicking a person opens the person view: the person's 1:1 conversation across every network, merged
@@ -197,7 +262,8 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name, and a pin action (see [Pinning](#pinning)). Tapping
+The header shows the person's picture and name, a pin action (see [Pinning](#pinning)) and a menu
+with Remind me…, Snooze… and Archive (see [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
 ### Bubbles

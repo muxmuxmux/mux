@@ -11,9 +11,9 @@ Read state syncs through the networks themselves, for example IMAP `\Seen` for e
 What should match across the Mac and the phone is the state the user curates:
 
 - manual person merges and splits, and group merges and splits (the `merge_op` log)
-- pins, archive and mute (hub pins are keyed by a stable thread key; see
-  [data-model.md](data-model.md#pins))
-- drafts, later
+- pins, archive, reminders and mute (hub pins, archive and reminders are keyed by a stable thread
+  key; see [data-model.md](data-model.md#pins))
+- drafts, keyed the same way (see [data-model.md](data-model.md#drafts))
 
 In the MVP, user-curated state does not sync. Auto-merges are deterministic from the same contacts,
 so both devices mostly agree without it.
