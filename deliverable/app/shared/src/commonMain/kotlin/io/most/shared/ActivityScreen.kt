@@ -62,7 +62,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
         try {
             name = api.person(personId).displayName
             entries = api.activity(personId)
-        } catch (e: Exception) {
+        } catch (e: Exception) { e.rethrowCancellation();
             error = e.message
         }
     }
@@ -74,7 +74,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                     val older = api.activity(personId, beforeTs = entries.first().ts)
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loading = false
