@@ -150,8 +150,12 @@ Each account has a settings screen with:
   notifications. Empty restores the network's name.
 - **Notifications:** **On** or **Muted** (no notifications from this account; messages still
   arrive), and a shortcut to the account's Android notification channel where it has one.
-- **Contacts sync** (address-book accounts): Off, On demand or Weekly, once the core offers it;
-  until then the row says it syncs automatically.
+- **Contacts sync**:
+  - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
+    use, **Remove synced contacts** and, for LinkedIn and Messenger, the file imports (see
+    [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
+  - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
+    says it syncs automatically.
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:

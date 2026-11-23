@@ -1079,3 +1079,37 @@ func ValidateWindows(ws []Window) error {
 	}
 	return nil
 }
+
+// ProfileAccounts reports which accounts a profile's live network search may ask (directory.md
+// "Live search"): a custom profile's member accounts; for Global, the accounts no custom profile
+// claims. all is true for Everything (or ""), which asks every account.
+func (s *Store) ProfileAccounts(ctx context.Context, profileID string) (accounts map[string]bool, all bool, err error) {
+	if profileID == "" || profileID == EverythingProfile {
+		return nil, true, nil
+	}
+	m, err := s.LoadMembership(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	accounts = map[string]bool{}
+	if profileID == GlobalProfile {
+		list, err := s.ListAccounts(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, a := range list {
+			if len(m.accounts[a.ID]) == 0 {
+				accounts[a.ID] = true
+			}
+		}
+		return accounts, false, nil
+	}
+	for id, profiles := range m.accounts {
+		for _, p := range profiles {
+			if p == profileID {
+				accounts[id] = true
+			}
+		}
+	}
+	return accounts, false, nil
+}

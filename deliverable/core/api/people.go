@@ -166,6 +166,48 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 	return info, nil
 }
 
+// fillHubMutes adds the mutes beyond a chat's own flag to a hub filter (views.md "Hub list"):
+// accounts muted in their settings, and the conversations and persons of muted profiles.
+func (c *Core) fillHubMutes(f *store.HubFilter) error {
+	ctx := c.ctx
+	accounts, err := c.Store.ListAccounts(ctx)
+	if err != nil {
+		return err
+	}
+	f.MutedAccounts = map[string]bool{}
+	for _, a := range accounts {
+		if c.accountMuted(ctx, a.ID) {
+			f.MutedAccounts[a.ID] = true
+		}
+	}
+	profiles, err := c.Store.ListProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	for _, p := range profiles {
+		// A profile is muted while its notifications are Off or a mute (timed, or until turned on) holds.
+		muted := p.Notify == "off" || p.MutedUntil < 0 || p.MutedUntil > now
+		if p.Builtin() || !muted {
+			continue
+		}
+		convs, persons, err := c.Store.ProfileScope(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if f.MutedConvs == nil {
+			f.MutedConvs, f.MutedPersons = map[int64]bool{}, map[int64]bool{}
+		}
+		for id := range convs {
+			f.MutedConvs[id] = true
+		}
+		for id := range persons {
+			f.MutedPersons[id] = true
+		}
+	}
+	return nil
+}
+
 // personView is person.get's answer: the person with their 1:1 channels, plus the networks a 1:1
 // could be started on (views.md "Reply channel").
 type personView struct {
@@ -191,6 +233,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "hub.threads":
 		f, err := parse[store.HubFilter](params)
 		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.fillHubMutes(&f); err != nil {
 			return nil, ok, err
 		}
 		threads, err := c.Store.ListThreads(ctx, f)

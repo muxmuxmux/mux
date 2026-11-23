@@ -165,6 +165,11 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.kind == "chat") {
+                // The account's own contact directory (directory.md "Sync modes").
+                Section("Contacts sync")
+                AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
+            }
             if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",

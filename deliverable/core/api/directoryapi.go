@@ -1,0 +1,368 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/directory"
+	"most/core/people"
+	"most/core/sources/fileimport"
+	"most/core/store"
+)
+
+// Contact directories (directory.md): the directory scheduler on the core's timers, live search,
+// and the requests behind the People directory and the per-account contact settings.
+
+type dirRuntime struct {
+	mu             sync.Mutex
+	connectedSince map[string]time.Time
+	live           *directory.Live
+	sync           *directory.Sync
+	running        atomic.Bool
+}
+
+// livePref is the global "Search networks while typing" switch (views.md "Contact settings").
+const (
+	livePrefScope = "global"
+	livePrefKey   = "search.networks_while_typing"
+)
+
+func (c *Core) live() *directory.Live {
+	c.dir.mu.Lock()
+	defer c.dir.mu.Unlock()
+	if c.dir.live == nil {
+		c.dir.live = &directory.Live{
+			Store: c.Store,
+			Fold:  people.Fold,
+			Emit: func(r directory.Result) {
+				if len(r.Hits) > 0 {
+					c.markPeopleDirty()
+				}
+				c.publish(map[string]any{"type": "search.results", "result": r})
+			},
+			PersonOf: func(ctx context.Context, identityID int64) int64 {
+				p, _ := people.Resolve(ctx, c.Store, identityID)
+				return p
+			},
+		}
+	}
+	return c.dir.live
+}
+
+func (c *Core) dirSync() *directory.Sync {
+	c.dir.mu.Lock()
+	defer c.dir.mu.Unlock()
+	if c.dir.sync == nil {
+		c.dir.sync = &directory.Sync{
+			Store:    c.Store,
+			Targets:  c.directoryTargets,
+			Ready:    c.directoryReady,
+			Imported: c.markPeopleDirty,
+		}
+	}
+	return c.dir.sync
+}
+
+// liveSearchOn reports whether live network search is on (on by default).
+func (c *Core) liveSearchOn() bool {
+	prefs, err := c.Store.Prefs(c.ctx, livePrefScope)
+	return err != nil || prefs[livePrefKey] != "off"
+}
+
+// startLive starts the live part of a search, leaving out identities the local People section
+// already shows. A search that found no person locally may also trigger a directory step.
+// Only the profile's accounts are asked (directory.md "Live search").
+func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string) ([]*LiveSearching, error) {
+	out := []*LiveSearching{}
+	if !c.liveSearchOn() {
+		return out, nil
+	}
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var targets []directory.Target
+	for _, t := range c.directoryTargets() {
+		if all || allowed[t.AccountID()] {
+			targets = append(targets, t)
+		}
+	}
+	exclude := map[int64]bool{}
+	for _, p := range local {
+		for _, ii := range p.Identities {
+			exclude[ii.ID] = true
+		}
+	}
+	for _, p := range c.live().Start(searchID, query, targets, exclude) {
+		out = append(out, &LiveSearching{Network: p.Network, AccountID: p.AccountID, Name: networkDisplayName(p.Network)})
+	}
+	if len(local) == 0 {
+		for _, t := range targets {
+			c.triggerDirectory("search", t.AccountID())
+		}
+	}
+	return out, nil
+}
+
+// searchNetworkNow runs the explicit "Search <network> for …" tap.
+func (c *Core) searchNetworkNow(searchID, accountID, query string) (any, bool, error) {
+	t := c.directoryTarget(accountID)
+	if t == nil {
+		return nil, true, errors.New("that account isn't logged in")
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
+	defer cancel()
+	res := c.live().RunNow(ctx, searchID, t, query, nil)
+	if len(res.Hits) > 0 {
+		c.markPeopleDirty()
+	}
+	return res, true, nil
+}
+
+// addLiveIdentity marks a live result the user picked as used (a lookup of the account) and
+// returns its identity and person.
+func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, error) {
+	t := c.directoryTarget(accountID)
+	network := ""
+	if t != nil {
+		network = t.Network()
+	} else if a, _ := c.Store.GetAccount(c.ctx, accountID); a != nil {
+		network = a.Network
+	}
+	var identityID int64
+	if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`, network, userID).Scan(&identityID); err != nil {
+		return nil, errors.New("search again; this result is no longer known")
+	}
+	if err := c.Store.UseIdentity(c.ctx, identityID, accountID); err != nil {
+		return nil, err
+	}
+	personID, err := people.Resolve(c.ctx, c.Store, identityID)
+	if err != nil {
+		return nil, err
+	}
+	c.markPeopleDirty()
+	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
+}
+
+// runDirectory runs the due directory steps in the background, one run at a time.
+func (c *Core) runDirectory(reason string) {
+	if !c.dir.running.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer c.dir.running.Store(false)
+		if n := c.dirSync().RunDue(c.ctx); n > 0 {
+			c.log.Info().Int("steps", n).Str("reason", reason).Msg("Ran contact directory steps")
+			c.publish(map[string]any{"type": "directory.changed"})
+			c.publishNextTimer()
+		}
+		c.collectCorrespondents()
+	}()
+}
+
+// triggerDirectory runs a triggered step in the background (directory.md "Triggers").
+func (c *Core) triggerDirectory(kind, accountID string) {
+	go func() {
+		if n := c.dirSync().Trigger(c.ctx, kind, accountID); n > 0 {
+			c.log.Info().Int("steps", n).Str("trigger", kind).Msg("Ran triggered contact directory steps")
+			c.publish(map[string]any{"type": "directory.changed"})
+			c.publishNextTimer()
+		}
+	}()
+}
+
+// nextDirectoryDue is the directory scheduler's next wake time, for nextTimerDue.
+func (c *Core) nextDirectoryDue() int64 {
+	return c.dirSync().NextDue(c.ctx)
+}
+
+// DirectoryStatus is one account's directory, for settings and the connection doctor.
+type DirectoryStatus struct {
+	*directory.Status
+	Name string `json:"name"`
+}
+
+func (c *Core) directoryStatuses() ([]*DirectoryStatus, error) {
+	now := time.Now()
+	out := []*DirectoryStatus{}
+	for _, t := range c.directoryTargets() {
+		st, err := directory.LoadState(c.ctx, c.Store, t.AccountID(), t.Network())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &DirectoryStatus{Status: directory.StatusOf(t, st, now), Name: networkDisplayName(t.Network())})
+	}
+	return out, nil
+}
+
+func (c *Core) handleDirectory(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	switch method {
+	case "directory.status":
+		res, err := c.directoryStatuses()
+		return res, ok, err
+
+	case "directory.set_mode":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			Mode      string `json:"mode"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.Mode != directory.ModeOff && p.Mode != directory.ModeOnDemand && p.Mode != directory.ModeWeekly {
+			return nil, ok, errors.New("mode must be off, on_demand or weekly")
+		}
+		t := c.directoryTarget(p.AccountID)
+		if t == nil {
+			return nil, ok, errors.New("that account isn't logged in")
+		}
+		if _, err = directory.SetMode(c.ctx, c.Store, t, p.Mode); err != nil {
+			return nil, ok, err
+		}
+		c.publishNextTimer()
+		c.publish(map[string]any{"type": "directory.changed"})
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "directory.remove":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		n, err := c.Store.RemoveAccountSources(c.ctx, p.AccountID, store.OriginDirectory, store.OriginSearch)
+		if err == nil {
+			c.markPeopleDirty()
+			c.publish(map[string]any{"type": "directory.changed"})
+		}
+		return map[string]int{"removed": n}, ok, err
+
+	case "directory.trigger":
+		p, err := parse[struct {
+			Kind      string `json:"kind"`
+			AccountID string `json:"account_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.triggerDirectory(p.Kind, p.AccountID)
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "directory.refresh_person":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.refreshPerson(p.PersonID)
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "directory.import":
+		p, err := parse[struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		data, err := os.ReadFile(p.Path)
+		if err != nil {
+			return nil, ok, fmt.Errorf("couldn't read the file: %w", err)
+		}
+		res, err := fileimport.Import(c.ctx, c.Store, p.Kind, data)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.markPeopleDirty()
+		c.publish(map[string]any{"type": "account.changed"})
+		return res, ok, nil
+
+	case "directory.remove_import":
+		p, err := parse[struct {
+			Kind string `json:"kind"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := fileimport.Remove(c.ctx, c.Store, p.Kind)
+		if err == nil {
+			c.markPeopleDirty()
+		}
+		return res, ok, err
+
+	case "directory.live":
+		return map[string]bool{"on": c.liveSearchOn()}, ok, nil
+
+	case "directory.set_live":
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		v := "on"
+		if !p.On {
+			v = "off"
+		}
+		return map[string]bool{"on": p.On}, ok, c.Store.SetPref(c.ctx, livePrefScope, livePrefKey, v)
+	}
+	return nil, false, nil
+}
+
+// refreshPerson re-reads a person's identities on their networks (directory.md "Triggers"): at
+// most once per identity per 7 days, through the connector's user info.
+func (c *Core) refreshPerson(personID int64) {
+	d, err := c.people.Person(c.ctx, personID)
+	if err != nil || d == nil {
+		return
+	}
+	go func() {
+		for _, ii := range d.Identities {
+			if !isChatNetwork(ii.Network) {
+				continue
+			}
+			key := "refresh/" + ii.Network + "/" + ii.NativeID
+			last, _ := c.Store.SourceState(c.ctx, "people", key)
+			if last != "" {
+				var ts int64
+				_ = json.Unmarshal([]byte(last), &ts)
+				if time.Since(time.UnixMilli(ts)) < 7*24*time.Hour {
+					continue
+				}
+			}
+			_, login, err := c.chatLogin(ii.Network, "")
+			if err != nil {
+				continue
+			}
+			ghost, err := login.Bridge.GetGhostByID(c.ctx, bridgeUserID(ii.NativeID))
+			if err != nil || ghost == nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+			info, err := login.Client.GetUserInfo(ctx, ghost)
+			cancel()
+			_ = c.Store.SetSourceState(c.ctx, "people", key, mustJSON(time.Now().UnixMilli()))
+			if err != nil || info == nil {
+				continue
+			}
+			ghost.UpdateInfo(c.ctx, info)
+		}
+	}()
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func bridgeUserID(nativeID string) networkid.UserID { return networkid.UserID(nativeID) }

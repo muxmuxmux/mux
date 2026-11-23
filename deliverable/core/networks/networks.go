@@ -7,8 +7,10 @@ import (
 	"sort"
 
 	"gopkg.in/yaml.v3"
+
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"most/core/directory"
 )
 
 // Settings holds the user-provided values some networks need.
@@ -61,6 +63,9 @@ type Network struct {
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string
+	// Directory, when set, reads one page of the account's directory where the connector lists no
+	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
+	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
 }
 
 // AccountNameOf returns the name most shows for a login with this remote name.

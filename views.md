@@ -84,7 +84,12 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
 The hub list is the first screen.
 
 - It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); every other row
-  is sorted by last activity.
+  is sorted in this order: unmuted rows with unread messages, then muted rows with unread messages,
+  then every other row by last activity, muted or not. The core sorts, so paging stays consistent.
+- **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
+  icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
+  chats are muted, when every account it is on is muted (account settings), or when it belongs to a
+  muted profile.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
@@ -115,7 +120,7 @@ The hub list is the first screen.
   shows the active profile's icon and name in its colour, Global and Everything included. Tapping
   it opens the profile switcher. Without a custom profile no chip shows.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
-  (see [Search and filters](#search-and-filters)). Then it holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
+  (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
   [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
@@ -194,12 +199,14 @@ scrolling page.
 - **Search** in the overflow menu reveals the area with the field focused.
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
-- The search field searches persons and messages (see [Search](#search)). The filters narrow the hub
+- The search field searches chats, people (including people with no chat, and live results from
+  the networks) and messages (see [Search](#search)). The filters narrow the hub
   by source network, account, Gmail label, user label (see [Labels](#labels)), unread only, and
   thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
   show under Messenger.
 - While a custom profile or Global is active, message search covers only that profile's
-  conversations, and person results only persons with a conversation in it. A **Search everywhere**
+  conversations, person results only persons with a conversation in it, and live network results
+  only the profile's accounts (see [Search](#search)). A **Search everywhere**
   chip under the field widens the search to every conversation.
 - While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
   the query and hides the area unless a filter keeps it shown.
@@ -256,14 +263,17 @@ A floating action button on the hub opens the **New conversation** screen. It co
 starting chats. Nothing is resolved, created or sent until the user explicitly taps the action that
 does it.
 
-- A search field at the top searches contacts (persons), groups (group threads) and messages. With
-  an empty query, the screen lists the user's contacts by recent activity, then their groups.
+- A search field at the top searches contacts (persons, including people known only from a network's
+  directory, and live network results), groups (group threads) and messages, grouped as in
+  [Search](#search). With an empty query, the screen lists the user's contacts by recent activity,
+  then their groups, and a **Browse all people** row opens the [People directory](#people-directory).
 - Tapping a group opens its channel view. Tapping a message opens its conversation.
 - Tapping a contact shows the networks the contact can be reached on, one row per network with the
   contact's handle there:
   - a network that already has a 1:1 chat with the contact offers **Open**, which opens it;
   - a network where the contact has an identity, the user has a logged-in account, and the connector
-    can start chats offers **Start chat**. Tapping it starts the 1:1 through the connector (see
+    can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
+    known ("In your LinkedIn connections"). Tapping it starts the 1:1 through the connector (see
     [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
@@ -700,7 +710,9 @@ conversations. It replaces separate merge and split flows.
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
   was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
   conversation goes back to being a group of its own.
-- Suggestions keep their one-tap **Merge**.
+- Suggestions keep their one-tap **Merge**. Several candidates for one person (or group) show as
+  one matching card with the candidates to pick from (see [people.md](people.md#suggestions-1)).
+  Each candidate shows its picture, networks, how it is known and the reason.
 
 ## Channel view
 
@@ -934,4 +946,60 @@ The **Voice and translation** screen, from the hub's overflow menu, holds:
 
 ## Search
 
-Full-text search uses the FTS5 index over item summaries, stripped bodies and person names.
+Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
+identity names and handles.
+
+Hub search and New conversation show their results in groups (see
+[directory.md](directory.md#people-search)):
+
+1. **Chats**: threads whose title or person matches.
+2. **People**: persons, including people with no chat, each with their name, picture, the glyphs of
+   the networks they can be reached on and how they are known ("In your LinkedIn connections").
+   Tapping one lists their channels as in [New conversation](#new-conversation): **Open** an
+   existing chat or **Message** on a network with no conversation yet.
+3. **More on <network>**: live results from each logged-in network that can search, as they arrive,
+   with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
+   Edit screen of a chosen person with the result checked). While a custom profile is active, only
+   that profile's member accounts are asked; while Global is active, only the accounts no custom
+   profile claims; **Search everywhere** and Everything ask every account (see
+   [Search and filters](#search-and-filters)). When the network's budget is spent the
+   section shows **Search <network> for "<query>"**, and a network that is backing off says so in
+   one line.
+4. **Messages**: matching items.
+
+## People directory
+
+The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
+from the hub's overflow menu and from New conversation's **Browse all people**.
+
+- A search field at the top searches like hub search, with live network results under **More on
+  <network>**.
+- Filter chips narrow the list by network, account, how people are known (Chats, Address book,
+  Friends and connections, Workspace, Email, Search results) and **People you talk to** or
+  **Everyone**.
+- Each row shows the person's picture, name, the glyphs of the networks they can be reached on, and
+  how they are known. A person with open suggestions shows a small badge.
+- The list is sorted by tier (see [people.md](people.md#tiers-and-directory-identities)), then by
+  recent activity, then by name.
+- Tapping a row opens the contact profile. Long-pressing a row, or tapping its checkbox, switches
+  into selection: **Merge** merges the selected persons (one merge op).
+- At the top, one line per account with a directory says its state, for example "LinkedIn · 1,240
+  people · updated 3 days ago"; tapping it opens the account's contact settings.
+
+### Contact settings
+
+Each chat account's settings page has a **Contacts sync** section (see
+[directory.md](directory.md#sync-modes) and
+[login-and-health.md](login-and-health.md)):
+
+- **Sync contacts:** Off, On demand or Weekly, the account's contacts-sync setting, shown when the
+  network has a directory; Messenger and LinkedIn instead say that `most` only searches them while
+  the user types.
+- Its status: how many people, the last full pass, the next step, today's requests and the last
+  error.
+- **Remove synced contacts** drops the account's directory and search provenance.
+- LinkedIn and Messenger accounts offer **Import connections** and **Import friends**: the user
+  picks their export file, with the steps to request it from the network.
+
+The Accounts page has a **Contacts** card with the global **Search networks while typing** switch,
+on by default, and one status line per account's directory.

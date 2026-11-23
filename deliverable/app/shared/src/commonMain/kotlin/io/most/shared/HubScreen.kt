@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +90,7 @@ fun HubScreen(
     onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
+    onPeople: () -> Unit = {},
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -101,8 +103,6 @@ fun HubScreen(
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
     var query by chrome::query
-    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-    var peopleHits by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     var filter by chrome::filter
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
@@ -145,15 +145,6 @@ fun HubScreen(
             }
             delay(500) // at most two refreshes a second while history is syncing
         }
-    }
-    LaunchedEffect(query, profileId, searchEverywhere) {
-        if (query.isBlank()) {
-            hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
-        }
-        delay(250)
-        val searchScope = profileId.takeUnless { searchEverywhere }
-        peopleHits = try { api.searchPeople(query, limit = 8, profileId = searchScope).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-        hits = try { api.search(query, searchScope) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
@@ -228,6 +219,7 @@ fun HubScreen(
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                    DropdownMenuItem(text = { Text("People") }, onClick = { overflow = false; onPeople() })
                     DropdownMenuItem(text = { Text("Merge contacts") }, onClick = { overflow = false; onMerge() })
                     DropdownMenuItem(
                         text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
@@ -276,9 +268,16 @@ fun HubScreen(
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {
+                // Chats, People (chat or no chat), More on <network>, Messages (PeopleSearch.kt), in the
+                // active profile unless Search everywhere is on (views.md "Search and filters").
                 query.isNotBlank() -> Column {
                     ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                    SearchResults(api, peopleHits, hits, onOpenPerson, onOpenConversation)
+                    UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere },
+                        onOpenThread = { onOpenThread(it, emptyList()) },
+                        onOpenPerson = onOpenPerson,
+                        onOpenConversation = onOpenConversation,
+                        onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
+                        onAddTo = onEditPerson)
                 }
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
@@ -383,36 +382,6 @@ private fun EmptyHub(accounts: List<Account>, onAccounts: () -> Unit) {
 }
 
 @Composable
-private fun SearchResults(
-    api: Api,
-    people: List<PersonSummary>,
-    hits: List<SearchHit>,
-    onOpenPerson: (Long) -> Unit,
-    onOpenConversation: (Conversation) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (people.isNotEmpty()) {
-            item { SectionLabel("People") }
-            items(people, key = { "person-${it.id}" }) { p ->
-                PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-            }
-            item { SectionLabel("Messages") }
-        }
-        items(hits.filter { it.kind == "item" }, key = { "${it.kind}-${it.ref}" }) { hit ->
-            val item = hit.item
-            Column(Modifier.fillMaxWidth().clickable(enabled = item != null) {
-                item?.let { scope.launch { api.conversation(it.conversationId)?.let(onOpenConversation) } }
-            }.padding(12.dp)) {
-                Text(item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else "", fontWeight = FontWeight.SemiBold)
-                Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                item?.let { FriendlyTime(it.ts, style = MaterialTheme.typography.labelSmall) }
-            }
-        }
-    }
-}
-
-@Composable
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
@@ -481,6 +450,8 @@ private fun ThreadRow(
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                // Muted rows are dimmed (views.md "Hub list").
+                .alpha(if (thread.muted) 0.58f else 1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -510,10 +481,13 @@ private fun ThreadRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
-                    if (thread.muted) Text(" muted", style = MaterialTheme.typography.labelSmall)
+                    if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
                         Spacer(Modifier.width(6.dp))
-                        Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        // A muted row's badge is grey, not the accent colour.
+                        Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
                             Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
                         }
                     }

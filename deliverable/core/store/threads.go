@@ -53,6 +53,12 @@ type HubFilter struct {
 	// "everything" keeps every conversation.
 	ProfileID string `json:"profile_id,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
+
+	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
+	// (account settings) and the conversations and persons of muted profiles.
+	MutedAccounts map[string]bool `json:"-"`
+	MutedConvs    map[int64]bool  `json:"-"`
+	MutedPersons  map[int64]bool  `json:"-"`
 }
 
 type personInfo struct {
@@ -183,7 +189,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		t.ConversationIDs = append(t.ConversationIDs, c.ID)
 		t.UnreadCount += c.UnreadCount
-		t.Muted = t.Muted && c.Muted
+		// A thread is muted when every conversation of it is: by its own flag, its account or a profile.
+		convMuted := c.Muted || f.MutedAccounts[c.AccountID] || f.MutedConvs[c.ID] ||
+			(c.ThreadPersonID != nil && c.ThreadKind == "person" && f.MutedPersons[*c.ThreadPersonID])
+		t.Muted = t.Muted && convMuted
 		if !containsStr(t.Networks, c.Network) {
 			t.Networks = append(t.Networks, c.Network)
 		}
@@ -223,12 +232,27 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if a.Pinned {
 			return a.PinPosition < b.PinPosition
 		}
+		// Unread first: unmuted, then muted; then everything else by recency (views.md "Hub list").
+		if ra, rb := unreadRank(a), unreadRank(b); ra != rb {
+			return ra < rb
+		}
 		return a.sortTS() > b.sortTS()
 	})
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]
 	}
 	return out, nil
+}
+
+// unreadRank orders unpinned hub rows: 0 unmuted with unread, 1 muted with unread, 2 the rest.
+func unreadRank(t *Thread) int {
+	switch {
+	case t.UnreadCount > 0 && !t.Muted:
+		return 0
+	case t.UnreadCount > 0:
+		return 1
+	}
+	return 2
 }
 
 // GetThread returns one hub row by its local thread ID, or nil when it has no active conversation.

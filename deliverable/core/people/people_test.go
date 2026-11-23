@@ -14,7 +14,7 @@ import (
 	"most/core/store"
 )
 
-func openStore(t *testing.T) *store.Store {
+func openStore(t testing.TB) *store.Store {
 	t.Helper()
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
 	if err != nil {
@@ -29,13 +29,15 @@ func openStore(t *testing.T) *store.Store {
 }
 
 type fixture struct {
-	t   *testing.T
+	t   testing.TB
 	ctx context.Context
 	s   *store.Store
 	e   *Engine
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureTB(t) }
+
+func newFixtureTB(t testing.TB) *fixture {
 	SetDefaultRegion("CA")
 	s := openStore(t)
 	return &fixture{t: t, ctx: context.Background(), s: s, e: NewEngine(s)}
@@ -960,6 +962,39 @@ func TestDefaultSendChannel(t *testing.T) {
 	_ = f.s.DB.QueryRow(`SELECT COUNT(*) FROM most_pref WHERE key = 'default_channel'`).Scan(&n)
 	if n != 0 {
 		t.Errorf("clear left %d prefs", n)
+	}
+}
+
+// Hub order (views.md "Hub list"): pinned, unmuted unread, muted unread, then the rest by recency;
+// a muted account mutes its rows.
+func TestHubMutedOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "wa", Kind: "chat", Network: "whatsapp"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "tg", Kind: "chat", Network: "telegram"})
+	mk := func(native, acc string, ts int64, unread bool) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, acc, "group")
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: acc, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: ts, Summary: "x"}, unread)
+		return id
+	}
+	readNew := mk("!read-new", "wa", 400, false)
+	mutedUnread := mk("!muted-unread", "tg", 300, true)
+	unread := mk("!unread", "wa", 100, true)
+	readOld := mk("!read-old", "tg", 50, false)
+	f.recompute()
+	threads, err := f.s.ListThreads(ctx, store.HubFilter{MutedAccounts: map[string]bool{"tg": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, th := range threads {
+		got = append(got, th.ConversationID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]int64{unread, mutedUnread, readNew, readOld}) {
+		t.Errorf("order = %v", got)
+	}
+	if !threads[1].Muted || threads[0].Muted {
+		t.Errorf("muted flags: %+v", threads[:2])
 	}
 }
 
