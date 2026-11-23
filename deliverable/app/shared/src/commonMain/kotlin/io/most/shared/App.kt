@@ -28,6 +28,7 @@ sealed interface Screen {
     data object Suggestions : Screen
     data object Logs : Screen
     data object Doctor : Screen
+    data object VoiceSettings : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -61,7 +62,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLogs = { push(Screen.Logs) },
                     onMergePerson = { push(Screen.Merge(preselect = listOf(it))) },
                     onNewConversation = { push(Screen.NewConversation) },
-                    onMergeGroup = { push(Screen.GroupMerge(it)) })
+                    onMergeGroup = { push(Screen.GroupMerge(it)) },
+                    onVoiceSettings = { push(Screen.VoiceSettings) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() },
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -107,6 +109,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Doctor -> ConnectionDoctorScreen(onBack = { pop() })
+                Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
             }
         }
     }

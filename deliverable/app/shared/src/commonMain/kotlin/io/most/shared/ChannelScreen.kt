@@ -206,7 +206,7 @@ private fun Bubble(api: Api, item: Item, showSender: Boolean, onSender: (Long) -
             }
             when {
                 item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> Text(item.summary)
+                item.summary.isNotBlank() -> MessageText(api, item)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

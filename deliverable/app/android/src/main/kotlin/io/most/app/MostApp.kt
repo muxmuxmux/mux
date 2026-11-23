@@ -6,5 +6,7 @@ class MostApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
+        // On-device transcription (apps.md "On-device language tools").
+        io.most.shared.LanguageTools.speech = io.most.shared.AndroidSpeechEngine(this)
     }
 }

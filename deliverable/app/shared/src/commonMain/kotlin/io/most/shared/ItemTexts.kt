@@ -1,0 +1,223 @@
+package io.most.shared
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+
+/** Text the device derived from an item (data-model.md "Item texts"). */
+@Serializable
+data class ItemText(
+    val itemId: Long,
+    val kind: String,
+    val lang: String = "",
+    val sourceLang: String = "",
+    val text: String = "",
+    val engine: String = "",
+    val updatedTs: Long = 0,
+)
+
+suspend fun Api.itemTexts(itemIds: List<Long>): List<ItemText> =
+    client.request("item.texts", buildJsonObject { putJsonArray("item_ids") { itemIds.forEach { add(it) } } })
+
+suspend fun Api.putItemText(t: ItemText) {
+    client.call("item.text.put", buildJsonObject {
+        put("item_id", t.itemId); put("kind", t.kind); put("lang", t.lang); put("source_lang", t.sourceLang)
+        put("text", t.text); put("engine", t.engine)
+    })
+}
+
+suspend fun Api.deleteItemText(itemId: Long, kind: String) {
+    client.call("item.text.delete", buildJsonObject { put("item_id", itemId); put("kind", kind) })
+}
+
+/** The global settings (conversationId 0) or one conversation's (data-model.md "Preferences"). */
+suspend fun Api.prefs(conversationId: Long = 0): Map<String, String> {
+    val res = client.call("prefs.get", buildJsonObject { put("conversation_id", conversationId) }) as? JsonObject ?: return emptyMap()
+    return res.mapValues { (it.value as? JsonPrimitive)?.content ?: "" }
+}
+
+/** Stores a setting; an empty value removes it. */
+suspend fun Api.setPref(conversationId: Long = 0, key: String, value: String) {
+    client.call("prefs.set", buildJsonObject { put("conversation_id", conversationId); put("key", key); put("value", value) })
+}
+
+object PrefKeys {
+    const val TRANSCRIBE_AUTO = "transcribe.auto"
+    const val TRANSCRIBE_MODEL = "transcribe.model"
+}
+
+/** A speech-model download in progress, or its failure. */
+data class ModelDownload(val model: SpeechModel, val received: Long = 0, val error: String? = null)
+
+/**
+ * The UI's cache of item texts and settings, and the transcription work behind the bubbles. One per
+ * [Api]; the work runs in its own scope, so leaving a screen does not cancel a transcription.
+ */
+class ItemTextState(internal val api: Api, private val scope: CoroutineScope = MainScope()) {
+    private val requested = mutableSetOf<Long>()
+    private val autoTried = mutableSetOf<Long>()
+    private val engineLock = Mutex()
+    private var downloadJob: Job? = null
+
+    /** item ID → kind → text. An entry exists once the item's texts were loaded. */
+    val texts = mutableStateMapOf<Long, Map<String, ItemText>>()
+    /** item ID → what is running for it ("Transcribing…"). */
+    val busy = mutableStateMapOf<Long, String>()
+    /** item ID → why the last attempt failed. */
+    val errors = mutableStateMapOf<Long, String>()
+
+    var globalPrefs by mutableStateOf<Map<String, String>?>(null)
+        private set
+    val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
+
+    var installedModels by mutableStateOf(LanguageTools.speech.installedModels())
+        private set
+    var download by mutableStateOf<ModelDownload?>(null)
+        private set
+
+    fun text(itemId: Long, kind: String): ItemText? = texts[itemId]?.get(kind)
+
+    /** Runs work in this state's scope, which outlives the screen that started it. */
+    internal fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
+
+    fun load(itemId: Long) {
+        if (!requested.add(itemId)) return
+        scope.launch {
+            try {
+                texts[itemId] = api.itemTexts(listOf(itemId)).associateBy { it.kind }
+            } catch (e: Exception) {
+                requested.remove(itemId)
+            }
+        }
+    }
+
+    fun loadGlobal() {
+        if (globalPrefs != null) return
+        globalPrefs = emptyMap()
+        scope.launch { try { globalPrefs = api.prefs() } catch (_: Exception) {} }
+    }
+
+    fun loadConversation(conversationId: Long) {
+        if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return
+        conversationPrefs[conversationId] = emptyMap()
+        scope.launch { try { conversationPrefs[conversationId] = api.prefs(conversationId) } catch (_: Exception) {} }
+    }
+
+    fun setGlobal(key: String, value: String) {
+        globalPrefs = (globalPrefs ?: emptyMap()).let { if (value.isEmpty()) it - key else it + (key to value) }
+        scope.launch { try { api.setPref(0, key, value) } catch (_: Exception) {} }
+    }
+
+    fun setConversation(conversationId: Long, key: String, value: String) {
+        val cur = conversationPrefs[conversationId] ?: emptyMap()
+        conversationPrefs[conversationId] = if (value.isEmpty()) cur - key else cur + (key to value)
+        scope.launch { try { api.setPref(conversationId, key, value) } catch (_: Exception) {} }
+    }
+
+    internal fun remember(t: ItemText) {
+        texts[t.itemId] = (texts[t.itemId] ?: emptyMap()) + (t.kind to t)
+    }
+
+    internal fun forget(itemId: Long, kind: String) {
+        texts[itemId]?.let { texts[itemId] = it - kind }
+    }
+
+    // ---- transcription (views.md "Transcribing voice notes") ----
+
+    /** The speech model transcriptions use: the chosen one if installed, otherwise the best installed. */
+    val activeModel: String?
+        get() {
+            val chosen = globalPrefs?.get(PrefKeys.TRANSCRIBE_MODEL)
+            if (chosen != null && chosen in installedModels) return chosen
+            return installedModels.sortedByDescending { it == SpeechModels.Small.id }.firstOrNull()
+        }
+
+    fun transcribe(item: Item, language: String = "auto") {
+        val model = activeModel ?: return
+        if (busy.containsKey(item.id)) return
+        busy[item.id] = "Transcribing…"
+        errors.remove(item.id)
+        scope.launch {
+            try {
+                if (item.blobRef.isBlank()) throw IllegalStateException("The voice note's audio is not on this device")
+                val path = api.mediaPath("mxc://most.local/${item.blobRef}")
+                    ?: throw IllegalStateException("The voice note's audio is not on this device")
+                val t = engineLock.withLock { LanguageTools.speech.transcribe(path, model, language) }
+                val text = t.text.trim()
+                if (text.isEmpty()) throw IllegalStateException("No speech was recognized")
+                val saved = ItemText(item.id, "transcript", lang = t.lang, text = text, engine = "whisper/$model")
+                api.putItemText(saved)
+                remember(saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors[item.id] = e.message ?: "Transcription failed"
+            } finally {
+                busy.remove(item.id)
+            }
+        }
+    }
+
+    /** Auto-transcribe: once per item per run, when it is on, a model is installed and no transcript exists. */
+    fun autoTranscribe(item: Item) {
+        if (globalPrefs?.get(PrefKeys.TRANSCRIBE_AUTO) != "1" || activeModel == null) return
+        val loaded = texts[item.id] ?: return
+        if (loaded.containsKey("transcript") || !autoTried.add(item.id)) return
+        transcribe(item)
+    }
+
+    fun startDownload(model: SpeechModel, then: (() -> Unit)? = null) {
+        val running = download
+        if (running != null && running.error == null) return
+        download = ModelDownload(model)
+        downloadJob = scope.launch {
+            try {
+                LanguageTools.speech.download(model) { got -> download = ModelDownload(model, got) }
+                installedModels = LanguageTools.speech.installedModels()
+                setGlobal(PrefKeys.TRANSCRIBE_MODEL, model.id)
+                download = null
+                then?.invoke()
+            } catch (e: CancellationException) {
+                download = null
+                throw e
+            } catch (e: Exception) {
+                download = ModelDownload(model, error = e.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        download = null
+    }
+
+    fun deleteModel(id: String) {
+        scope.launch {
+            engineLock.withLock { LanguageTools.speech.delete(id) }
+            installedModels = LanguageTools.speech.installedModels()
+            if (globalPrefs?.get(PrefKeys.TRANSCRIBE_MODEL) == id) setGlobal(PrefKeys.TRANSCRIBE_MODEL, "")
+        }
+    }
+}
+
+private val textStates = HashMap<Api, ItemTextState>()
+
+/** The item-text state of this API instance. */
+val Api.itemTextState: ItemTextState
+    get() = textStates.getOrPut(this) { ItemTextState(this) }

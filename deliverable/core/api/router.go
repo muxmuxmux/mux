@@ -291,6 +291,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "item.text") || strings.HasPrefix(method, "prefs.") {
+			if result, ok, err := c.handleItemTexts(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
 				return result, err

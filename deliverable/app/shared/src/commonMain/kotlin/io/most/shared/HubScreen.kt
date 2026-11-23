@@ -83,6 +83,7 @@ fun HubScreen(
     onMergePerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onMergeGroup: (Long) -> Unit,
+    onVoiceSettings: () -> Unit = {},
 ) {
     var threads by remember { mutableStateOf<List<Thread>?>(null) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -190,6 +191,7 @@ fun HubScreen(
                         onClick = { overflow = false; onSuggestions() },
                     )
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
+                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                 }
             }

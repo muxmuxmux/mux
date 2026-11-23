@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -214,5 +214,26 @@ CREATE INDEX most_item_account_idx ON most_item(account_id);
 	`
 ALTER TABLE most_conversation ADD COLUMN thread_group_id INTEGER;
 CREATE INDEX most_conversation_thread_group_idx ON most_conversation(thread_group_id);
+`,
+	// v8 (claimed for transcription and translation; renumber at merge): item texts and preferences
+	// (data-model.md "Item texts", "Preferences"). New tables only, so it applies in any order.
+	`
+CREATE TABLE IF NOT EXISTS most_item_text (
+	item_native_id TEXT NOT NULL,
+	kind           TEXT NOT NULL,
+	lang           TEXT NOT NULL DEFAULT '',
+	source_lang    TEXT NOT NULL DEFAULT '',
+	text           TEXT NOT NULL,
+	engine         TEXT NOT NULL DEFAULT '',
+	updated_ts     INTEGER NOT NULL,
+	PRIMARY KEY (item_native_id, kind)
+);
+CREATE TABLE IF NOT EXISTS most_pref (
+	scope      TEXT NOT NULL,
+	key        TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	updated_ts INTEGER NOT NULL,
+	PRIMARY KEY (scope, key)
+);
 `,
 }
