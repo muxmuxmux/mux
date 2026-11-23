@@ -148,9 +148,11 @@ fun PersonScreen(
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
-                    val older = api.timeline(personId, TimelineQuery(networks = netsNow, beforeTs = entries.first().ts, limit = 60))
+                    val asked = netsNow
+                    val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts, limit = 60))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,6 +72,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     var searching by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf<Long?>(null) }
     val nets = listOfNotNull(network)
+    val netsNow by rememberUpdatedState(nets)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(personId, network) {
@@ -99,9 +101,11 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
             if (hasOlder && !loading && entries.isNotEmpty() && last >= entries.size - 5) {
                 loading = true
                 try {
-                    val older = api.activity(personId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
+                    val asked = netsNow
+                    val older = api.activity(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
-                    else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+                    // A page asked under another network filter never mixes into this one.
+                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
