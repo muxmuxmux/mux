@@ -168,6 +168,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                         "user_input" -> UserInputStep(step, busy) { values -> submit(resp.loginId, step.stepId, values) }
                         "display_and_wait" -> {
                             val d = step.displayAndWait ?: DisplayAndWait()
+                            // GitHub's device code is entered on GitHub's own page (github.md).
+                            if (step.stepId == "most.github.device") GitHubDeviceButton()
                             DisplayStep(d, resp.qrPng)
                             if (d.canCancel) {
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }

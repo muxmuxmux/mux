@@ -216,7 +216,9 @@ object Notifications {
         val held = delivery == "held"
         if (evt["notify"] != JsonPrimitive(true) && !held) return
         val item = decode<Item>(evt["item"]) ?: return
-        val conv = decode<Conversation>(evt["conversation"]) ?: return
+        // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
+        val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
+        val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
         if (appResumed && UiState.visibleConversationId == conv.id) return
         val senderAvatar = (evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty()
