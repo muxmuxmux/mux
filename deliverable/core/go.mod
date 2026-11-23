@@ -12,9 +12,11 @@ require (
 	github.com/nyaruka/phonenumbers v1.8.1
 	github.com/rs/zerolog v1.35.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/slack-go/slack v0.24.0
 	go.mau.fi/mautrix-gmessages v0.2611.0
 	go.mau.fi/mautrix-linkedin v0.2611.0
 	go.mau.fi/mautrix-meta v0.2611.0
+	go.mau.fi/mautrix-slack v0.2611.0
 	go.mau.fi/mautrix-telegram v0.2611.0
 	go.mau.fi/mautrix-whatsapp v0.2611.0
 	go.mau.fi/util v0.11.1
@@ -46,6 +48,7 @@ require (
 	github.com/go-faster/xor v1.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/gorilla/websocket v1.5.0 // indirect
 	github.com/gotd/ige v0.2.2 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/gtank/ristretto255 v0.2.0 // indirect
@@ -89,3 +92,5 @@ require (
 )
 
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56
+
+replace github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e

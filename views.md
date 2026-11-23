@@ -207,7 +207,7 @@ Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn and Gmail (a neutral generic glyph for other sources), drawn in
+  Telegram, Google Messages, LinkedIn, Slack and Gmail (a neutral generic glyph for other sources), drawn in
   the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
