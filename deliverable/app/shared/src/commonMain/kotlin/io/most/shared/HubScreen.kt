@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +111,8 @@ fun HubScreen(
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
     var searchEverywhere by remember { mutableStateOf(false) }
+    // The muted block starts collapsed (views.md "Hub list").
+    var mutedOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -285,8 +288,12 @@ fun HubScreen(
                 }
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
+                    // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
+                    // except under the Muted filter (views.md "Hub list").
+                    val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
+                        else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
-                        itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
+                        val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,
                                 onClick = {
@@ -319,7 +326,14 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                        } }
+                        } } }
+                        rowItems(mainRows)
+                        if (mutedRows.isNotEmpty()) {
+                            item(key = "muted-divider") {
+                                MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }
+                            }
+                            if (mutedOpen) rowItems(mutedRows)
+                        }
                     }
                 }
             }
@@ -331,6 +345,21 @@ fun HubScreen(
     threadActions.Dialogs()
     chatActions.Dialogs()
     profileActions.Dialogs()
+    }
+}
+
+/** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+@Composable
+private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.BellOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Muted ($count)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -350,6 +379,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<L
             })
         }
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
+        FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
         if (networks.size > 1) {
             for (n in networks) {
                 FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
@@ -449,6 +479,8 @@ private fun ThreadRow(
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                // Muted rows are dimmed (views.md "Hub list").
+                .alpha(if (thread.muted) 0.58f else 1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -478,10 +510,13 @@ private fun ThreadRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
-                    if (thread.muted) Text(" muted", style = MaterialTheme.typography.labelSmall)
+                    if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
                         Spacer(Modifier.width(6.dp))
-                        Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        // A muted row's badge is grey, not the accent colour.
+                        Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
                             Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
                         }
                     }

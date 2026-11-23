@@ -7,6 +7,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 
+	"most/core/localmx"
 	"most/core/networks"
 )
 
@@ -65,6 +66,7 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	type target struct {
 		network string
 		wake    func(context.Context, *bridgev2.UserLogin) networks.WakeResult
+		reset   networks.SoftReset
 		login   *bridgev2.UserLogin
 	}
 	var targets []target
@@ -75,7 +77,7 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 		}
 		for _, login := range h.br.GetAllCachedUserLogins() {
 			if login.Client != nil {
-				targets = append(targets, target{id, h.net.Wake, login})
+				targets = append(targets, target{id, h.net.Wake, h.net.Reset, login})
 			}
 		}
 	}
@@ -100,14 +102,12 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 		go func() {
 			defer wg.Done()
 			res := t.wake(ctx, t.login)
-			if res.Reset {
-				c.log.Warn().Str("network", t.network).Str("reason", reason).Msg("Connection did not answer a keepalive after waking; reconnecting")
-			}
+			didReset := res.Unanswered && c.resetUnanswered(t.network, t.login, t.reset, reason)
 			mu.Lock()
 			if res.Checked {
 				checked++
 			}
-			if res.Reset {
+			if didReset {
 				reset++
 			}
 			mu.Unlock()
@@ -127,4 +127,22 @@ func (c *Core) lastDeviceState() *DeviceState {
 	}
 	st := *c.device.state
 	return &st
+}
+
+// resetUnanswered reconnects a login whose keepalive went unanswered, but only one that has been
+// connected for a while: a login that is connecting or just reconnected (after a network change,
+// say) is left to the connector, so the reset cannot race its own reconnect. It reports whether a
+// reset was started.
+func (c *Core) resetUnanswered(network string, login *bridgev2.UserLogin, soft networks.SoftReset, reason string) bool {
+	accountID := localmx.AccountID(network, login.ID)
+	log := c.log.With().Str("network", network).Str("account", accountID).Str("reason", reason).Logger()
+	if !c.keeper.stable(accountID) {
+		log.Info().Msg("Keepalive unanswered while the connection is (re)connecting; leaving it to the network")
+		return false
+	}
+	log.Warn().Msg("Connection did not answer a keepalive after waking; reconnecting")
+	if soft != nil {
+		return soft(login)
+	}
+	return c.keeper.requestRestart(accountID, "keepalive")
 }

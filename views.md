@@ -84,8 +84,16 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
 
 The hub list is the first screen.
 
-- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); every other row
-  is sorted by last activity.
+- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); then every
+  unmuted row by the time of its last message, whether it has unread messages or not; then every
+  muted row, also by the time of its last message. The core sorts, so paging stays consistent.
+- **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
+  icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
+  chats are muted, when every account it is on is muted (account settings), or when it belongs to a
+  muted profile. A pinned row stays with the pinned rows even when muted.
+- The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
+  block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
+  only muted rows, expanded.
 - For events and meetings, the sort key is the start time once it is in the past.
 - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
   at the top of the hub.
@@ -204,10 +212,12 @@ scrolling page.
 - The search field searches chats, people (including people with no chat, and live results from
   the networks) and messages (see [Search](#search)). The filters narrow the hub
   by source network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository,
-  unread only, and thread kind (people, groups or standalone). Marketplace chats have no filter of their own; they
+  unread only, muted only (the **Muted** chip), and thread kind (people, groups or standalone).
+  Marketplace chats have no filter of their own; they
   show under Messenger.
 - While a custom profile or Global is active, message search covers only that profile's
-  conversations, and person results only persons with a conversation in it. A **Search everywhere**
+  conversations, person results only persons with a conversation in it, and live network results
+  only the profile's accounts (see [Search](#search)). A **Search everywhere**
   chip under the field widens the search to every conversation.
 - While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
   the query and hides the area unless a filter keeps it shown.
@@ -972,9 +982,10 @@ Hub search and New conversation show their results in groups (see
    existing chat or **Message** on a network with no conversation yet.
 3. **More on <network>**: live results from each logged-in network that can search, as they arrive,
    with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
-   Edit screen of a chosen person with the result checked). These people have no conversation yet,
-   so the active profile does not narrow them; Chats, People and Messages follow the profile and
-   **Search everywhere** as in [Search and filters](#search-and-filters). When the network's budget is spent the
+   Edit screen of a chosen person with the result checked). While a custom profile is active, only
+   that profile's member accounts are asked; while Global is active, only the accounts no custom
+   profile claims; **Search everywhere** and Everything ask every account (see
+   [Search and filters](#search-and-filters)). When the network's budget is spent the
    section shows **Search <network> for "<query>"**, and a network that is backing off says so in
    one line.
 4. **Messages**: matching items.

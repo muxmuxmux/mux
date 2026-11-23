@@ -48,9 +48,9 @@ type searchQueryParams struct {
 	// Live asks the networks too (directory.md "Live search").
 	Live  bool `json:"live"`
 	Limit int  `json:"limit"`
-	// ProfileID scopes Chats, People and Messages to a profile (views.md "Search and filters");
-	// empty or Everything searches everywhere. Live network results are not scoped: they are people
-	// with no conversation yet.
+	// ProfileID scopes the search to a profile (views.md "Search and filters"): Chats, People and
+	// Messages to its conversations, and live network search to its accounts. Empty or Everything
+	// searches everywhere.
 	ProfileID string `json:"profile_id"`
 }
 
@@ -175,7 +175,10 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 		}
 	}
 	if p.Live {
-		res.Live = c.startLive(res.SearchID, q, res.People)
+		res.Live, err = c.startLive(res.SearchID, q, res.People, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }

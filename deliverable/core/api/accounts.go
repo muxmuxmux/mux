@@ -146,15 +146,11 @@ func (c *Core) reconnectAccount(id string) error {
 	} else if acc.BridgeID == "" {
 		return errors.New("this account cannot be reconnected by hand")
 	}
-	login, err := c.bridgeLogin(acc)
-	if err != nil {
+	if _, err = c.bridgeLogin(acc); err != nil {
 		return err
 	}
-	c.log.Info().Str("network", acc.Network).Str("account", id).Msg("Reconnecting account at the user's request")
-	go func() {
-		login.Client.Disconnect()
-		login.Client.Connect(login.Log.WithContext(login.Bridge.BackgroundCtx))
-	}()
+	// A new client is loaded and connected; a second tap while it runs does nothing more.
+	c.keeper.requestRestart(id, "user")
 	return nil
 }
 
@@ -206,6 +202,7 @@ func (c *Core) removeAccount(id string) error {
 		return err
 	}
 	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
+	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "account.removed", "account_id": id})

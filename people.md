@@ -211,9 +211,13 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 - **One card per anchor.** When one person has several candidates ("Matt" could be "Matt A" or
   "Matt B"), they form one matching card: "Is Matt (WhatsApp) the same as…", with the candidates
   listed beneath. Each candidate shows its picture, name, networks, how it is known (its identities)
-  and the reason.
-  - The anchor is the person in the most suggestions; on a tie, the more recently active one. Each
-    person anchors at most one card. The core's ranking orders the cards and the candidates.
+  and the reason. A `directory` candidate says how it is known in plain words, for example "In
+  your LinkedIn connections" (see [directory.md](directory.md#provenance)).
+  - The anchor is the person of the higher [tier](#tiers-and-directory-identities) (`engaged`, then
+    `card`, then `directory`); within a tier, the person in the most suggestions; on a tie, the
+    more recently active one. Each person anchors at most one card. The core's ranking (see
+    [Tiers and directory identities](#tiers-and-directory-identities)) orders the cards and the
+    candidates.
   - The user checks the candidate to merge, or several if they are truly one person, then taps
     **Merge**: the checked candidates are merged into the anchor and the unchecked ones are
     dismissed for this pair. **Dismiss all** dismisses every candidate; **Skip** hides the card until

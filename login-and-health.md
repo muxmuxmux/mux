@@ -164,7 +164,8 @@ Each account has a settings screen with:
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:
-  - **Reconnect:** disconnects and connects the account again, which also catches up on chats.
+  - **Reconnect:** connects the account again with a fresh client, which also catches up on
+    chats. A second tap while it runs does nothing more.
   - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
     account's chats and data.
   - **View logs:** the diagnostic log filtered to the account's network.

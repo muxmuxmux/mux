@@ -95,6 +95,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	c.keeper.onState(accountID, string(st.StateEvent))
 	if st.StateEvent == status.StateTransientDisconnect {
 		// What the phone was doing when a connection dropped (apps.md "Background connection").
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
