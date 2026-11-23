@@ -328,11 +328,25 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			Limit int    `json:"limit"`
 			// Contacts leaves out Marketplace buyers and sellers (views.md "New conversation").
 			Contacts bool `json:"contacts"`
+			// ProfileID keeps the persons with a conversation in the profile (views.md).
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			var persons map[int64]bool
+			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {
+				kept := res[:0]
+				for _, ps := range res {
+					if persons[ps.ID] {
+						kept = append(kept, ps)
+					}
+				}
+				res = kept
+			}
+		}
 		if p.Contacts && err == nil {
 			kept := res[:0]
 			for _, ps := range res {

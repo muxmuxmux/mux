@@ -28,6 +28,15 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// An email thread out of the Inbox (archived on the server) stays silent.
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network),
 	}
+	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
+	// notifications"): loud, silent, held for a summary, or not at all.
+	if evt["notify"] == true && !it.FromMe {
+		fields, deliver := c.deliveryFields(ctx, conv.ID, it.Kind == "call")
+		for k, v := range fields {
+			evt[k] = v
+		}
+		evt["notify"] = deliver
+	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
 			evt["call"] = d

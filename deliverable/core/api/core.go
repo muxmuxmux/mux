@@ -104,6 +104,7 @@ type Core struct {
 	keepalive keepaliveState
 	calls     callTracker
 	sched     scheduler
+	profiles  profileState
 
 	people      *people.Engine
 	peopleDirty chan struct{}
