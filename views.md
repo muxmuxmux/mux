@@ -123,6 +123,10 @@ is narrowed to the space beside it.
   mostly sideways. A mostly vertical move scrolls the list instead, and a horizontal swipe that wins
   cancels a pending long-press, so the rail never fights the list's scrolling or the row long-press
   menu. Horizontally scrolling content, such as the filter chips, keeps its own swipes.
+- While the user has profiles, a swipe left with the rail closed (or on a wide window) switches to
+  the next profile: the hub follows the finger left up to a short distance, uncovering an indicator on
+  the right that fills as the pull nears the switch point. Released there (or flicked left), the hub
+  switches profile; either way it springs back into place.
 - The first entry is **Inbox**: everything, no channel filter.
 - Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
   Messages), and one per Gmail account, labelled with the account's address. Marketplace chats
