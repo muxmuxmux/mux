@@ -121,6 +121,34 @@ and never takes the default-SMS role. RCS is never visible this way.
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
 
+## Incoming calls (P1)
+
+`most` never handles call audio or video. When a call arrives through a bridge, it tells the user and
+hands the call off to the network's own app.
+
+What the pinned connectors surface:
+
+| Network | While it rings | After it ends |
+|---|---|---|
+| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `most` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
+| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
+| Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| Google Messages | Not applicable | Not applicable |
+
+- These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
+  with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
+- A ringing call raises an incoming-call notification (see [apps.md](apps.md)). The ringing item
+  stays in the timeline as "Incoming voice call".
+- A missed call adds a "Missed voice call" (or video) item to the timeline:
+  - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
+    minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
+    device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
+    another device may show as missed.
+  - Telegram: from its "Call missed" notice.
+  - Messenger: from its missed-call log.
+- The caller's name and picture come from the person the caller's identity belongs to (see
+  [people.md](people.md)).
+
 ## Cross-network group merging
 
 The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)

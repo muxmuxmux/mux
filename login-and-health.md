@@ -31,6 +31,28 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
 
+## Several accounts per network
+
+One network can have several accounts on one device, for example two WhatsApp numbers or two
+Telegram accounts.
+
+- Each login is its own bridgev2 user login of the one bridge for that network, and its own
+  `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
+- The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
+  account, because bridgev2 keys portals by the receiving login. Each conversation shows which
+  account it is on when the network has more than one.
+- People grouping treats both accounts' identities alike: the same contact seen from both accounts
+  is one identity per network user, and it groups into one person as usual. The user's own other
+  account is an identity like any other.
+- Accounts lists every account. A network that already has an account offers **Add another
+  account**, which starts the same login flow; logging in again never replaces or logs out an
+  existing account (see [safety.md](safety.md)). The Meta pacing rule still applies: add Meta
+  sessions one at a time, days apart.
+- Each account has its own notification channel (named after the network and the account), so two
+  WhatsApp numbers can ring differently. A network with one account keeps its single channel.
+- Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
+  account on the device uses them.
+
 ## Account health
 
 - Every account shows a health badge on the Accounts screen.
@@ -75,6 +97,8 @@ On every Android device, Samsung included, it also checks:
 
 - Notifications are allowed, so messages can alert.
 - Data Saver does not restrict `most`'s background data.
+- Full-screen notifications are allowed, so an incoming call can show over the lock screen
+  (Android 14 and later).
 
 On other devices the battery check is named after Android's own setting (battery optimization off,
 background activity allowed), and the two One UI sleeping-app checks are left out.

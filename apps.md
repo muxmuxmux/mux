@@ -61,7 +61,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
 - Each source (WhatsApp, Telegram, Messenger, Google Messages, each email source) has its own
-  notification channel, so its sound and importance are set in Android's settings per source.
+  notification channel, so its sound and importance are set in Android's settings per source. A
+  network with several accounts has one channel per account (see
+  [login-and-health.md](login-and-health.md#several-accounts-per-network)).
 - Message notifications are grouped under one summary, so many conversations collapse into one
   stack.
 - Each notification has two actions:
@@ -71,6 +73,38 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - A notification is dismissed when the conversation is read, in `most` or on another device.
 - No notification is shown for the conversation open on screen, for muted or archived
   conversations, or for the user's own messages.
+
+### Android incoming calls
+
+- When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
+  whether the network's own app is installed:
+  - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
+    the caller's name and picture. It opens full screen over the lock screen. Its actions are
+    **Dismiss** and **Open chat** (the conversation in `most`). The call cannot be answered on this
+    phone.
+  - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
+    silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
+    (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
+- The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
+  that conversation.
+- "Open in …" deep-links to the caller's chat in the native app, and falls back to opening the app:
+
+| App | Package | Deep link |
+|---|---|---|
+| WhatsApp | `com.whatsapp`, then `com.whatsapp.w4b` | `https://wa.me/<phone>`, when the caller's phone number is known |
+| Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |
+| Messenger | `com.facebook.orca` | `fb-messenger://user/<id>` **[unverified]** |
+
+- A group call opens the native app itself, because none of these apps has a public deep link to a
+  group chat by its id.
+- The app declares these packages in `<queries>`, which Android 11 and later require before an app
+  can see whether another app is installed.
+- **Full-screen intents:** a CallStyle notification needs a full-screen intent, or a foreground
+  service tied to the call. On Android 14 and later, `USE_FULL_SCREEN_INTENT` is granted by default
+  only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
+  user turns it off **[unverified on One UI]**. The app checks
+  `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
+  notification instead, and the connection doctor links to the "Full-screen notifications" setting.
 
 ## Push fallback
 
