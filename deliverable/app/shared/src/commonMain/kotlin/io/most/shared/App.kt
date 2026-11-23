@@ -42,6 +42,7 @@ sealed interface Screen {
 @Composable
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
+    MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }

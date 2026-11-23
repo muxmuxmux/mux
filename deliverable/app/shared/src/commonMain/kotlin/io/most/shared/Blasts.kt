@@ -193,7 +193,7 @@ fun BlastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long)
                     items(l, key = { it.id }) { b ->
                         Column(Modifier.fillMaxWidth().clickable { onOpen(b.id) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(b.bodyTemplate.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            Text("${formatTime(b.createdTs, withTime = true)} · ${blastProgress(b)}", style = MaterialTheme.typography.bodySmall,
+                            Text("${friendlyTime(b.createdTs, MinuteClock.now)} · ${blastProgress(b)}", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(thickness = 0.5.dp)
@@ -371,7 +371,7 @@ private fun channelLabel(c: BlastChannel?, network: String): String {
 private fun recipientStatus(r: BlastRecipient): Pair<String, Boolean> = when {
     r.status == "sent" && r.itemStatus == "failed" -> "Failed: ${r.itemError.ifBlank { "the network refused it" }}" to true
     r.status == "sent" && (r.itemStatus == "pending" || r.itemStatus == "retrying") -> "Sending" to false
-    r.status == "sent" -> "Sent ${formatTime(r.sentTs, withTime = true)}" to false
+    r.status == "sent" -> "Sent ${friendlyTime(r.sentTs, MinuteClock.now)}" to false
     r.status == "failed" -> "Failed: ${r.error}" to true
     r.status == "sending" -> "Sending" to false
     r.status == "cancelled" -> "Stopped" to false

@@ -76,7 +76,7 @@ fun TimelineSearchResults(results: List<TimelineEntry>, searching: Boolean, modi
                 Row {
                     NetworkIcon(e.network, 12)
                     Text(" " + (if (item.fromMe) "You" else item.senderName.ifBlank { chipLabel(e.network) }) +
-                        (e.group?.let { " · in ${it.title}" } ?: "") + " · " + formatTime(item.ts, withTime = true),
+                        (e.group?.let { " · in ${it.title}" } ?: "") + " · " + friendlyTime(item.ts, MinuteClock.now),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
