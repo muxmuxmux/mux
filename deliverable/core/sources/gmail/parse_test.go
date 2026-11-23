@@ -44,18 +44,44 @@ func TestParseMultipartWithInvite(t *testing.T) {
 	}
 }
 
-func TestRenderHTMLInlinesCidAndBlocksRemote(t *testing.T) {
+func TestRenderInlinesCidAndSetsCSP(t *testing.T) {
 	raw := "From: a@example.com\r\nSubject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=b\r\n\r\n" +
-		"--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hi <img src=\"cid:logo1\"> <img src=\"https://tracker.example/p.gif\"></p><script>alert(1)</script>\r\n" +
+		"--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hi <img src=\"cid:logo1\"> <img src=\"https://tracker.example/p.gif\"></p>\r\n" +
 		"--b\r\nContent-Type: image/png\r\nContent-ID: <logo1>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n"
-	out, remote, err := RenderHTML([]byte(raw), false)
+	r, err := Render([]byte(raw), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !remote || !strings.Contains(out, "data:image/png;base64,iVBORw0KGgo=") || !strings.Contains(out, "img-src data:;") || !strings.Contains(out, "script-src 'none'") {
-		t.Fatalf("render: remote=%v\n%s", remote, out)
+	if r.Plain || !r.RemoteImages || !strings.Contains(r.HTML, "data:image/png;base64,iVBORw0KGgo=") {
+		t.Fatalf("render: %+v", r)
 	}
-	if out, _, _ = RenderHTML([]byte(raw), true); !strings.Contains(out, "img-src data: https: http:") {
+	if !strings.Contains(r.CSP, "img-src data:;") || !strings.Contains(r.CSP, "script-src 'none'") || !strings.Contains(r.CSP, "form-action 'none'") {
+		t.Fatalf("csp %q", r.CSP)
+	}
+	if r, _ = Render([]byte(raw), true); !strings.Contains(r.CSP, "img-src data: https: http:") {
 		t.Fatal("remote images not allowed when asked")
+	}
+	plain, _ := Render([]byte("From: a@example.com\r\nSubject: x\r\n\r\nSee https://example.com\r\n\r\n> old\r\n"), false)
+	if !plain.Plain || plain.Text != "See https://example.com" {
+		t.Fatalf("plain: %+v", plain)
+	}
+}
+
+func TestSplitQuoted(t *testing.T) {
+	cases := []struct{ name, html, main, quoted string }{
+		{"gmail", `<div>New</div><div class="gmail_quote"><div class="gmail_attr">On Mon, A wrote:</div><blockquote>Old</blockquote></div>`, "New", "Old"},
+		{"apple", `<div>New</div><blockquote type="cite">Old</blockquote>`, "New", "Old"},
+		{"thunderbird", `<p>New</p><div class="moz-cite-prefix">On Mon, A wrote:</div><blockquote type="cite">Old</blockquote>`, "New", "Old"},
+		{"outlook", `<div>New</div><hr><div id="divRplyFwdMsg">From: A</div><div>Old</div>`, "New", "Old"},
+		{"yahoo", `<div>New</div><div class="yahoo_quoted">Old</div>`, "New", "Old"},
+		{"nested", `<table><tr><td>New<div class="gmail_quote">Old</div></td></tr></table>`, "New", "Old"},
+		{"plain blockquote stays", `<p>New</p><blockquote>A quotation</blockquote>`, "A quotation", ""},
+		{"bare forward stays whole", `<div class="gmail_quote">---------- Forwarded message ---------<br>Old</div>`, "Old", ""},
+	}
+	for _, c := range cases {
+		main, quoted := SplitQuoted(c.html)
+		if !strings.Contains(main, c.main) || (c.quoted == "" && quoted != "") || (c.quoted != "" && (!strings.Contains(quoted, c.quoted) || strings.Contains(main, c.quoted))) {
+			t.Errorf("%s: main %q quoted %q", c.name, main, quoted)
+		}
 	}
 }

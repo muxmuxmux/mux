@@ -63,6 +63,9 @@ It also offers the actions the hub, person view and merge screens need:
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
+- email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
+  its quoted history split off and the Content-Security-Policy to render it under, and remembering
+  that a sender's remote images are always loaded
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account

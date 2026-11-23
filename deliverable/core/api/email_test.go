@@ -109,6 +109,13 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if raw, _ := json.Marshal(html.Result); !html.OK || !strings.Contains(string(raw), "Tomorrow at 10?") {
 		t.Fatalf("email.html: %s %s", raw, html.Error)
 	}
+	if r := call(core, fmt.Sprintf(`{"method":"email.remote_images","params":{"item_id":%d,"always":true}}`, itemID)); !r.OK {
+		t.Fatalf("email.remote_images: %s", r.Error)
+	}
+	html = call(core, fmt.Sprintf(`{"method":"email.html","params":{"item_id":%d}}`, itemID))
+	if raw, _ := json.Marshal(html.Result); !strings.Contains(string(raw), `"always_remote":true`) || !strings.Contains(string(raw), "img-src data: https: http:") {
+		t.Fatalf("always for this sender is not applied: %s", raw)
+	}
 	labels := call(core, fmt.Sprintf(`{"method":"email.labels","params":{"conversation_id":%d}}`, convOf(core, itemID)))
 	if raw, _ := json.Marshal(labels.Result); !labels.OK || !strings.Contains(string(raw), `"Work"`) || !strings.Contains(string(raw), `"archive"`) {
 		t.Fatalf("email.labels: %s %s", raw, labels.Error)
