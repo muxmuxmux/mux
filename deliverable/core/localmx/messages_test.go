@@ -201,3 +201,87 @@ func TestTheirReceiptsAndTyping(t *testing.T) {
 		return len(fb.sink.typing) == 1 && fb.sink.typing[0].Typing && fb.sink.typing[0].ConversationID == convID
 	})
 }
+
+func (c *fakeClient) HandleMute(_ context.Context, msg *bridgev2.MatrixMute) error {
+	c.net.events <- msg
+	return nil
+}
+
+func (c *fakeClient) HandleMarkedUnread(_ context.Context, msg *bridgev2.MatrixMarkedUnread) error {
+	c.net.events <- msg
+	return nil
+}
+
+func (c *fakeClient) HandleMatrixDeleteChat(_ context.Context, msg *bridgev2.MatrixDeleteChat) error {
+	c.net.events <- msg
+	return nil
+}
+
+// TestChatActionsReachConnector: mute, mark unread and delete chat reach the connector as the owner.
+func TestChatActionsReachConnector(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	room := fb.message(t, "group1", "g1", "hello group")
+
+	if res := fb.br.QueueMatrixEvent(ctx, MuteEvent(room, true)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if m := nextEvent[*bridgev2.MatrixMute](t, fb); !m.Content.IsMuted() {
+		t.Fatal("mute arrived unmuted")
+	}
+	if res := fb.br.QueueMatrixEvent(ctx, MarkedUnreadEvent(room, true)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if u := nextEvent[*bridgev2.MatrixMarkedUnread](t, fb); !u.Content.Unread {
+		t.Fatal("marked unread arrived as read")
+	}
+	// Connectors read the owner's membership without a nil check.
+	if m, err := fb.mx.GetMemberInfo(ctx, "!unknown:"+ServerName, OwnerMXID); err != nil || m == nil || m.Membership != event.MembershipJoin {
+		t.Fatalf("owner member info = %v, %v", m, err)
+	}
+	if res := fb.br.QueueMatrixEvent(ctx, DeleteChatEvent(room)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	nextEvent[*bridgev2.MatrixDeleteChat](t, fb)
+}
+
+// TestMediaReachesConnector: a photo stored as a blob reaches the connector, which can read the
+// file back; a kind the network does not take is rejected by bridgev2.
+func TestMediaReachesConnector(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	room := fb.dm(t, "msg1", "hello")
+	hash, err := fb.mx.Blobs.Put([]byte("not really a jpeg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := &event.MessageEventContent{MsgType: event.MsgImage, Body: "nice view", FileName: "view.jpg",
+		URL: fb.mx.Blobs.URI(hash), Info: &event.FileInfo{MimeType: "image/jpeg", Size: 17}}
+	if res := fb.br.QueueMatrixEvent(ctx, MessageEvent(room, photo, false)); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	msg := <-fb.net.sent
+	if msg.Content.MsgType != event.MsgImage || msg.Content.URL != photo.URL {
+		t.Fatalf("connector got %+v", msg.Content)
+	}
+	data, err := fb.mx.BotIntent().DownloadMedia(ctx, msg.Content.URL, nil)
+	if err != nil || string(data) != "not really a jpeg" {
+		t.Fatalf("download = %q, %v", data, err)
+	}
+
+	voice := &event.MessageEventContent{MsgType: event.MsgAudio, Body: "Voice message.ogg", URL: photo.URL,
+		MSC3245Voice: &event.MSC3245Voice{}, Info: &event.FileInfo{MimeType: "audio/ogg"}}
+	if res := fb.br.QueueMatrixEvent(ctx, MessageEvent(room, voice, false)); res.Error == nil {
+		t.Fatal("a voice note went to a network without voice notes")
+	}
+}
+
+func TestForwardContentDropsRelations(t *testing.T) {
+	c := ForwardContent([]byte(`{"msgtype":"m.image","body":"cat.jpg","url":"mxc://most.local/x","m.relates_to":{"m.in_reply_to":{"event_id":"$a"}}}`))
+	if c == nil || c.RelatesTo != nil || c.URL != "mxc://most.local/x" {
+		t.Fatalf("forward content = %+v", c)
+	}
+	if ForwardContent([]byte(`{"body":"no type"}`)) != nil {
+		t.Fatal("content without msgtype forwarded")
+	}
+}

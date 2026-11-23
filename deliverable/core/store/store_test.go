@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -217,6 +218,40 @@ func TestRepliesFailedRelationsAndReads(t *testing.T) {
 	}
 	if n, _ := s.SetItemSendStatus(ctx, "$orphan", "failed", "boom"); n == 0 {
 		t.Fatal("failed did not apply")
+	}
+
+	// Delete for me removes the message with its edit and reactions, and nothing else.
+	insert(&Item{NativeID: "$unreact", TS: 2500, FromMe: true, RelatesTo: "$myreact", RelationType: "redaction"})
+	if err = s.DeleteItemForMe(ctx, "$a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"$a", "$ae", "$myreact", "$unreact"} {
+		if it, _ := s.ItemByNativeID(ctx, gone); it != nil {
+			t.Fatalf("%s survived delete for me", gone)
+		}
+	}
+	if it, _ := s.ItemByNativeID(ctx, "$me"); it == nil {
+		t.Fatal("delete for me removed another message")
+	}
+
+	// Received stickers and GIFs, one per file, newest first; photos and deleted ones are left out.
+	insert(&Item{NativeID: "$s1", TS: 3000, EventType: "m.sticker", BlobRef: "aa"})
+	insert(&Item{NativeID: "$s2", TS: 3100, EventType: "m.sticker", BlobRef: "aa"})
+	insert(&Item{NativeID: "$g1", TS: 3200, EventType: "m.room.message", BlobRef: "bb",
+		Payload: []byte(`{"msgtype":"m.video","info":{"fi.mau.gif":true}}`)})
+	insert(&Item{NativeID: "$p1", TS: 3300, EventType: "m.room.message", BlobRef: "cc", Payload: []byte(`{"msgtype":"m.image"}`)})
+	insert(&Item{NativeID: "$s3", TS: 3400, EventType: "m.sticker", BlobRef: "dd"})
+	insert(&Item{NativeID: "$s3x", TS: 3500, RelatesTo: "$s3", RelationType: "redaction"})
+	recent, err := s.RecentStickerItems(ctx, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range recent {
+		got = append(got, it.NativeID)
+	}
+	if strings.Join(got, ",") != "$g1,$s2" {
+		t.Fatalf("recent stickers = %v", got)
 	}
 }
 

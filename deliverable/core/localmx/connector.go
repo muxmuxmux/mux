@@ -226,8 +226,15 @@ func (c *Connector) GetMembers(ctx context.Context, roomID id.RoomID) (map[id.Us
 
 func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID id.UserID) (*event.MemberEventContent, error) {
 	st, err := c.Store.GetState(ctx, string(roomID), event.StateMember.Type, userID.String())
-	if err != nil || st == nil {
+	if err != nil {
 		return nil, err
+	} else if st == nil {
+		// Connectors read Membership without a nil check (deleting a WhatsApp or Messenger group).
+		// The owner is in every room it has; anyone else unknown is not.
+		if userID == OwnerMXID {
+			return &event.MemberEventContent{Membership: event.MembershipJoin}, nil
+		}
+		return &event.MemberEventContent{Membership: event.MembershipLeave}, nil
 	}
 	var m event.MemberEventContent
 	if err = json.Unmarshal(st.Content, &m); err != nil {
@@ -377,6 +384,9 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	c.Sink.ItemAdded(ctx, it, notify)
 	return true, nil
 }
+
+// BlobHash is the blob a most.local media URI points at, or "".
+func BlobHash(uri string) string { return blobHash(uri) }
 
 func blobHash(uri string) string {
 	if uri == "" {

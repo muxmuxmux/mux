@@ -1,6 +1,7 @@
 package localmx
 
 import (
+	"encoding/json"
 	"time"
 
 	"maunium.net/go/mautrix/event"
@@ -71,4 +72,52 @@ func TypingEvent(roomID id.RoomID, typing bool) *event.Event {
 		content.UserIDs = []id.UserID{OwnerMXID}
 	}
 	return ephemeral(ownerEvent(roomID, event.EphemeralEventTyping, content))
+}
+
+// accountData marks an event as room account data, which bridgev2 routes to the mute, unread and
+// tag handlers.
+func accountData(evt *event.Event) *event.Event {
+	evt.Mautrix.EventSource = event.SourceAccountData | event.SourceJoin
+	return evt
+}
+
+// MuteEvent mutes the room forever, or unmutes it.
+func MuteEvent(roomID id.RoomID, muted bool) *event.Event {
+	content := &event.BeeperMuteEventContent{}
+	if muted {
+		content.MutedUntil = -1
+	}
+	return accountData(ownerEvent(roomID, event.AccountDataBeeperMute, content))
+}
+
+// MarkedUnreadEvent marks the room unread, or clears the mark.
+func MarkedUnreadEvent(roomID id.RoomID, unread bool) *event.Event {
+	return accountData(ownerEvent(roomID, event.AccountDataMarkedUnread, &event.MarkedUnreadEventContent{Unread: unread}))
+}
+
+// DeleteChatEvent deletes the chat for the user on the network.
+func DeleteChatEvent(roomID id.RoomID) *event.Event {
+	return ownerEvent(roomID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
+}
+
+// ForwardContent copies a stored message's content for sending elsewhere, without its relations or
+// mentions. It returns nil when the item cannot be forwarded.
+func ForwardContent(payload []byte) *event.MessageEventContent {
+	var content event.MessageEventContent
+	if len(payload) == 0 || json.Unmarshal(payload, &content) != nil || content.MsgType == "" || content.File != nil {
+		return nil
+	}
+	content.RelatesTo = nil
+	content.NewContent = nil
+	content.Mentions = nil
+	return &content
+}
+
+// MessageEvent sends content into roomID, as a sticker when sticker is set.
+func MessageEvent(roomID id.RoomID, content *event.MessageEventContent, sticker bool) *event.Event {
+	evtType := event.EventMessage
+	if sticker {
+		evtType = event.EventSticker
+	}
+	return ownerEvent(roomID, evtType, content)
 }

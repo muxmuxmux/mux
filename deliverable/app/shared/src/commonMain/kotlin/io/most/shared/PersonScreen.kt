@@ -93,6 +93,9 @@ fun PersonScreen(
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
+    val timeline = rememberTimelineActions(api) { error = it }
+    val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     suspend fun reload() {
@@ -222,15 +225,25 @@ fun PersonScreen(
             }
             LazyColumn(
                 state = listState, reverseLayout = true,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(entries.asReversed(), key = { e -> "i${e.item?.id}" }) { e ->
+                val reversed = entries.asReversed()
+                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                    val e = reversed[i]
                     val item = e.item ?: return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
+                    val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                        PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
+                        if (item.kind == "message") {
+                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal,
+                                actions = timeline.actionsFor(item,
+                                    onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                    onEdit = { draft = it.editableText().orEmpty() },
+                                    onSender = {}),
+                                badge = { SourceBadge(e.network, onBadge) })
+                        } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
                 }
                 if (entries.isEmpty() && p != null) {
@@ -240,12 +253,13 @@ fun PersonScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
-            suspend fun sendOn(t: ReplyTarget, text: String): Item {
+            suspend fun sendOn(t: ReplyTarget, text: String): Item? {
                 val conv = when (t) {
                     is ReplyTarget.Existing -> t.channel.id
                     is ReplyTarget.New -> api.startChat(t.option.identityId, t.option.accountId).id
                 }
-                val sent = api.send(conv, text)
+                // A reply or an edit in progress goes with it (views.md "Person view").
+                val sent = timeline.send(conv, text)
                 reply = ReplyTarget.Existing(PersonChannel(id = conv, network = t.network))
                 error = null
                 refresh.trySend(Unit)
@@ -256,8 +270,16 @@ fun PersonScreen(
                 target?.let { sendOn(it, text) }
             }
             if (p != null && target != null) {
+                timeline.ContextBar(onCancelEdit = { draft = "" })
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    leading = {
+                        val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
+                        ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
+                            replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                    },
                     extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)) + translateSend.entries(), onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
