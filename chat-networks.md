@@ -239,17 +239,32 @@ LinkedIn messaging runs through mautrix-linkedin (`go.mau.fi/mautrix-linkedin`),
 connector from the same monthly release set as the other connectors. It talks to the LinkedIn web
 app's own messaging API and realtime stream, as a logged-in browser does.
 
-- **Login** uses the connector's cookie flow in the embedded webview (see
-  [login-and-health.md](login-and-health.md#login-flows)). The user signs in on linkedin.com,
-  including any two-step verification or security check LinkedIn shows, and the step is submitted
-  when the feed loads. It collects:
+- **Login** offers two of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **Email and password**, the user's choice. The user types their LinkedIn email or phone number
+    and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
+    verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
+    likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
+    login steps:
+    - a six-digit code sent by email or text, or from an authenticator app;
+    - a choice between approving the sign-in in the LinkedIn app and another method. While it
+      waits for the app, the user can go back to that choice;
+    - when the connector cannot finish the sign-in itself, a choice between trying again and
+      continuing in the webview, which then runs the cookie step below.
+
+    The password is used only for that sign-in. It is never stored or logged, by `most` or by the
+    connector, which keeps only the session cookies and browser headers LinkedIn returns.
+  - **Cookies**, in the embedded webview. The user signs in on linkedin.com, including any
+    two-step verification or security check LinkedIn shows, and the step is submitted when the
+    feed loads.
+- The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
+  current, because LinkedIn's mobile sign-in page in a phone's webview shows little more than a
+  Google sign-in button. The cookie step collects:
   - the `Cookie` header of the page's requests to `www.linkedin.com`, which must hold `JSESSIONID`
     and carries the `li_at` session cookie;
   - the `X-LI-Track` and `X-LI-Page-Instance` headers of those requests;
   - the browser's `User-Agent` and `Sec-Ch-Ua*` headers, so the connector's requests look like the
     same browser.
-- `most` offers only the cookie flow. The connector's email-and-password flow is hidden, because it
-  signs in from a non-browser client, which LinkedIn is likelier to challenge.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
@@ -264,8 +279,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Health:** the connector checks its own realtime stream with heartbeats and reconnects with
   backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
   "log in again".
-- LinkedIn's web app on a phone's webview may differ from the desktop one; whether it sends both
-  `X-LI-*` headers is **[unverified]** until the first login on the phone.
+- Whether LinkedIn's desktop page in a phone's webview shows its normal email-and-password form and
+  sends both `X-LI-*` headers is **[unverified]** until the first cookie login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 
@@ -274,27 +289,48 @@ For long-tail apps, a `NotificationListenerService` reads incoming notifications
 
 ## Telegram keepalive
 
-Telegram keeps a connection open only as long as the client asks it to. gotd, the MTProto library in
-mautrix-telegram, sends `ping_delay_disconnect` with `disconnect_delay` = ping interval + ping
-timeout, and Telegram closes the socket that many seconds after the last such ping.
+Telegram drops a connection in two ways, and both hit `most` while the phone's CPU sleeps with the
+screen off, because Go's timers (and so every library's keepalive) stop during that sleep:
 
-- The connector's defaults are a 30 s interval and a 10 s timeout, so a 40 s delay. While the
-  phone's CPU sleeps with the screen off, Go's timers stop and gotd sends no ping, so Telegram
-  closed the socket 40 s into every sleep. The phone logs showed it: every drop was gotd's
-  "read length: EOF" from DC 1 almost exactly 40 s after the last pong, followed by a reconnect.
-- `most` sets a 270 s interval and a 30 s timeout, so a 300 s delay. An idle connection now
-  survives sleeps of up to five minutes, which are most of them, because other wake-ups (other
-  networks' traffic, alarms, the screen) let gotd's timer catch up in between.
-- The cost is slower detection of a dead connection while the phone is awake: a half-open socket
-  is noticed within about five minutes instead of 40 s. A network change is noticed sooner, because
-  it breaks the socket outright.
-- `most` keeps sending `ping_delay_disconnect` rather than plain pings, because without it Telegram
-  falls back to a server-side idle timeout that is not documented **[unverified]**.
-- Telegram's own apps use shorter delays (Telegram Desktop about 60 s **[unverified]**), but they
-  are awake while they run or get push notifications when they are not; `most` has to keep its own
-  socket through the phone's sleep.
-- These are the connector's `ping.interval_seconds` and `ping.timeout_seconds` settings, set in
-  `most`'s own code; mautrix-telegram and gotd are not changed.
+- **`ping_delay_disconnect`.** gotd, the MTProto library in mautrix-telegram, pings with
+  `ping_delay_disconnect` and `disconnect_delay` = ping interval + ping timeout, and Telegram closes
+  the socket that long after the last one. With the connector's 30 s + 10 s, the phone logs showed
+  every drop almost exactly 40 s after the last pong ("read length: EOF" from DC 1).
+- **The idle timeout.** With no ping at all, Telegram closes a socket that has been silent for
+  about 115 s: with a 270 s interval, no pong ever came and every drop was 114–115 s after the last
+  activity.
+
+So `most` keeps Telegram's connection itself:
+
+- gotd's ping interval is set so long (ten years) that gotd never sends `ping_delay_disconnect`,
+  and no disconnect deadline is ever armed.
+- The core sends a plain MTProto ping (`ping`, which arms no deadline but counts as activity) about
+  every 60 s, well under the 115 s idle timeout. It reaches gotd's client through reflection on the
+  connector's unexported `client` field; a test fails if upstream renames it. mautrix-telegram and
+  gotd are not changed.
+- If a ping goes unanswered for 8 s, the core restarts that Telegram connection. This replaces
+  gotd's own dead-connection detection, which its ping loop did before.
+- While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
+  timer, so on Android it is the same exact alarm that serves reminders and send later (see
+  [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
+  the pings are answered.
+- The same keepalive pass also sends WhatsApp's keepalive and the keepalive of Messenger's
+  encrypted-chat (whatsmeow) connection, so they also survive the sleep instead of reconnecting.
+
+### Battery trade-off
+
+Each wake-up costs a CPU wake of well under a second and one small packet per network. A reconnect
+every two minutes cost a TCP connect, the MTProto session setup and a `getDifference` catch-up, which
+is several round trips and kilobytes, plus a burst of database writes. On wifi both keep the radio
+mostly idle; on mobile data each wake-up and each reconnect keeps the radio in its high-power state
+for some seconds, so the per-minute ping costs about as many radio wake-ups as the old reconnects
+did, but each is far smaller. Whether the net effect is a saving is **[unverified]** and is measured
+on the test phone: battery use of `most` per night with the screen off, before and after, from
+Settings → Battery.
+
+Doze limits how often an app may use allow-while-idle alarms. Whether a battery-exempt app's alarm
+still fires every minute in deep Doze is **[unverified]**; if not, connections may again drop in
+Doze and reconnect at its maintenance windows.
 
 ## Incoming calls (P1)
 

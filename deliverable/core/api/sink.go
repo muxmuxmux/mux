@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"time"
 
 	"maunium.net/go/mautrix/bridgev2/status"
 
@@ -83,9 +82,6 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
 		if d := c.lastDeviceState(); d != nil {
 			evt = evt.Bool("screen_on", d.ScreenOn).Bool("idle", d.Idle).Str("network_type", d.Network)
-		}
-		if t := c.tgDiag.lastPong.Load(); bridgeID == "telegram" && t > 0 {
-			evt = evt.Int64("since_last_pong_ms", time.Now().UnixMilli()-t)
 		}
 		evt.Msg("Connection dropped")
 	}

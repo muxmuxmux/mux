@@ -49,9 +49,14 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 			Bool("power_save", st.PowerSave).Bool("charging", st.Charging).Str("network", st.Network).
 			Msg("Device state")
 	}
+	if changed && !st.ScreenOn {
+		// The screen went off: make sure the alarm is armed for the next keepalive.
+		c.publishNextTimer()
+	}
 	if !p.Wake {
 		return map[string]any{"checked": 0, "reset": 0}
 	}
+	c.markKeepalive()
 	checked, reset := c.wakeConnections(p.Reason)
 	return map[string]any{"checked": checked, "reset": reset}
 }
@@ -59,7 +64,7 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	type target struct {
 		network string
-		wake    func(context.Context, bridgev2.NetworkAPI) networks.WakeResult
+		wake    func(context.Context, *bridgev2.UserLogin) networks.WakeResult
 		login   *bridgev2.UserLogin
 	}
 	var targets []target
@@ -92,7 +97,7 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res := t.wake(ctx, t.login.Client)
+			res := t.wake(ctx, t.login)
 			if res.Reset {
 				c.log.Warn().Str("network", t.network).Str("reason", reason).Msg("Connection did not answer a keepalive after waking; reconnecting")
 			}

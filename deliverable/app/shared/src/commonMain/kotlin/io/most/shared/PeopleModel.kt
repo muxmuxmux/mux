@@ -57,6 +57,13 @@ data class IdentityInfo(
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
 }
 
+/** Whether two display names are the same full name, ignoring case and punctuation (people.md rule 3). */
+fun sameFullName(a: String, b: String): Boolean {
+    fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { w -> w.any { it.isLetter() } }
+    val wa = words(a)
+    return wa.size >= 2 && wa == words(b)
+}
+
 /**
  * Why an identity belongs to its person, in plain language (people.md "Contact profile"), or null
  * for a person with a single identity.
@@ -72,6 +79,7 @@ fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
                 ident.network.endsWith("contacts") -> "In your contacts"
                 ident.phones.any { ph -> cards.any { ph in it.phones } } -> "Same phone number in your contacts"
                 ident.emails.any { em -> cards.any { c -> c.emails.any { it.equals(em, ignoreCase = true) } } } -> "Same email in your contacts"
+                cards.any { sameFullName(it.displayName, ident.displayName) } -> "Same name in your contacts"
                 else -> "Linked by a contact card"
             }
         }

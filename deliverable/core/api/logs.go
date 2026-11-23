@@ -132,18 +132,12 @@ func (c *Core) debugLogging() bool { return zerolog.Level(c.logLevel.Load()) <= 
 type levelWriter struct {
 	w   io.Writer
 	min *atomic.Int32
-	tg  *tgDiag // keeps Telegram's connection-death lines (tgdiag.go)
 }
 
 func (lw *levelWriter) Write(p []byte) (int, error) { return lw.w.Write(p) }
 
 func (lw *levelWriter) WriteLevel(l zerolog.Level, p []byte) (int, error) {
 	if l < zerolog.Level(lw.min.Load()) {
-		if line := lw.tg.filter(p); line != nil {
-			if _, err := lw.w.Write(line); err != nil {
-				return 0, err
-			}
-		}
 		return len(p), nil
 	}
 	return lw.w.Write(p)
