@@ -11,12 +11,12 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
 
 - Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
   phones and emails together.
-- The macOS and Android device address books are added at P2.
+- The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
 
-A contact card is stored as an identity on its contacts network (`gcontacts`, and at P2
-`androidcontacts` or `maccontacts`), with the card's phones and emails as its identity keys (see
+A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
+`maccontacts`), with the card's phones and emails as its identity keys (see
 [data-model.md](data-model.md)). A card never takes part in a conversation; it only glues identities
 and names the person.
 
@@ -34,6 +34,8 @@ and names the person.
     arrives later.
   - Telegram, Signal: the phone, when the contact shares it.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
+  - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
+    by a name suggestion or a manual merge.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
 
 ## Merge rules
@@ -44,12 +46,20 @@ The rules apply in this order:
    belong to one person.
 2. **Contact cards are glue.** A contact card with phone P and email E links every identity that
    carries P or E into one person.
-3. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
+3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
+   least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
+   is linked to that card automatically, but only when the match is unique: exactly one card has
+   that name, and no network has two identities with it. This is how keyless identities, such as
+   Messenger's, join the person their phone contact describes. A name that is only a phone number
+   never counts.
+4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
    suggests merging them. One tap accepts a suggestion.
-4. **Manual merges and splits always win** over automatic grouping.
+5. **Manual merges and splits always win** over automatic grouping. A pair the user split apart is
+   never re-linked by a key or a name; a pair whose name suggestion the user dismissed is never
+   linked by name.
 
-Auto-merge uses exact normalized keys only, never fuzzy matching.
+Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.
 
 The user's own identities (the identity of each logged-in account, and everything grouped with it)
 form the **self** person. It never appears in the hub as a person thread and is never suggested.
@@ -60,6 +70,14 @@ form the **self** person. It never appears in the hub as a person thread and is 
   key, and have similar names: the words of one name all appear in the other ("Nadja" and "Nadia
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
+- Contact cards count as names but not as networks: a person's card name is compared like any
+  other name, and two persons that both have a card can still be suggested. Two persons that are
+  only contact cards, with no chat or email identity, are never suggested: that is the address
+  book's own business. Display names that are only a phone number are never compared.
+- Pairs that share an exact key, or a unique full name with a card, are linked automatically and
+  never appear as suggestions.
+- Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
+  matching name is a contact card's.
 - Persons the user split apart are never suggested again.
 - Identities that take part only in Facebook Marketplace chats (see
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
@@ -78,7 +96,9 @@ form the **self** person. It never appears in the hub as a person thread and is 
 ## The merge-op log
 
 - Manual changes are stored as an append-only log:
-  `merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split`, `rename` or `dismiss`.
+  `merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split`, `rename` or `dismiss` for
+  persons, and `group_merge`, `group_split` or `group_dismiss` for groups (see
+  [Group merging](#group-merging)).
 - Ops name identities by `(network, native_id)`, never by local row IDs, so a log replays the same
   on another device.
   - `merge` lists identities that belong together.
@@ -111,7 +131,9 @@ network and offers merge, split, rename and pin.
   - `manual`: "Linked by you";
   - `auto`: "Linked automatically (same phone number)" or "Linked automatically (same email)",
     by the key it shares with another identity of the person;
-  - `contacts`: "Linked by a contact card".
+  - `contacts`: "Same phone number in your contacts", "Same email in your contacts" or "Same name
+    in your contacts", by what the identity shares with the contact card (the card itself shows
+    "In your contacts").
   A person with a single identity shows no link label.
 
 ## Merge management
@@ -120,8 +142,9 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, a person row's long-press menu
-and the contact profile's **Merge with…**.
+The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
+starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
+merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle.
 - The user selects several results and merges them into one person.
@@ -139,9 +162,41 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 
 ### Editing a person
 
-From the contact profile (or a person in the merge screen) the user sees all of the person's
-identities and can:
+From the contact profile, the [Edit screen](views.md#edit-screen) shows all of the person's
+identities checked, and everything else by search. In one save the user can:
 
-- split off one or more identities, which become a person of their own,
-- add more identities or persons by search, which merges them in,
-- rename the person.
+- uncheck identities to split them off, which become a person of their own,
+- check identities or persons to merge them in.
+
+The save writes one `merge` op of everything checked, then one `split` op of the unchecked
+identities from the rest. The profile also renames the person.
+
+## Group merging
+
+The user merges the same group on several networks into one merged group (see
+[views.md](views.md#merged-groups)). Group merges are always manual: `most` suggests, the user
+decides.
+
+- Only group chats (`kind = 'group'` with thread kind `group`) take part. 1:1 chats, email threads,
+  events and Marketplace threads never do.
+- **Ops.** Group ops name conversations by their native ID (the room ID, which is derived from the
+  network's portal key and the account), never by local row IDs:
+  - `group_merge` lists conversations that belong together. Merging into a merged group lists all
+    of its members plus the new ones.
+  - `group_split` names the conversation split off and the conversations it was split from. It goes
+    back to being a group of its own.
+  - `group_dismiss` lists the conversations of a dismissed group suggestion.
+  - Replaying the ops in order gives the merged groups; a later op wins over an earlier one for the
+    same pair of conversations.
+- **Group suggestions** compare the members of group chats on different networks, resolved to
+  persons through person grouping and leaving out the user's own identities:
+  - the same set of at least 2 other members ("Same members");
+  - one member different, with at least 2 shared ("All but one member in common");
+  - the same title, ignoring case, accents and punctuation, with at least half of the smaller
+    group's members shared ("Same name, most members in common").
+- Group suggestions appear in the same **Suggestions** list as person suggestions, as "Fords Adam
+  Nadja Eve (WhatsApp) and Fords Adam Nadja Eve (Messenger) look like the same group" with the
+  reason. **Merge** merges them with one tap; **Dismiss** hides the suggestion for good.
+- Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
+  from its conversations' native IDs, so it survives recomputation.
+- Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.

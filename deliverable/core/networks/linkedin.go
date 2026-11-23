@@ -1,0 +1,58 @@
+//go:build !no_linkedin
+
+package networks
+
+import (
+	linkedin "go.mau.fi/mautrix-linkedin/pkg/connector"
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+	"maunium.net/go/mautrix/bridgev2"
+)
+
+// LinkedInPasswordHint is added once to the password step: the user chose this flow, and it signs
+// in from a non-browser client, which LinkedIn is likelier to challenge (safety.md).
+const LinkedInPasswordHint = "LinkedIn may ask you to verify it's you."
+
+// LinkedInCookieUserAgent is the desktop Chrome user agent of LinkedIn's cookie step. LinkedIn's
+// mobile sign-in page shows little more than a Google button in a phone's web view
+// (chat-networks.md); mautrix-meta keeps this user agent current with each release set.
+const LinkedInCookieUserAgent = useragent.UserAgent
+
+func init() {
+	register(&Network{
+		ID:          "linkedin",
+		DisplayName: "LinkedIn",
+		New:         newLinkedIn,
+		// Email and password first, at the user's request (chat-networks.md).
+		LoginFlows:      []string{linkedin.FlowIDPassword, linkedin.FlowIDCookies},
+		AdjustLoginStep: adjustLinkedInStep,
+	})
+}
+
+func adjustLinkedInStep(step *bridgev2.LoginStep) {
+	switch {
+	case step.StepID == linkedin.PasswordLoginStepID:
+		if step.Instructions == "" {
+			step.Instructions = LinkedInPasswordHint
+		} else {
+			step.Instructions += " " + LinkedInPasswordHint
+		}
+	case step.Type == bridgev2.LoginStepTypeCookies && step.CookiesParams != nil && step.CookiesParams.UserAgent == "":
+		step.CookiesParams.UserAgent = LinkedInCookieUserAgent
+	}
+}
+
+func newLinkedIn(s *Settings) (bridgev2.NetworkConnector, error) {
+	connector := &linkedin.LinkedInConnector{}
+	cfg, err := loadDefaults[linkedin.Config](connector)
+	if err != nil {
+		return nil, err
+	}
+	// Plain names, without the upstream " (LinkedIn)" suffix, so name suggestions can match them
+	// (people.md).
+	cfg.DisplaynameTemplate = `{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }}{{ with .LastName }} {{ . }}{{ end }}{{ end }}`
+	cfg.LogRedactedLoginResponses = false
+	if err = cfg.PostProcess(); err != nil {
+		return nil, err
+	}
+	return connector, nil
+}

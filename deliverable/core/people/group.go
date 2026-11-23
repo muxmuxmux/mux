@@ -2,6 +2,7 @@ package people
 
 import (
 	"sort"
+	"strings"
 )
 
 // Ref names an identity the way the merge-op log does: by (network, native_id), never by local row
@@ -46,6 +47,11 @@ type OpArgs struct {
 	// dismiss: the identities of the two persons of a dismissed suggestion.
 	A []Ref `json:"a,omitempty"`
 	B []Ref `json:"b,omitempty"`
+	// group_merge, group_dismiss: conversations by native (room) ID (people.md "Group merging").
+	Conversations []string `json:"conversations,omitempty"`
+	// group_split: the conversation split off, and the conversations it was split from.
+	ConvOff  []string `json:"conv_off,omitempty"`
+	ConvFrom []string `json:"conv_from,omitempty"`
 }
 
 // member is one identity as the grouping sees it.
@@ -225,8 +231,28 @@ func group(members []member, ops []Op) *grouping {
 		}
 	}
 	sort.Strings(keys)
+	// A name link (people.md rule 3) never joins a pair whose name suggestion the user dismissed.
+	dismissedBetween := func(a, b int) bool {
+		ra, rb := find(a), find(b)
+		for _, x := range comp[ra] {
+			for _, y := range comp[rb] {
+				if g.dismissed[mkPair(x, y)] {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	for _, k := range keys {
 		ids := byKey[k]
+		if strings.HasPrefix(k, nameKeyPrefix) {
+			for _, other := range ids[1:] {
+				if !dismissedBetween(ids[0], other) {
+					union(ids[0], other)
+				}
+			}
+			continue
+		}
 		for _, other := range ids[1:] {
 			if !union(ids[0], other) {
 				// Kept apart from the first holder; still join any other holder that allows it.

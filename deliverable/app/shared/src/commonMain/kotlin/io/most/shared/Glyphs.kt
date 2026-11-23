@@ -9,6 +9,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +125,43 @@ object Glyphs {
         }
     }
 
+    /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
+    val LinkedIn: ImageVector = glyph("linkedin") {
+        filled(evenOdd = true) {
+            // The square.
+            moveTo(5.6f, 3f)
+            lineTo(18.4f, 3f)
+            curveTo(19.9f, 3f, 21f, 4.1f, 21f, 5.6f)
+            lineTo(21f, 18.4f)
+            curveTo(21f, 19.9f, 19.9f, 21f, 18.4f, 21f)
+            lineTo(5.6f, 21f)
+            curveTo(4.1f, 21f, 3f, 19.9f, 3f, 18.4f)
+            lineTo(3f, 5.6f)
+            curveTo(3f, 4.1f, 4.1f, 3f, 5.6f, 3f)
+            close()
+            // The i: a dot over a bar.
+            moveTo(6.6f, 7.4f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.4f, 7.4f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 6.6f, 7.4f)
+            close()
+            moveTo(6.8f, 10f); lineTo(9.2f, 10f); lineTo(9.2f, 17.4f); lineTo(6.8f, 17.4f); close()
+            // The n: a stem and an arch.
+            moveTo(11f, 10f)
+            lineTo(13.3f, 10f)
+            lineTo(13.3f, 11f)
+            curveTo(13.9f, 10.2f, 14.8f, 9.8f, 15.8f, 9.8f)
+            curveTo(17.6f, 9.8f, 18.4f, 11f, 18.4f, 13f)
+            lineTo(18.4f, 17.4f)
+            lineTo(16.1f, 17.4f)
+            lineTo(16.1f, 13.4f)
+            curveTo(16.1f, 12.3f, 15.7f, 11.8f, 14.9f, 11.8f)
+            curveTo(14f, 11.8f, 13.3f, 12.5f, 13.3f, 13.6f)
+            lineTo(13.3f, 17.4f)
+            lineTo(11f, 17.4f)
+            close()
+        }
+    }
+
     /** Gmail: an envelope whose flap forms an M. */
     val Gmail: ImageVector = glyph("gmail") {
         stroked(1.9f) {
@@ -227,6 +266,51 @@ object Glyphs {
         }
     }
 
+    /** A group: two people. */
+    val Group: ImageVector = glyph("group") {
+        filled {
+            moveTo(9f, 4.5f)
+            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 10.9f)
+            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 4.5f)
+            close()
+            moveTo(2.5f, 19.5f)
+            curveTo(2.8f, 15.6f, 5.5f, 13.2f, 9f, 13.2f)
+            curveTo(12.5f, 13.2f, 15.2f, 15.6f, 15.5f, 19.5f)
+            close()
+            moveTo(16.2f, 6f)
+            arcTo(2.7f, 2.7f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.2f, 11.4f)
+            arcTo(2.7f, 2.7f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.2f, 6f)
+            close()
+            moveTo(17.2f, 19.5f)
+            curveTo(17.1f, 16.9f, 16.2f, 14.9f, 14.7f, 13.6f)
+            curveTo(15.2f, 13.5f, 15.7f, 13.4f, 16.2f, 13.4f)
+            curveTo(19.2f, 13.4f, 21.3f, 15.6f, 21.5f, 19.5f)
+            close()
+        }
+    }
+
+    /** Marketplace: a price tag. */
+    val Tag: ImageVector = glyph("tag") {
+        stroked(2f) {
+            moveTo(3.5f, 12.5f); lineTo(3.5f, 4.5f); lineTo(11.5f, 4.5f); lineTo(20f, 13f); lineTo(12f, 21f); close()
+        }
+        filled {
+            moveTo(7.5f, 6.8f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.5f, 9.6f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.5f, 6.8f)
+            close()
+        }
+    }
+
+    /** Inbox: a tray. */
+    val Inbox: ImageVector = glyph("inbox") {
+        stroked(2f) {
+            moveTo(4f, 13f); lineTo(6.5f, 5f); lineTo(17.5f, 5f); lineTo(20f, 13f)
+            lineTo(20f, 19f); lineTo(4f, 19f); close()
+            moveTo(4f, 13f); lineTo(9f, 13f); lineTo(10f, 15.5f); lineTo(14f, 15.5f); lineTo(15f, 13f); lineTo(20f, 13f)
+        }
+    }
+
     val ArrowDown: ImageVector = glyph("arrow_down") {
         filled {
             moveTo(7f, 9.5f); lineTo(17f, 9.5f); lineTo(12f, 15f); close()
@@ -241,14 +325,61 @@ object Glyphs {
     }
 }
 
+/** most's logo (plan/logo/most-icon.svg): the bridge mark, white on the teal-to-blue tile. Draw it untinted. */
+val MostLogo: ImageVector = ImageVector.Builder(name = "most", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 1024f, viewportHeight = 1024f)
+    .apply {
+        path(fill = Brush.linearGradient(listOf(Color(0xFF17C3B2), Color(0xFF3A4FD8)), start = Offset(0f, 0f), end = Offset(1024f, 1024f))) {
+            moveTo(228f, 0f); lineTo(796f, 0f)
+            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 1024f, 228f)
+            lineTo(1024f, 796f)
+            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 796f, 1024f)
+            lineTo(228f, 1024f)
+            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 796f)
+            lineTo(0f, 228f)
+            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 228f, 0f)
+            close()
+        }
+        val white = SolidColor(Color.White)
+        fun line(width: Float, alpha: Float = 1f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+            path(stroke = white, strokeAlpha = alpha, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
+        line(56f) { moveTo(176f, 300f); horizontalLineTo(848f) }
+        line(64f) {
+            moveTo(256f, 680f); verticalLineTo(328f)
+            moveTo(256f, 500f); arcTo(128f, 128f, 0f, isMoreThanHalf = false, isPositiveArc = true, 512f, 500f); verticalLineTo(680f)
+            moveTo(512f, 500f); arcTo(128f, 128f, 0f, isMoreThanHalf = false, isPositiveArc = true, 768f, 500f); verticalLineTo(680f)
+        }
+        line(28f) {
+            for (x in listOf(448f, 576f, 704f)) { moveTo(x, 328f); verticalLineTo(392f) }
+        }
+        for ((start, alpha) in listOf(Offset(134f, 772f) to 0.8f, Offset(218f, 860f) to 0.5f)) {
+            line(40f, alpha) {
+                moveTo(start.x, start.y)
+                quadToRelative(42f, -40f, 84f, 0f)
+                repeat(7) { reflectiveQuadToRelative(84f, 0f) }
+            }
+        }
+    }.build()
+
+/** The hub's top-bar wordmark: the logo tile and "most". */
+@Composable
+fun Wordmark() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Image(MostLogo, contentDescription = null, modifier = Modifier.size(26.dp))
+        androidx.compose.material3.Text("  most", style = MaterialTheme.typography.titleLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    }
+}
+
 /** The glyph of a network, or the generic one. */
 fun networkGlyph(network: String): ImageVector = when (network) {
     "whatsapp" -> Glyphs.WhatsApp
     "messenger" -> Glyphs.Messenger
     "telegram" -> Glyphs.Telegram
     "gmessages" -> Glyphs.GoogleMessages
+    "linkedin" -> Glyphs.LinkedIn
     "gmail", "email", "imap" -> Glyphs.Gmail
     "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }
 

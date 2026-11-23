@@ -74,6 +74,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         busy = false
     }
 
+    // Set while Back on a wait step is being answered; the abandoned wait's error is expected then.
+    var goingBack by remember { mutableStateOf(false) }
+
     // A display-and-wait step (QR, pairing code) waits in the background until the network moves on.
     val waitingStep = current?.takeIf { it.step?.type == "display_and_wait" && !it.done }
     LaunchedEffect(waitingStep?.loginId, waitingStep?.step?.stepId, waitingStep?.step?.displayAndWait?.data) {
@@ -81,7 +84,25 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         try {
             current = api.loginWait(w.loginId, w.step!!.stepId)
         } catch (e: Exception) {
-            error = e.message; ended = true
+            if (!goingBack) {
+                error = e.message; ended = true
+            }
+        }
+    }
+
+    // Back on a wait step marked can_cancel (login-and-health.md): the login goes on with the
+    // step the network returns, such as LinkedIn's choice of verification method.
+    fun goBack(loginId: String, stepId: String) {
+        goingBack = true
+        busy = true
+        scope.launch {
+            try {
+                current = api.loginCancelStep(loginId, stepId); error = null
+            } catch (e: Exception) {
+                error = e.message
+            }
+            goingBack = false
+            busy = false
         }
     }
 
@@ -118,7 +139,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                 }
                 step == null -> {}
                 else -> {
-                    if (step.instructions.isNotBlank()) {
+                    // A cookie step's instructions are written for pasting cookies by hand; the web
+                    // view shows its own hint instead (login-and-health.md).
+                    if (step.instructions.isNotBlank() && step.type != "cookies") {
                         Text(step.instructions)
                         Spacer(Modifier.height(12.dp))
                     }
@@ -134,7 +157,13 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                                 busy = false
                             }
                         }
-                        "display_and_wait" -> DisplayStep(step.displayAndWait ?: DisplayAndWait(), resp.qrPng)
+                        "display_and_wait" -> {
+                            val d = step.displayAndWait ?: DisplayAndWait()
+                            DisplayStep(d, resp.qrPng)
+                            if (d.canCancel) {
+                                OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
+                            }
+                        }
                         "cookies" -> CookieLoginView(step.cookies ?: CookiesParams(), onCookies = { cookies ->
                             busy = true
                             scope.launch {

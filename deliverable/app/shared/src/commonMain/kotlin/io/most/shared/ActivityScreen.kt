@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -58,23 +62,47 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     var error by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(personId) {
+    // Network chips and search, as in the person view (views.md "Network filter and search").
+    var networks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var network by remember { mutableStateOf<String?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var highlight by remember { mutableStateOf<Long?>(null) }
+    val nets = listOfNotNull(network)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(personId, network) {
         try {
-            name = api.person(personId).displayName
-            entries = api.activity(personId)
-        } catch (e: Exception) {
+            val p = api.person(personId)
+            name = p.displayName
+            networks = p.networks.filter { !it.endsWith("contacts") }
+            entries = api.activity(personId, TimelineQuery(networks = nets))
+            hasOlder = true
+        } catch (e: Exception) { e.rethrowCancellation();
             error = e.message
         }
     }
+    LaunchedEffect(searchQuery, network) {
+        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
+        searching = true
+        delay(250)
+        searchResults = try {
+            api.activity(personId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
+        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        searching = false
+    }
+    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (hasOlder && !loading && entries.isNotEmpty() && last >= entries.size - 5) {
                 loading = true
                 try {
-                    val older = api.activity(personId, beforeTs = entries.first().ts)
+                    val older = api.activity(personId, TimelineQuery(networks = nets, beforeTs = entries.first().ts))
                     if (older.isEmpty()) hasOlder = false
                     else entries = older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
-                } catch (e: Exception) {
+                } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
                 loading = false
@@ -91,10 +119,34 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 }
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            actions = {
+                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search", modifier = Modifier.size(22.dp))
+                }
+            },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            NetworkChips(networks, network) { network = it }
+            if (searchOpen) {
+                TimelineSearchField(searchQuery, { searchQuery = it }, "Search all of ${name.ifBlank { "this contact" }}'s activity")
+                if (searchQuery.isNotBlank()) {
+                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
+                        scope.launch {
+                            try {
+                                entries = jumpPage(hit, { q -> api.activity(personId, q) }, nets)
+                                hasOlder = true
+                                highlight = hit.id
+                                searchOpen = false; searchQuery = ""
+                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
+                                if (idx >= 0) listState.scrollToItem(idx)
+                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                        }
+                    }
+                    return@Column
+                }
+            }
             val reversed = entries.asReversed()
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -111,10 +163,13 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                             Text(dayLabel(e.ts), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         }
-                        ActivityBubble(item, e.network, e.group, onOpen = {
-                            val g = e.group
-                            if (g != null) onOpenConversation(g.id, g.title) else onOpenConversation(item.conversationId, "")
-                        })
+                        Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
+                            ActivityBubble(item, e.network, e.group, onOpen = {
+                                val g = e.group
+                                if (g != null) onOpenConversation(g.id, g.title) else onOpenConversation(item.conversationId, "")
+                            })
+                        }
                     }
                 }
                 if (entries.isEmpty() && error == null) {

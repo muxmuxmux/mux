@@ -30,9 +30,16 @@ type loginSession struct {
 	endOnce sync.Once
 	// native is set for a native source's login (Gmail), which saves its own account.
 	native bool
+	// adjust adds the network's own hints to each step (login-and-health.md); nil for none.
+	adjust func(*bridgev2.LoginStep)
 
 	mu   sync.Mutex // one step at a time
 	step *bridgev2.LoginStep
+
+	// waitCancel stops a running display_and_wait Wait, so the user can go back. It is guarded by
+	// waitMu, not mu, which the wait holds.
+	waitMu     sync.Mutex
+	waitCancel context.CancelCauseFunc
 }
 
 // LoginStepResponse is what the UI renders: the bridgev2 step (login-step.schema.json) plus, for QR
@@ -52,7 +59,7 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 		if err != nil {
 			return nil, err
 		}
-		return c.startLoginSession(networkID, proc, c.ctx, true)
+		return c.startLoginSession(networkID, proc, c.ctx, true, nil)
 	}
 	h, err := c.bridge(networkID)
 	if err != nil {
@@ -63,23 +70,25 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 		return nil, err
 	}
 	if flowID == "" {
-		flows := h.br.Network.GetLoginFlows()
+		flows := h.net.Flows(h.br.Network)
 		if len(flows) == 0 {
 			return nil, fmt.Errorf("%s has no login flows", networkID)
 		}
 		flowID = flows[0].ID
+	} else if !h.net.OffersFlow(flowID) {
+		return nil, fmt.Errorf("%s does not offer the login flow %q", networkID, flowID)
 	}
 	proc, err := h.br.Network.CreateLogin(c.ctx, user, flowID)
 	if err != nil {
 		return nil, err
 	}
-	return c.startLoginSession(networkID, proc, h.br.BackgroundCtx, false)
+	return c.startLoginSession(networkID, proc, h.br.BackgroundCtx, false, h.net.AdjustLoginStep)
 }
 
-func (c *Core) startLoginSession(networkID string, proc bridgev2.LoginProcess, parent context.Context, native bool) (*LoginStepResponse, error) {
+func (c *Core) startLoginSession(networkID string, proc bridgev2.LoginProcess, parent context.Context, native bool, adjust func(*bridgev2.LoginStep)) (*LoginStepResponse, error) {
 	var err error
 	sctx, cancel := context.WithTimeout(parent, loginTimeout)
-	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel, native: native}
+	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel, native: native, adjust: adjust}
 	s.ctx = c.log.With().Str("login_session", s.id).Str("network", networkID).Logger().WithContext(sctx)
 	c.mu.Lock()
 	c.logins[s.id] = s
@@ -167,7 +176,50 @@ func (c *Core) loginWait(loginID, stepID string) (*LoginStepResponse, error) {
 	if !ok {
 		return nil, errors.New("this network does not wait here")
 	}
-	next, err := waiter.Wait(s.ctx)
+	wctx, wcancel := context.WithCancelCause(s.ctx)
+	s.waitMu.Lock()
+	s.waitCancel = wcancel
+	s.waitMu.Unlock()
+	next, err := waiter.Wait(wctx)
+	s.waitMu.Lock()
+	s.waitCancel = nil
+	s.waitMu.Unlock()
+	wcancel(nil)
+	if errors.Is(context.Cause(wctx), bridgev2.ErrLoginStepCancelled) && s.ctx.Err() == nil {
+		// The user went back (loginCancelStep); the login goes on with the step it returns.
+		return nil, errLoginStepBack
+	}
+	return c.afterStep(s, next, err)
+}
+
+var errLoginStepBack = errors.New("went back from this login step")
+
+// loginCancelStep is the Back button of a display_and_wait step marked can_cancel: it stops the
+// wait and returns the step the connector goes back to, without ending the login
+// (login-and-health.md).
+func (c *Core) loginCancelStep(loginID, stepID string) (*LoginStepResponse, error) {
+	s := c.loginSession(loginID)
+	if s == nil {
+		return nil, errLoginGone
+	}
+	s.waitMu.Lock()
+	if s.waitCancel != nil {
+		s.waitCancel(bridgev2.ErrLoginStepCancelled)
+	}
+	s.waitMu.Unlock()
+	s.mu.Lock() // the wait, if any, has returned once this is held
+	defer s.mu.Unlock()
+	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
+		return nil, errors.New("this login step is not current anymore")
+	}
+	if p := s.step.DisplayAndWaitParams; s.step.Type != bridgev2.LoginStepTypeDisplayAndWait || p == nil || !p.CanCancel {
+		return nil, errors.New("this login step has no way back")
+	}
+	canceller, ok := s.proc.(bridgev2.LoginProcessStepCancel)
+	if !ok {
+		return nil, errors.New("this network cannot go back here")
+	}
+	next, err := canceller.CancelStep(s.ctx)
 	return c.afterStep(s, next, err)
 }
 
@@ -196,7 +248,11 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 		c.endLogin(s, true)
 		return nil, err
 	}
-	// Step ids and field descriptions (such as where a code was sent) carry no secrets and explain stuck logins.
+	if s.adjust != nil {
+		s.adjust(step)
+	}
+	// Step ids and field descriptions (such as where a code was sent) carry no secrets and explain
+	// stuck logins. Submitted values, such as passwords, are never logged.
 	logEvt := zerolog.Ctx(s.ctx).Info().Str("step_type", string(step.Type)).Str("step_id", step.StepID)
 	if p := step.UserInputParams; p != nil && len(p.Fields) > 0 {
 		logEvt = logEvt.Str("field", p.Fields[0].ID).Str("field_description", p.Fields[0].Description)

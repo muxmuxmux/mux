@@ -16,6 +16,7 @@ data class Thread(
     val id: String,
     val kind: String = "standalone",
     val personId: Long? = null,
+    val groupId: Long = 0,
     val conversationId: Long = 0,
     val conversationKind: String = "",
     val conversationIds: List<Long> = emptyList(),
@@ -32,6 +33,10 @@ data class Thread(
     val previewNetwork: String = "",
     val pinned: Boolean = false,
     val pinPosition: Int = 0,
+    val draft: String = "",
+    val archived: Boolean = false,
+    val reminder: ReminderInfo? = null,
+    val labels: List<Long> = emptyList(),
 )
 
 @Serializable
@@ -52,6 +57,13 @@ data class IdentityInfo(
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
 }
 
+/** Whether two display names are the same full name, ignoring case and punctuation (people.md rule 3). */
+fun sameFullName(a: String, b: String): Boolean {
+    fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { w -> w.any { it.isLetter() } }
+    val wa = words(a)
+    return wa.size >= 2 && wa == words(b)
+}
+
 /**
  * Why an identity belongs to its person, in plain language (people.md "Contact profile"), or null
  * for a person with a single identity.
@@ -60,7 +72,17 @@ fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
     if (all.size <= 1) return null
     return when (ident.source) {
         "manual" -> "Linked by you"
-        "contacts" -> "Linked by a contact card"
+        "contacts" -> {
+            // Linked through a contact card (people.md "Contact profile"): say which key matched.
+            val cards = all.filter { it.network.endsWith("contacts") && it.id != ident.id }
+            when {
+                ident.network.endsWith("contacts") -> "In your contacts"
+                ident.phones.any { ph -> cards.any { ph in it.phones } } -> "Same phone number in your contacts"
+                ident.emails.any { em -> cards.any { c -> c.emails.any { it.equals(em, ignoreCase = true) } } } -> "Same email in your contacts"
+                cards.any { sameFullName(it.displayName, ident.displayName) } -> "Same name in your contacts"
+                else -> "Linked by a contact card"
+            }
+        }
         else -> {
             val others = all.filter { it.id != ident.id }
             when {
@@ -150,7 +172,7 @@ data class TimelineEntry(
 )
 
 @Serializable
-data class SuggestionView(val id: String, val persons: List<PersonSummary> = emptyList())
+data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
 @Serializable
 data class MergeResult(val personId: Long = 0)
@@ -160,6 +182,9 @@ data class HubFilter(
     val kinds: List<String> = emptyList(),
     val networks: List<String> = emptyList(),
     val unreadOnly: Boolean = false,
+    val accountIds: List<String> = emptyList(),
+    val archivedOnly: Boolean = false,
+    val labelIds: List<Long> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -170,7 +195,10 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         put("limit", limit)
         if (filter.kinds.isNotEmpty()) put("kinds", strings(filter.kinds))
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
+        if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
+        if (filter.archivedOnly) put("archived_only", true)
+        if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
@@ -189,22 +217,83 @@ suspend fun Api.reorderPins(threadIds: List<String>) {
 suspend fun Api.person(personId: Long): PersonDetail =
     client.request("person.get", buildJsonObject { put("person_id", personId) })
 
+/**
+ * What a timeline page shows (views.md "Network filter and search"): only some networks, only items
+ * matching a full-text query, and either the newest items before beforeTs or the oldest from afterTs.
+ */
+data class TimelineQuery(
+    val networks: List<String> = emptyList(),
+    val query: String = "",
+    val beforeTs: Long = 0,
+    val afterTs: Long = 0,
+    val limit: Int = 60,
+)
+
+private fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQuery) {
+    put("limit", q.limit)
+    if (q.beforeTs > 0) put("before_ts", q.beforeTs)
+    if (q.afterTs > 0) put("after_ts", q.afterTs)
+    if (q.networks.isNotEmpty()) put("networks", strings(q.networks))
+    if (q.query.isNotBlank()) put("query", q.query)
+}
+
+suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
+    client.request("person.timeline", buildJsonObject { put("person_id", personId); putQuery(q) })
+
 suspend fun Api.timeline(personId: Long, beforeTs: Long = 0, limit: Int = 50): List<TimelineEntry> =
-    client.request("person.timeline", buildJsonObject {
-        put("person_id", personId); put("before_ts", beforeTs); put("limit", limit)
-    })
+    timeline(personId, TimelineQuery(beforeTs = beforeTs, limit = limit))
 
 /** All activity (views.md): 1:1 items, the person's own group messages, and group emails and events. */
-suspend fun Api.activity(personId: Long, beforeTs: Long = 0, limit: Int = 60): List<TimelineEntry> =
-    client.request("person.activity", buildJsonObject {
-        put("person_id", personId); put("before_ts", beforeTs); put("limit", limit)
-    })
+suspend fun Api.activity(personId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
+    client.request("person.activity", buildJsonObject { put("person_id", personId); putQuery(q) })
 
 suspend fun Api.personGroups(personId: Long): List<Conversation> =
     client.request("person.groups", buildJsonObject { put("person_id", personId) })
 
 suspend fun Api.personOfIdentity(identityId: Long): Long =
     client.request<MergeResult>("person.of_identity", buildJsonObject { put("identity_id", identityId) }).personId
+
+/** A group thread: one group, or a merged group with several member conversations (views.md). */
+@Serializable
+data class GroupDetail(
+    val id: Long,
+    val threadId: String = "",
+    val title: String = "",
+    val avatar: String = "",
+    val merged: Boolean = false,
+    val pinned: Boolean = false,
+    val conversations: List<PersonChannel> = emptyList(),
+    val replyConversationId: Long = 0,
+    val members: List<PersonSummary> = emptyList(),
+)
+
+@Serializable
+data class GroupSuggestionView(val id: String, val reason: String = "", val conversations: List<Conversation> = emptyList())
+
+@Serializable
+data class GroupMergeResult(val conversationId: Long = 0)
+
+suspend fun Api.group(conversationId: Long): GroupDetail =
+    client.request("group.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.groupTimeline(conversationId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
+    client.request("group.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
+
+suspend fun Api.groupSuggestions(): List<GroupSuggestionView> = client.request("groups.suggestions")
+
+suspend fun Api.mergeGroups(conversationIds: List<Long>): Long =
+    client.request<GroupMergeResult>("groups.merge", buildJsonObject { put("conversation_ids", longs(conversationIds)) }).conversationId
+
+suspend fun Api.acceptGroupSuggestion(id: String): Long =
+    client.request<GroupMergeResult>("groups.accept", buildJsonObject { put("suggestion_id", id) }).conversationId
+
+suspend fun Api.dismissGroupSuggestion(id: String) {
+    client.call("groups.dismiss", buildJsonObject { put("suggestion_id", id) })
+}
+
+suspend fun Api.splitGroup(conversationId: Long) {
+    client.call("groups.split", buildJsonObject { put("conversation_id", conversationId) })
+}
 
 suspend fun Api.chatCapabilities(): List<NetworkChatCaps> = client.request("chat.capabilities")
 
@@ -218,8 +307,8 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60): List<PersonSummary> =
-    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit) })
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false): List<PersonSummary> =
+    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit); if (contacts) put("contacts", true) })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 
@@ -240,6 +329,15 @@ suspend fun Api.split(personId: Long, identityIds: List<Long>): MergeResult =
 
 suspend fun Api.rename(personId: Long, name: String) {
     client.call("people.rename", buildJsonObject { put("person_id", personId); put("name", name) })
+}
+
+/**
+ * Lets coroutine cancellation through a `catch (e: Exception)`. When a LaunchedEffect restarts (the
+ * search query changed) or a screen leaves the composition, its pending core call ends with a
+ * CancellationException; catching it as an error showed "The coroutine scope left the composition".
+ */
+fun Exception.rethrowCancellation() {
+    if (this is kotlin.coroutines.cancellation.CancellationException) throw this
 }
 
 /** The event types after which hub rows, persons or suggestions may have changed. */

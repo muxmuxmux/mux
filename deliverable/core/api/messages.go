@@ -1,0 +1,367 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
+	"most/core/store"
+)
+
+// Message actions (core-api.md, chat-networks.md "Message features"). Each runs only because the
+// UI asked for it after a user action.
+
+// Features is what a conversation's connector supports, so the UI offers only those actions.
+type Features struct {
+	Reply             bool     `json:"reply"`
+	React             bool     `json:"react"`
+	MaxReactions      int      `json:"max_reactions,omitempty"` // per person; 0 = no limit
+	AllowedReactions  []string `json:"allowed_reactions,omitempty"`
+	Edit              bool     `json:"edit"`
+	EditMaxAgeMS      int64    `json:"edit_max_age_ms,omitempty"` // 0 = no limit
+	Delete            bool     `json:"delete"`
+	DeleteMaxAgeMS    int64    `json:"delete_max_age_ms,omitempty"`
+	ReadReceipts      bool     `json:"read_receipts"`
+	Typing            bool     `json:"typing"`
+	Incognito         bool     `json:"incognito"`
+	UnavailableReason string   `json:"unavailable_reason,omitempty"`
+	// Chat actions: true when the network takes them, false when they stay on this device
+	// (chat-networks.md "Chat actions").
+	NetworkMute       bool `json:"network_mute"`
+	NetworkMarkUnread bool `json:"network_mark_unread"`
+	NetworkDeleteChat bool `json:"network_delete_chat"`
+	// Chat is false for email threads and other conversations without chat actions.
+	Chat bool `json:"chat"`
+	// Media is what the network takes for sending (chat-networks.md "Sending media").
+	Media *MediaFeatures `json:"media,omitempty"`
+}
+
+// chatRoom is a bridge conversation with its running bridge, portal and login.
+type chatRoom struct {
+	conv   *store.Conversation
+	h      *bridgeHandle
+	roomID id.RoomID
+	portal *bridgev2.Portal
+	login  *bridgev2.UserLogin
+}
+
+func (c *Core) chatRoom(convID int64) (*chatRoom, error) {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil {
+		return nil, err
+	} else if conv == nil {
+		return nil, errors.New("no such conversation")
+	}
+	roomID := id.RoomID(conv.NativeID)
+	bridgeID, key, ok := localmx.ParseRoomID(roomID)
+	if !ok {
+		return nil, errors.New("this conversation is not a chat")
+	}
+	h, err := c.bridge(bridgeID)
+	if err != nil {
+		return nil, err
+	}
+	r := &chatRoom{conv: conv, h: h, roomID: roomID}
+	if r.portal, err = h.br.GetExistingPortalByKey(c.ctx, key); err != nil {
+		return nil, err
+	}
+	if key.Receiver != "" {
+		r.login = h.br.GetCachedUserLoginByID(key.Receiver)
+	}
+	return r, nil
+}
+
+func (c *Core) incognito() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.settings.Incognito
+}
+
+func (c *Core) features(convID int64) (*Features, error) {
+	f := &Features{Incognito: c.incognito()}
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil || conv == nil {
+		return f, err
+	}
+	if c.gmailAccount(conv) != nil {
+		f.Reply = false
+		return f, nil
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		f.UnavailableReason = err.Error()
+		return f, nil
+	}
+	f.Chat = true
+	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
+		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
+		return f, nil
+	}
+	caps := r.login.Client.GetCapabilities(c.ctx, r.portal)
+	if caps == nil {
+		caps = &event.RoomFeatures{}
+	}
+	_, canReact := r.login.Client.(bridgev2.ReactionHandlingNetworkAPI)
+	_, canEdit := r.login.Client.(bridgev2.EditHandlingNetworkAPI)
+	_, canDelete := r.login.Client.(bridgev2.RedactionHandlingNetworkAPI)
+	_, canRead := r.login.Client.(bridgev2.ReadReceiptHandlingNetworkAPI)
+	_, canType := r.login.Client.(bridgev2.TypingHandlingNetworkAPI)
+	f.Reply = caps.Reply.Partial()
+	f.React = canReact && caps.Reaction.Partial()
+	f.MaxReactions = caps.ReactionCount
+	f.AllowedReactions = caps.AllowedReactions
+	f.Edit = canEdit && caps.Edit.Partial()
+	f.EditMaxAgeMS = caps.EditMaxAge.Get().Milliseconds()
+	f.Delete = canDelete && caps.Delete.Partial()
+	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
+	f.ReadReceipts = canRead && caps.ReadReceipts
+	f.Typing = canType && caps.TypingNotifications
+	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
+	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
+	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
+	f.NetworkMute = canMute
+	f.NetworkMarkUnread = canUnread
+	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
+	f.Media = mediaFeatures(caps)
+	return f, nil
+}
+
+// queueRelation stores the user's reaction, edit or delete as a related item, then hands its event
+// to the connector. A rejected one is kept as failed, which hides it, and its error is returned.
+func (c *Core) queueRelation(r *chatRoom, evt *event.Event, relType, target, summary string) (*store.Item, error) {
+	raw, err := json.Marshal(&evt.Content)
+	if err != nil {
+		return nil, err
+	}
+	it := &store.Item{
+		AccountID: r.conv.AccountID, ConversationID: r.conv.ID, Kind: "message", NativeID: string(evt.ID),
+		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: summary, Payload: raw,
+		RelatesTo: target, RelationType: relType, SendStatus: "pending",
+	}
+	if _, err = c.Store.InsertItem(c.ctx, it, false); err != nil {
+		return nil, err
+	}
+	(*sink)(c).ItemChanged(c.ctx, r.conv.ID, target)
+	res := r.h.br.QueueMatrixEvent(c.ctx, evt)
+	if res.Error != nil {
+		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
+		(*sink)(c).ItemChanged(c.ctx, r.conv.ID, target)
+		return nil, res.Error
+	}
+	return it, nil
+}
+
+// ownTarget loads the item an action is about and checks it is in the conversation.
+func (c *Core) ownTarget(r *chatRoom, nativeID string, mustBeMine bool) (*store.Item, error) {
+	it, err := c.Store.ItemByNativeID(c.ctx, nativeID)
+	if err != nil {
+		return nil, err
+	} else if it == nil || it.ConversationID != r.conv.ID || it.RelationType != "" {
+		return nil, errors.New("no such message in this conversation")
+	} else if mustBeMine && !it.FromMe {
+		return nil, errors.New("only your own messages can be changed")
+	} else if it.SendStatus == "pending" || it.SendStatus == "failed" {
+		return nil, errors.New("the message has not been sent yet")
+	}
+	return it, nil
+}
+
+func tooOld(it *store.Item, maxAgeMS int64) bool {
+	return maxAgeMS > 0 && time.Since(time.UnixMilli(it.TS)) > time.Duration(maxAgeMS)*time.Millisecond
+}
+
+func (c *Core) react(convID int64, target, key string) (*store.Item, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, errors.New("empty reaction")
+	}
+	f, err := c.features(convID)
+	if err != nil {
+		return nil, err
+	} else if !f.React {
+		return nil, errors.New("this chat does not support reactions")
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = c.ownTarget(r, target, false); err != nil {
+		return nil, err
+	}
+	return c.queueRelation(r, localmx.ReactionEvent(r.roomID, id.EventID(target), key), "reaction", target, key)
+}
+
+// unreact removes the user's reaction reactionID (Reaction.MyEventID).
+func (c *Core) unreact(convID int64, reactionID string) error {
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return err
+	}
+	react, err := c.Store.ItemByNativeID(c.ctx, reactionID)
+	if err != nil {
+		return err
+	} else if react == nil || react.ConversationID != convID || react.RelationType != "reaction" || !react.FromMe {
+		return errors.New("no such reaction of yours")
+	}
+	_, err = c.queueRelation(r, localmx.RedactionEvent(r.roomID, id.EventID(reactionID)), "redaction", reactionID, "")
+	if err == nil {
+		(*sink)(c).ItemChanged(c.ctx, convID, react.RelatesTo)
+	}
+	return err
+}
+
+func (c *Core) editMessage(convID int64, target, text string) (*store.Item, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, errors.New("empty message")
+	}
+	f, err := c.features(convID)
+	if err != nil {
+		return nil, err
+	} else if !f.Edit {
+		return nil, errors.New("this chat does not support editing")
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return nil, err
+	}
+	it, err := c.ownTarget(r, target, true)
+	if err != nil {
+		return nil, err
+	} else if tooOld(it, f.EditMaxAgeMS) {
+		return nil, fmt.Errorf("messages can only be edited within %s", humanAge(f.EditMaxAgeMS))
+	}
+	return c.queueRelation(r, localmx.EditEvent(r.roomID, id.EventID(target), text), "edit", target, text)
+}
+
+func (c *Core) deleteMessage(convID int64, target string) error {
+	f, err := c.features(convID)
+	if err != nil {
+		return err
+	} else if !f.Delete {
+		return errors.New("this chat does not support deleting messages")
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return err
+	}
+	it, err := c.ownTarget(r, target, true)
+	if err != nil {
+		return err
+	} else if tooOld(it, f.DeleteMaxAgeMS) {
+		return fmt.Errorf("messages can only be deleted within %s", humanAge(f.DeleteMaxAgeMS))
+	}
+	_, err = c.queueRelation(r, localmx.RedactionEvent(r.roomID, id.EventID(target)), "redaction", target, "")
+	return err
+}
+
+// typing tells the network the user started or stopped typing, unless Incognito is on.
+func (c *Core) typing(convID int64, typing bool) error {
+	if c.incognito() {
+		return nil
+	}
+	f, err := c.features(convID)
+	if err != nil || !f.Typing {
+		return err
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return err
+	}
+	r.h.br.QueueMatrixEvent(c.ctx, localmx.TypingEvent(r.roomID, typing))
+	return nil
+}
+
+// sendReadReceipt tells the network the conversation was read up to its newest message.
+func (c *Core) sendReadReceipt(convID int64) error {
+	if c.incognito() || (c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts) {
+		return nil
+	}
+	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
+	if err != nil || latest == "" {
+		return err
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return nil // not a chat, or the network is down; the local unread count is still cleared
+	}
+	r.h.br.QueueMatrixEvent(c.ctx, localmx.ReadReceiptEvent(r.roomID, id.EventID(latest)))
+	return nil
+}
+
+func (c *Core) setIncognito(on bool) error {
+	c.mu.Lock()
+	c.settings.Incognito = on
+	err := c.saveSettings()
+	c.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})
+	return nil
+}
+
+func (c *Core) settingsView() map[string]any {
+	return map[string]any{"incognito": c.incognito()}
+}
+
+func humanAge(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	switch {
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%d days", int(d.Hours()/24))
+	case d >= 2*time.Hour:
+		return fmt.Sprintf("%d hours", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+	}
+}
+
+// handleMessages routes the message-action methods; ok is false for any other method.
+func (c *Core) handleMessages(method string, params json.RawMessage) (result any, ok bool, err error) {
+	type target struct {
+		ConversationID int64  `json:"conversation_id"`
+		NativeID       string `json:"native_id"`
+		Key            string `json:"key"`
+		ReactionID     string `json:"reaction_id"`
+		Text           string `json:"text"`
+		Typing         bool   `json:"typing"`
+		On             bool   `json:"on"`
+	}
+	p, err := parse[target](params)
+	if err != nil {
+		return nil, true, err
+	}
+	switch method {
+	case "channel.features":
+		res, err := c.features(p.ConversationID)
+		return res, true, err
+	case "channel.react":
+		res, err := c.react(p.ConversationID, p.NativeID, p.Key)
+		return res, true, err
+	case "channel.unreact":
+		return nil, true, c.unreact(p.ConversationID, p.ReactionID)
+	case "channel.edit":
+		res, err := c.editMessage(p.ConversationID, p.NativeID, p.Text)
+		return res, true, err
+	case "channel.delete":
+		return nil, true, c.deleteMessage(p.ConversationID, p.NativeID)
+	case "channel.typing":
+		return nil, true, c.typing(p.ConversationID, p.Typing)
+	case "settings.get":
+		return c.settingsView(), true, nil
+	case "settings.set_incognito":
+		if err = c.setIncognito(p.On); err != nil {
+			return nil, true, err
+		}
+		return c.settingsView(), true, nil
+	}
+	return nil, false, nil
+}

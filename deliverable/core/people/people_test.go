@@ -516,26 +516,48 @@ func TestSelfPersonAndThreads(t *testing.T) {
 	}
 
 	// Person timeline: 1:1 items only (views.md).
-	tl, err := f.s.PersonTimeline(ctx, p, 0, 50)
+	tl, err := f.s.PersonTimeline(ctx, p, store.TimelineQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tl) != 3 || tl[0].Item.NativeID != "m1" || tl[2].Item.NativeID != "m5" {
 		t.Errorf("1:1 timeline: %+v", tl)
 	}
+	// Network filter, search and a page from a time on (views.md "Network filter and search").
+	natives := func(entries []*store.TimelineEntry) string {
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Item.NativeID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, c := range []struct {
+		q    store.TimelineQuery
+		want string
+	}{
+		{store.TimelineQuery{Networks: []string{"whatsapp"}}, "m1,m2,m5"},
+		{store.TimelineQuery{Networks: []string{"telegram"}}, ""},
+		{store.TimelineQuery{AccountIDs: []string{"whatsapp:16135550000"}, Query: "m5"}, "m5"},
+		{store.TimelineQuery{AfterTS: 200}, "m2,m5"},
+		{store.TimelineQuery{BeforeTS: 300, Limit: 1}, "m2"},
+	} {
+		got, err := f.s.PersonTimeline(ctx, p, c.q)
+		if err != nil || natives(got) != c.want {
+			t.Errorf("timeline %+v = %q, %v; want %q", c.q, natives(got), err, c.want)
+		}
+	}
 
 	// All activity: the 1:1 items plus what the person wrote in groups, never others' group messages.
 	add(group, "m6", 250, false, &nadja)
-	act, err := f.s.PersonActivity(ctx, p, 0, 50)
+	act, err := f.s.PersonActivity(ctx, p, store.TimelineQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var natives []string
-	for _, e := range act {
-		natives = append(natives, e.Item.NativeID)
+	if got := natives(act); got != "m1,m2,m6,m5" || act[2].Group == nil || act[2].Group.ID != group || act[0].Group != nil {
+		t.Errorf("all activity: %v", got)
 	}
-	if strings.Join(natives, ",") != "m1,m2,m6,m5" || act[2].Group == nil || act[2].Group.ID != group || act[0].Group != nil {
-		t.Errorf("all activity: %v", natives)
+	if got, _ := f.s.PersonActivity(ctx, p, store.TimelineQuery{Query: "m6"}); natives(got) != "m6" {
+		t.Errorf("all activity search: %v", natives(got))
 	}
 	d := f.person(p)
 	if d.ReplyConversationID != dm2 {
@@ -648,6 +670,219 @@ func TestRekeyFromGhosts(t *testing.T) {
 	f.recompute()
 	if f.personOf(sms) != f.personOf(wa) || f.personOf(lid) != f.personOf(wa) {
 		t.Errorf("rekeyed identities should merge: %v", f.groups())
+	}
+}
+
+// A LID ghost whose contact info lacks the phone (Nadja's case) still pairs with its phone JID
+// through the WhatsApp LID map, even after a manual merge put both in one person.
+func TestKeysFromLIDMap(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if n, err := f.e.KeysFromLIDMap(ctx); err != nil || n != 0 {
+		t.Fatalf("without a LID map: %d, %v", n, err)
+	}
+	if _, err := f.s.DB.Exec(`CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.s.DB.Exec(`INSERT INTO whatsmeow_lid_map VALUES ('100000000000401', '16135550402')`)
+	lid := f.ident("whatsapp", "lid-100000000000401", "Nadja")
+	pn := f.ident("whatsapp", "16135550402", "Nadja", "phone:+16135550402")
+	other := f.ident("whatsapp", "lid-999", "Someone")
+	f.recompute()
+	if f.personOf(lid) == f.personOf(pn) {
+		t.Fatal("merged before the LID map was read")
+	}
+	n, err := f.e.KeysFromLIDMap(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("KeysFromLIDMap = %d, %v", n, err)
+	}
+	if n, _ = f.e.KeysFromLIDMap(ctx); n != 0 {
+		t.Errorf("second pass added %d keys", n)
+	}
+	f.recompute()
+	if f.personOf(lid) != f.personOf(pn) || f.personOf(other) == f.personOf(pn) {
+		t.Errorf("LID and phone JID should be one person: %v", f.groups())
+	}
+	if d := f.person(f.personOf(lid)); len(d.Identities) != 2 || d.Identities[0].Source != "auto" {
+		t.Errorf("person: %+v", d.Identities)
+	}
+}
+
+// Group merging (people.md "Group merging"): matching groups only become suggestions; the user
+// merges, a merged group is one hub row and timeline, and a split is never suggested again.
+func TestGroupMerging(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	for _, a := range []*store.Account{
+		{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "16135550000"},
+		{ID: "messenger:9", Kind: "chat", Network: "messenger", BridgeID: "messenger", LoginID: "9"},
+	} {
+		if err := f.s.UpsertAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nadjaWA := f.ident("whatsapp", "16135550001", "Nadja", "phone:+16135550001")
+	eveWA := f.ident("whatsapp", "16135550002", "Eve", "phone:+16135550002")
+	adamWA := f.ident("whatsapp", "16135550003", "Adam", "phone:+16135550003")
+	nadjaFB := f.ident("messenger", "101", "Nadia Nadja")
+	eveFB := f.ident("messenger", "102", "Eve")
+	adamFB := f.ident("messenger", "103", "Adam")
+	conv := func(native, account, kind, title string, ts int64, members ...int64) int64 {
+		id, _, err := f.s.EnsureConversation(ctx, native, account, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.s.SetConversationTitle(ctx, id, title)
+		for _, m := range members {
+			_ = f.s.AddConversationIdentity(ctx, id, m)
+		}
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: ts, Summary: title}, false)
+		return id
+	}
+	wa := conv("!wa-fords", "whatsapp:1", "group", "Fords Adam Nadja Eve", 100, nadjaWA, eveWA, adamWA)
+	fb := conv("!fb-fords", "messenger:9", "group", "Fords", 200, nadjaFB, eveFB, adamFB)
+	near := conv("!fb-two", "messenger:9", "group", "Two of them", 50, nadjaFB, eveFB)
+	dm := conv("!wa-dm", "whatsapp:1", "dm", "Nadja", 10, nadjaWA)
+	f.recompute()
+	if len(f.e.GroupSuggestions()) != 0 {
+		t.Fatalf("suggested before persons match: %+v", f.e.GroupSuggestions())
+	}
+	// Once the user merges the persons, the groups resolve to the same members: a suggestion only.
+	for _, pair := range [][2]int64{{nadjaWA, nadjaFB}, {eveWA, eveFB}, {adamWA, adamFB}} {
+		if _, _, err := f.e.Merge(ctx, nil, pair[:]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sugg := f.e.GroupSuggestions()
+	byReason := map[string]*GroupSuggestion{}
+	for _, s := range sugg {
+		byReason[s.Reason] = s
+	}
+	same := byReason["Same members"]
+	if same == nil || same.ConversationIDs != [2]int64{wa, fb} || byReason["All but one member in common"] == nil {
+		t.Fatalf("suggestions: %+v", sugg)
+	}
+	if c, _ := f.s.GetConversation(ctx, wa); c.ThreadGroupID != nil {
+		t.Fatal("groups were merged automatically")
+	}
+	if _, _, err := f.e.MergeGroups(ctx, []int64{wa, dm}); err == nil {
+		t.Error("a 1:1 was merged into a group")
+	}
+	anchor, _, err := f.e.AcceptGroupSuggestion(ctx, same.ID)
+	if err != nil || anchor != wa {
+		t.Fatalf("accept: %d, %v", anchor, err)
+	}
+	threads, _ := f.s.ListThreads(ctx, store.HubFilter{Kinds: []string{"group"}})
+	if len(threads) != 2 || threads[0].GroupID != wa || len(threads[0].ConversationIDs) != 2 || threads[0].ID != store.ConversationThreadID(wa) {
+		t.Fatalf("hub rows: %+v", threads)
+	}
+	tl, _ := f.s.GroupTimeline(ctx, fb, store.TimelineQuery{Limit: 50})
+	if len(tl) != 2 || tl[0].Item.ConversationID != wa || tl[1].Item.ConversationID != fb {
+		t.Errorf("merged timeline: %+v", tl)
+	}
+	for _, s := range f.e.GroupSuggestions() {
+		if s.ConversationIDs[0] == near || s.ConversationIDs[1] == near {
+			if s.ConversationIDs[0] != wa {
+				t.Errorf("near match should pair with the merged group once: %+v", s)
+			}
+		}
+	}
+	if _, err = f.e.SplitGroup(ctx, fb); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.s.GetConversation(ctx, fb); c.ThreadGroupID != nil {
+		t.Error("split group still merged")
+	}
+	for _, s := range f.e.GroupSuggestions() {
+		if s.ConversationIDs == [2]int64{wa, fb} {
+			t.Error("split groups suggested again")
+		}
+	}
+}
+
+// Marketplace chats (views.md "Marketplace threads") are their own thread kind, and their buyers
+// and sellers are never suggested as contacts.
+func TestMarketplaceThreads(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if _, err := f.s.DB.Exec(`CREATE TABLE portal (bridge_id TEXT NOT NULL, id TEXT NOT NULL, receiver TEXT NOT NULL, mxid TEXT, parent_id TEXT, metadata jsonb NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.s.DB.Exec(`INSERT INTO portal VALUES
+		('messenger', '1', '9', '!mp1', '-12', '{"thread_type":5}'),
+		('messenger', '2', '9', '!mp2', NULL, '{"thread_type":5}'),
+		('messenger', '3', '9', '!grp', NULL, 'not json')`)
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "messenger:9", Kind: "chat", Network: "messenger", BridgeID: "messenger", LoginID: "9"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "1"})
+	seller := f.ident("messenger", "500", "David Novak")
+	friend := f.ident("whatsapp", "16135550009", "David Novak", "phone:+16135550009")
+	other := f.ident("messenger", "501", "Eve")
+	conv := func(native, account, kind string, members ...int64) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, account, kind)
+		for _, m := range members {
+			_ = f.s.AddConversationIdentity(ctx, id, m)
+		}
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: 10, Summary: "x"}, false)
+		return id
+	}
+	mp1 := conv("!mp1", "messenger:9", "group", seller)
+	mp2 := conv("!mp2", "messenger:9", "group", other)
+	grp := conv("!grp", "messenger:9", "group", other)
+	conv("!dm", "whatsapp:1", "dm", friend)
+	f.recompute()
+	for id, want := range map[int64]string{mp1: "marketplace", mp2: "marketplace", grp: "group"} {
+		if c, _ := f.s.GetConversation(ctx, id); c.ThreadKind != want {
+			t.Errorf("conversation %d: %s, want %s", id, c.ThreadKind, want)
+		}
+	}
+	if len(f.e.Suggestions()) != 0 {
+		t.Errorf("a Marketplace seller was suggested: %+v", f.e.Suggestions())
+	}
+	sellerP := f.person(f.personOf(seller))
+	if !f.e.IsMarketplaceOnly(sellerP.PersonSummary) || f.e.IsMarketplaceOnly(f.person(f.personOf(other)).PersonSummary) {
+		t.Error("marketplace-only persons")
+	}
+	if only, _ := f.s.ListThreads(ctx, store.HubFilter{Kinds: []string{"marketplace"}}); len(only) != 2 {
+		t.Errorf("marketplace filter: %d", len(only))
+	}
+	if groups, _ := f.s.PersonGroups(ctx, f.personOf(other)); len(groups) != 1 || groups[0].ID != grp {
+		t.Errorf("shared groups include Marketplace: %+v", groups)
+	}
+}
+
+// A unique full name shared with a contact card links automatically (people.md rule 3); ambiguous
+// names, splits and dismissed name suggestions do not.
+func TestUniqueCardNameLinks(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "device/1", "Dávid Novák")
+	fb := f.ident("messenger", "1", "david novak")
+	// Ambiguous: two cards with one name.
+	f.ident("androidcontacts", "device/2", "Eve Ford")
+	f.ident("androidcontacts", "device/3", "Eve Ford")
+	eve := f.ident("messenger", "2", "Eve Ford")
+	// Ambiguous: two WhatsApp identities with the card's name.
+	f.ident("androidcontacts", "device/4", "Adam Roe")
+	wa1 := f.ident("whatsapp", "16135550001", "Adam Roe", "phone:+16135550001")
+	wa2 := f.ident("whatsapp", "16135550002", "Adam Roe", "phone:+16135550002")
+	// One word is not a full name.
+	f.ident("androidcontacts", "device/5", "Nadja")
+	nadja := f.ident("messenger", "3", "Nadja")
+	f.recompute()
+	if f.personOf(card) != f.personOf(fb) {
+		t.Error("unique full name should link")
+	}
+	if f.personOf(eve) == f.personOf(f.ident("androidcontacts", "device/2", "Eve Ford")) || f.personOf(wa1) == f.personOf(wa2) {
+		t.Errorf("ambiguous names linked: %v", f.groups())
+	}
+	if f.personOf(nadja) == f.personOf(f.ident("androidcontacts", "device/5", "Nadja")) {
+		t.Error("a one-word name linked")
+	}
+	// A split is respected.
+	if _, _, err := f.e.Split(f.ctx, f.personOf(card), []int64{fb}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(card) == f.personOf(fb) {
+		t.Error("split name link re-merged")
 	}
 }
 

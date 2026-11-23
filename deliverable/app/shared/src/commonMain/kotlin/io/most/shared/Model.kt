@@ -39,7 +39,7 @@ data class Conversation(
 )
 
 @Serializable
-data class Reaction(val key: String, val count: Int = 1, val fromMe: Boolean = false)
+data class Reaction(val key: String, val count: Int = 1, val fromMe: Boolean = false, val myEventId: String = "")
 
 @Serializable
 data class Item(
@@ -61,6 +61,7 @@ data class Item(
     val edited: Boolean = false,
     val redacted: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
+    val reply: ReplyPreview? = null,
 )
 
 @Serializable
@@ -164,6 +165,7 @@ fun networkLabel(network: String): String = when (network) {
     "telegram" -> "Telegram"
     "messenger" -> "Messenger"
     "gmessages" -> "Messages"
+    "linkedin" -> "LinkedIn"
     "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
     "gmail" -> "Gmail"
     else -> network

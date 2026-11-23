@@ -3,6 +3,7 @@ package localmx
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,14 +19,16 @@ import (
 	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/store"
 )
 
 // fakeNet is a minimal bridgev2 network, so the real bridgev2 portal code drives localmx end to end.
 type fakeNet struct {
-	br   *bridgev2.Bridge
-	sent chan *bridgev2.MatrixMessage
+	br     *bridgev2.Bridge
+	sent   chan *bridgev2.MatrixMessage
+	events chan any // reactions, edits, removals, receipts and typing the connector received
 }
 
 func (f *fakeNet) Init(br *bridgev2.Bridge)           { f.br = br }
@@ -63,12 +66,29 @@ func (c *fakeClient) IsLoggedIn() bool                                      { re
 func (c *fakeClient) LogoutRemote(context.Context)                          {}
 func (c *fakeClient) IsThisUser(_ context.Context, u networkid.UserID) bool { return u == "me" }
 func (c *fakeClient) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomFeatures {
-	return &event.RoomFeatures{}
+	return &event.RoomFeatures{
+		Reply: event.CapLevelFullySupported, Edit: event.CapLevelFullySupported, Delete: event.CapLevelFullySupported,
+		Reaction: event.CapLevelFullySupported, ReactionCount: 1, ReadReceipts: true, TypingNotifications: true, DeleteChat: true, LocationMessage: event.CapLevelFullySupported,
+		File: event.FileFeatureMap{event.MsgImage: {MimeTypes: map[string]event.CapabilitySupportLevel{"image/jpeg": event.CapLevelFullySupported}, Caption: event.CapLevelFullySupported}},
+	}
 }
 func (c *fakeClient) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
 	return &bridgev2.UserInfo{Name: strPtr("Alice"), Identifiers: []string{"tel:+421900123456"}}, nil
 }
 func (c *fakeClient) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
+	if strings.HasPrefix(string(portal.ID), "group") {
+		return &bridgev2.ChatInfo{
+			Name: strPtr("Group"),
+			Members: &bridgev2.ChatMemberList{
+				IsFull: true,
+				MemberMap: bridgev2.ChatMemberMap{
+					"alice": {EventSender: bridgev2.EventSender{Sender: "alice"}, Membership: event.MembershipJoin},
+					"bob":   {EventSender: bridgev2.EventSender{Sender: "bob"}, Membership: event.MembershipJoin},
+					"me":    {EventSender: bridgev2.EventSender{Sender: "me", IsFromMe: true}, Membership: event.MembershipJoin},
+				},
+			},
+		}, nil
+	}
 	dm := database.RoomTypeDM
 	return &bridgev2.ChatInfo{
 		Type: &dm,
@@ -98,10 +118,18 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestBridgev2RoundTrip runs a real bridgev2.Bridge on localmx: a remote message creates a portal
-// (CreateRoom, member sync, ghost profiles) and an item; a message from the UI goes out through
-// QueueMatrixEvent and comes back as a delivery status.
-func TestBridgev2RoundTrip(t *testing.T) {
+// fakeBridge is a running bridgev2.Bridge on localmx with one logged-in fake account.
+type fakeBridge struct {
+	br    *bridgev2.Bridge
+	mx    *Connector
+	st    *store.Store
+	sink  *recordingSink
+	net   *fakeNet
+	login *bridgev2.UserLogin
+}
+
+func startFakeBridge(t *testing.T) *fakeBridge {
+	t.Helper()
 	ctx := context.Background()
 	log := zerolog.Nop()
 	db, err := dbutil.NewFromConfig("most", dbutil.Config{PoolConfig: dbutil.PoolConfig{
@@ -110,7 +138,7 @@ func TestBridgev2RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 	st := store.New(db.RawDB)
 	if err = st.Upgrade(ctx); err != nil {
 		t.Fatal(err)
@@ -118,7 +146,7 @@ func TestBridgev2RoundTrip(t *testing.T) {
 	blobs, _ := NewBlobs(filepath.Join(t.TempDir(), "blobs"))
 	sink := &recordingSink{}
 	mx := New("fake", "fake", st, blobs, sink, log)
-	net := &fakeNet{sent: make(chan *bridgev2.MatrixMessage, 1)}
+	net := &fakeNet{sent: make(chan *bridgev2.MatrixMessage, 4), events: make(chan any, 16)}
 	cfg := &bridgeconfig.BridgeConfig{
 		CommandPrefix: "!fake", SplitPortals: true, PrivateChatPortalMeta: true, BridgeStatusNotices: "none", PhoneNumbersInProfile: true,
 		Permissions: bridgeconfig.PermissionConfig{"*": {SendEvents: true, Login: true, DoublePuppet: true}},
@@ -127,7 +155,7 @@ func TestBridgev2RoundTrip(t *testing.T) {
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer br.StopWithTimeout(5 * time.Second)
+	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
 
 	user, err := br.GetUserByMXID(ctx, OwnerMXID)
 	if err != nil {
@@ -138,14 +166,25 @@ func TestBridgev2RoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	login.Client.Connect(ctx)
+	return &fakeBridge{br: br, mx: mx, st: st, sink: sink, net: net, login: login}
+}
 
-	key := networkid.PortalKey{ID: "alice", Receiver: login.ID}
-	res := br.QueueRemoteEvent(login, &simplevent.Message[string]{
+// dm delivers a message from alice, which creates the DM portal, and returns the room.
+func (fb *fakeBridge) dm(t *testing.T, msgID, text string) id.RoomID {
+	t.Helper()
+	return fb.message(t, "alice", msgID, text)
+}
+
+// message delivers a message from alice into the portal portalID ("group…" portals are groups).
+func (fb *fakeBridge) message(t *testing.T, portalID, msgID, text string) id.RoomID {
+	t.Helper()
+	key := networkid.PortalKey{ID: networkid.PortalID(portalID), Receiver: fb.login.ID}
+	res := fb.br.QueueRemoteEvent(fb.login, &simplevent.Message[string]{
 		EventMeta: simplevent.EventMeta{
 			Type: bridgev2.RemoteEventMessage, PortalKey: key, CreatePortal: true,
 			Sender: bridgev2.EventSender{Sender: "alice"}, Timestamp: time.Now(),
 		},
-		ID: "msg1", Data: "hello from alice",
+		ID: networkid.MessageID(msgID), Data: text,
 		ConvertMessageFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, data string) (*bridgev2.ConvertedMessage, error) {
 			return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
 				Type: event.EventMessage, Content: &event.MessageEventContent{MsgType: event.MsgText, Body: data},
@@ -155,8 +194,22 @@ func TestBridgev2RoundTrip(t *testing.T) {
 	if res.Error != nil {
 		t.Fatal(res.Error)
 	}
-
 	room := RoomIDFor("fake", key)
+	waitFor(t, "the message item", func() bool {
+		it, _ := fb.st.ItemByNativeID(context.Background(), string(DeterministicEventID(room, key, networkid.MessageID(msgID), "")))
+		return it != nil
+	})
+	return room
+}
+
+// TestBridgev2RoundTrip runs a real bridgev2.Bridge on localmx: a remote message creates a portal
+// (CreateRoom, member sync, ghost profiles) and an item; a message from the UI goes out through
+// QueueMatrixEvent and comes back as a delivery status.
+func TestBridgev2RoundTrip(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	br, st, sink, net := fb.br, fb.st, fb.sink, fb.net
+	room := fb.dm(t, "msg1", "hello from alice")
 	var convID int64
 	waitFor(t, "the message item", func() bool {
 		convID, _, _ = st.ConversationIDByNativeID(ctx, string(room))

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,14 +67,14 @@ fun MergeScreen(
                 if (selected.none { it.id == p.id }) {
                     selected.add(PersonSummary(p.id, p.displayName, p.avatar, p.isSelf, p.networks, p.identities))
                 }
-            } catch (e: Exception) {
+            } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
             }
         }
     }
     LaunchedEffect(query) {
         delay(if (query.isBlank()) 0 else 250)
-        results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { error = e.message; emptyList() }
+        results = try { api.searchPeople(query, limit = 80) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
 
     fun toggle(p: PersonSummary) {
@@ -103,7 +104,7 @@ fun MergeScreen(
                                 val ids = selected.map { it.id }
                                 val res = if (suggestionId != null) api.acceptSuggestion(suggestionId, ids) else api.merge(ids)
                                 onDone(res.personId)
-                            } catch (e: Exception) {
+                            } catch (e: Exception) { e.rethrowCancellation();
                                 error = e.message
                             }
                             busy = false
@@ -134,8 +135,15 @@ fun MergeScreen(
 /** The Suggestions screen (people.md): approve with one tap, edit, or dismiss for good. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SuggestionsScreen(api: Api, onBack: () -> Unit, onEdit: (SuggestionView) -> Unit, onOpenPerson: (Long) -> Unit) {
+fun SuggestionsScreen(
+    api: Api,
+    onBack: () -> Unit,
+    onEdit: (SuggestionView) -> Unit,
+    onOpenPerson: (Long) -> Unit,
+    onOpenGroup: (Long) -> Unit = {},
+) {
     var list by remember { mutableStateOf<List<SuggestionView>?>(null) }
+    var groups by remember { mutableStateOf<List<GroupSuggestionView>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
@@ -144,24 +152,50 @@ fun SuggestionsScreen(api: Api, onBack: () -> Unit, onEdit: (SuggestionView) -> 
         launch { api.client.events.collect { if (it.isPeopleEvent()) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { list = api.suggestions(); error = null } catch (e: Exception) { error = e.message }
+            try { list = api.suggestions(); groups = api.groupSuggestions(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(300)
         }
     }
     fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { error = e.message } }
+        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Suggestions") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            PhoneContactsCard(showWhenOn = false)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val l = list
             when {
                 l == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                l.isEmpty() -> Text("No suggestions right now.", modifier = Modifier.padding(16.dp))
+                l.isEmpty() && groups.isEmpty() -> Text("No suggestions right now.", modifier = Modifier.padding(16.dp))
                 else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(groups, key = { it.id }) { s ->
+                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                            Column(Modifier.padding(vertical = 6.dp)) {
+                                Text(
+                                    s.conversations.joinToString(" and ") { c -> "${c.title.ifBlank { "Unnamed group" }} (${networkLabel(c.network)})" } +
+                                        " look like the same group",
+                                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
+                                )
+                                Text(s.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp))
+                                for (c in s.conversations) {
+                                    Row(Modifier.fillMaxWidth().clickable { onOpenGroup(c.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Avatar(c.title, c.network, c.avatar, api, size = 36)
+                                        Text("  " + c.title.ifBlank { "Unnamed group" }, maxLines = 1)
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Button(onClick = { act { api.acceptGroupSuggestion(s.id) } }) { Text("Merge") }
+                                    TextButton(onClick = { act { api.dismissGroupSuggestion(s.id) } }) { Text("Dismiss") }
+                                }
+                            }
+                        }
+                    }
                     items(l, key = { it.id }) { s ->
                         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                             Column(Modifier.padding(vertical = 6.dp)) {
@@ -171,6 +205,8 @@ fun SuggestionsScreen(api: Api, onBack: () -> Unit, onEdit: (SuggestionView) -> 
                                     } + " look like the same person",
                                     fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp),
                                 )
+                                if (s.reason.isNotBlank()) Text(s.reason, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                                 for (p in s.persons) PersonRow(p, api, onClick = { onOpenPerson(p.id) })
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {

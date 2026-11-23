@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 /** Where the person view's next message goes: an existing 1:1, or a network to start one on. */
@@ -61,6 +63,17 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?): ReplyTarget? {
     return p.newChats.firstOrNull { it.available }?.let { ReplyTarget.New(it) }
 }
 
+/**
+ * An extra action in the Send dropdown, listed under the channels: the extension point for features
+ * such as send later or translation, so they need not change the composer itself.
+ */
+data class ComposerEntry(
+    val label: String,
+    val icon: ImageVector? = null,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 /** The person view's composer: a text field and a Send button that carries the reply-channel dropdown. */
 @Composable
 fun ReplyComposer(
@@ -71,9 +84,32 @@ fun ReplyComposer(
     draft: String,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
+    extraEntries: List<ComposerEntry> = emptyList(),
+    leading: @Composable () -> Unit = {},
+) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading)
+
+/**
+ * The composer over any set of channels: a person's 1:1s plus networks to start one on, or a merged
+ * group's member conversations (views.md "Reply channel", "Merged groups").
+ */
+@Composable
+fun ReplyComposer(
+    channels: List<PersonChannel>,
+    newChats: List<NewChatOption>,
+    selected: ReplyTarget,
+    sending: Boolean,
+    onPick: (ReplyTarget) -> Unit,
+    draft: String,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    extraEntries: List<ComposerEntry> = emptyList(),
+    /** Buttons before the text field: attachments, emoji and voice (views.md "Attachments and emoji"). */
+    leading: @Composable () -> Unit = {},
 ) {
+    val p = PersonDetail(id = 0, channels = channels, newChats = newChats)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        leading()
         OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
             placeholder = { Text("Message on ${replyLabel(p, selected)}") }, maxLines = 5)
         Spacer(Modifier.width(8.dp))
@@ -118,6 +154,15 @@ fun ReplyComposer(
                             onClick = { menu = false; onPick(target) },
                         )
                     }
+                    if (extraEntries.isNotEmpty()) HorizontalDivider()
+                    for (x in extraEntries) {
+                        DropdownMenuItem(
+                            enabled = x.enabled,
+                            leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                            text = { Text(x.label) },
+                            onClick = { menu = false; x.onClick() },
+                        )
+                    }
                 }
             }
         }
@@ -125,11 +170,16 @@ fun ReplyComposer(
 }
 
 /** "WhatsApp", "WhatsApp · Nadja" when the person has several 1:1s on one network, "Telegram · new chat". */
-private fun replyLabel(p: PersonDetail, t: ReplyTarget): String = when (t) {
-    is ReplyTarget.New -> "${networkLabel(t.network)} · new chat"
-    is ReplyTarget.Existing -> {
-        val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel
-        val several = p.channels.count { it.network == c.network } > 1
-        networkLabel(c.network) + if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+@Composable
+private fun replyLabel(p: PersonDetail, t: ReplyTarget): String {
+    val accounts = LocalAccounts.current
+    return when (t) {
+        is ReplyTarget.New -> networkWithAccount(accounts, t.network, t.option.accountId) + " · new chat"
+        is ReplyTarget.Existing -> {
+            val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel
+            // With several accounts on a network, the account names the channel (views.md).
+            val several = p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1
+            networkWithAccount(accounts, c.network, c.accountId) + if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+        }
     }
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
+	"go.mau.fi/whatsmeow/types/events"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -38,7 +39,36 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
-	return connector, nil
+	return &waConnector{connector}, nil
+}
+
+// waConnector adds most's own whatsmeow event handler to each login, for the call signals the
+// connector ignores (CallAccept, CallReject, CallTerminate). Every other method is the connector's.
+type waConnector struct {
+	*whatsapp.WhatsAppConnector
+}
+
+func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
+	if err := wa.WhatsAppConnector.LoadUserLogin(ctx, login); err != nil {
+		return err
+	}
+	if wc, ok := login.Client.(*whatsapp.WhatsAppClient); ok && wc.Client != nil {
+		wc.Client.AddEventHandler(func(evt any) {
+			e := CallEvent{Network: "whatsapp", Login: login}
+			switch v := evt.(type) {
+			case *events.CallAccept:
+				e.Kind, e.CallID, e.TS = "accept", v.CallID, v.Timestamp
+			case *events.CallReject:
+				e.Kind, e.CallID, e.TS = "reject", v.CallID, v.Timestamp
+			case *events.CallTerminate:
+				e.Kind, e.CallID, e.Reason, e.TS = "terminate", v.CallID, v.Reason, v.Timestamp
+			default:
+				return
+			}
+			emitCall(e)
+		})
+	}
+	return nil
 }
 
 func deviceName(s *Settings) string {
@@ -48,8 +78,8 @@ func deviceName(s *Settings) string {
 	return "most"
 }
 
-func wakeWhatsApp(ctx context.Context, client bridgev2.NetworkAPI) WakeResult {
-	wc, ok := client.(*whatsapp.WhatsAppClient)
+func wakeWhatsApp(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
 	if !ok {
 		return WakeResult{}
 	}

@@ -18,6 +18,8 @@ type Settings struct {
 		APIHash string `json:"api_hash,omitempty"`
 	} `json:"telegram"`
 	DeviceName string `json:"device_name,omitempty"`
+	// Incognito withholds read receipts and typing from every network (chat-networks.md).
+	Incognito bool `json:"incognito,omitempty"`
 }
 
 // Network is one linked chat network.
@@ -31,7 +33,43 @@ type Network struct {
 	New func(s *Settings) (bridgev2.NetworkConnector, error)
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
-	Wake func(ctx context.Context, client bridgev2.NetworkAPI) WakeResult
+	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
+	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
+	// is nil to offer them all in the connector's order (login-and-health.md).
+	LoginFlows []string
+	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
+	// before the UI sees it (login-and-health.md). It must not change what the step collects.
+	AdjustLoginStep func(step *bridgev2.LoginStep)
+}
+
+// Flows returns the connector's login flows that most offers, in the order it offers them.
+func (n *Network) Flows(connector bridgev2.NetworkConnector) []bridgev2.LoginFlow {
+	all := connector.GetLoginFlows()
+	if n.LoginFlows == nil {
+		return all
+	}
+	out := make([]bridgev2.LoginFlow, 0, len(n.LoginFlows))
+	for _, id := range n.LoginFlows {
+		for _, f := range all {
+			if f.ID == id {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// OffersFlow reports whether most offers the login flow.
+func (n *Network) OffersFlow(flowID string) bool {
+	if n.LoginFlows == nil {
+		return true
+	}
+	for _, id := range n.LoginFlows {
+		if id == flowID {
+			return true
+		}
+	}
+	return false
 }
 
 var registry = map[string]*Network{}
@@ -57,7 +95,7 @@ func Get(id string) (*Network, error) {
 
 // IDs lists the linked networks in a stable order.
 func IDs() []string {
-	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3}
+	order := map[string]int{"whatsapp": 0, "telegram": 1, "messenger": 2, "gmessages": 3, "linkedin": 4}
 	ids := make([]string, 0, len(registry))
 	for id := range registry {
 		ids = append(ids, id)

@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 3
+const schemaVersion = 7
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -209,4 +209,122 @@ CREATE TABLE most_source_state (
 );
 CREATE INDEX most_item_account_idx ON most_item(account_id);
 `,
+	// v4: merged groups (views.md "Merged groups"). Derived from the merge-op log; NULL until the
+	// next regrouping fills it, so existing rows need no backfill.
+	`
+ALTER TABLE most_conversation ADD COLUMN thread_group_id INTEGER;
+CREATE INDEX most_conversation_thread_group_idx ON most_conversation(thread_group_id);
+`,
+	// v5: drafts, archive, reminders, labels and blasts. It only creates new tables, each IF NOT
+	// EXISTS, so it is safe on a live database. Every key is a stable thread key (data-model.md).
+	curatedSchema,
+	// v6: send later on the device (outbound.md). Self-contained: one new table.
+	`
+CREATE TABLE IF NOT EXISTS most_scheduled_send (
+	id              INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
+	text            TEXT NOT NULL,
+	reply_to        TEXT NOT NULL DEFAULT '',
+	due_ts          INTEGER NOT NULL,
+	status          TEXT NOT NULL DEFAULT 'pending',
+	error           TEXT NOT NULL DEFAULT '',
+	item_id         INTEGER,
+	sent_ts         INTEGER,
+	created_ts      INTEGER NOT NULL,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_scheduled_send_due_idx ON most_scheduled_send(status, due_ts);
+`,
+	// v7: item texts and preferences for transcription and translation (data-model.md "Item texts",
+	// "Preferences"). New tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_item_text (
+	item_native_id TEXT NOT NULL,
+	kind           TEXT NOT NULL,
+	lang           TEXT NOT NULL DEFAULT '',
+	source_lang    TEXT NOT NULL DEFAULT '',
+	text           TEXT NOT NULL,
+	engine         TEXT NOT NULL DEFAULT '',
+	updated_ts     INTEGER NOT NULL,
+	PRIMARY KEY (item_native_id, kind)
+);
+CREATE TABLE IF NOT EXISTS most_pref (
+	scope      TEXT NOT NULL,
+	key        TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	updated_ts INTEGER NOT NULL,
+	PRIMARY KEY (scope, key)
+);
+`,
 }
+
+// curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",
+// "Labels") and the blast tables (outbound.md).
+const curatedSchema = `
+CREATE TABLE IF NOT EXISTS most_draft (
+	thread_key TEXT PRIMARY KEY,
+	text       TEXT NOT NULL,
+	updated_ts INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS most_archive (
+	thread_key  TEXT PRIMARY KEY,
+	archived    INTEGER NOT NULL,
+	archived_ts INTEGER NOT NULL,
+	updated_ts  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS most_reminder (
+	thread_key TEXT PRIMARY KEY,
+	due_ts     INTEGER NOT NULL,
+	notify     INTEGER NOT NULL,
+	archive    INTEGER NOT NULL,
+	created_ts INTEGER NOT NULL,
+	fired_ts   INTEGER
+);
+CREATE INDEX IF NOT EXISTS most_reminder_due_idx ON most_reminder(due_ts) WHERE fired_ts IS NULL;
+
+CREATE TABLE IF NOT EXISTS most_label (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT NOT NULL,
+	color      TEXT NOT NULL DEFAULT '',
+	created_ts INTEGER NOT NULL,
+	updated_ts INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS most_label_thread (
+	label_id   INTEGER NOT NULL REFERENCES most_label(id) ON DELETE CASCADE,
+	thread_key TEXT NOT NULL,
+	added_ts   INTEGER NOT NULL,
+	PRIMARY KEY (label_id, thread_key)
+);
+CREATE INDEX IF NOT EXISTS most_label_thread_key_idx ON most_label_thread(thread_key);
+
+CREATE TABLE IF NOT EXISTS most_blast (
+	id            INTEGER PRIMARY KEY,
+	body_template TEXT NOT NULL,
+	created_ts    INTEGER NOT NULL,
+	confirmed_ts  INTEGER NOT NULL,
+	status        TEXT NOT NULL DEFAULT 'sending'
+);
+
+CREATE TABLE IF NOT EXISTS most_blast_recipient (
+	id              INTEGER PRIMARY KEY,
+	blast_id        INTEGER NOT NULL REFERENCES most_blast(id) ON DELETE CASCADE,
+	position        INTEGER NOT NULL,
+	thread_key      TEXT NOT NULL DEFAULT '',
+	person_id       INTEGER,
+	conversation_id INTEGER NOT NULL,
+	network         TEXT NOT NULL DEFAULT '',
+	name            TEXT NOT NULL DEFAULT '',
+	text            TEXT NOT NULL,
+	status          TEXT NOT NULL DEFAULT 'queued',
+	error           TEXT NOT NULL DEFAULT '',
+	item_native_id  TEXT NOT NULL DEFAULT '',
+	attempts        INTEGER NOT NULL DEFAULT 0,
+	sent_ts         INTEGER,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_blast_recipient_blast_idx ON most_blast_recipient(blast_id, position);
+CREATE INDEX IF NOT EXISTS most_blast_recipient_status_idx ON most_blast_recipient(status, network);
+`

@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.most.shared.Account
 import io.most.shared.Conversation
 import io.most.shared.Item
 import io.most.shared.MostJson
@@ -39,6 +40,7 @@ import kotlinx.serialization.json.put
  */
 object Notifications {
     const val CHANNEL_SERVICE = "service"
+    const val CHANNEL_REMINDERS = "reminders"
     const val ONGOING_ID = 1
     private const val SUMMARY_ID = 2
     private const val GROUP_KEY = "io.most.app.MESSAGES"
@@ -50,7 +52,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile
@@ -72,6 +74,9 @@ object Notifications {
             setShowBadge(false)
         })
         nm.createNotificationChannelGroup(NotificationChannelGroup(CHANNEL_GROUP, "Messages"))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Chats you asked to be reminded about"
+        })
         for (n in knownNetworks) ensureChannel(nm, n)
     }
 
@@ -80,6 +85,40 @@ object Notifications {
         val id = "messages_" + network.ifBlank { "other" }
         if (nm.getNotificationChannel(id) == null) {
             nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                group = CHANNEL_GROUP
+            })
+        }
+        return id
+    }
+
+    // Several accounts on one network (login-and-health.md "Several accounts per network"): each gets
+    // its own channel, named after the account. A network with one account keeps its single channel.
+
+    @Volatile
+    private var accountsCache: List<Account>? = null
+
+    /** Accounts changed: re-read them on the next notification. */
+    fun onAccountsChanged() {
+        accountsCache = null
+    }
+
+    private fun accounts(): List<Account> = accountsCache ?: runCatching {
+        MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<List<Account>>(), AndroidCore.callBlocking("accounts.list", JsonObject(emptyMap())))
+    }.getOrDefault(emptyList()).also { accountsCache = it }
+
+    /** The conversation's account when its network has more than one, else null. */
+    private fun accountOf(conv: Conversation): Account? {
+        val all = accounts()
+        if (all.count { it.network == conv.network } < 2) return null
+        return all.firstOrNull { it.id == conv.accountId }
+    }
+
+    private fun accountName(acc: Account) = acc.remoteName.ifBlank { acc.id.substringAfter(':') }
+
+    private fun ensureAccountChannel(nm: NotificationManager, network: String, acc: Account): String {
+        val id = "messages_" + acc.id
+        if (nm.getNotificationChannel(id) == null) {
+            nm.createNotificationChannel(NotificationChannel(id, "${networkLabel(network)} · ${accountName(acc)} messages", NotificationManager.IMPORTANCE_HIGH).apply {
                 group = CHANNEL_GROUP
             })
         }
@@ -139,6 +178,33 @@ object Notifications {
         post(context, conversationId, alert = false)
     }
 
+    /** A reminder came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
+    fun onReminder(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
+        val conversationId = (evt["conversation_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+        val threadId = (evt["thread_id"] as? JsonPrimitive)?.content.orEmpty()
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+            .putExtra(EXTRA_TITLE, title)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val id = 500_000 + (threadId.hashCode() and 0xffff)
+        val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Reminder: $title")
+            .setContentText("You asked to be reminded about this chat")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply { avatarIcon(context, (evt["avatar"] as? JsonPrimitive)?.content.orEmpty())?.let { setLargeIcon(it.toIcon(context)) } }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
     private fun notificationId(conversationId: Long) = (1000 + conversationId).toInt()
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"
@@ -155,7 +221,8 @@ object Notifications {
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
         if (conv == null || lines.isNullOrEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        val channel = ensureChannel(nm, conv.network)
+        val account = accountOf(conv)
+        val channel = if (account != null) ensureAccountChannel(nm, conv.network, account) else ensureChannel(nm, conv.network)
         val isGroup = conv.kind != "dm"
         val convIcon = avatarIcon(context, conv.avatar)
 
@@ -218,7 +285,7 @@ object Notifications {
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setSubText(networkLabel(conv.network))
+            .setSubText(networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
             .setShortcutId(shortcut.id)
             .setGroup(GROUP_KEY)
             .setWhen(lines.last().ts)
@@ -267,7 +334,7 @@ object Notifications {
     }
 
     /** A round picture from the core's media cache, or null to let Android draw the initial. */
-    private fun avatarIcon(context: Context, uri: String): IconCompat? {
+    fun avatarIcon(context: Context, uri: String): IconCompat? {
         if (uri.isBlank()) return null
         val cached = synchronized(avatars) { if (avatars.containsKey(uri)) return@synchronized avatars[uri] to true else null to false }
         val bitmap = if (cached.second) cached.first else loadAvatar(context, uri).also { b -> synchronized(avatars) { avatars[uri] = b } }

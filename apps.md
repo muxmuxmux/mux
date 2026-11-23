@@ -34,10 +34,14 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
-- The launcher icon is an adaptive icon with foreground, background and monochrome layers, all
-  vector drawables. It is `most`'s own bridge mark ("most" is Slovak for "bridge"): a bridge deck
-  over two arches above water, white on a teal-to-blue background. It is original and shows no
-  third-party brand. The monochrome layer is the same mark, for themed icons.
+- The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
+  bridge deck over two arches above water, white on a teal-to-blue background. It shows no
+  third-party brand.
+  - The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the
+    teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed
+    icons.
+  - Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive
+    icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 
@@ -51,13 +55,16 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
+- Each dropped connection is logged at info with what the phone was doing.
 
 ### Android notifications
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
 - Each source (WhatsApp, Telegram, Messenger, Google Messages, each email source) has its own
-  notification channel, so its sound and importance are set in Android's settings per source.
+  notification channel, so its sound and importance are set in Android's settings per source. A
+  network with several accounts has one channel per account (see
+  [login-and-health.md](login-and-health.md#several-accounts-per-network)).
 - Message notifications are grouped under one summary, so many conversations collapse into one
   stack.
 - Each notification has two actions:
@@ -67,6 +74,117 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - A notification is dismissed when the conversation is read, in `most` or on another device.
 - No notification is shown for the conversation open on screen, for muted or archived
   conversations, or for the user's own messages.
+
+### Reminders and alarms (Android)
+
+- The core tells the app the next time a reminder, snooze, send-later message or connection
+  keepalive (about every minute; see [chat-networks.md](chat-networks.md#telegram-keepalive)) is due,
+  the earliest of them. The app sets an exact alarm
+  for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
+  then asks the core to fire what is due.
+- The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
+  If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
+- A reminder that fires posts a notification on its own "Reminders" channel, naming the chat.
+  Tapping it opens the chat.
+- The same mechanism serves any other on-device schedule the core keeps.
+
+### Android incoming calls
+
+- When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
+  whether the network's own app is installed:
+  - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
+    the caller's name and picture. It opens full screen over the lock screen, on a screen that says
+    the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
+    `most`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
+    stops `most`'s ring, and **Answer**, which opens the chat.
+  - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
+    silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
+    (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
+- The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
+  that conversation.
+- "Open in …" deep-links to the caller's chat in the native app, and falls back to opening the app:
+
+| App | Package | Deep link |
+|---|---|---|
+| WhatsApp | `com.whatsapp`, then `com.whatsapp.w4b` | `https://wa.me/<phone>`, when the caller's phone number is known |
+| Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |
+| Messenger | `com.facebook.orca` | `fb-messenger://user/<id>` **[unverified]** |
+
+- A group call opens the native app itself, because none of these apps has a public deep link to a
+  group chat by its id.
+- The app declares these packages in `<queries>`, which Android 11 and later require before an app
+  can see whether another app is installed.
+- **Full-screen intents:** a CallStyle notification needs a full-screen intent, or a foreground
+  service tied to the call. On Android 14 and later, `USE_FULL_SCREEN_INTENT` is granted by default
+  only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
+  user turns it off **[unverified on One UI]**. The app checks
+  `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
+  notification instead, and the connection doctor links to the "Full-screen notifications" setting.
+## On-device language tools
+
+Voice-note transcription and translation (see
+[views.md](views.md#voice-notes-and-translation)) run entirely on the device. Message text and audio
+never leave it for these features; the only network traffic is the one-time model downloads the user
+taps.
+
+### Transcription: whisper.cpp
+
+- The engine is **whisper.cpp** (pinned in `deps.lock`), built from source into the app as a JNI
+  library, `libmost_whisper.so`, with a **multilingual** Whisper model: `ggml-base-q5_1` (about
+  60 MB) or `ggml-small-q5_1` (about 190 MB), downloaded on the user's tap from the whisper.cpp model
+  repository on Hugging Face, checked against its pinned SHA-256 and stored in the app's private
+  files.
+- The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
+  the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
+  thread.
+- Why whisper.cpp and not the platform's on-device recognizer:
+  - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
+    microphone audio. Since API 33 it can read audio from a file descriptor
+    (`RecognizerIntent.EXTRA_AUDIO_SOURCE`), but which languages it covers depends on the
+    recognition service and the language packs installed on the phone.
+  - ML Kit's on-device speech recognition (GenAI, alpha) takes files, but covers about 15 locales
+    in its basic mode and about 20 in its advanced mode.
+  - Neither covers Slovak or Mongolian. Whisper's multilingual models cover English, Slovak and
+    Mongolian, take a file directly, and behave the same on every phone and on macOS.
+- Language coverage:
+
+| Engine | English | Slovak | Mongolian |
+|---|---|---|---|
+| whisper.cpp (multilingual base or small) | Yes, good | Yes; small is clearly better than base | Yes, but weak: expect rough transcripts |
+| Android on-device `SpeechRecognizer` | Yes | Not offered as an on-device pack **[unverified]** | No |
+| ML Kit GenAI speech recognition | Yes | No | No |
+
+- Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
+  cores for a few seconds per minute of audio with the base model, and longer with small.
+
+### Translation: ML Kit
+
+- The engine is Google **ML Kit on-device Translation** (`com.google.mlkit:translate`), with ML Kit
+  **Language ID** (`com.google.mlkit:language-id`) to detect the source language.
+- ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
+  send the input or its output to Google. Language ID's model ships inside the app; each translation
+  model, about 30 MB, is downloaded from Google on the user's tap.
+- ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
+  Google data-transport library. `most` removes that library's upload service from the app's
+  manifest, so these metrics are not sent.
+- Language coverage:
+
+| | English | Slovak | Mongolian |
+|---|---|---|---|
+| ML Kit Translation (59 languages) | Yes | Yes | **No** |
+| ML Kit Language ID (over 100 languages) | Yes | Yes | Yes (Cyrillic) |
+
+  Mongolian messages are recognized as Mongolian but cannot be translated on the device; the bubble
+  says so. No on-device engine `most` can ship covers Mongolian translation, and cloud translation is
+  ruled out.
+- Cost: ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's
+  native library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about
+  1.3 MB), and their Java code with Google Play services' base libraries.
+
+### macOS
+
+- The macOS app uses the same whisper.cpp build and models. Translation on macOS uses Apple's
+  on-device Translation framework, because ML Kit is Android only.
 
 ## Push fallback
 

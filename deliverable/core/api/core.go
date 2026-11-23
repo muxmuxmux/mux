@@ -26,6 +26,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources/google"
@@ -99,7 +100,10 @@ type Core struct {
 
 	emit atomic.Pointer[func([]byte)]
 
-	device deviceTracker
+	device    deviceTracker
+	keepalive keepaliveState
+	calls     callTracker
+	sched     scheduler
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -112,6 +116,15 @@ type Core struct {
 	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+
+	// User-curated state (curated.go): debounced drafts and the reminder timer.
+	drafts       drafts
+	reminderWake chan struct{}
+	reminderMu   sync.Mutex
+
+	// Blasts (blasts.go): the throttled sender of confirmed blasts.
+	blasts    *outbound.Runner
+	blastWake chan struct{}
 }
 
 // New opens the store and starts every configured network in the background.
@@ -135,7 +148,8 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}}
+		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1),
+		blastWake: make(chan struct{}, 1)}
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -174,6 +188,7 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c.startPeople()
+	networks.SetCallHandler(c.onCallEvent)
 	if err = c.openSecrets(); err != nil {
 		_ = c.db.Close()
 		c.closeLog()
@@ -313,6 +328,14 @@ func (c *Core) startAll() {
 	c.ready = true
 	c.mu.Unlock()
 	c.publish(map[string]any{"type": "core.ready"})
+	// Reminders start once the UI listens, so ones that came due while the device was off notify.
+	c.peopleWG.Add(1)
+	go c.reminderLoop()
+	c.blasts = outbound.NewRunner(c.Store, (*blastSender)(c))
+	c.peopleWG.Add(1)
+	go c.blastLoop()
+	c.publishNextTimer()
+	go c.startScheduled()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -433,6 +456,7 @@ func (c *Core) Shutdown() {
 	}
 	c.peopleWG.Wait()
 	c.sourcesWG.Wait()
+	c.flushDrafts()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()

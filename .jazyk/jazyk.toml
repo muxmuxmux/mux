@@ -3,6 +3,6 @@ version = 1
 [[sets]]
 id = "most"
 name = "most"
-docs = ["README.md", "architecture.md", "core-api.md", "data-model.md", "people.md", "dedup.md", "views.md", "chat-networks.md", "email.md", "contacts.md", "calendar-meetings.md", "imessage.md", "login-and-health.md", "apps.md", "outbound.md", "sync.md", "safety.md", "roadmap.md"]
+docs = ["*.md", "!AGENTS.md"]
 roots = ["README.md"]
 source = ["deliverable/**"]

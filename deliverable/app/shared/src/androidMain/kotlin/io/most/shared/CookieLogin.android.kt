@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.serialization.json.JsonArray
@@ -82,6 +84,19 @@ private class CookieCollector(val params: CookiesParams) {
     /** Values from requests and extract_js, which arrive on background threads. */
     private val captured = ConcurrentHashMap<String, String>()
 
+    /**
+     * For fields read from a request's Cookie header: the latest matching request URL. The web view
+     * never shows that header to the app, so the value is read from the cookie store for this URL,
+     * fresh on every refresh, and so holds the cookies set by signing in (login-and-health.md).
+     */
+    private val cookieHeaderUrls = ConcurrentHashMap<String, String>()
+
+    private fun isCookieHeader(src: CookieSource) = src.type == "request_header" && src.name.equals("Cookie", ignoreCase = true)
+
+    /** Records a request URL for a Cookie-header field; true when the field saw its first one. */
+    private fun noteCookieRequest(field: CookieField, src: CookieSource, url: String): Boolean =
+        isCookieHeader(src) && urlMatches(src.requestUrlRegex, url) && cookieHeaderUrls.put(field.id, url) == null
+
     private val requestSources = params.fields.flatMap { f ->
         f.sources.filter { it.type == "request_header" || it.type == "request_body" }.map { f to it }
     }
@@ -128,13 +143,25 @@ private class CookieCollector(val params: CookiesParams) {
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
-            if (params.userAgent.isNotBlank()) settings.userAgentString = params.userAgent
+            if (params.userAgent.isNotBlank()) {
+                settings.userAgentString = params.userAgent
+                desktopClientHints(params.userAgent)?.let { meta ->
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+                        WebSettingsCompat.setUserAgentMetadata(settings, meta)
+                    }
+                }
+            }
             cookies.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(Bridge(this, onCookies), BRIDGE)
             val script = pageScript()
             val docStart = script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             if (docStart) WebViewCompat.addDocumentStartJavaScript(this, script!!, setOf("*"))
             webViewClient = object : WebViewClient() {
+                // App links (intent:, linkedin:) would replace the sign-in page with an error page;
+                // the web view stays on the page instead (login-and-health.md).
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    request.url.scheme?.lowercase() !in WEB_SCHEMES
+
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     currentUrl = url
                 }
@@ -159,6 +186,10 @@ private class CookieCollector(val params: CookiesParams) {
     private fun captureHeaders(url: String, headers: Map<String, String>): Unit? {
         var found = false
         for ((field, src) in requestSources) {
+            if (isCookieHeader(src)) {
+                if (noteCookieRequest(field, src, url)) found = true
+                continue
+            }
             if (src.type != "request_header" || !urlMatches(src.requestUrlRegex, url)) continue
             val v = headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value
             if (accept(field, v) && captured.putIfAbsent(field.id, v!!) == null) found = true
@@ -186,6 +217,11 @@ private class CookieCollector(val params: CookiesParams) {
                         if (accept(field, v)) found[field.id] = v!!
                     }
                     "local_storage" -> pendingStorage += field to src.name
+                    "request_header" -> if (isCookieHeader(src)) {
+                        val url = cookieHeaderUrls[field.id] ?: continue
+                        val v = CookieManager.getInstance().getCookie(url)
+                        if (accept(field, v)) found[field.id] = v!!
+                    }
                 }
                 if (found.containsKey(field.id)) break
             }
@@ -219,6 +255,10 @@ private class CookieCollector(val params: CookiesParams) {
             val body = parseFlat(bodyJson)
             var found = false
             for ((field, src) in requestSources) {
+                if (isCookieHeader(src)) {
+                    if (noteCookieRequest(field, src, url)) found = true
+                    continue
+                }
                 if (!urlMatches(src.requestUrlRegex, url)) continue
                 val v = when (src.type) {
                     "request_header" -> headers.entries.firstOrNull { it.key.equals(src.name, ignoreCase = true) }?.value
@@ -341,7 +381,38 @@ $extract
 
     companion object {
         const val BRIDGE = "MostLogin"
+        val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript")
     }
+}
+
+/**
+ * Client hints that match a desktop Chrome user agent: not mobile, its platform and its Chrome
+ * version (login-and-health.md). Null for a mobile or non-Chrome user agent, which keeps the web
+ * view's own hints.
+ */
+internal fun desktopClientHints(userAgent: String): UserAgentMetadata? {
+    if (userAgent.contains("Mobile") || userAgent.contains("Android")) return null
+    val major = Regex("Chrome/(\\d+)").find(userAgent)?.groupValues?.get(1) ?: return null
+    val platform = when {
+        userAgent.contains("Windows") -> "Windows"
+        userAgent.contains("Macintosh") -> "macOS"
+        userAgent.contains("CrOS") -> "Chrome OS"
+        userAgent.contains("Linux") || userAgent.contains("X11") -> "Linux"
+        else -> return null
+    }
+    fun brand(name: String, version: String) =
+        UserAgentMetadata.BrandVersion.Builder().setBrand(name).setMajorVersion(version).setFullVersion("$version.0.0.0").build()
+    return UserAgentMetadata.Builder()
+        .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not-A.Brand", "99")))
+        .setFullVersion("$major.0.0.0")
+        .setPlatform(platform)
+        .setPlatformVersion("")
+        .setArchitecture("x86")
+        .setModel("")
+        .setMobile(false)
+        .setBitness(64)
+        .setWow64(false)
+        .build()
 }
 
 private fun jsString(s: String) = JsonPrimitive(s).toString()

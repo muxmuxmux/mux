@@ -46,7 +46,25 @@ type Engine struct {
 	s  *store.Store
 	mu sync.Mutex
 
-	suggestions []*Suggestion
+	suggestions      []*Suggestion
+	groupSuggestions []*GroupSuggestion
+	marketplaceOnly  map[int64]bool
+}
+
+// IsMarketplaceOnly reports whether every identity of a person is seen only in Marketplace chats,
+// as of the last recomputation; such persons are kept out of the new-conversation contact list.
+func (e *Engine) IsMarketplaceOnly(p *PersonSummary) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(p.Identities) == 0 || len(e.marketplaceOnly) == 0 {
+		return false
+	}
+	for _, ii := range p.Identities {
+		if !e.marketplaceOnly[ii.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 // NewEngine returns the people engine of a store.
@@ -82,6 +100,42 @@ type snapshot struct {
 	byID     map[int64]int
 	ops      []Op
 	selfRefs map[Ref]bool
+	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
+	marketplaceOnly map[int64]bool
+}
+
+// onlyInMarketplace reports whether every identity of a person (member indexes) is seen only in
+// Facebook Marketplace chats: a buyer or seller, not a contact.
+func (s *snapshot) onlyInMarketplace(members []int) bool {
+	if len(members) == 0 || len(s.marketplaceOnly) == 0 {
+		return false
+	}
+	for _, i := range members {
+		if !s.marketplaceOnly[s.idents[i].ID] {
+			return false
+		}
+	}
+	return true
+}
+
+// loadMarketplaceOnly finds the identities whose every conversation is a Marketplace thread.
+func (e *Engine) loadMarketplaceOnly(ctx context.Context) (map[int64]bool, error) {
+	rows, err := e.s.DB.QueryContext(ctx, `
+		SELECT ci.identity_id FROM most_conversation_identity ci JOIN most_conversation c ON c.id = ci.conversation_id
+		GROUP BY ci.identity_id HAVING SUM(c.thread_kind <> 'marketplace') = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 func (e *Engine) load(ctx context.Context) (*snapshot, error) {
@@ -123,6 +177,7 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	addNameKeys(snap.idents)
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -144,6 +199,66 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 	}
 	rows.Close()
 	return snap, rows.Err()
+}
+
+// nameKeyPrefix marks the match key of a unique full name shared with a contact card.
+const nameKeyPrefix = "name:"
+
+// fullName is a display name's comparable full name: at least two words, never a phone number.
+func fullName(name string) string {
+	if looksLikePhone(name) {
+		return ""
+	}
+	words := strings.Fields(strings.Join(nameWordsAll(name), " "))
+	if len(words) < 2 {
+		return ""
+	}
+	return strings.Join(words, " ")
+}
+
+// addNameKeys gives a contact card and the chat or email identities whose full name equals the
+// card's a shared name key, when the match is unique (people.md rule 3): exactly one card has the
+// name, and no network has two identities with it.
+func addNameKeys(idents []identRow) {
+	cards := map[string][]int{}
+	others := map[string]map[string][]int{} // name → network → identities
+	for i := range idents {
+		n := fullName(idents[i].Name)
+		if n == "" {
+			continue
+		}
+		if IsContactNetwork(idents[i].Ref.Network) {
+			cards[n] = append(cards[n], i)
+			continue
+		}
+		if others[n] == nil {
+			others[n] = map[string][]int{}
+		}
+		net := idents[i].Ref.Network
+		others[n][net] = append(others[n][net], i)
+	}
+	for n, cs := range cards {
+		if len(cs) != 1 || len(others[n]) == 0 {
+			continue
+		}
+		var linked []int
+		unique := true
+		for _, ids := range others[n] {
+			if len(ids) != 1 {
+				unique = false
+				break
+			}
+			linked = append(linked, ids[0])
+		}
+		if !unique {
+			continue
+		}
+		key := nameKeyPrefix + n
+		idents[cs[0]].Keys = append(idents[cs[0]].Keys, key)
+		for _, i := range linked {
+			idents[i].Keys = append(idents[i].Keys, key)
+		}
+	}
 }
 
 func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
@@ -211,9 +326,19 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
 		return nil, fmt.Errorf("classify threads: %w", err)
 	}
+	groupChanged, groupSugg, err := e.groupThreads(ctx, snap, personOf, selfPersons)
+	if err != nil {
+		return nil, fmt.Errorf("merge groups: %w", err)
+	}
+	change.Conversations = append(change.Conversations, groupChanged...)
+	if snap.marketplaceOnly, err = e.loadMarketplaceOnly(ctx); err != nil {
+		return nil, fmt.Errorf("marketplace identities: %w", err)
+	}
+	e.marketplaceOnly = snap.marketplaceOnly
 	sugg := e.suggest(snap, g, plans)
-	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg)
+	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
 	e.suggestions = sugg
+	e.groupSuggestions = groupSugg
 	return change, nil
 }
 
