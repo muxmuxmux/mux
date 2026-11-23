@@ -29,10 +29,14 @@ The login UI renders every part of a step that `most`'s connectors use:
     the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
 - A network can list which of its connector's login flows `most` offers and in what order. Flows it
   does not list are hidden, and starting one is refused. LinkedIn offers "Email and password" first,
-  then "Cookies" (see [chat-networks.md](chat-networks.md#linkedin-p1)).
+  then "Cookies" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
+  first, then "Email code", and hides its "Slack app" flow (see
+  [chat-networks.md](chat-networks.md#slack-p1)). A network can also give a flow its own name, such
+  as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
-  steps a user agent when the connector sets none.
+  steps a user agent when the connector sets none, and choose which of a field's sources a step
+  reads, such as Slack's token, read only from local storage for the workspace the page has open.
 - A password field is masked. Values typed into a login step are passed to the connector and never
   stored or written to the log; the log names only the step and its first field.
 - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
@@ -46,6 +50,14 @@ The login UI renders every part of a step that `most`'s connectors use:
   that match it: not mobile, the user agent's platform, and its Chrome version.
 - The webview ignores links to app schemes such as `intent:` or `linkedin:`, which would otherwise
   replace the sign-in page with an error page.
+- The webview fills its space and lays pages out with its real height. A webview sized to its
+  content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
+  only its background, which is what LinkedIn's sign-in page did.
+- The webview never sends the `X-Requested-With` header naming the app.
+- Above the webview, a line shows the page's address with a Reload button, so a blank page is not a
+  dead end. When the step asks for a desktop user agent, a switch also reloads the sign-in page as
+  the phone site, with the webview's own user agent, or back as the desktop site. Switching drops
+  the browser headers collected so far.
 - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
   instructions, which bridges write for pasting cookies by hand.
 - A cookie step is submitted once every required field has a value and the page URL matches
@@ -86,14 +98,16 @@ Telegram accounts.
 - A network that failed to start shows the failure on its Accounts card.
 - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
   Google account as its subtitle, so it does not read as an email account.
+- A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
+  that the connector adds to the login's name. Each workspace is its own account.
 
 ## Diagnostic log
 
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
-- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn)
-  or to the core alone, and to warnings and errors only.
+- The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
+  Slack) or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.

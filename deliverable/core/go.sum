@@ -21,6 +21,8 @@ github.com/beeper/poly1305 v0.0.0-20250815183548-d4eede7bbf3c h1:Axyrzr6L42CLNJI
 github.com/beeper/poly1305 v0.0.0-20250815183548-d4eede7bbf3c/go.mod h1:mo9x0FBxrMo75mAnk1ALdXrHfe8NG3C25CFDf4RSRpc=
 github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56 h1:VQTcNnqViZfzYJtDue7HUF9Y979KdafTdJkX/DPasSQ=
 github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56/go.mod h1:1nX+ECJqEyUXbQHlubo2nKckcfIF7L8+xrG4k4gx1F4=
+github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e h1:YtOzozcHMCpdj1ApkCIZIDCgB4t1Z2e8+h7pdZoyT7I=
+github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e/go.mod h1:9noNm7FUbFD2s+NOlbZlYnk9OfkcEkx34C8TiWigAEs=
 github.com/bytemare/cryptotools v0.0.0-20210220202506-7b38001c07b2/go.mod h1:CKpsDERRG5MbUDJUl6xUDAuL228QndGKNabkx/E+Qug=
 github.com/bytemare/cryptotools v0.0.0-20210309005813-f9985b05742f h1:CXLSVUN4laSSTqbZxZ2gCn5bqO+K8a4fhoru+92SQD0=
 github.com/bytemare/cryptotools v0.0.0-20210309005813-f9985b05742f/go.mod h1:CKpsDERRG5MbUDJUl6xUDAuL228QndGKNabkx/E+Qug=
@@ -59,6 +61,8 @@ github.com/go-faster/jx v1.2.0/go.mod h1:UWLOVDmMG597a5tBFPLIWJdUxz5/2emOpfsj9Ne
 github.com/go-faster/xor v0.3.0/go.mod h1:x5CaDY9UKErKzqfRfFZdfu+OSTfoZny3w5Ak7UxcipQ=
 github.com/go-faster/xor v1.0.0 h1:2o8vTOgErSGHP3/7XwA5ib1FTtUsNtwCoLLBjl31X38=
 github.com/go-faster/xor v1.0.0/go.mod h1:x5CaDY9UKErKzqfRfFZdfu+OSTfoZny3w5Ak7UxcipQ=
+github.com/go-test/deep v1.1.1 h1:0r/53hagsehfO4bzD2Pgr/+RgHqhmf+k1Bpse2cTu1U=
+github.com/go-test/deep v1.1.1/go.mod h1:5C2ZWiW0ErCdrYzpqxLbTX7MG14M9iiw8DgHncVwcsE=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
@@ -66,6 +70,8 @@ github.com/google/go-querystring v1.2.0 h1:yhqkPbu2/OH+V9BfpCVPZkNmUXhb2gBxJArfh
 github.com/google/go-querystring v1.2.0/go.mod h1:8IFJqpSRITyJ8QhQ13bmbeMBDfmeEJZD5A0egEOmkqU=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
+github.com/gorilla/websocket v1.5.0 h1:PPwGk2jz7EePpoHN/+ClbZu8SPxiqlu12wZP/3sWmnc=
+github.com/gorilla/websocket v1.5.0/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/gotd/ige v0.2.2 h1:XQ9dJZwBfDnOGSTxKXBGP4gMud3Qku2ekScRjDWWfEk=
 github.com/gotd/ige v0.2.2/go.mod h1:tuCRb+Y5Y3eNTo3ypIfNpQ4MFjrnONiL2jN2AKZXmb0=
 github.com/gotd/neo v0.1.5 h1:oj0iQfMbGClP8xI59x7fE/uHoTJD7NZH9oV1WNuPukQ=
@@ -151,6 +157,8 @@ go.mau.fi/mautrix-linkedin v0.2611.0 h1:tcP2c0/ZKrTa1S8CoC6oMlJExt6uBInFztjLUvUf
 go.mau.fi/mautrix-linkedin v0.2611.0/go.mod h1:umU3uQyrs2BN1EQ7gIujgPLOMFi9tTKN1ofMYRQSq1Q=
 go.mau.fi/mautrix-meta v0.2611.0 h1:QmPro7/L3okNOyM1rru7hYH94Cbqo2KcflUEGGS2P4I=
 go.mau.fi/mautrix-meta v0.2611.0/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
+go.mau.fi/mautrix-slack v0.2611.0 h1:5QUVIusMLxfIAhBhTQAocBFedIYoebv5M6Nny/1vwP0=
+go.mau.fi/mautrix-slack v0.2611.0/go.mod h1:3laV9hXcM9quLG/Gaha1ILPRmo3O5soErmZuGwrnt4w=
 go.mau.fi/mautrix-telegram v0.2611.0 h1:710YLU00J+CDqeCtaLLyfOgG+9TT+ibWm94CXeXLxzw=
 go.mau.fi/mautrix-telegram v0.2611.0/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 go.mau.fi/mautrix-whatsapp v0.2611.0 h1:wdzdsdOdVup6WniG5f08BkBz80P1lAL7h5f3C+UAKtY=
