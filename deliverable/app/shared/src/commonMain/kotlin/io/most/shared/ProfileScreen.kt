@@ -184,7 +184,7 @@ fun ProfileScreen(
                         Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(formatTime(g.lastActivityTs), style = MaterialTheme.typography.labelSmall)
+                    FriendlyTime(g.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

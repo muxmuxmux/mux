@@ -42,12 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** The day an item falls on, for date headers: "Today" for today's items, else the short date. */
-private fun dayLabel(ts: Long): String {
-    val s = formatTime(ts)
-    // formatTime gives a time for today's items and a date (never containing ':') otherwise.
-    return if (':' in s) "Today" else s
-}
+/** The day an item falls on, for date headers (views.md "Times"). */
+private fun dayLabel(ts: Long): String = friendlyDay(ts, MinuteClock.now)
 
 /**
  * All activity (views.md): everything the person did or took part in, across 1:1s and groups. Only
@@ -216,7 +212,7 @@ private fun ActivityBubble(item: Item, network: String, group: Conversation?, on
                     NetworkIcon(network, 12)
                     Text(" ", style = MaterialTheme.typography.labelSmall)
                 }
-                Text(formatTime(item.ts, withTime = true), style = MaterialTheme.typography.labelSmall,
+                Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
