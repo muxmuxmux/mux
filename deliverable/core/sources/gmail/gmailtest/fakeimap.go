@@ -307,9 +307,18 @@ func (c *fakeConn) run() {
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
 		case "SEARCH":
+			var since time.Time
+			for k := 0; k+1 < len(args); k++ {
+				if strings.EqualFold(args[k], "SINCE") {
+					since, _ = time.Parse("2-Jan-2006", strings.Trim(args[k+1], `"`))
+				}
+			}
 			c.f.mu.Lock()
 			var ids []string
 			for i, m := range c.f.msgs {
+				if !since.IsZero() && m.Date.Before(since) {
+					continue
+				}
 				if uid {
 					ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
 				} else {
@@ -622,4 +631,25 @@ func (f *IMAP) AcceptToken(token string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.token = token
+}
+
+// SetFlagsQuietly changes a message's flags without telling idling clients, like a change the
+// client missed while disconnected.
+func (f *IMAP) SetFlagsQuietly(uid uint32, flags ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.msgs {
+		if m.UID == uid {
+			m.Flags = flags
+		}
+	}
+}
+
+// Drop closes every client connection, as a network change would.
+func (f *IMAP) Drop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for c := range f.conns {
+		_ = c.c.Close()
+	}
 }
