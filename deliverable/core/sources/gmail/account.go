@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -69,10 +70,16 @@ type Account struct {
 
 	mu          sync.Mutex
 	uidValidity uint32
-	pendingSeen []uint32
+	pending     []op
 	newMail     bool
+	expunged    bool
 	flagSeqs    []uint32
 	lastState   string
+	mailboxes   mailboxes
+
+	wakeCh chan wakeReq
+	// busy is set while the session runs commands, which prove the connection is alive.
+	busy bool
 
 	// synced, when set, is called after each sync pass (tests).
 	synced func()
@@ -90,9 +97,43 @@ func New(opts Options) *Account {
 		opts.AccountID = AccountID(opts.Address)
 	}
 	return &Account{
-		opts: opts,
-		log:  opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger(),
-		kick: make(chan struct{}, 1),
+		opts:   opts,
+		log:    opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger(),
+		kick:   make(chan struct{}, 1),
+		wakeCh: make(chan wakeReq, 1),
+	}
+}
+
+// wakeReq asks the session to prove its connection is alive; reset reports whether it had to be
+// dropped.
+type wakeReq struct {
+	reset chan bool
+}
+
+// wakeAnswer bounds how long a woken connection may take to answer before it is dropped.
+var wakeAnswer = 10 * time.Second
+
+// Wake checks the connection after the device woke or changed networks (email.md, Waking): IDLE is
+// ended, and a connection that does not answer is closed and reconnected. An account waiting to
+// reconnect retries at once. checked is false when a check was already pending.
+func (a *Account) Wake(ctx context.Context) (checked, reset bool) {
+	a.mu.Lock()
+	busy := a.busy
+	a.mu.Unlock()
+	if busy {
+		return true, false
+	}
+	req := wakeReq{reset: make(chan bool, 1)}
+	select {
+	case a.wakeCh <- req:
+	default:
+		return false, false
+	}
+	select {
+	case r := <-req.reset:
+		return true, r
+	case <-ctx.Done():
+		return true, false
 	}
 }
 
@@ -179,11 +220,23 @@ func (a *Account) Run(ctx context.Context) {
 			backoff = min(backoff*2, 5*time.Minute)
 		}
 		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C:
+	waiting:
+		for {
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+				break waiting
+			case req := <-a.wakeCh:
+				req.reset <- false
+				if !errors.Is(err, ErrBadCredentials) {
+					// The device is awake and maybe on a new network: try now.
+					t.Stop()
+					backoff = 5 * time.Second
+					break waiting
+				}
+			}
 		}
 	}
 }
@@ -194,6 +247,8 @@ func (a *Account) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	a.setBusy(true)
+	defer a.setBusy(false)
 	// The client must never block on unilateral updates, so they are drained here and only
 	// recorded as work to do.
 	updates := make(chan client.Update, 256)
@@ -217,6 +272,7 @@ func (a *Account) session(ctx context.Context) error {
 					}
 				case *client.ExpungeUpdate:
 					a.newMail = true
+					a.expunged = true
 				}
 				a.mu.Unlock()
 				select {
@@ -244,10 +300,14 @@ func (a *Account) session(ctx context.Context) error {
 		}
 		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
 	}
-	mailbox, err := findAllMail(c)
+	boxes, err := listMailboxes(c)
 	if err != nil {
 		return err
 	}
+	a.mu.Lock()
+	a.mailboxes = boxes
+	a.mu.Unlock()
+	mailbox := boxes.all
 	if _, err = c.Select(mailbox, false); err != nil {
 		return fmt.Errorf("select %s: %w", mailbox, err)
 	}
@@ -267,7 +327,7 @@ func (a *Account) session(ctx context.Context) error {
 		if a.synced != nil {
 			a.synced()
 		}
-		if err = a.flushSeen(c); err != nil {
+		if err = a.flushOps(ctx, c); err != nil {
 			return err
 		}
 		if err = a.idle(ctx, c, wake); err != nil {
@@ -276,38 +336,68 @@ func (a *Account) session(ctx context.Context) error {
 	}
 }
 
-// findAllMail returns the mailbox with the \All special-use attribute ("[Gmail]/All Mail" in English
-// accounts), falling back to INBOX.
-func findAllMail(c *client.Client) (string, error) {
+// mailboxes are the special-use mailboxes and user labels of an account.
+type mailboxes struct {
+	all, trash, junk string
+	labels           []string
+}
+
+// listMailboxes finds All Mail, Trash and Spam by their special-use attributes ("[Gmail]/All Mail"
+// in English accounts) and the user's labels, which are the other selectable mailboxes.
+func listMailboxes(c *client.Client) (mailboxes, error) {
 	ch := make(chan *imap.MailboxInfo, 64)
 	errc := make(chan error, 1)
 	go func() { errc <- c.List("", "*", ch) }()
-	found := ""
+	var out mailboxes
 	for m := range ch {
+		special, noselect := "", false
 		for _, attr := range m.Attributes {
-			if strings.EqualFold(attr, `\All`) && found == "" {
-				found = m.Name
+			switch strings.ToLower(attr) {
+			case `\all`, `\trash`, `\junk`, `\sent`, `\drafts`, `\important`, `\flagged`:
+				special = strings.ToLower(attr)
+			case `\noselect`:
+				noselect = true
 			}
+		}
+		switch {
+		case special == `\all` && out.all == "":
+			out.all = m.Name
+		case special == `\trash`:
+			out.trash = m.Name
+		case special == `\junk`:
+			out.junk = m.Name
+		case special == "" && !noselect && m.Name != "INBOX" && !strings.HasPrefix(m.Name, "[Gmail]") && !strings.HasPrefix(m.Name, "[Google Mail]"):
+			out.labels = append(out.labels, m.Name)
 		}
 	}
 	if err := <-errc; err != nil {
-		return "", fmt.Errorf("list mailboxes: %w", err)
+		return out, fmt.Errorf("list mailboxes: %w", err)
 	}
-	if found == "" {
-		return "INBOX", nil
+	if out.all == "" {
+		out.all = "INBOX"
 	}
-	return found, nil
+	sort.Strings(out.labels)
+	return out, nil
+}
+
+// Labels lists the account's own Gmail labels, as of the last connect.
+func (a *Account) Labels() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string{}, a.mailboxes.labels...)
 }
 
 func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct{}) error {
 	a.mu.Lock()
-	pending := a.newMail || len(a.flagSeqs) > 0 || len(a.pendingSeen) > 0
+	pending := a.newMail || len(a.flagSeqs) > 0 || len(a.pending) > 0
 	a.mu.Unlock()
 	if pending {
 		return nil
 	}
 	stop := make(chan struct{})
 	done := make(chan error, 1)
+	a.setBusy(false)
+	defer a.setBusy(true)
 	go func() { done <- c.Idle(stop, &client.IdleOptions{LogoutTimeout: idleRestart}) }()
 	select {
 	case <-ctx.Done():
@@ -321,6 +411,25 @@ func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct
 		return err
 	case <-wake:
 	case <-a.kick:
+	case req := <-a.wakeCh:
+		// Ending IDLE makes the server answer: a dead connection shows here.
+		close(stop)
+		t := time.NewTimer(wakeAnswer)
+		defer t.Stop()
+		select {
+		case err := <-done:
+			req.reset <- err != nil
+			if err != nil {
+				return err
+			}
+			return ctx.Err()
+		case <-t.C:
+			a.log.Warn().Msg("Gmail did not answer after the device woke; reconnecting")
+			_ = c.Terminate()
+			<-done
+			req.reset <- true
+			return errors.New("no answer after waking")
+		}
 	}
 	// Let a burst of updates (a new thread, a flag change on several messages) land first.
 	t := time.NewTimer(300 * time.Millisecond)
@@ -335,23 +444,8 @@ func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct
 	return ctx.Err()
 }
 
-func (a *Account) flushSeen(c *client.Client) error {
+func (a *Account) setBusy(b bool) {
 	a.mu.Lock()
-	uids := a.pendingSeen
-	a.pendingSeen = nil
+	a.busy = b
 	a.mu.Unlock()
-	if len(uids) == 0 {
-		return nil
-	}
-	set := new(imap.SeqSet)
-	set.AddNum(uids...)
-	err := c.UidStore(set, imap.FormatFlagsOp(imap.AddFlags, true), []interface{}{imap.SeenFlag}, nil)
-	if err != nil {
-		a.mu.Lock()
-		a.pendingSeen = append(uids, a.pendingSeen...)
-		a.mu.Unlock()
-		return fmt.Errorf("set \\Seen: %w", err)
-	}
-	a.log.Debug().Int("messages", len(uids)).Msg("Marked messages seen on Gmail")
-	return nil
 }

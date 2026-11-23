@@ -28,10 +28,40 @@ into Matrix events.
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
 - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
-  carries the Inbox label and its latest message is not the user's own.
+  carries the Inbox label and at least one of them is from someone else; a thread of only the user's
+  own messages stays visible.
 - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
   messages, and a message read elsewhere stops counting as unread at the next sync. A thread's unread
   count is the number of its unseen messages.
+
+- **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
+  elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
+  every full refresh. A thread left without messages is removed too.
+- **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
+  each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
+  10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
+  unless its login was rejected.
+
+### Actions
+
+Email threads and single messages offer these actions. Each runs only on the user's tap, takes
+effect in `most` at once and is applied to Gmail over IMAP, queued until the connection is up:
+
+| Action | On Gmail | On a thread |
+|---|---|---|
+| Delete | moves the message to Trash (the `\Trash` mailbox) | every message |
+| Archive | removes the Inbox label | every message |
+| Move to Inbox | adds the Inbox label | every message |
+| Mark read | sets `\Seen` | every unseen message |
+| Mark unread | clears `\Seen` | the latest message from someone else |
+| Star, Unstar | sets or clears `\Flagged` | star: the latest message; unstar: every message |
+| Label, Remove label | adds or removes a user label (`X-GM-LABELS`) | every message |
+| Move to label | adds the label and removes the Inbox label | every message |
+| Report spam | moves the message to Spam (the `\Junk` mailbox) | every message |
+
+- The labels offered are the account's own Gmail labels, listed from IMAP at each connect.
+- Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
+  again.
 
 ### Login
 

@@ -1,0 +1,188 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+
+	"most/core/people"
+	"most/core/store"
+)
+
+// Merged groups (views.md "Merged groups", people.md "Group merging").
+
+// GroupChannel is one member conversation of a group thread, for the reply picker and the profile.
+type GroupChannel struct {
+	*store.Conversation
+	LastSentTS int64 `json:"last_sent_ts"`
+}
+
+// GroupDetail is a group thread: its member conversations, members and pin.
+type GroupDetail struct {
+	// ID is the anchor conversation (the group itself when it is not merged).
+	ID                  int64                   `json:"id"`
+	ThreadID            string                  `json:"thread_id"`
+	Title               string                  `json:"title"`
+	Avatar              string                  `json:"avatar,omitempty"`
+	Merged              bool                    `json:"merged"`
+	Pinned              bool                    `json:"pinned"`
+	Conversations       []*GroupChannel         `json:"conversations"`
+	ReplyConversationID int64                   `json:"reply_conversation_id,omitempty"`
+	Members             []*people.PersonSummary `json:"members"`
+}
+
+// GroupSuggestionView is a group suggestion with both conversations.
+type GroupSuggestionView struct {
+	ID            string                `json:"id"`
+	Reason        string                `json:"reason"`
+	Conversations []*store.Conversation `json:"conversations"`
+}
+
+func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
+	ctx := c.ctx
+	convs, lastSent, err := c.Store.GroupConversations(ctx, convID)
+	if err != nil {
+		return nil, err
+	} else if len(convs) == 0 {
+		return nil, errors.New("no such group")
+	}
+	d := &GroupDetail{ID: convID, Conversations: []*GroupChannel{}, Members: []*people.PersonSummary{}}
+	anchor := convs[0]
+	for _, cv := range convs {
+		if cv.ThreadGroupID != nil {
+			d.ID, d.Merged = *cv.ThreadGroupID, true
+		}
+		if cv.ID == convID {
+			anchor = cv
+		}
+	}
+	d.ThreadID = store.ThreadIDOf(anchor)
+	d.Title, d.Avatar = anchor.Title, anchor.Avatar
+	var best int64
+	ids := make([]any, 0, len(convs))
+	for _, cv := range convs {
+		if cv.ID == d.ID {
+			d.Title, d.Avatar = cv.Title, cv.Avatar
+		}
+		d.Conversations = append(d.Conversations, &GroupChannel{Conversation: cv, LastSentTS: lastSent[cv.ID]})
+		if lastSent[cv.ID] > best {
+			best, d.ReplyConversationID = lastSent[cv.ID], cv.ID
+		}
+		ids = append(ids, cv.ID)
+	}
+	if d.ReplyConversationID == 0 {
+		d.ReplyConversationID = convs[0].ID
+	}
+	pins, err := c.Store.PinnedThreads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, d.Pinned = pins[d.ThreadID]
+	rows, err := c.Store.DB.QueryContext(ctx, `
+		SELECT DISTINCT pi.person_id FROM most_conversation_identity ci
+		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
+		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
+		WHERE ci.conversation_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	var personIDs []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		personIDs = append(personIDs, id)
+	}
+	rows.Close()
+	summaries, err := c.people.Summaries(ctx, personIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range summaries {
+		d.Members = append(d.Members, p)
+	}
+	sort.Slice(d.Members, func(i, j int) bool {
+		return strings.ToLower(d.Members[i].DisplayName) < strings.ToLower(d.Members[j].DisplayName)
+	})
+	return d, nil
+}
+
+func (c *Core) groupSuggestionViews() ([]*GroupSuggestionView, error) {
+	out := []*GroupSuggestionView{}
+	for _, s := range c.people.GroupSuggestions() {
+		a, err := c.Store.GetConversation(c.ctx, s.ConversationIDs[0])
+		if err != nil {
+			return nil, err
+		}
+		b, err := c.Store.GetConversation(c.ctx, s.ConversationIDs[1])
+		if err != nil {
+			return nil, err
+		}
+		if a == nil || b == nil {
+			continue
+		}
+		out = append(out, &GroupSuggestionView{ID: s.ID, Reason: s.Reason, Conversations: []*store.Conversation{a, b}})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		li := max(out[i].Conversations[0].LastActivityTS, out[i].Conversations[1].LastActivityTS)
+		lj := max(out[j].Conversations[0].LastActivityTS, out[j].Conversations[1].LastActivityTS)
+		return li > lj
+	})
+	return out, nil
+}
+
+// handleGroups answers the merged-group methods; ok is false for any other.
+func (c *Core) handleGroups(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	type groupParams struct {
+		ConversationID  int64   `json:"conversation_id"`
+		ConversationIDs []int64 `json:"conversation_ids"`
+		SuggestionID    string  `json:"suggestion_id"`
+		BeforeTS        int64   `json:"before_ts"`
+		Limit           int     `json:"limit"`
+	}
+	p, err := parse[groupParams](params)
+	if err != nil {
+		return nil, ok, err
+	}
+	switch method {
+	case "group.get":
+		d, err := c.groupDetail(p.ConversationID)
+		return d, ok, err
+	case "group.timeline":
+		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.BeforeTS, p.Limit)
+		return entries, ok, err
+	case "groups.suggestions":
+		res, err := c.groupSuggestionViews()
+		return res, ok, err
+	case "groups.merge", "groups.accept":
+		var anchor int64
+		var change *people.Change
+		if method == "groups.accept" {
+			anchor, change, err = c.people.AcceptGroupSuggestion(c.ctx, p.SuggestionID)
+		} else {
+			anchor, change, err = c.people.MergeGroups(c.ctx, p.ConversationIDs)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"conversation_id": anchor}, ok, nil
+	case "groups.split", "groups.dismiss":
+		var change *people.Change
+		if method == "groups.split" {
+			change, err = c.people.SplitGroup(c.ctx, p.ConversationID)
+		} else {
+			change, err = c.people.DismissGroupSuggestion(c.ctx, p.SuggestionID)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return nil, ok, nil
+	}
+	return nil, false, nil
+}

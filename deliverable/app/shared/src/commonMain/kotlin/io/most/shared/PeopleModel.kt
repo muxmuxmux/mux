@@ -16,6 +16,7 @@ data class Thread(
     val id: String,
     val kind: String = "standalone",
     val personId: Long? = null,
+    val groupId: Long = 0,
     val conversationId: Long = 0,
     val conversationKind: String = "",
     val conversationIds: List<Long> = emptyList(),
@@ -160,6 +161,7 @@ data class HubFilter(
     val kinds: List<String> = emptyList(),
     val networks: List<String> = emptyList(),
     val unreadOnly: Boolean = false,
+    val accountIds: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -170,6 +172,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         put("limit", limit)
         if (filter.kinds.isNotEmpty()) put("kinds", strings(filter.kinds))
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
+        if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
     })
 
@@ -206,6 +209,50 @@ suspend fun Api.personGroups(personId: Long): List<Conversation> =
 suspend fun Api.personOfIdentity(identityId: Long): Long =
     client.request<MergeResult>("person.of_identity", buildJsonObject { put("identity_id", identityId) }).personId
 
+/** A group thread: one group, or a merged group with several member conversations (views.md). */
+@Serializable
+data class GroupDetail(
+    val id: Long,
+    val threadId: String = "",
+    val title: String = "",
+    val avatar: String = "",
+    val merged: Boolean = false,
+    val pinned: Boolean = false,
+    val conversations: List<PersonChannel> = emptyList(),
+    val replyConversationId: Long = 0,
+    val members: List<PersonSummary> = emptyList(),
+)
+
+@Serializable
+data class GroupSuggestionView(val id: String, val reason: String = "", val conversations: List<Conversation> = emptyList())
+
+@Serializable
+data class GroupMergeResult(val conversationId: Long = 0)
+
+suspend fun Api.group(conversationId: Long): GroupDetail =
+    client.request("group.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.groupTimeline(conversationId: Long, beforeTs: Long = 0, limit: Int = 60): List<TimelineEntry> =
+    client.request("group.timeline", buildJsonObject {
+        put("conversation_id", conversationId); put("before_ts", beforeTs); put("limit", limit)
+    })
+
+suspend fun Api.groupSuggestions(): List<GroupSuggestionView> = client.request("groups.suggestions")
+
+suspend fun Api.mergeGroups(conversationIds: List<Long>): Long =
+    client.request<GroupMergeResult>("groups.merge", buildJsonObject { put("conversation_ids", longs(conversationIds)) }).conversationId
+
+suspend fun Api.acceptGroupSuggestion(id: String): Long =
+    client.request<GroupMergeResult>("groups.accept", buildJsonObject { put("suggestion_id", id) }).conversationId
+
+suspend fun Api.dismissGroupSuggestion(id: String) {
+    client.call("groups.dismiss", buildJsonObject { put("suggestion_id", id) })
+}
+
+suspend fun Api.splitGroup(conversationId: Long) {
+    client.call("groups.split", buildJsonObject { put("conversation_id", conversationId) })
+}
+
 suspend fun Api.chatCapabilities(): List<NetworkChatCaps> = client.request("chat.capabilities")
 
 /** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */
@@ -218,8 +265,8 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60): List<PersonSummary> =
-    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit) })
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false): List<PersonSummary> =
+    client.request("people.search", buildJsonObject { put("query", query); put("limit", limit); if (contacts) put("contacts", true) })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 

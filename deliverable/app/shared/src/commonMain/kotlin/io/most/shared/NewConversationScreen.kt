@@ -84,7 +84,7 @@ fun NewConversationScreen(
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         contacts = try {
-            api.searchPeople(query, limit = 80).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
+            api.searchPeople(query, limit = 80, contacts = true).filter { p -> !p.isSelf && p.identities.any { it.network in chatNetworks } }
         } catch (e: Exception) { emptyList() }
         groups = try {
             api.threads(HubFilter(kinds = listOf("group")), limit = 200)

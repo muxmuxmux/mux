@@ -15,6 +15,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Google Messages: SMS, MMS and RCS | chat |
 | **P1** | Hub, person view, contact profile and All activity | feature |
 | **P1** | New conversation: start 1:1 chats and create groups | feature |
+| **P1** | Merging the same group across networks (manual, with suggestions) | feature |
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | P2 | Google Calendar, several accounts | calendar |
 | P2 | Zoom, several accounts | meetings |
@@ -24,7 +25,6 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Message blasts, incognito mode, send later | feature |
-| P2 | Cross-network group merging | feature |
 | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |
 | P3 | NotificationListener fallback (Android) | chat |

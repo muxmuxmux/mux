@@ -156,7 +156,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
 
-## Cross-network group merging (P2)
+## Cross-network group merging
 
 The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
-can be merged manually into one hub row.
+can be merged manually into one hub row; `most` only suggests such merges (see
+[views.md](views.md#merged-groups) and [people.md](people.md#group-merging)).

@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -123,8 +123,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             title = {
                 // In a 1:1, the header opens the other person's contact profile (views.md).
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-                Column(if (dmPerson != null) Modifier.clickable { onOpenProfile(dmPerson) } else Modifier) {
-                    Text(conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+                Column(when {
+                    dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
+                    isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
+                    else -> Modifier
+                }) {
+                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (market != null) MarketplaceLabel(market.party)
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkGlyph(it.network, 12)
@@ -135,7 +142,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-            actions = { ThreadPinButton(api, conversationId) },
+            actions = { ThreadPinButton(api, conversationId); EmailThreadMenu(api, conv, onBack) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -145,7 +152,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(items.asReversed(), key = { it.id }) { item ->
-                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty())
+                    if (item.kind == "email") EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack)
                     else Bubble(api, item, showSender = conv?.kind != "dm", onSender = { ident ->
                         scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { error = e.message } }
                     })
