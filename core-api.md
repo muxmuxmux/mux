@@ -47,6 +47,25 @@ It also offers the actions the hub, person view and merge screens need:
 Starting a chat and creating a group are requests the UI sends only after an explicit tap. The core
 never starts them on its own.
 
+Message actions (see [chat-networks.md](chat-networks.md#message-features)):
+
+- the features of a conversation: whether it supports reply, reactions (and how many per person),
+  edit and delete for everyone (with their maximum age), read receipts and typing;
+- send a text message, optionally as a reply to one of the conversation's items;
+- react to an item, and remove the user's own reaction;
+- edit the user's own message;
+- delete the user's own message for everyone;
+- mark a conversation read (the read receipt goes out unless Incognito is on);
+- typing started and stopped (dropped while Incognito is on);
+- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito)).
+
+Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
+request the network rejects answers with the network's error.
+
+Events the UI receives for messages include typing: the conversation, the sender's name, whether
+they are typing, and how long the indicator lasts. A change of Incognito arrives as a settings
+event.
+
 Every change these actions cause reaches the UI as events, like any other change.
 
 ## The `ingest` API

@@ -107,6 +107,12 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+  One that the network rejected keeps `send_status = failed` and is not applied.
+- A reply keeps its target in the Matrix content (`m.relates_to.m.in_reply_to`); the channel view
+  reads the target's sender and summary from the store when it lists the reply.
+- The user's own messages carry a `send_status`: `pending`, `retrying`, `failed`, `sent`,
+  `delivered` or `read`. Status only moves forward from `sent`: a late "sent" never undoes
+  `delivered` or `read`.
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
@@ -154,7 +160,9 @@ one row per thread the user ever pinned.
 - `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, where
   `mode` is `native` or `local` and `status` is `pending`, `sent`, `sent_late`, `cancelled` or
   `failed`.
-- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.
+- `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
+  Incognito setting is not a row; it lives in the core's settings (see
+  [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
 [outbound.md](outbound.md) describes these features.

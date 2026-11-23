@@ -61,8 +61,13 @@ The hub list is the first screen.
 
 - The top bar shows the app name, a search action and a "…" overflow menu.
 - The overflow menu holds **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Accounts** and **Logs**. The overflow button shows a small dot while
-  suggestions are open.
+  see [people.md](people.md)), **Accounts**, **Logs** and **Incognito**. The overflow button shows a
+  small dot while suggestions are open.
+- **Incognito** toggles the global Incognito setting (see
+  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
+  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
+  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
+  label.
 
 ### Search and filters
 
@@ -234,6 +239,47 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
+
+### Message bubbles
+
+- A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
+  and the first line of its text, or "Original message not loaded" when it is not on this device.
+  Tapping the quote scrolls to the quoted message when it is loaded.
+- Reactions show as chips under the bubble, one per emoji with its count when more than one person
+  used it. The user's own reaction chip is highlighted; tapping a chip adds that reaction, or
+  removes it when it is the user's own.
+- An edited message shows "edited" next to its time. A message deleted for everyone shows "Message
+  deleted" in italics instead of its text.
+- The user's own messages show their status next to the time: a clock while sending, one tick when
+  sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
+  error when it failed.
+- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
+  newest message, until they stop or the indicator times out.
+- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
+  composer.
+
+### Message actions
+
+Long-pressing a message opens its menu. Each action appears only where the conversation's network
+supports it (see [chat-networks.md](chat-networks.md#message-features)); nothing is sent until the
+user taps an action.
+
+- A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
+  already the user's reaction.
+- **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
+  button. The next message sent is a reply to it.
+- **Edit** (own text messages, within the network's time limit) puts the text into the composer
+  with an "Editing" bar; sending saves the edit.
+- **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
+  then deletes the message on the network.
+- **Copy** copies the message text.
+
+### Typing and read receipts
+
+- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
+  is on.
+- Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
+  seconds without typing or when the message is sent, unless Incognito is on.
 
 ## Search
 
