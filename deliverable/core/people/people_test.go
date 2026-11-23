@@ -515,17 +515,13 @@ func TestSelfPersonAndThreads(t *testing.T) {
 		t.Errorf("unread filter: %d", len(only))
 	}
 
-	// Person timeline: 1:1 items, plus the group row when groups are included.
-	tl, err := f.s.PersonTimeline(ctx, p, false, 0, 50)
+	// Person timeline: 1:1 items only (views.md).
+	tl, err := f.s.PersonTimeline(ctx, p, 0, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tl) != 3 || tl[0].Item.NativeID != "m1" || tl[2].Item.NativeID != "m5" {
 		t.Errorf("1:1 timeline: %+v", tl)
-	}
-	tl, _ = f.s.PersonTimeline(ctx, p, true, 0, 50)
-	if len(tl) != 4 || tl[1].Type != "group" || tl[1].Group.ID != group {
-		t.Errorf("timeline with groups: %+v", tl)
 	}
 	d := f.person(p)
 	if d.ReplyConversationID != dm2 {
