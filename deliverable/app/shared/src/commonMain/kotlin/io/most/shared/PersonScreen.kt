@@ -81,6 +81,9 @@ fun PersonScreen(
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
+    val timeline = rememberTimelineActions(api) { error = it }
+    val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     suspend fun reload() {
@@ -168,13 +171,23 @@ fun PersonScreen(
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(entries.asReversed(), key = { e -> "i${e.item?.id}" }) { e ->
+                val reversed = entries.asReversed()
+                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                    val e = reversed[i]
                     val item = e.item ?: return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
-                    PersonBubble(api, item, e.network, onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") })
+                    val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
+                    if (item.kind == "message") {
+                        MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal,
+                            actions = timeline.actionsFor(item,
+                                onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                onEdit = { draft = it.editableText().orEmpty() },
+                                onSender = {}),
+                            badge = { SourceBadge(e.network, onBadge) })
+                    } else PersonBubble(api, item, e.network, onBadge = onBadge)
                 }
                 if (entries.isEmpty() && p != null) {
                     item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
@@ -183,8 +196,16 @@ fun PersonScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             if (p != null && target != null) {
+                timeline.ContextBar(onCancelEdit = { draft = "" })
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
+                val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    leading = {
+                        val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
+                        ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
+                            replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                    },
                     extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)), onSend = {
                     val text = draft.trim()
                     draft = ""
@@ -196,7 +217,7 @@ fun PersonScreen(
                                 is ReplyTarget.Existing -> target.channel.id
                                 is ReplyTarget.New -> api.startChat(target.option.identityId, target.option.accountId).id
                             }
-                            api.send(conv, text)
+                            timeline.send(conv, text)
                             reply = ReplyTarget.Existing(PersonChannel(id = conv, network = target.network))
                             error = null
                             refresh.trySend(Unit)

@@ -135,7 +135,11 @@ class MessageActions(
  * the bubble, its reaction chips, and its sent time revealed by a swipe left.
  */
 @Composable
-fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions) {
+fun MessageRow(
+    api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
+    /** Shown before the time, such as the person view's source badge. */
+    badge: (@Composable () -> Unit)? = null,
+) {
     val mine = item.fromMe
     val shift = reveal.offset.value
     Box(Modifier.fillMaxWidth()) {
@@ -151,7 +155,7 @@ fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: Tim
                     modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
                         .then(if (sender != null) Modifier.clickable { actions.onSender(sender) } else Modifier))
             }
-            MessageBubble(api, item, actions)
+            MessageBubble(api, item, actions, badge)
             if (item.reactions.isNotEmpty() && !item.redacted) ReactionChips(item, actions)
         }
         if (shift < 0f) {
@@ -171,7 +175,7 @@ fun MessageRow(api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: Tim
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -193,7 +197,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions) {
             if (item.hasFileChip()) FileChip(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip(), api)
-                BubbleMeta(item)
+                BubbleMeta(item, badge)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
@@ -271,9 +275,10 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 
 /** Time, "edited" and, for the user's own messages, the status ticks. */
 @Composable
-private fun BubbleMeta(item: Item) {
+private fun BubbleMeta(item: Item, badge: (@Composable () -> Unit)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {
+        badge?.invoke()
         Text(buildString {
             append(formatTime(item.ts, withTime = true))
             if (item.edited && !item.redacted) append(" · edited")

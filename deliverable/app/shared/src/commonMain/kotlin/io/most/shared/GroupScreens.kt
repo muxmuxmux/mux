@@ -78,6 +78,9 @@ fun GroupScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
+    val timeline = rememberTimelineActions(api) { error = it }
+    val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     suspend fun reload() {
@@ -147,28 +150,44 @@ fun GroupScreen(
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(entries.asReversed(), key = { "i${it.item?.id}" }) { e ->
+                val reversed = entries.asReversed()
+                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                    val e = reversed[i]
                     val item = e.item ?: return@items
-                    GroupBubble(api, item, e.network,
-                        onBadge = { onOpenConversation(item.conversationId, "") },
-                        onSender = { ident -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } } })
+                    val onBadge = { onOpenConversation(item.conversationId, "") }
+                    val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
+                    if (item.kind == "message") {
+                        MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal,
+                            actions = timeline.actionsFor(item,
+                                onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
+                                onEdit = { draft = it.editableText().orEmpty() },
+                                onSender = onSender),
+                            badge = { SourceBadge(e.network, onBadge) })
+                    } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             if (g != null && target is ReplyTarget.Existing) {
+                timeline.ContextBar(onCancelEdit = { draft = "" })
                 val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    leading = {
+                        val f = timeline.featuresFor(target.channel.id)
+                        ComposerMediaButtons(api, target.channel.id.takeIf { f.chat }, f, onInsertText = { draft += it },
+                            replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                    },
                     extraEntries = listOf(later.entry(draft, target.channel.id)), onSend = {
                     val text = draft.trim()
                     draft = ""
                     sending = true
                     scope.launch {
                         try {
-                            api.send(target.channel.id, text)
+                            timeline.send(target.channel.id, text)
                             error = null
                             refresh.trySend(Unit)
                             listState.scrollToItem(0)
