@@ -100,6 +100,7 @@ type Core struct {
 	emit atomic.Pointer[func([]byte)]
 
 	device deviceTracker
+	calls  callTracker
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -174,6 +175,7 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c.startPeople()
+	networks.SetCallHandler(c.onCallEvent)
 	if err = c.openSecrets(); err != nil {
 		_ = c.db.Close()
 		c.closeLog()
