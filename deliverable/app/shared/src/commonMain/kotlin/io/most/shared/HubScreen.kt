@@ -291,7 +291,7 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                            HorizontalDivider(thickness = 0.5.dp)
+                            ListDivider()
                         } }
                     }
                 }
@@ -371,7 +371,7 @@ private fun SearchResults(
             item { SectionLabel("People") }
             items(people, key = { "person-${it.id}" }) { p ->
                 PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                HorizontalDivider(thickness = 0.5.dp)
+                ListDivider(64.dp)
             }
             item { SectionLabel("Messages") }
         }
@@ -384,7 +384,7 @@ private fun SearchResults(
                 Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 item?.let { Text(formatTime(it.ts, withTime = true), style = MaterialTheme.typography.labelSmall) }
             }
-            HorizontalDivider(thickness = 0.5.dp)
+            ListDivider(12.dp)
         }
     }
 }
@@ -393,6 +393,16 @@ private fun SearchResults(
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
+}
+
+/**
+ * The divider between hub rows (views.md): subtle and inset like a Material list divider, so it starts
+ * after the avatar (12 dp padding + 44 dp avatar + 12 dp gap).
+ */
+@Composable
+fun ListDivider(inset: androidx.compose.ui.unit.Dp = 68.dp) {
+    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
 /** A Marketplace chat's title, "<other party> · <listing title>" (views.md "Marketplace threads"). */
