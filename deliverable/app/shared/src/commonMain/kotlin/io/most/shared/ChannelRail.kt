@@ -70,7 +70,8 @@ private val railOrder =listOf("whatsapp", "messenger", "telegram", "gmessages", 
 fun railChannels(accounts: List<Account>): List<RailChannel> {
     // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
     val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
-        .sortedBy { (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
+        // Known networks in their order, then any other chat network (Reddit, Discord, …) alphabetically.
+        .sortedWith(compareBy({ (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }, { (n, _) -> n }))
         .flatMap { (n, accts) ->
             if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
             else accts.sortedBy { it.id }.map {

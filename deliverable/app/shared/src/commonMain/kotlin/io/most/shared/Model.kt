@@ -196,5 +196,6 @@ fun networkLabel(network: String): String = when (network) {
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
     "github" -> "GitHub"
-    else -> network
+    "discord" -> "Discord"
+    else -> network.replaceFirstChar { it.uppercase() }
 }

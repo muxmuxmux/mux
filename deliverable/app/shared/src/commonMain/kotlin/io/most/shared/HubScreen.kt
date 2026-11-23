@@ -194,7 +194,7 @@ fun HubScreen(
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel), allThreads, channel),
+            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
