@@ -43,11 +43,9 @@ own.
   the one the user last sent in, otherwise the most recently active one.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
-  It offers **Merge…** to add more groups, **Split** on each member conversation to put it back as a
-  group of its own, and **Pin** or **Unpin**.
-- Groups are merged with **Merge…** on a group row's long-press menu, **Merge…** in a group profile,
-  or by accepting a group suggestion. Merge… opens the **Merge groups** screen: a searchable list of
-  group threads with the starting group preselected, from which the user picks the others.
+  It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- Groups are merged and split with **Edit…** on a group row's long-press menu, **Edit** in a group
+  profile, or by accepting a group suggestion with one tap.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
 - Only group chats take part. 1:1 chats, email threads, events and Marketplace threads are never
   merged into a group.
@@ -133,9 +131,8 @@ Long-pressing a hub row opens its menu:
 
 - **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
   [Pinning](#pinning)).
-- **Merge…** on a person row opens the Merge contacts screen (see [people.md](people.md)) with the
-  person preselected. On a group row it opens the Merge groups screen with the group preselected (see
-  [Merged groups](#merged-groups)). Standalone and Marketplace rows have no Merge action.
+- **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
+  group. Standalone and Marketplace rows have no Edit action.
 
 ### New conversation
 
@@ -245,9 +242,8 @@ group chat.
   - When the person has more than one identity, each row says why it belongs to the person, in plain
     language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
     "Linked automatically (same email)" or "Linked by a contact card".
-- **Actions:** **Merge with…** opens the Merge contacts screen with the person preselected;
-  **Split…** selects identities to split off into a person of their own; **Rename**; and **Pin** or
-  **Unpin** (see [people.md](people.md) and [Pinning](#pinning)).
+- **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
+  (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -266,6 +262,25 @@ All activity is everything the person did or took part in, across 1:1s and group
   network's glyph. Tapping the chip opens the group's channel view.
 - Days are separated by date headers.
 - All activity is read-only. Replies go through the person view or the group.
+
+## Edit screen
+
+One **Edit** screen links and unlinks a contact's identities, and likewise a merged group's
+conversations. It replaces separate merge and split flows.
+
+- It opens from the contact profile's **Edit**, the group profile's **Edit**, and **Edit…** on a
+  hub row's long-press menu.
+- At the top, a pinned section **In this contact** (for a group: **In this group**) lists what is
+  linked now: the person's identities, one row per account as in the contact profile, or the merged
+  group's member conversations. Each is checked; unchecking one splits it off.
+- Below, a search field and a list of everything else: other persons (with their identities), or
+  other group threads. Checking an item merges it in.
+- **Save** first shows a summary of the change, such as "Link 2, unlink 1", and applies it only after
+  the user confirms. The change is written to the merge-op log as merges and splits (see
+  [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
+  was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
+  conversation goes back to being a group of its own.
+- Suggestions keep their one-tap **Merge**.
 
 ## Channel view
 
