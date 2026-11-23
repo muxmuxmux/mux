@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bridge mark alone, for themed icons: the launcher tints it, so the water lines are drawn
+     fully opaque and thinner instead of translucent. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1700"
+    android:viewportHeight="1700">
+    <group android:translateX="338" android:translateY="266">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="56" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M176,300 H848" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="64" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M256,680 V328 M256,500 A128,128 0 0,1 512,500 V680 M512,500 A128,128 0 0,1 768,500 V680" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M448,328 V392 M576,328 V392 M704,328 V392" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="36" android:strokeLineCap="round"
+            android:pathData="M134,772 q42,-40 84,0 t84,0 t84,0 t84,0 t84,0 t84,0 t84,0 t84,0" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="28" android:strokeLineCap="round"
+            android:pathData="M218,860 q42,-40 84,0 t84,0 t84,0 t84,0 t84,0 t84,0 t84,0 t84,0" />
+    </group>
+</vector>
