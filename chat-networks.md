@@ -248,6 +248,34 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 
+### Profiles and notifications
+
+A message that passes the rules above is then delivered by the profiles its conversation is in (see
+[views.md](views.md#profile-notifications)):
+
+1. Each of the conversation's profiles (usually one; two or more while it is ambiguous) has a level
+   right now, from its setting, its timed mute and its schedule: **loud**, **silent**, **summary**
+   (held for the profile's summary) or **off**.
+2. **The most permissive level wins:** loud, then silent, then summary, then off. A colleague who is
+   also a friend still rings in the evening when Personal allows it, even though Work is outside its
+   hours.
+3. **Quiet hours are a ceiling** over the result: during quiet hours a message is at most silent, or
+   held for the quiet-hours summary, or off, as the quiet-hours setting says.
+4. The profile whose level won owns the notification (its channel, stack, colour and name). On a tie
+   the earliest profile wins, in the order Global, then the custom profiles in the user's order.
+5. Messages delivered silently stay silent: nothing re-alerts when a schedule opens or quiet hours
+   end.
+
+- **Summaries.** At the start of a profile's next schedule window, or at the end of quiet hours, the
+  core announces a summary: the profile (or quiet hours) and its conversations that got messages
+  while held and are still unread, with how many. Nothing is announced when they were all read
+  meanwhile. A summary is announced once, even across restarts.
+- Reminders the user set always notify; they are explicit requests.
+- **Incoming calls** ignore schedules and quiet hours but follow **Off** and timed mutes: outside a
+  schedule a call is delivered silently, so it is seen but not heard.
+- Schedules and quiet hours are wall-clock times in the phone's current time zone, which the app
+  tells the core at start and whenever it changes.
+
 ## Building connectors
 
 - Bridges build with the `goolm` tag, so no libolm is needed.
