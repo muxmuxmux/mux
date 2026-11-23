@@ -176,9 +176,14 @@ fun ProfileScreen(
                         rowLinkLabel(p.identities, row)?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        // How the identity is known (directory.md "Provenance").
+                        provenanceText(row.identities.flatMap { it.sources }, row.network)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
+            item { ProfileReachableChannels(api, p, onOpenConversation) }
             item {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Linking and unlinking happen on the Edit screen (views.md "Edit screen").

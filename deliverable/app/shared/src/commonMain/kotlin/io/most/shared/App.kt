@@ -36,6 +36,7 @@ sealed interface Screen {
     data object NewBlast : Screen
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
+    data object People : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -73,6 +74,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onLabels = { push(Screen.Labels) },
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
+                    onPeople = { push(Screen.People) },
                     chrome = hubChrome)
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -101,7 +103,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
-                    onOpenPerson = { replace(Screen.Profile(it)) })
+                    onOpenPerson = { replace(Screen.Profile(it)) },
+                    onBrowsePeople = { replace(Screen.People) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
@@ -128,6 +131,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.People -> PeopleDirectoryScreen(api, onBack = { pop() },
+                    onOpenPerson = { push(Screen.Profile(it)) },
+                    onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
+                    onAccounts = { push(Screen.Accounts) },
+                    onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
+                    onMerged = { push(Screen.Person(it)) })
             } }
         }
     } }

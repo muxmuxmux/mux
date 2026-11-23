@@ -52,6 +52,8 @@ data class IdentityInfo(
     val phones: List<String> = emptyList(),
     val emails: List<String> = emptyList(),
     val source: String = "",
+    /** How each account knows the identity (directory.md "Provenance"). */
+    val sources: List<IdentitySource> = emptyList(),
 ) {
     /** The handle shown under the name: a phone, an email, or the network's own ID. */
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
@@ -104,6 +106,7 @@ data class PersonSummary(
     val networks: List<String> = emptyList(),
     val identities: List<IdentityInfo> = emptyList(),
     val lastActivityTs: Long = 0,
+    val tier: String = "",
 )
 
 /** One of a person's 1:1 channels, for the reply picker. */
@@ -161,6 +164,8 @@ data class NewChatOption(
     val handle: String = "",
     val available: Boolean = false,
     val reason: String = "",
+    /** How the identity is known when there is no conversation yet (directory.md). */
+    val known: String = "",
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */
