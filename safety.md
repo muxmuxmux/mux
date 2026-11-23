@@ -27,6 +27,9 @@ those accounts.
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
   channels, and never signs out other Slack sessions.
+- Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
+  way Signal Desktop is. `most` never registers as the primary device, which would move the user's
+  number off their phone, and never offers or starts such a flow. It never unlinks devices.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -49,7 +52,8 @@ those accounts.
 
 | Network | Limit and handling |
 |---|---|
-| Telegram, Signal | Generous limits; Signal allows 5 linked devices |
+| Telegram | Generous limits |
+| Signal | 5 linked devices; each `most` install takes one. Signal unlinks a device that stays offline for about 30 days **[unverified]** |
 | WhatsApp | 4 linked-device slots; each `most` install takes one |
 | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
 | Google Messages | Likely a single active web pairing **[unverified]** |
@@ -86,6 +90,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
+| libsignal moves with every Signal release | A monthly bump needs a new Rust build | Build `libsignal-ffi` from source at the exact version mautrix-signal pins, with its pinned toolchain; the bump script stops when the pin moves |
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |
