@@ -92,7 +92,7 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 	info := &NetworkInfo{ID: networkID, DisplayName: h.net.DisplayName, Running: h.running, StartError: h.startErr,
 		State: h.state, NeedsConfig: h.net.NeedsConfig(&c.settings), Flows: []LoginFlow{}}
 	if h.running {
-		for _, f := range h.br.Network.GetLoginFlows() {
+		for _, f := range h.net.Flows(h.br.Network) {
 			info.Flows = append(info.Flows, LoginFlow{ID: f.ID, Name: f.Name, Description: f.Description})
 		}
 	}
