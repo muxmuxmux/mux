@@ -119,6 +119,23 @@ func TestSlackRegistered(t *testing.T) {
 		t.Errorf("email step = %+v", email)
 	}
 
+	// The emailed code has letters, so it is a text field; the workspace's two-factor code stays
+	// numeric.
+	code := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: slack.LoginStepIDEmailCode, UserInputParams: &bridgev2.LoginUserInputParams{
+		Fields: []bridgev2.LoginInputDataField{{Type: bridgev2.LoginInputFieldType2FACode, ID: "code"}},
+	}}
+	n.AdjustLoginStep(code)
+	if f := code.UserInputParams.Fields[0]; f.Type != bridgev2.LoginInputFieldTypeToken || f.ID != "code" {
+		t.Errorf("email code field = %+v", f)
+	}
+	twoFactor := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: slack.LoginStepIDTwoFactor, UserInputParams: &bridgev2.LoginUserInputParams{
+		Fields: []bridgev2.LoginInputDataField{{Type: bridgev2.LoginInputFieldType2FACode, ID: "two_factor_code"}},
+	}}
+	n.AdjustLoginStep(twoFactor)
+	if f := twoFactor.UserInputParams.Fields[0]; f.Type != bridgev2.LoginInputFieldType2FACode {
+		t.Errorf("two-factor field = %+v", f)
+	}
+
 	// A CAPTCHA cookie step gets the user agent but keeps its own script and source.
 	captcha := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, StepID: slack.LoginStepIDEmailCaptcha, CookiesParams: &bridgev2.LoginCookiesParams{
 		URL: "https://slack.com/signin", ExtractJS: "captcha()",

@@ -73,6 +73,14 @@ func init() {
 }
 
 func adjustSlackStep(step *bridgev2.LoginStep) {
+	// Slack's emailed code has letters ("ABC-123"); a 2FA code field would get a number keyboard.
+	if step.StepID == slack.LoginStepIDEmailCode && step.UserInputParams != nil {
+		for i := range step.UserInputParams.Fields {
+			if f := &step.UserInputParams.Fields[i]; f.Type == bridgev2.LoginInputFieldType2FACode {
+				f.Type = bridgev2.LoginInputFieldTypeToken
+			}
+		}
+	}
 	if step.Type != bridgev2.LoginStepTypeCookies || step.CookiesParams == nil {
 		return
 	}
