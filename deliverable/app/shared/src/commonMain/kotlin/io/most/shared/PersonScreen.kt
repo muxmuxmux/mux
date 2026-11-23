@@ -296,6 +296,8 @@ fun PersonScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
+            // After every send the newest message comes into view, also once it arrives (views.md "Composer").
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
             suspend fun sendOn(t: ReplyTarget, text: String): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
@@ -304,6 +306,7 @@ fun PersonScreen(
                     emailReply = null
                     error = null
                     refresh.trySend(Unit)
+                    toNewest()
                     return sent
                 }
                 if (t is ReplyTarget.Email) {
@@ -311,6 +314,7 @@ fun PersonScreen(
                     subject = ""
                     error = null
                     refresh.trySend(Unit)
+                    toNewest()
                     return sent
                 }
                 val conv = when (t) {
@@ -323,14 +327,13 @@ fun PersonScreen(
                 reply = ReplyTarget.Existing(PersonChannel(id = conv, network = t.network))
                 error = null
                 refresh.trySend(Unit)
-                listState.scrollToItem(0)
+                toNewest()
                 return sent
             }
             val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
                 target?.let { sendOn(it, text) }
             }
             if (p != null && target != null) {
-                val later = rememberSendLater(api, draft, onScheduled = { draft = "" }, onError = { error = it })
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
@@ -343,8 +346,13 @@ fun PersonScreen(
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
-                    extraEntries = listOf(later.entry(draft, (target as? ReplyTarget.Existing)?.channel?.id)) + translateSend.entries(), onSend = {
-                    if (translateSend.interceptSend()) return@ReplyComposer
+                    // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
+                    // existing chat can be scheduled to.
+                    onSchedule = if (targetConv != null && emailReply == null) { text, due -> api.scheduleSend(targetConv, text, due) } else null,
+                    translate = translateSend.takeIf { targetConv != null && emailReply == null },
+                    api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    onSend = {
+                    if (emailReply == null && translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
                     draft = ""
                     sending = true

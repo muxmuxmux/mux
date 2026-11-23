@@ -163,15 +163,30 @@ fun ComposerMediaButtons(
         }
     }
 
+    // The composer toolbar (views.md "Composer"): the supported attachment actions inline as outline
+    // icons, then emoji and the microphone; "+" holds everything, stickers and GIFs included.
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (canAttach) {
-            TextButton(onClick = { sheet = true }, modifier = Modifier.width(40.dp)) { Text("+", fontSize = 22.sp) }
+        @Composable
+        fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, show: Boolean, onClick: () -> Unit) {
+            if (!show) return
+            androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+                androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        TextButton(onClick = { pending = Pending.Emoji }, modifier = Modifier.width(40.dp)) { Text("☺", fontSize = 20.sp) }
-        if (canAttach && media.kinds.containsKey("voice")) {
-            TextButton(onClick = {
-                recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
-            }, modifier = Modifier.width(40.dp)) { Text("🎤", fontSize = 18.sp) }
+        val k = media.kinds
+        if (canAttach) {
+            tool(Glyphs.Add, "More attachments", true) { sheet = true }
+            tool(Glyphs.Camera, "Camera", k.containsKey("image")) { pick(PickSource.Camera) }
+            tool(Glyphs.Gallery, "Gallery", k.containsKey("image") || k.containsKey("video")) { pick(PickSource.Gallery) }
+            tool(Glyphs.Attach, "File", k.containsKey("file")) { pick(PickSource.File) }
+            tool(Glyphs.Place, "Location", media.location) { pending = Pending.Location }
+            tool(Glyphs.Contact, "Contact", k.containsKey("file")) { pick(PickSource.Contact) }
+            tool(Glyphs.Event, "Event", k.containsKey("file")) { pick(PickSource.Event) }
+        }
+        tool(Glyphs.Smiley, "Emoji", true) { pending = Pending.Emoji }
+        tool(Glyphs.Mic, "Voice message", canAttach && k.containsKey("voice")) {
+            recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
         }
     }
 
