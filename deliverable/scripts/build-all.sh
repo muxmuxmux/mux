@@ -1,6 +1,8 @@
 #!/bin/sh
 # Full build: the Signal connector's libsignal-ffi, host tests and build of the Go core, the Android
 # libmost.so, then the debug APK and the shared UI unit tests. Needs rustup (build-libsignal.sh).
+# The APK's build also regenerates the open-source licences list and NOTICE's component list
+# (the :android generateLicenses task, scripts/gen-licenses.py).
 # Output: deliverable/app/android/build/outputs/apk/debug/android-debug.apk
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
