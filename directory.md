@@ -106,7 +106,7 @@ Rules for every network:
 - **One at a time.** At most one directory request is in flight per network.
 - **Budgets** count per account per local day.
 - Each account's settings show its directory: its mode, count, last full pass, the next step,
-  today's budget use and the last error. Settings → Contacts shows one status line per account.
+  today's budget use and the last error. Settings → People & contacts shows one status line per account.
 
 ## Triggers
 

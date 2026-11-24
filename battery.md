@@ -3,7 +3,7 @@
 Every wake-up of a sleeping phone costs battery. `most` keeps its wake-ups in one place, the **wake
 policy**, a pure function in the core (`deliverable/core/wakepolicy`). It reads what the phone and
 the user are doing and decides how often each kind of background work may wake the phone, with a
-reason for each decision. Settings → Battery shows the policy, its inputs, every background feature
+reason for each decision. Settings → Battery & background shows the policy, its inputs, every background feature
 and a history of recent wake-ups.
 
 ## Kinds of wake-up
@@ -46,7 +46,7 @@ adds what it knows itself.
 | Doze | `PowerManager.isDeviceIdleMode` | Not applicable |
 | Network, metered | `ConnectivityManager` active network, `isActiveNetworkMetered` | Network framework path |
 | Notification channels off | Each `msg2_<network>` and `msg2_<account>` channel with importance none, and `areNotificationsEnabled` | Not applicable |
-| Night | Settings → Battery **Night** hours (default 23:00–07:00) in the phone's time zone | Same |
+| Night | Settings → Battery & background **Night** hours (default 23:00–07:00) in the phone's time zone | Same |
 | Quiet hours | The notification quiet hours (see [chat-networks.md](chat-networks.md#profiles-and-notifications)) | Same |
 | Network muted | The account is muted, every one of its chats is muted, or its notification channel is off | Same, without channels |
 
@@ -163,7 +163,7 @@ drops between checks; this is the accepted trade-off:
 - Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute
   interval that is 6 reconnects an hour, against 60 pings an hour at 60 s.
 
-## Settings → Battery
+## Settings → Battery & background
 
 The page (see [views.md](views.md#settings)) has four parts, top to bottom. While it is open it
 reads `battery.status` every 3 seconds, so it updates live.

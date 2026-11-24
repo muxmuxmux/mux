@@ -163,7 +163,7 @@ not, so the user can pin it by hand.
 
 ## Settings
 
-Settings → Privacy has a **Sender logos** section (see [views.md](views.md#sections)):
+Settings → Privacy & security has a **Sender logos** section (see [views.md](views.md#sections)):
 
 - **Brand logos (BIMI)**, on by default. Off stops every BIMI lookup and hides every BIMI logo.
 - **Use website icons for senders**, off by default, with the risk note: "Any website can use

@@ -92,7 +92,7 @@ Android:
   reconnects that connection, as for Telegram;
 - every message in every joined channel wakes the radio. Busy channels on a direct connection can
   wake the phone many times a minute, which is the main cost. The cost per night with the screen off
-  is **[unverified]** and is measured on the test phone from Settings → Battery.
+  is **[unverified]** and is measured on the test phone from Settings → Battery & background.
 
 So by default:
 

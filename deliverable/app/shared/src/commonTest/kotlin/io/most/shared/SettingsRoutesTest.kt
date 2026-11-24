@@ -1,0 +1,109 @@
+package io.most.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SettingsRoutesTest {
+    @Test
+    fun settingsHasAboutTenGroupsEachWithItsOwnIcon() {
+        assertTrue(SettingsGroups.size in 8..12, "${SettingsGroups.size} groups")
+        assertEquals(SettingsGroups.size, SettingsGroups.map { it.title }.toSet().size, "group titles are unique")
+        // Every page that is not a group sits under one.
+        for (s in SettingsSection.entries) assertTrue(s in SettingsGroups || s.parentSection in SettingsGroups, s.key)
+    }
+
+    @Test
+    fun everyRouteResolves() {
+        for ((key, target) in SettingsRoutes) {
+            assertEquals(target, settingsRoute(key), key)
+            assertNotNull(target.title(), "$key has no destination title")
+            if (target != SettingsTarget.HubDrafts) assertNotNull(target.screen(), "$key opens no screen")
+        }
+        for (s in SettingsSection.entries) assertNotNull(settingsRoute(s.key), s.key)
+        for (i in SettingsItems) assertNotNull(settingsRoute(i.key), i.key)
+        // An unknown key opens Settings itself, never nothing.
+        assertNull(settingsRoute("no-such-page"))
+        assertEquals(Screen.Settings, settingsRouteScreen("no-such-page"))
+    }
+
+    @Test
+    fun noRowLeadsSomewhereItsLabelDoesNotSay() {
+        for (i in SettingsItems) {
+            val target = i.target ?: continue
+            if (i.shortcutTo == null) {
+                assertEquals(i.label, target.title(), "row ${i.key} opens ${target.title()}")
+            } else {
+                // A shortcut names the canonical place it opens.
+                assertEquals(target.path(), i.shortcutTo, "shortcut ${i.key}")
+                assertTrue(i.page != (target as? SettingsTarget.Page)?.section?.parentSection, "shortcut ${i.key} points into its own page")
+            }
+        }
+        // A group row opens its own page or screen.
+        for (s in SettingsGroups) assertEquals(s.title, s.target.title())
+        // Notifications is a page of its own, not a link to Accounts.
+        assertEquals(SettingsTarget.Page(SettingsSection.Notifications), settingsRoute("notifications"))
+    }
+
+    @Test
+    fun keysAndLabelsAreUniqueWherePeopleSeeThem() {
+        assertEquals(SettingsItems.size, SettingsItems.map { it.key }.toSet().size)
+        val paths = SettingsItems.map { settingsPath(it) }
+        assertEquals(paths.size, paths.toSet().size, "two rows with the same path: ${paths.groupBy { it }.filter { it.value.size > 1 }.keys}")
+    }
+
+    @Test
+    fun searchFindsSettingsByNameAndKeyword() {
+        fun first(q: String) = searchSettings(q).firstOrNull()?.key
+        assertEquals("quiet-hours", first("quiet"))
+        assertEquals("codes", first("one-time"))
+        assertTrue(searchSettings("otp").any { it.key == "codes" })
+        assertEquals("incognito", first("read receipts"))
+        assertTrue(searchSettings("bimi").any { it.key == "sender-logos" })
+        assertTrue(searchSettings("language").any { it.key == "voice" })
+        assertTrue(searchSettings("unrestricted").any { it.key == "background-checks" })
+        assertTrue(searchSettings("safe browsing").any { it.key == "links" })
+        assertTrue(searchSettings("send later").any { it.key == "scheduled" })
+        assertTrue(searchSettings("parcel").any { it.key == "track-deliveries" })
+        assertTrue(searchSettings("birthday").any { it.key == "birthdays" })
+        assertTrue(searchSettings("Notifications").any { it.key == "notifications" })
+        assertTrue(searchSettings("  ").isEmpty())
+        assertTrue(searchSettings("zzzz").isEmpty())
+    }
+
+    @Test
+    fun aSearchResultOpensThePageTheSettingIsOn() {
+        assertEquals(SettingsTarget.Page(SettingsSection.Notifications), settingItemTarget("quiet-hours"))
+        assertEquals(SettingsTarget.Page(SettingsSection.Privacy), settingItemTarget("links"))
+        assertEquals(SettingsTarget.Open(Screen.GraphSettings), settingItemTarget("your-city"))
+        assertEquals(SettingsTarget.Page(SettingsSection.Codes), settingItemTarget("codes-privacy"))
+    }
+
+    private fun settingItemTarget(key: String) = settingsItem(key).destination()
+
+    @Test
+    fun deepLinksLandOnTheRightPage() {
+        // Battery's background features link by these keys (battery.md "Settings → Battery").
+        assertEquals(Screen.Accounts, settingsRouteScreen("accounts"))
+        assertEquals(Screen.GraphSettings, settingsRouteScreen("graph"))
+        assertEquals(Screen.VoiceSettings, settingsRouteScreen("language"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Contacts), settingsRouteScreen("contacts"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Privacy), settingsRouteScreen("privacy"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Battery), settingsRouteScreen("battery"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Codes), settingsRouteScreen("one-time-codes"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Tracking), settingsRouteScreen("tracking"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Notifications), settingsRouteScreen("quiet-hours"))
+        assertEquals(Screen.Logs, settingsRouteScreen("storage"))
+
+        // A notification's request: the page is pushed once, whatever is on screen.
+        val stack = mutableListOf<Screen>(Screen.Hub, Screen.Channel(1, ""))
+        applyNavRequest(stack, NavRequest.Settings("codes"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Codes), stack.last())
+        applyNavRequest(stack, NavRequest.Settings("codes"))
+        assertEquals(3, stack.size)
+        applyNavRequest(stack, NavRequest.Settings("Battery"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Battery), stack.last())
+    }
+}
