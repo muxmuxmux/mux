@@ -259,11 +259,11 @@ fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLea
     Box {
         IconButton(onClick = { open = true }) { Icon(Glyphs.More, contentDescription = "GitHub actions", modifier = Modifier.size(22.dp)) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Done") }, onClick = { run("done", leave = true) })
-            DropdownMenuItem(text = { Text("Unsubscribe") }, onClick = { run("unsubscribe", leave = true) })
-            DropdownMenuItem(text = { Text("Refresh") }, onClick = { run("refresh", leave = false) })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("Done") }, onClick = { run("done", leave = true) })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.BellOff), text = { Text("Unsubscribe") }, onClick = { run("unsubscribe", leave = true) })
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, onClick = { run("refresh", leave = false) })
             thread?.htmlUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                DropdownMenuItem(text = { Text("Open in browser") }, onClick = { open = false; link = url })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { open = false; link = url })
             }
         }
     }
@@ -335,13 +335,13 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
             if (picking) {
                 for ((key, emoji) in GitHubReactions) {
                     val own = key in p.myReactions
-                    DropdownMenuItem(text = { Text(if (own) "$emoji  (remove)" else emoji) },
+                    DropdownMenuItem(leadingIcon = menuCheck(own), text = { Text(if (own) "$emoji  (remove)" else emoji) },
                         onClick = { menu = false; picking = false; react(key, !own) })
                 }
             } else {
-                DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
-                if (p.type != "review") DropdownMenuItem(text = { Text("React…") }, onClick = { picking = true })
-                if (p.htmlUrl.isNotBlank()) DropdownMenuItem(text = { Text("Open in browser") }, onClick = { menu = false; link = p.htmlUrl })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
+                if (p.type != "review") DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("React…") }, onClick = { picking = true })
+                if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; link = p.htmlUrl })
             }
         }
     }

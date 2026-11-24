@@ -115,7 +115,7 @@ fun ProfileMenu(state: ProfileState, expanded: Boolean, onDismiss: () -> Unit) {
         HorizontalDivider()
         ProfileMenuEntry(Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = state.everythingUnread),
             state.active == EverythingProfileId) { onDismiss(); state.select(EverythingProfileId) }
-        DropdownMenuItem(text = { Text("Edit profiles…") }, onClick = { onDismiss(); state.onEditProfiles(null) })
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit profiles…") }, onClick = { onDismiss(); state.onEditProfiles(null) })
     }
 }
 
@@ -205,7 +205,7 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
     @Composable
     fun MenuItem(threadId: String, dismiss: () -> Unit) {
         if (state == null || state.custom.isEmpty()) return
-        DropdownMenuItem(text = { Text("Profile…") }, onClick = {
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Layers), text = { Text("Profile…") }, onClick = {
             dismiss()
             current = null
             picking = threadId

@@ -271,11 +271,15 @@ fun PersonScreen(
                 if (p != null) {
                     // Call where search used to be; search moves into the "…" menu (views.md "Header").
                     CallButton(p.displayName, remember(p.identities) { callOptions(p.identities) })
+                    // Open in <Network>, one per network the person is on (views.md "Open in app").
+                    val openInApp = rememberOpenInApp(api, p.channels)
+                    val openUrl = rememberUrlOpener { error = it }
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
-                        DropdownMenuItem(text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
-                        DropdownMenuItem(text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
                         })
+                        OpenInAppMenuItems(openInApp, dismiss, openUrl)
                     })
                 }
             },

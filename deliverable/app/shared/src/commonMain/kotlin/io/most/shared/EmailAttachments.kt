@@ -196,12 +196,12 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             Box {
                 MoreIconButton({ menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Save to Downloads") }, onClick = {
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to Downloads") }, onClick = {
                         menu = false
                         withFile { path -> scope.launch { actions.saveToDownloads(path, info.type, name) } }
                     })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; withFile { actions.share(it, info.type, name) } })
-                    DropdownMenuItem(text = { Text("Open with") }, onClick = { menu = false; withFile { actions.openWith(it, info.type) } })
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Share), text = { Text("Share") }, onClick = { menu = false; withFile { actions.share(it, info.type, name) } })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, onClick = { menu = false; withFile { actions.openWith(it, info.type) } })
                 }
             }
         }

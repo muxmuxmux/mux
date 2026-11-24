@@ -71,13 +71,13 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     @Composable
     fun RowItems(thread: Thread, dismiss: () -> Unit) {
         if (thread.isEmailOnly()) return
-        DropdownMenuItem(text = { Text(if (thread.muted) "Unmute" else "Mute") },
+        DropdownMenuItem(leadingIcon = menuIcon(if (thread.muted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text(if (thread.muted) "Unmute" else "Mute") },
             onClick = { dismiss(); act { api.muteChats(thread.conversationIds.ifEmpty { listOf(thread.conversationId) }, !thread.muted) } })
         if (thread.unreadCount == 0 && thread.conversationId != 0L) {
-            DropdownMenuItem(text = { Text("Mark unread") }, onClick = { dismiss(); act { api.markChatUnread(thread.conversationId) } })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { dismiss(); act { api.markChatUnread(thread.conversationId) } })
         }
         if (thread.conversationIds.size <= 1 && thread.conversationId != 0L) {
-            DropdownMenuItem(text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
                 onClick = { dismiss(); deleting = thread.conversationId to thread.title })
         }
     }
@@ -87,14 +87,14 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     fun HeaderItems(conv: Conversation?, features: ChatFeatures, dismiss: () -> Unit) {
         if (conv == null || !features.chat) return
         val local = " (this device)"
-        DropdownMenuItem(text = { Text((if (conv.muted) "Unmute" else "Mute") + if (features.networkMute) "" else local) },
+        DropdownMenuItem(leadingIcon = menuIcon(if (conv.muted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text((if (conv.muted) "Unmute" else "Mute") + if (features.networkMute) "" else local) },
             onClick = { dismiss(); act { api.muteChats(listOf(conv.id), !conv.muted) } })
         if (conv.unreadCount == 0) {
-            DropdownMenuItem(text = { Text("Mark unread" + if (features.networkMarkUnread) "" else local) },
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (features.networkMarkUnread) "" else local) },
                 onClick = { dismiss(); act { api.markChatUnread(conv.id) } })
         }
         ChatReceiptsMenuItem(api, conv.id, features, dismiss, onError = { error = it })
-        DropdownMenuItem(text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
     }
 
