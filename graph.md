@@ -269,7 +269,7 @@ Fading relationships, found from history alone (the `history` source):
 
 ### The Reconnect screen
 
-Today's top bar opens **Reconnect**, with every candidate rather than the day's three:
+The row of views at the top of Today opens **Reconnect**, with every candidate rather than the day's three:
 
 - **Fading**: everyone fading or due, with their rhythm (or cadence), silence and reason to write.
 - **Waiting on you**: people whose last message, in the last 30 days, the user has not answered,
@@ -319,7 +319,7 @@ they are never items in the main store.
 ## Places
 
 **Places** answers "who lives in Lisbon" from the addresses on contact cards (`lives_at`). It opens
-from the Today screen's top bar.
+from the row of views at the top of Today.
 
 - People are grouped by **city** as written on their card, with its country; the same city written
   with different case or spacing is one place. A place's row shows the city, the country, how many
@@ -364,7 +364,7 @@ from the Today screen's top bar.
 **Nearby** answers "who is in this city" and notices people coming to town. It is opt-in and
 city-level only.
 
-- **Your city.** Nearby opens from Today's top bar. The first time, it asks for **your city**:
+- **Your city.** Nearby opens from the row of views at the top of Today. The first time, it asks for **your city**:
   typed and matched to the gazetteer, or **Use my location**, which asks the phone once for its
   location (coarse is enough), matches it to the nearest gazetteer city and keeps only that city.
   Coordinates are never stored. The city can be changed or cleared at any time; `most` never asks
@@ -382,6 +382,52 @@ city-level only.
   listing the people whose home is there or within 100 km.
 - The Graph source **Your city** (`nearby`) holds the chosen city; forgetting it clears the city.
   It contacts nothing.
+
+## Connections
+
+Graph links the user's people to each other from what `most` already holds. A link is an **edge**
+between two persons, with its kinds, a weight and the evidence behind it. Edges are computed from
+the main store and Graph's claims when asked for and kept in memory for an hour; nothing about them
+is sent anywhere.
+
+### Edge kinds
+
+| Kind | From | Weight |
+|---|---|---|
+| `group` | Both are members of the same group chat with at most 50 members | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
+| `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
+| `meeting` | Both attend the same phone calendar event | 1 per event, at most 4 |
+| `org` | Both work at the same `org` (card company) | 1.5 |
+| `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 2 |
+
+- Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
+  group chats the user archived. A pair's weight is the sum over its kinds.
+- Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
+  the event's title, the org's name), so **how they know each other** can be said in words.
+
+### On the profile
+
+The contact profile's About section gains **Connections**: the person's strongest links, up to 12,
+each with the other person's picture and name and a line saying how ("3 groups: Fords, Climbing ·
+2 meetings · both at Stripe"). Tapping one opens Why do I see this? with every piece of evidence;
+the person's own row opens their profile.
+
+### Circles
+
+- **Circles** opens from the row of views at the top of Today. Circles are clusters of people who
+  are linked to each other, found by weighted label propagation over the edges, run in a fixed
+  order so the result is the same every time for the same data. Circles of fewer than 3 people
+  are not shown.
+- A circle is named after what most of its links share: the group chat that links the most of its
+  members, else their most common employer, else their most common city, else "<first member>'s
+  circle". It lists its members, strongest first.
+- **Bridges** are people with links into two or more circles; Circles lists them with the circles
+  they connect.
+- **Who do I know at…** searches employers (card companies), cities (Places) and group chat
+  titles: "Stripe" lists everyone at Stripe, "Lisbon" everyone who lives there, "Climbing" every
+  member of a group chat with that in its name, each with the reason.
+- Circles are suggestions, not structure: nothing in chat changes, and a person can show up in a
+  circle and as a bridge.
 
 ## Profile
 
