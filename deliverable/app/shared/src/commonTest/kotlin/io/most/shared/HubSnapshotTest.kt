@@ -16,6 +16,14 @@ class HubSnapshotTest {
     }
 
     @Test
+    fun snapshotKeepsOnlyTheFirstScreen() {
+        val rows = (1..400).map { Thread(id = "conv:$it", title = "Chat $it") }
+        val e = HubSnapshot.Entry.firstScreen(rows, rows, emptyList(), emptyList())
+        assertEquals(rows.take(HubSnapshot.FIRST_SCREEN_ROWS), e.threads)
+        assertEquals(HubSnapshot.FIRST_SCREEN_ROWS, e.allThreads.size)
+    }
+
+    @Test
     fun saveKeepsTheLatestInMemory() {
         val entry = HubSnapshot.Entry(threads = listOf(Thread(id = "conv:1", title = "Bob")))
         HubSnapshot.save(entry)
