@@ -268,8 +268,8 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
-  `translate.incoming_from` (the incoming source language; absent means Detect; `mn-Latn` is
-  Mongolian in Latin letters), `translate.incoming_to` (the incoming target; absent means the
+  `translate.incoming_from` (the incoming source language; absent means Detect; an older
+  `mn-Latn` value is read as `mn` and rewritten), `translate.incoming_to` (the incoming target; absent means the
   translation language),
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
