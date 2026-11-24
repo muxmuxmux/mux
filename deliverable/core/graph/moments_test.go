@@ -115,6 +115,12 @@ func TestBirthdayNotify(t *testing.T) {
 	f.on()
 	f.ingest(birthdayCard("a", "1988-11-23"))
 	f.now = time.Date(2026, 11, 23, 8, 0, 0, 0, f.loc)
+	if err := f.g.SetNotifyInTown(f.ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.g.SetNotifyBirthdays(f.ctx, false); err != nil {
+		t.Fatal(err)
+	}
 	if f.g.NextNotifyDue(f.ctx) != 0 {
 		t.Fatal("due while off")
 	}

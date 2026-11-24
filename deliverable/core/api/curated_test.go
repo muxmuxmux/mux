@@ -14,7 +14,7 @@ import (
 )
 
 // newBareCore starts a core with no networks, for API tests that need only the store.
-func newBareCore(t *testing.T) (*Core, func() []map[string]any) {
+func newBareCore(t testing.TB) (*Core, func() []map[string]any) {
 	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
@@ -115,6 +115,75 @@ func TestDraftsAreDebouncedAndSurviveRestart(t *testing.T) {
 	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": ""})
 	if d, _ := c.Store.Draft(c.ctx, "conv:!g:most.local"); d != "" {
 		t.Fatalf("draft not cleared: %q", d)
+	}
+}
+
+// TestSnoozeNewMessage covers a new message during a snooze (views.md "Reminders and snooze"): the
+// chat comes back early still marked; if the user does not open it, the snooze still notifies at
+// its time; opening it after the new message ends the snooze.
+func TestSnoozeNewMessage(t *testing.T) {
+	c, events := newBareCore(t)
+	g1 := groupConversation(t, c, "!g1:most.local", "Fords")
+	g2 := groupConversation(t, c, "!g2:most.local", "Climbing")
+	t1, t2 := fmt.Sprintf("c:%d", g1), fmt.Sprintf("c:%d", g2)
+
+	due := time.Now().Add(400 * time.Millisecond).UnixMilli()
+	// An older client's notify=false is ignored: every snooze notifies and hides.
+	call(t, c, "reminder.set", map[string]any{"thread_id": t1, "due_ts": due, "notify": false})
+	call(t, c, "reminder.set", map[string]any{"thread_id": t2, "due_ts": due})
+	var hub []store.Thread
+	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+	if len(hub) != 0 {
+		t.Fatalf("snoozed threads in the hub: %+v", hub)
+	}
+
+	time.Sleep(20 * time.Millisecond)
+	for i, conv := range []int64{g1, g2} {
+		if _, err := c.Store.InsertItem(c.ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message",
+			NativeID: fmt.Sprintf("$new%d", i), TS: time.Now().UnixMilli(), Summary: "are you there?"}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hub = nil
+	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+	if len(hub) != 2 {
+		t.Fatalf("new messages did not bring the threads back: %+v", hub)
+	}
+	for _, th := range hub {
+		if th.Reminder == nil || th.Reminder.FiredTS != 0 || !th.Reminder.Notify {
+			t.Fatalf("thread %s lost its pending snooze: %+v", th.ID, th.Reminder)
+		}
+	}
+
+	// Opening t1 after its new message ends its snooze; t2 stays pending.
+	call(t, c, "channel.mark_read", map[string]any{"conversation_id": g1})
+	var st threadState
+	_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t1}), &st)
+	if st.Reminder != nil {
+		t.Fatalf("t1 snooze after opening = %+v", st.Reminder)
+	}
+	var next struct {
+		DueTS int64 `json:"due_ts"`
+	}
+	_ = json.Unmarshal(call(t, c, "timers.next", nil), &next)
+	if next.DueTS != due {
+		t.Fatalf("timers.next = %d, want %d", next.DueTS, due)
+	}
+
+	time.Sleep(time.Until(time.UnixMilli(due)) + 100*time.Millisecond)
+	call(t, c, "timers.tick", nil)
+	fired := map[any]int{}
+	for _, e := range events() {
+		if e["type"] == "reminder.fired" {
+			fired[e["thread_id"]]++
+		}
+	}
+	if fired[t1] != 0 || fired[t2] != 1 {
+		t.Fatalf("fired = %v, want only %s once", fired, t2)
+	}
+	_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t2}), &st)
+	if st.Reminder == nil || st.Reminder.FiredTS == 0 || st.Archived {
+		t.Fatalf("t2 after firing = %+v", st)
 	}
 }
 

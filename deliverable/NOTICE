@@ -21,9 +21,16 @@ Licences of note
   X) and Signal's libsignal (libsignal-ffi) are AGPL-3.0; this is why most is AGPL-3.0. The bridges' LICENSE.exceptions grant extra rights to Beeper and Element only.
 - go.mau.fi/libsignal is GPL-3.0, which the AGPL-3.0 (section 13) allows to be combined with it.
 - mautrix-go, whatsmeow and go.mau.fi/util are MPL-2.0.
+- ergochat/irc-go, the IRC client of most's own IRC connector, is ISC; its ircevent package, which
+  descends from thoj/go-ircevent, is BSD-3-Clause.
 - github.com/beeper/poly1305 ships no licence file. It is a fork of golang.org/x/crypto's
   chacha20poly1305 whose sources carry the Go Authors' BSD-style header, so golang.org/x/crypto's
   licence is shown for it.
+- Beeper's LINE connector (github.com/beeper/line) is MIT. Its pkg/ltsm package embeds a Go
+  translation (wbc_generated.go) and the initial memory image (mem_init_0_4m.bin) of the LTSM
+  WebAssembly module of LINE's Chrome extension, LINE's own Letter Sealing code. That code is LY
+  Corporation's; the repository's MIT licence covers Beeper's code, and no licence from LY
+  Corporation for the module is known.
 - ML Kit (translation, language identification, barcode scanning, the Gemini Nano prompt API) is
   not open source: it is under the ML Kit Terms of Service (https://developers.google.com/ml-kit/terms).
 
@@ -58,15 +65,46 @@ https://github.com/simple-icons/simple-icons), released under CC0 1.0 Universal
 (https://creativecommons.org/publicdomain/zero/1.0/). They are regenerated with
 deliverable/scripts/gen-brand-marks.py and gen-network-icons.py.
 
+The official multi-colour marks in app/shared/src/commonMain/kotlin/io/most/shared/OfficialMarks.kt,
+which the colour network icons draw, are taken from the brands' own logo files, also regenerated
+with gen-brand-marks.py:
+  Gmail (2020 logo)            https://commons.wikimedia.org/wiki/File:Gmail_icon_(2020).svg
+  Slack (2019 logo)            https://commons.wikimedia.org/wiki/File:Slack_icon_2019.svg
+  Google Messages (2022 icon)  https://commons.wikimedia.org/wiki/File:Google_Messages_icon_(2022).svg
+  Messenger (2020 logo)        https://commons.wikimedia.org/wiki/File:Facebook_Messenger_logo_2020.svg
+  Telegram (paper plane)       https://telegram.org/img/t_logo.svg
+  LinkedIn ("in" letters)      https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg
+Instagram's gradient in NetworkColours.kt is taken from
+https://commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg and Telegram's from
+https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files were downloaded
+from; the marks are not licensed to most by their owners. They are reproduced unaltered, only
+redrawn as vector paths.
+
 The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta
 Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal
-Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.) and GitHub
-(GitHub Inc.). most is not affiliated with, sponsored or endorsed by any of them. The marks are used
-only to show which network a message or chat is on.
+Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub
+Inc.), LINE (LY Corporation), Matrix (The Matrix.org Foundation C.I.C.), Slack (Slack Technologies,
+LLC, a Salesforce company), LinkedIn (LinkedIn Corporation), LocalSend (the LocalSend project) and
+the XMPP logo (XMPP Standards Foundation). most
+is not affiliated with, sponsored or endorsed by any of them. The marks are used only to show which
+network a message or chat is on.
 
-Brands whose owners had their marks removed from Simple Icons (LinkedIn, Slack), and networks that
-have no mark there (Bitchat), are shown with most's own neutral glyphs; their marks are not taken
-from any other source. The app icon is most's own bridge logo.
+In the one-colour icons, brands whose owners had their marks removed from Simple Icons (LinkedIn,
+Slack), and networks that have no mark there (Bitchat, KDE Connect, IRC, Bonjour chat), are shown with most's own
+neutral glyphs. KDE Connect's is a monitor beside a phone, not KDE's logo; "KDE" and "KDE Connect"
+are trademarks of KDE e.V., used only to name the protocol most speaks.
+Outlook is shown with most's own glyph in both the one-colour and the colour icons; Microsoft's
+Outlook logo is not included. Outlook and Microsoft are trademarks of Microsoft Corporation, which
+does not affiliate with, sponsor or endorse most.
+Bonjour chat's is a speech bubble with two radio arcs, not Apple's Bonjour logo.
+The app icon is most's own bridge logo.
+
+KDE Connect protocol
+--------------------
+most's KDE Connect device (core/sources/kdeconnect) is written from the KDE Connect protocol,
+version 8, with kdeconnect-kde and kdeconnect-android (GPL-2.0-only or GPL-3.0-only) as the
+reference for its behaviour; no code from them is copied, and it adds no dependency beyond the Go
+standard library. The pinned reference commits are in deps.lock.
 
 Gazetteer
 ---------
@@ -87,15 +125,18 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (101)
+Go modules in the core (119)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
 - github.com/apache/thrift, v0.25.0, Apache-2.0 AND BSD-2-Clause, https://github.com/apache/thrift
 - github.com/armfazh/h2c-go-ref, v0.0.0-20210215173008-07e12a6f8e0d, BSD-3-Clause, https://github.com/armfazh/h2c-go-ref
 - github.com/armfazh/tozan-ecc, v0.1.3, BSD-3-Clause, https://github.com/armfazh/tozan-ecc
+- github.com/aws/aws-sdk-go, v1.38.20, Apache-2.0, https://github.com/aws/aws-sdk-go
 - github.com/beeper/argo-go, v1.1.2, MIT, https://github.com/beeper/argo-go
+- github.com/beeper/line, v0.0.0-20261119170508-1941271aac93, MIT, https://github.com/beeper/line
 - github.com/beeper/poly1305, v0.0.0-20250815183548-d4eede7bbf3c, BSD-3-Clause, https://github.com/beeper/poly1305
+- github.com/beorn7/perks, v1.0.1, MIT, https://github.com/beorn7/perks
 - github.com/bwesterb/go-ristretto, v1.2.4, MIT, https://github.com/bwesterb/go-ristretto
 - github.com/bwmarrin/discordgo (github.com/beeper/discordgo), v0.0.0-20261112155533-db8398b15663, BSD-3-Clause, https://github.com/beeper/discordgo
 - github.com/bytemare/cryptotools, v0.0.0-20210309005813-f9985b05742f, MIT, https://github.com/bytemare/cryptotools
@@ -105,12 +146,14 @@ Go modules in the core (101)
 - github.com/cespare/xxhash/v2, v2.3.0, MIT, https://github.com/cespare/xxhash
 - github.com/coder/websocket, v1.8.15, ISC, https://github.com/coder/websocket
 - github.com/coreos/go-systemd/v22, v22.7.0, Apache-2.0, https://github.com/coreos/go-systemd
+- github.com/disintegration/imaging, v1.6.2, MIT, https://github.com/disintegration/imaging
 - github.com/elliotchance/orderedmap/v3, v3.1.0, MIT, https://github.com/elliotchance/orderedmap
 - github.com/emersion/go-imap, v1.2.1, MIT, https://github.com/emersion/go-imap
 - github.com/emersion/go-message, v0.18.2, MIT, https://github.com/emersion/go-message
 - github.com/emersion/go-sasl, v0.0.0-20241020182733-b788ff22d5a6, MIT, https://github.com/emersion/go-sasl
 - github.com/emersion/go-smtp, v0.26.0, MIT, https://github.com/emersion/go-smtp
 - github.com/emersion/go-vcard, v0.0.0-20241024213814-c9703dde27ff, MIT, https://github.com/emersion/go-vcard
+- github.com/ergochat/irc-go, v0.7.0, ISC AND BSD-3-Clause, https://github.com/ergochat/irc-go
 - github.com/flynn/noise, v1.1.0, BSD-3-Clause, https://github.com/flynn/noise
 - github.com/fxamacker/cbor/v2, v2.9.4, MIT, https://github.com/fxamacker/cbor
 - github.com/gabriel-vasile/mimetype, v1.4.16, MIT, https://github.com/gabriel-vasile/mimetype
@@ -126,15 +169,22 @@ Go modules in the core (101)
 - github.com/gtank/ristretto255, v0.2.0, BSD-3-Clause, https://github.com/gtank/ristretto255
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
+- github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
+- github.com/keplersj/mautrix-xmpp, v0.2.1, MIT, https://github.com/keplersj/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
-- github.com/mattn/go-isatty, v0.0.21, MIT, https://github.com/mattn/go-isatty
+- github.com/mattn/go-isatty, v0.0.24, MIT, https://github.com/mattn/go-isatty
 - github.com/mattn/go-pointer, v0.0.1, MIT, https://github.com/mattn/go-pointer
 - github.com/mattn/go-sqlite3, v1.14.53, MIT, https://github.com/mattn/go-sqlite3
+- github.com/munnerz/goautoneg, v0.0.0-20191010083416-a7dc8b61c822, BSD-3-Clause, https://github.com/munnerz/goautoneg
 - github.com/nyaruka/phonenumbers, v1.8.1, MIT, https://github.com/nyaruka/phonenumbers
 - github.com/openziti/secretstream, v0.1.53, MIT, https://github.com/openziti/secretstream
 - github.com/petermattis/goid, v0.0.0-20261109124353-7cfa343ad0ab, Apache-2.0, https://github.com/petermattis/goid
+- github.com/prometheus/client_golang, v1.25.0, Apache-2.0, https://github.com/prometheus/client_golang
+- github.com/prometheus/client_model, v0.6.3, Apache-2.0, https://github.com/prometheus/client_model
+- github.com/prometheus/common, v0.72.0, Apache-2.0, https://github.com/prometheus/common
+- github.com/prometheus/procfs, v0.22.0, Apache-2.0, https://github.com/prometheus/procfs
 - github.com/PuerkitoBio/goquery, v1.13.0, BSD-3-Clause, https://github.com/PuerkitoBio/goquery
 - github.com/quic-go/qpack, v0.6.0, MIT, https://github.com/quic-go/qpack
 - github.com/quic-go/quic-go, v0.64.1, MIT, https://github.com/quic-go/quic-go
@@ -149,6 +199,8 @@ Go modules in the core (101)
 - github.com/tidwall/match, v1.2.0, MIT, https://github.com/tidwall/match
 - github.com/tidwall/pretty, v1.3.0, MIT, https://github.com/tidwall/pretty
 - github.com/tidwall/sjson, v1.2.5, MIT, https://github.com/tidwall/sjson
+- github.com/u2takey/ffmpeg-go, v0.5.0, Apache-2.0, https://github.com/u2takey/ffmpeg-go
+- github.com/u2takey/go-utils, v0.3.1, Apache-2.0, https://github.com/u2takey/go-utils
 - github.com/vektah/gqlparser/v2, v2.5.27, MIT, https://github.com/vektah/gqlparser
 - github.com/vmihailenco/msgpack/v5, v5.2.0, BSD-2-Clause, https://github.com/vmihailenco/msgpack
 - github.com/vmihailenco/tagparser/v2, v2.0.0, BSD-2-Clause, https://github.com/vmihailenco/tagparser
@@ -188,6 +240,10 @@ Go modules in the core (101)
 - gopkg.in/natefinch/lumberjack.v2, v2.2.1, MIT, https://pkg.go.dev/gopkg.in/natefinch/lumberjack.v2
 - gopkg.in/yaml.v3, v3.0.1, Apache-2.0 AND MIT, https://pkg.go.dev/gopkg.in/yaml.v3
 - maunium.net/go/mautrix, v0.33.0, MPL-2.0, https://github.com/mautrix/go
+- mellium.im/reader, v0.1.0, BSD-2-Clause, https://pkg.go.dev/mellium.im/reader
+- mellium.im/sasl, v0.3.2, BSD-2-Clause, https://codeberg.org/mellium/sasl
+- mellium.im/xmlstream, v0.15.4, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmlstream
+- mellium.im/xmpp, v0.23.0, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmpp
 - rsc.io/qr, v0.2.0, BSD-3-Clause, https://pkg.go.dev/rsc.io/qr
 
 Android and Kotlin libraries (145)

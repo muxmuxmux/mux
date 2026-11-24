@@ -26,19 +26,26 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 ## Network marks
 
 The app shows each network's mark to say which network a message or chat is on, the way unified
-inboxes do. The marks come from Simple Icons (simpleicons.org), pinned in `deliverable/deps.lock`,
-whose SVG files are released under CC0 1.0. The trademarks belong to their owners; `most` is not
-affiliated with or endorsed by them, and uses the marks only to identify the networks. A brand that
-asked Simple Icons to remove its mark is never taken from another source; it keeps the app's own
-glyph. The app icon is `most`'s own bridge logo. `deliverable/NOTICE` records the source, licence and
-this disclaimer.
+inboxes do. The one-colour marks come from Simple Icons (simpleicons.org), pinned in
+`deliverable/deps.lock`, whose SVG files are released under CC0 1.0. Simple Icons only has
+one-colour marks, so the colour network icons (see [views.md](views.md#network-branding)) take
+the brand's current official multi-colour mark from its owner's brand resources or from the
+official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google Messages (2022),
+Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
+from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
+app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
+official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
+affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
+icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
+disclaimer.
 
 ## Android app
 
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
   Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
-  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)). While KDE Connect runs, the
+  app holds a Wi-Fi multicast lock (see [kdeconnect.md](kdeconnect.md#android)).
 - The app asks for a battery-optimization exemption during onboarding and shows any failing
   background check inline on Accounts (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
@@ -56,13 +63,18 @@ this disclaimer.
     icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
+  persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
+  a `NotificationListenerService` that ignores every other app's notifications.
 
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.
 - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
   a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, and
-  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)). A short wake
+  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)); Matrix's check
+  interrupts its waiting long-poll so the next sync runs at once (see
+  [matrix.md](matrix.md#sync-and-battery)). A short wake
   lock keeps the phone awake while the check runs.
 - A keepalive that goes unanswered reconnects that connection only if it has been connected for at
   least 15 seconds. A connection that is connecting or has just reconnected, as after a network
@@ -83,7 +95,7 @@ this disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).
@@ -164,15 +176,15 @@ this disclaimer.
 
 ### Reminders and alarms (Android)
 
-- The core tells the app the next time a reminder, snooze, send-later message or connection
+- The core tells the app the next time a snooze, send-later message or connection
   keepalive (about every minute; see [chat-networks.md](chat-networks.md#telegram-keepalive)) is due,
   the earliest of them. The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
   then asks the core to fire what is due.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
   If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
-- A reminder that fires posts a notification on its own "Reminders" channel, naming the chat.
-  Tapping it opens the chat.
+- A snooze that comes due posts a notification on the "Reminders" channel, naming the chat
+  ("Snoozed: <chat>"). Tapping it opens the chat.
 - The same mechanism serves any other on-device schedule the core keeps.
 
 ### Android incoming calls

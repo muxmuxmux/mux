@@ -32,6 +32,8 @@ type SearchResponse struct {
 	People   []*PeopleRow     `json:"people"`
 	Messages []*searchResult  `json:"messages"`
 	Live     []*LiveSearching `json:"live"`
+	// Results is hub search's one ranked list (views.md "Hub search"), for the hub scope only.
+	Results []*RankedResult `json:"results"`
 }
 
 // LiveSearching names an account whose live results will follow as an event.
@@ -52,6 +54,9 @@ type searchQueryParams struct {
 	// Messages to its conversations, and live network search to its accounts. Empty or Everything
 	// searches everywhere.
 	ProfileID string `json:"profile_id"`
+	// Types keeps only messages of these content types in the hub's ranked list (views.md "Search
+	// and filters"); with types the query may be empty.
+	Types []string `json:"types"`
 }
 
 var searchSeq atomic.Int64
@@ -106,28 +111,41 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 	return nil, false, nil
 }
 
-func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
+func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error) {
 	ctx := c.ctx
 	q := strings.TrimSpace(p.Query)
 	limit := p.Limit
 	if limit <= 0 {
 		limit = 30
 	}
-	res := &SearchResponse{SearchID: fmt.Sprint("s", searchSeq.Add(1)), Chats: []*store.Thread{}, People: []*PeopleRow{}, Messages: []*searchResult{}, Live: []*LiveSearching{}}
-	if q == "" {
+	res = &SearchResponse{SearchID: fmt.Sprint("s", searchSeq.Add(1)), Chats: []*store.Thread{}, People: []*PeopleRow{},
+		Messages: []*searchResult{}, Live: []*LiveSearching{}, Results: []*RankedResult{}}
+	var types []string
+	for _, t := range p.Types {
+		if containsStr(store.ContentTypes, t) && !containsStr(types, t) {
+			types = append(types, t)
+		}
+	}
+	hub := p.Scope == "hub"
+	if q == "" && (!hub || len(types) == 0) {
 		return res, nil
 	}
 	folded := people.Fold(q)
 	var inConvs, inPersons map[int64]bool
 	scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
 	if scoped {
-		var err error
 		if inConvs, inPersons, err = c.Store.ProfileScope(ctx, p.ProfileID); err != nil {
 			return nil, err
 		}
 	}
+	if q == "" || len(types) > 0 {
+		// The type chips: only messages of those types, in the ranked list.
+		res.Results, err = c.hubSearch(hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
+		return res, err
+	}
+	var threads []*store.Thread
 	if p.Scope != "merge" && p.Scope != "directory" {
-		threads, err := c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID})
+		threads, err = c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID})
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +158,11 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 			}
 		}
 	}
-	persons, err := c.people.Search(ctx, q, limit+1)
+	want := limit + 1
+	if hub {
+		want = max(want, 200) // candidates for the ranked list's handle matches
+	}
+	persons, err := c.people.Search(ctx, q, want)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +194,12 @@ func (c *Core) searchQuery(p searchQueryParams) (*SearchResponse, error) {
 			if m.Kind == "item" && (!scoped || m.Item != nil && inConvs[m.Item.ConversationID]) {
 				res.Messages = append(res.Messages, m)
 			}
+		}
+	}
+	if hub {
+		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
+			threads: threads, found: persons}); err != nil {
+			return nil, err
 		}
 	}
 	if p.Live {

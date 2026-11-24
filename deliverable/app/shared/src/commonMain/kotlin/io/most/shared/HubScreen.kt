@@ -42,6 +42,10 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -91,9 +95,8 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Rail destinations below Inbox and Drafts (Graph's Today). */
-    railTopContent: @Composable ColumnScope.() -> Unit = {},
-    /** Settings → Graph (graph.md). */
+    /** Opens a destination of the rail's top section: Map, Send later, Snoozed, Archived (views.md "Channel rail"). */
+    onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -104,6 +107,7 @@ fun HubScreen(
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
     var query by chrome::query
     var filter by chrome::filter
+    var searchTypes by chrome::searchTypes
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
@@ -125,7 +129,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel, MutedChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -140,7 +144,7 @@ fun HubScreen(
                 allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
-                suggestionCount = api.suggestions().size + api.groupSuggestions().size
+                suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
@@ -155,12 +159,39 @@ fun HubScreen(
         }
     }
     val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
+    // Multi-select (views.md "Multi-select"): the rows shown, the selected ones among them, and the
+    // snackbar that reports a bulk action and offers Undo.
+    var selection by remember { mutableStateOf(HubSelection.None) }
+    var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val shownRows: List<Thread> = threads.orEmpty().let { l ->
+        if (query.isNotBlank()) emptyList()
+        else if (filter.mutedOnly || channel?.muted == true) l
+        else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
+    }
+    val shownIds = shownRows.map { it.id }
+    LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
+    val selectedRows = selection.selected(shownRows)
+    /** Ends selection, runs [run], then reports it; [undo] gets the result's Undo when there is one. */
+    fun bulk(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) {
+        selection = HubSelection.None
+        scope.launch {
+            val r = run()
+            refresh.trySend(Unit)
+            val res = snackbar.showSnackbar(bulkMessage(verb, r), actionLabel = if (undo != null && r.done > 0) "Undo" else null,
+                duration = SnackbarDuration.Short)
+            if (res == SnackbarResult.ActionPerformed && undo != null) {
+                try { undo() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                refresh.trySend(Unit)
+            }
+        }
+    }
     val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
     val rail = chrome.rail
-    val searchPinned = query.isNotBlank() || filter != HubFilter()
+    val searchPinned = query.isNotBlank() || filter != HubFilter() || searchTypes.isNotEmpty()
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var focusSearch by remember { mutableStateOf(false) }
@@ -168,7 +199,7 @@ fun HubScreen(
     fun closeSearch() {
         query = ""
         focusManager.clearFocus()
-        if (filter == HubFilter()) search.animateTo(scope, false)
+        if (filter == HubFilter() && searchTypes.isEmpty()) search.animateTo(scope, false)
     }
     // The networks a person or merged group opens filtered to (views.md "Network filter and search"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
@@ -189,9 +220,13 @@ fun HubScreen(
     LaunchedEffect(draftCount, channel, draftsLoaded) {
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
+    // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
+    val railCounts by rememberRailCounts(api, profileId)
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
+    // Back ends selection first (views.md "Multi-select").
+    PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
             channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
@@ -201,12 +236,33 @@ fun HubScreen(
             onAddAccount = onAccounts,
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
-            draftCount = draftCount,
-            topContent = railTopContent,
+            views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
+                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
+                requests = railCounts.requestsShown, requestCount = railCounts.requests),
+            onOpenView = onRailView,
         )
     }, profileSwipe = profileSwipe) {
-    Scaffold(topBar = {
-        TopAppBar(title = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+        if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
+            hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
+            actions = BulkBarActions(
+                onExit = { selection = HubSelection.None },
+                onSelectAll = { selection = selection.selectAll(shownIds) },
+                onMarkRead = { val rows = selectedRows; bulk("Marked read") { HubBulk.markRead(api, rows) } },
+                onMarkUnread = { val rows = selectedRows; bulk("Marked unread") { HubBulk.markUnread(api, rows) } },
+                onArchive = { val rows = selectedRows
+                    bulk("Archived", undo = { HubBulk.archive(api, rows, false) }) { HubBulk.archive(api, rows, true) } },
+                onMute = { muted -> val rows = selectedRows
+                    bulk(if (muted) "Muted" else "Unmuted", undo = { HubBulk.restoreMute(api, rows) }) { HubBulk.mute(api, rows, muted) } },
+                onPin = { pinned -> val rows = selectedRows
+                    var changed = emptyList<Thread>()
+                    bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
+                        HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
+                    } },
+                onClearReminder = { val rows = selectedRows; bulk("Unsnoozed") { HubBulk.clearReminder(api, rows) } },
+                onDialog = { kind -> bulkDialog = BulkDialog(kind, selectedRows) },
+            ))
+        else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +309,7 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        FloatingActionButton(onClick = onNewConversation) {
+        if (!selection.active) FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
@@ -272,7 +328,9 @@ fun HubScreen(
                         } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
                     )
-                    if (query.isBlank()) HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
+                    // Type chips always; the hub's own filters only while the field is empty (views.md "Search and filters").
+                    HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels,
+                        types = searchTypes, showHubFilters = query.isBlank(), onTypes = { searchTypes = it }) { filter = it }
                 }
                 // The search action and menu entry focus the field once it is in place.
                 if (focusSearch) LaunchedEffect(Unit) {
@@ -285,11 +343,11 @@ fun HubScreen(
             val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
             val pullable = Modifier.fillMaxSize()
             when {
-                // Chats, People (chat or no chat), More on <network>, Messages (PeopleSearch.kt), in the
-                // active profile unless Search everywhere is on (views.md "Search and filters").
-                query.isNotBlank() -> Column {
+                // One ranked list of people, chats and messages, then More on <network> (PeopleSearch.kt),
+                // in the active profile unless Search everywhere is on (views.md "Hub search").
+                query.isNotBlank() || searchTypes.isNotEmpty() -> Column {
                     ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                    UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere },
+                    UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, types = searchTypes,
                         onOpenThread = { onOpenThread(it, emptyList()) },
                         onOpenPerson = onOpenPerson,
                         onOpenConversation = onOpenConversation,
@@ -307,13 +365,16 @@ fun HubScreen(
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
                     // except under the Muted filter (views.md "Hub list").
-                    val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
+                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.muted == true) emptyList<Thread>() to list
                         else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,
+                                selecting = selection.active,
+                                selected = thread.id in selection,
+                                onToggle = { selection = selection.toggle(thread.id) },
                                 onClick = {
                                     // Opening a thread whose reminder came due clears its mark (views.md).
                                     if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
@@ -364,6 +425,35 @@ fun HubScreen(
     threadActions.Dialogs()
     chatActions.Dialogs()
     profileActions.Dialogs()
+    bulkDialog?.let { d ->
+        val rows = d.rows
+        val close = { bulkDialog = null }
+        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run) }
+        when (d.kind) {
+            // One Snooze (views.md "Reminders and snooze"): the same preset sheet and core call as a single row.
+            BulkDialog.Kind.Snooze -> SnoozeSheet(
+                onSnooze = { ts -> done("Snoozed") { HubBulk.snooze(api, rows, ts) } },
+                onDismiss = close)
+            BulkDialog.Kind.Labels -> BulkLabelDialog(api, rows,
+                onSave = { checked, cleared -> done("Labelled", undo = { HubBulk.restoreLabels(api, rows) }) { HubBulk.setLabels(api, rows, checked, cleared) } },
+                onDismiss = close)
+            BulkDialog.Kind.Profile -> {
+                val ps = profiles
+                if (ps != null) BulkProfileDialog(ps, rows.size, onPick = { id ->
+                    done("Moved") { HubBulk.assignProfile(api, rows, id).also { ps.refresh() } }
+                }, onDismiss = close)
+            }
+            BulkDialog.Kind.Delete -> BulkDeleteDialog(api, rows, onConfirm = { done("Deleted") { HubBulk.delete(api, rows) } }, onDismiss = close)
+        }
+    }
+    }
+}
+
+/** A selected row's picture: a check mark in a filled circle (views.md "Multi-select"). */
+@Composable
+private fun SelectedMark(size: Int = 44) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        Icon(Glyphs.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size / 2).dp))
     }
 }
 
@@ -383,20 +473,28 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<Label> = emptyList(), onChange: (HubFilter) -> Unit) {
+private fun HubFilters(
+    filter: HubFilter,
+    networks: List<String>,
+    labels: List<Label> = emptyList(),
+    /** The type chips' content types (views.md "Search and filters"); people and groups are always searched. */
+    types: List<String> = emptyList(),
+    showHubFilters: Boolean = true,
+    onTypes: (List<String>) -> Unit = {},
+    onChange: (HubFilter) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val kinds = listOf("person" to "People", "group" to "Groups", "standalone" to "Other")
         // Clears every filter, which also lets the search area hide again (views.md "Search and filters").
-        if (filter != HubFilter()) AssistChip(onClick = { onChange(HubFilter()) }, label = { Text("Clear") })
-        FilterChip(selected = filter.kinds.isEmpty(), onClick = { onChange(filter.copy(kinds = emptyList())) }, label = { Text("All") })
-        for ((kind, label) in kinds) {
-            FilterChip(selected = kind in filter.kinds, label = { Text(label) }, onClick = {
-                onChange(filter.copy(kinds = if (kind in filter.kinds) filter.kinds - kind else listOf(kind)))
+        if (filter != HubFilter() || types.isNotEmpty()) AssistChip(onClick = { onChange(HubFilter()); onTypes(emptyList()) }, label = { Text("Clear") })
+        for ((type, label) in SearchContentTypes) {
+            FilterChip(selected = type in types, label = { Text(label) }, onClick = {
+                onTypes(if (type in types) types - type else types + type)
             })
         }
+        if (!showHubFilters) return@Row
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
         FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
         MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
@@ -491,6 +589,10 @@ private fun ThreadRow(
     canMoveDown: Boolean,
     menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
     labelColors: List<String> = emptyList(),
+    /** Multi-select (views.md "Multi-select"): the picture toggles; while selecting, so does the row. */
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggle: () -> Unit = {},
 ) {
     val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
     val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
@@ -498,7 +600,8 @@ private fun ThreadRow(
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
+                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true })
                 // Muted rows are dimmed (views.md "Hub list").
                 .alpha(if (thread.muted) 0.58f else 1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -506,7 +609,12 @@ private fun ThreadRow(
         ) {
             // One network's badge, or the several-channels badge (views.md "Hub list").
             val badge = avatarBadgeOf(thread)
-            Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
+            // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
+            // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
+            Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
+                Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
+                if (selected) SelectedMark()
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

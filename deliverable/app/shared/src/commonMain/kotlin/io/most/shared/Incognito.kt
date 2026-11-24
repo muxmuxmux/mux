@@ -273,7 +273,7 @@ fun networkReceiptNote(network: String): String = when (network) {
     "whatsapp", "signal", "instagram" -> "Marks the chat read whenever you send anything in it."
     "messenger" -> "Marks end-to-end encrypted chats read when you send in them."
     "telegram" -> "Shows you online and your last seen while most is connected."
-    "gmessages" -> "Reads go only through receipts, so every mode covers it."
+    "gmessages", "matrix" -> "Reads go only through receipts, so every mode covers it."
     else -> "Follows the mode."
 }
 
@@ -294,7 +294,7 @@ fun IncognitoSettingsScreen(api: Api, networks: List<String>, onBack: () -> Unit
         }
     }
     val current = if (!p.incognito) "normal" else p.chosenMode
-    Scaffold(topBar = { TopAppBar(title = { Text("Incognito") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Incognito") }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text("Read receipts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
             for ((mode, name, what) in listOf(

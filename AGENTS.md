@@ -35,6 +35,9 @@ AGENTS.md is agent guidance, not part of the document set.
 - Do not pair Google Messages until the user approves the Phase 0 pairing test.
 - Never create cloud resources (GCP projects, OAuth clients, Zoom apps). Write instructions for the
   user instead.
+- Never put real personal data from the user's accounts, logs or device into code, tests, docs,
+  plans or commit messages. That covers names, phone numbers, emails, account and chat IDs, message
+  text and employers. Use fictional data instead: Alice/Bob, +1 613 555 01xx, example.com.
 
 <!-- JAZYK:BEGIN -->
 <!-- Automatically updated by Jazyk. To opt out, set [agents] block = false in .jazyk/jazyk.toml. -->

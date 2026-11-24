@@ -5,10 +5,14 @@ into the root docs. Several parts need Matus's explicit decision first; they are
 [Decisions needed](#13-decisions-needed).
 
 **Moved into the docs.** Rollout steps 1–11 (the green steps) are now intended behavior in
-[graph.md](../graph.md), with these differences from this plan: edges are computed in memory
-rather than stored, the map is OpenStreetMap raster tiles with bubbles, and the Android
-notification listener and Telegram's stories and birthdays are not built. Step 12 (metadata-only
-presence), the LinkedIn DMA API and step 13 stay a plan.
+[graph.md](../graph.md), redesigned at the user's request: there is no Today feed (section 7's
+option C is replaced). Everything about a person is on their profile (stories and statuses played
+in most's viewer, About, life events, Keep in touch, a connections graph), birthdays and visitors
+are notifications, and a world map and a connections view sit in the channel rail. Graph and every
+source are on by default, at the user's decision. Telegram stories and birthdays are read through
+the connector's gotd client. Still a plan: the Android notification listener, Instagram stories
+through the connector's `FetchReel` (amber, awaiting the user's yes), metadata-only presence, the
+LinkedIn DMA API, step 13, and macOS.
 
 **What Matus asked for.** A feature called **Graph**, on-device like the rest of `most`, inspired by
 Mesh (me.sh) but better: a feed of what is happening around you (birthdays, events, stories and

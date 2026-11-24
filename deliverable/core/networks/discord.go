@@ -94,6 +94,9 @@ func init() {
 			`"message":"Failed to set up provisioning API, proceeding"`}},
 		Spaces:   DiscordGuilds,
 		SetSpace: DiscordSetGuild,
+		// Friend requests (requests.md).
+		Requests:      DiscordRequests,
+		AnswerRequest: DiscordAnswerRequest,
 	})
 }
 
