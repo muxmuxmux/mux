@@ -949,6 +949,18 @@ view's reply composer.
   video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
   does, then opens it.
 
+### Albums
+
+Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)) show as one bubble:
+
+- The bubble shows a stack of up to three of the pictures, each slightly turned and offset, with
+  "+N" for the rest and a video mark when the album has videos. A caption shows under the stack.
+- Tapping the stack opens the album: a grid of its pictures and videos, two columns (three on wide
+  screens), videos with their length, and the sender and time at the top. Tapping one opens the
+  media viewer at it, swiping through the album only; videos play there.
+- The bubble's long-press menu, reactions and replies apply to the album's first item. The bubble
+  shows the reactions of all its items together.
+
 ### Media viewer
 
 - A black screen with the picture fitted to it. Pinch zooms up to 5×; while zoomed, dragging pans,
@@ -956,7 +968,8 @@ view's reply composer.
 - It shows the picture already in the bubble at once, then the full-resolution file when it has
   loaded.
 - GIFs and stickers move, as they do in the network's app.
-- Swiping left and right goes through the conversation's pictures, oldest first, newest last.
+- Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
+  an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
 - The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
   phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's

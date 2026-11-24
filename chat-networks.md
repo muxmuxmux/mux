@@ -138,6 +138,22 @@ Locations use OpenStreetMap, with no account, key or cost:
   `User-Agent`, and only when the user searches or stops moving the map.
 - The Google Maps SDK would need an API key and a cloud project, so it is not used.
 
+### Albums
+
+Photos and videos sent together show as one album. What the pinned connectors pass on:
+
+- **WhatsApp** sends an album as a notice ("Sent an album with 3 images:") followed by the photos and
+  videos as separate messages; the link from each to the album is not bridged. The notice marks the
+  start of an album and is shown as part of it.
+- **Signal** and **Messenger** send several attachments in one message; the connector bridges each
+  as its own event with the same time.
+- **Telegram** does not bridge its media-group id.
+
+So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
+sender, each within 60 seconds of the one before, with no other message between them. A caption on
+the first or the last does not break an album, and nor does a WhatsApp album notice just before it.
+Stickers and GIFs never join an album.
+
 ### Link previews
 
 - When the network sends a preview with a message, the connector bridges it as
