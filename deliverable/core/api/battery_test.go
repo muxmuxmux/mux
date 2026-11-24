@@ -9,7 +9,7 @@ import (
 )
 
 // TestChooseWake (battery.md "Alarms on Android"): a stretched keepalive asks for an inexact alarm
-// at 4/7 of its time left, so Android's up-to-75 % delay still lands by its due time; an exact
+// at 4/7 of its interval after the last check, so Android's up-to-75 % delay still lands by its due time; an exact
 // schedule before that due time takes the alarm instead; exact schedules are never deferred.
 func TestChooseWake(t *testing.T) {
 	const now = int64(1_000_000)
@@ -18,7 +18,7 @@ func TestChooseWake(t *testing.T) {
 	cases := []struct {
 		name  string
 		dues  []timerDue
-		exact bool
+		exact bool // the keepalive interval is exact
 		want  int64
 		wantX bool
 		owner string
@@ -32,7 +32,11 @@ func TestChooseWake(t *testing.T) {
 		{"exact schedules only", []timerDue{{"send_later", now + 3*min, true}, {"requests", now + min, false}}, false, now + 3*min, true, "send_later"},
 	}
 	for _, c := range cases {
-		due, exact, owner := chooseWake(now, c.dues, c.exact)
+		var interval int64
+		if !c.exact {
+			interval = 7 * min
+		}
+		due, exact, owner := chooseWake(now, c.dues, interval)
 		if due != c.want || exact != c.wantX || owner != c.owner {
 			t.Errorf("%s: %d %v %s, want %d %v %s", c.name, due-now, exact, owner, c.want-now, c.wantX, c.owner)
 		}
@@ -40,6 +44,18 @@ func TestChooseWake(t *testing.T) {
 		if !exact && due+(due-now)*3/4 > ka.due && c.dues[0].due > now {
 			t.Errorf("%s: inexact alarm may land after the keepalive", c.name)
 		}
+	}
+}
+
+// TestInexactWakeIsStable: re-arming later asks for the same inexact time, so repeated announcements
+// around a start leave one alarm.
+func TestInexactWakeIsStable(t *testing.T) {
+	min := int64(time.Minute / time.Millisecond)
+	dues := []timerDue{{"keepalive", 10 * min, true}}
+	a, _, _ := chooseWake(3*min, dues, 7*min)
+	b, _, _ := chooseWake(5*min, dues, 7*min)
+	if a != b || a != 7*min {
+		t.Fatalf("inexact wake moved: %d then %d", a, b)
 	}
 }
 
@@ -131,9 +147,14 @@ func TestThrottledPolls(t *testing.T) {
 func TestUnlockAndScreenOffSince(t *testing.T) {
 	c, _ := newBareCore(t)
 	call(t, c, "device.state", map[string]any{"screen_on": true, "network": "wifi", "reason": "unlock"})
-	call(t, c, "device.state", map[string]any{"screen_on": false, "network": "wifi", "reason": "screen_off", "battery_pct": 12, "dnd": "alarms"})
+	call(t, c, "device.state", map[string]any{"screen_on": false, "network": "cellular", "reason": "screen_off", "battery_pct": 12,
+		"dnd": "alarms", "dnd_bypass": true, "metered": true, "notifications_off": true, "muted_channels": []string{"telegram", "whatsapp:1"}})
+	sig := c.battery.signals
+	if !sig.DNDBypass || !sig.Metered || !sig.NotificationsOff || len(sig.MutedChannels) != 2 {
+		t.Fatalf("signals = %+v", sig)
+	}
 	in := c.policyInputs(c.batterySettings())
-	if in.LastUnlock.IsZero() || in.ScreenOffSince.IsZero() || in.BatteryPct != 12 || in.DND != "alarms" || in.ScreenOn {
+	if in.LastUnlock.IsZero() || in.ScreenOffSince.IsZero() || in.BatteryPct != 12 || in.DND != "alarms" || in.ScreenOn || !in.Metered || !in.DNDBypass {
 		t.Fatalf("inputs = %+v", in)
 	}
 }
