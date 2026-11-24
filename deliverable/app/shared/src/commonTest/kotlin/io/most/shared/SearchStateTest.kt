@@ -27,10 +27,15 @@ class SearchStateTest {
 
     @Test
     fun trackingChipsShowOnlyForKindsTheUserHas() {
+        // No All chip and no network chips: nothing selected means everything.
         val none = searchChips(emptyList()).map { it.second }
-        assertEquals(listOf("All", "Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
+        assertEquals(listOf("Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
         val some = searchChips(listOf("flights", "deliveries")).map { it.first }
-        assertEquals(listOf(null, "media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        // Every chip has its own glyph.
+        val all = searchChips(TrackingSearchTypes.map { it.first }).map { it.first }
+        assertEquals(all.size, all.map { SearchGlyphs.of(it) }.toSet().size)
+        assertTrue(all.none { SearchGlyphs.of(it) == Glyphs.Search })
         // Tracking chips are single-select with the rest.
         val s = SearchSession()
         s.pick("file")
