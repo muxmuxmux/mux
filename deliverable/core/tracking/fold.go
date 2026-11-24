@@ -49,6 +49,9 @@ func Fold(ev []Evidence) Details {
 		over(&d.AirlineName, f.AirlineName)
 		over(&d.Number, f.Number)
 		over(&d.Date, f.Date)
+		if f.From.Gate != "" && d.From.Gate != "" && !strings.EqualFold(f.From.Gate, d.From.Gate) {
+			d.GateChanged = true
+		}
 		overPlace(&d.From, f.From)
 		overPlace(&d.To, f.To)
 		overTimes(&d.Depart, f.Depart)

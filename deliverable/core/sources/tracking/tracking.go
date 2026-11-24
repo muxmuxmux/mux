@@ -1338,6 +1338,9 @@ func (e *Engine) archivePass(ctx context.Context) int {
 		switch c.kind {
 		case trk.KindDelivery:
 			switch {
+			case c.l == 0 && c.done == 0:
+				// No dated source yet: nothing to measure from.
+				continue
 			case c.status == trk.StageDelivered:
 				due = max(c.done, c.l) + 2*day
 			case c.status == trk.StatusCancelled:
