@@ -54,7 +54,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // User-curated thread state (views.md "Drafts", "Archive", "Reminders and snooze"): the composer
-// draft hook, the thread menu, the Snooze sheet and the Archived view.
+// draft hook, the thread menu, the Snooze sheet and the rail's counts.
 
 /** A thread's snooze; [firedTs] is set once it came due. */
 @Serializable
@@ -234,22 +234,6 @@ fun reminderLabel(r: ReminderInfo?): String? = when {
     else -> "Snoozed until ${friendlyTime(r.dueTs, MinuteClock.now)}"
 }
 
-// ---- the Archived view ----
-
-/** The threads the user archived, newest first, each with Unarchive (views.md "Archive"). */
-@Composable
-fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit) =
-    CuratedListScreen(api, "Archived", "Nothing is archived. Archive a chat from its long-press menu.", onBack, onOpenThread) { profileId ->
-        api.threads(HubFilter(archivedOnly = true, profileId = profileId))
-    }
-
-/** The chats with a pending snooze, the soonest first, each with Unsnooze (views.md "Reminders and snooze"). */
-@Composable
-fun SnoozedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit) =
-    CuratedListScreen(api, "Snoozed", "Nothing is snoozed. Snooze a chat from its long-press menu.", onBack, onOpenThread) { profileId ->
-        snoozedThreads(api.threads(HubFilter(includeArchived = true, profileId = profileId)))
-    }
-
 /** The number of pending snoozes and of pending scheduled messages, for the rail (views.md "Channel rail"). */
 data class RailCounts(val snoozed: Int = 0, val scheduled: Int = 0,
     /** Pending requests, and whether Requests has anything at all (requests.md "In the hub and the rail"). */
@@ -264,7 +248,7 @@ fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.S
         launch { api.client.events.collect { if (it.type() in HubEvents || it.type() == "scheduled.changed" || it.type() in RequestEvents) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            val snoozed = runCatching { api.threads(HubFilter(includeArchived = true, profileId = profileId)).count(::snoozePending) }
+            val snoozed = runCatching { api.threads(HubFilter(snoozedOnly = true, profileId = profileId)).size }
                 .getOrElse { counts.value.snoozed }
             val scheduled = runCatching { api.scheduledList().count { it.status == "pending" } }.getOrElse { counts.value.scheduled }
             val requests = runCatching { api.requests() }.getOrNull()
@@ -274,61 +258,4 @@ fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.S
         }
     }
     return counts
-}
-
-/** A list of threads from user-curated state, each opening as from the hub and with its long-press menu. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-private fun CuratedListScreen(api: Api, title: String, emptyText: String, onBack: () -> Unit, onOpenThread: (Thread) -> Unit,
-    load: suspend (profileId: String?) -> List<Thread>) {
-    var threads by remember { mutableStateOf<List<Thread>?>(null) }
-    val refresh = remember { Channel<Unit>(CONFLATED) }
-    val actions = rememberThreadActions(api) { refresh.trySend(Unit) }
-    // The active profile's threads (views.md "What a profile scopes").
-    val profileId = LocalProfiles.current?.scopeId
-    LaunchedEffect(api, profileId) {
-        launch { api.client.events.collect { if (it.type() in HubEvents) refresh.trySend(Unit) } }
-        refresh.trySend(Unit)
-        refresh.receiveAsFlow().collect {
-            threads = runCatching { load(profileId) }.getOrElse { threads ?: emptyList() }
-            delay(400)
-        }
-    }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(title) }, navigationIcon = { BackIconButton(onBack) })
-    }) { padding ->
-        val list = threads
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            actions.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            when {
-                list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() -> Text(emptyText, modifier = Modifier.padding(16.dp))
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.id }) { t ->
-                        var menu by remember { mutableStateOf(false) }
-                        Box {
-                            Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenThread(t) }, onLongClick = { menu = true })
-                                .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val name = t.title.ifBlank { "Unnamed chat" }
-                                avatarBadgeOf(t).let { b -> Avatar(name, b.network, t.avatar, api, channels = b.channels) }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row {
-                                        Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        FriendlyTime(t.lastActivityTs, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(reminderLabel(t.reminder) ?: t.preview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                actions.MenuItems(t.id, 0, archived = t.archived, reminder = t.reminder) { menu = false }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    actions.Dialogs()
 }

@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,18 @@ type Config struct {
 	// SecretsKey is the base64 32-byte key of the encrypted secret store; on Android the app unwraps
 	// it with its Keystore key (data-model.md, "Secrets"). Empty means the plaintext file store.
 	SecretsKey string `json:"secrets_key,omitempty"`
+	// Now and Location stand in for the wall clock and the device's time zone in tests; nil means
+	// time.Now and time.Local.
+	Now      func() time.Time `json:"-"`
+	Location *time.Location   `json:"-"`
+}
+
+// now is the core's clock (Config.Now in tests).
+func (c *Core) now() time.Time {
+	if c.cfg.Now != nil {
+		return c.cfg.Now()
+	}
+	return time.Now()
 }
 
 func (cfg Config) secretsKey() ([]byte, error) {
@@ -84,7 +97,15 @@ type Core struct {
 	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
 	db        *dbutil.Database
 	Store     *store.Store
-	blobs     *localmx.Blobs
+	// reads is the store over readDB, the read-only pool the hub's first-screen queries use, so
+	// writers queued on the shared pool (bridges catching up after a start) never delay them
+	// (architecture.md "The UI's reads").
+	reads     *store.Store
+	readDB    *sql.DB
+	startedAt time.Time
+	// firstHub is set once the first hub list was answered and logged.
+	firstHub atomic.Bool
+	blobs    *localmx.Blobs
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -114,6 +135,8 @@ type Core struct {
 	profiles  profileState
 	// handles caches the accounts' own handles for Connect (connect.go).
 	handles ownHandles
+	// dmMedia caches, per bridge login, what the network takes in a 1:1 (media.go).
+	dmMedia sync.Map
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -175,7 +198,7 @@ func New(cfg Config) (*Core, error) {
 		_ = os.Setenv("HOME", cfg.DataDir)
 	}
 
-	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
+	c := &Core{cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
@@ -211,8 +234,15 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("upgrade store: %w", err)
 	}
-	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
+	if c.readDB, err = openReadPool(filepath.Join(cfg.DataDir, "most.db")); err != nil {
 		_ = c.db.Close()
+		c.closeLog()
+		return nil, fmt.Errorf("open read pool: %w", err)
+	}
+	c.reads = c.Store.Reader(c.readDB)
+	c.log.Info().Dur("took", time.Since(c.startedAt)).Msg("Store open; the hub can be answered")
+	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
+		c.closeDB()
 		c.closeLog()
 		return nil, err
 	}
@@ -221,7 +251,7 @@ func New(cfg Config) (*Core, error) {
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
 	if err = c.openSecrets(); err != nil {
-		_ = c.db.Close()
+		c.closeDB()
 		c.closeLog()
 		return nil, fmt.Errorf("open secret store: %w", err)
 	}
@@ -279,6 +309,27 @@ func (c *Core) openLog() error {
 	c.logLevel.Store(int32(level))
 	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, benign: networks.BenignErrors()}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
+}
+
+// openReadPool opens the read-only pool on most.db that the UI's waited-on reads use
+// (architecture.md "The UI's reads"). In WAL mode its readers never wait for a writer, and having
+// their own connections they never queue behind writers waiting for the write lock.
+func openReadPool(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite3-fk-wal", "file:"+path+"?_query_only=true")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(3)
+	db.SetMaxIdleConns(3)
+	return db, nil
+}
+
+// closeDB closes the read pool and the shared database.
+func (c *Core) closeDB() {
+	if c.readDB != nil {
+		_ = c.readDB.Close()
+	}
+	_ = c.db.Close()
 }
 
 func (c *Core) closeLog() {
@@ -537,7 +588,7 @@ func (c *Core) Shutdown() {
 	if c.graph != nil {
 		c.graph.Close()
 	}
-	_ = c.db.Close()
+	c.closeDB()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
 }

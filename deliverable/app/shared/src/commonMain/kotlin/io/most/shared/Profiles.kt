@@ -166,7 +166,7 @@ const val ActiveProfilePref = "profile.active"
 
 /**
  * The profiles and the active one (views.md "Switching profile"). The hub, the rail, search and the
- * Archived view read [scope]; the switcher and the swipe change [active].
+ * Archived filter read [scope]; the switcher and the swipe change [active].
  */
 class ProfileState(private val api: Api, private val scope: CoroutineScope) {
     var profiles by mutableStateOf<List<Profile>>(emptyList())

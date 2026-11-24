@@ -36,11 +36,11 @@ func TestClustersJoinTransitivePairs(t *testing.T) {
 	f := newFixture(t)
 	// Two Gmail senders on one network are never paired with each other, but both pair with the
 	// WhatsApp contact, so all three are one cluster.
-	gA := f.ident("gmail", "news@shop.example", "Alice", "email:news@shop.example")
-	gB := f.ident("gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
-	wa := f.ident("whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
-	bobTG := f.ident("telegram", "300", "Bob Lane")
-	bobMS := f.ident("messenger", "301", "Bob")
+	gA := f.chatIdent("gmail:me", "gmail", "news@shop.example", "Alice", "email:news@shop.example")
+	gB := f.chatIdent("gmail:me", "gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
+	wa := f.chatIdent("whatsapp:me", "whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
+	bobTG := f.chatIdent("telegram:me", "telegram", "300", "Bob Lane")
+	bobMS := f.chatIdent("messenger:me", "messenger", "301", "Bob")
 	f.recompute()
 
 	cs := f.e.Clusters()
@@ -86,10 +86,10 @@ func TestClustersJoinTransitivePairs(t *testing.T) {
 
 func TestMergeClusterRemovesMerged(t *testing.T) {
 	f := newFixture(t)
-	gA := f.ident("gmail", "news@shop.example", "Alice", "email:news@shop.example")
-	gB := f.ident("gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
-	wa := f.ident("whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
-	tg := f.ident("telegram", "300", "Alice")
+	gA := f.chatIdent("gmail:me", "gmail", "news@shop.example", "Alice", "email:news@shop.example")
+	gB := f.chatIdent("gmail:me", "gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
+	wa := f.chatIdent("whatsapp:me", "whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
+	tg := f.chatIdent("telegram:me", "telegram", "300", "Alice")
 	f.recompute()
 	c := clusterOf(f.e.Clusters(), f.personOf(gA))
 	if c == nil || len(c.PersonIDs) != 4 {
@@ -122,11 +122,11 @@ func TestMergeClusterRemovesMerged(t *testing.T) {
 
 func TestDismissClusterRejectsTheRest(t *testing.T) {
 	f := newFixture(t)
-	gA := f.ident("gmail", "news@shop.example", "Alice", "email:news@shop.example")
-	gB := f.ident("gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
-	wa := f.ident("whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
-	bob := f.ident("telegram", "300", "Bob Lane")
-	f.ident("messenger", "301", "Bob")
+	gA := f.chatIdent("gmail:me", "gmail", "news@shop.example", "Alice", "email:news@shop.example")
+	gB := f.chatIdent("gmail:me", "gmail", "orders@shop.example", "Alice", "email:orders@shop.example")
+	wa := f.chatIdent("whatsapp:me", "whatsapp", "16135550101", "Alice Stone", "phone:+16135550101")
+	bob := f.chatIdent("telegram:me", "telegram", "300", "Bob Lane")
+	f.chatIdent("messenger:me", "messenger", "301", "Bob")
 	f.recompute()
 
 	members := []int64{f.personOf(gA), f.personOf(gB), f.personOf(wa)}

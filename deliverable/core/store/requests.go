@@ -243,3 +243,33 @@ func (s *Store) DeleteRequest(ctx context.Context, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_request WHERE id = ?`, id)
 	return err
 }
+
+// Peer is what a request's link is built from: the other person's identity in a 1:1 chat.
+type Peer struct {
+	NativeID string
+	Handle   string
+	Phone    string
+}
+
+// ConversationPeers lists the identities of a conversation other than the ghost with ownID (the
+// account's own network ID), with their handle and first phone number.
+func (s *Store) ConversationPeers(ctx context.Context, convID int64, ownID string) ([]Peer, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.native_id,
+			COALESCE(CASE WHEN json_valid(i.extra) THEN json_extract(i.extra, '$.handle') END, ''),
+			COALESCE((SELECT k.value FROM most_identity_key k WHERE k.identity_id = i.id AND k.type = 'phone' ORDER BY k.value LIMIT 1), '')
+		FROM most_conversation_identity ci JOIN most_identity i ON i.id = ci.identity_id
+		WHERE ci.conversation_id = ? AND i.native_id <> ? ORDER BY i.id`, convID, ownID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Peer
+	for rows.Next() {
+		var p Peer
+		if err = rows.Scan(&p.NativeID, &p.Handle, &p.Phone); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

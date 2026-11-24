@@ -49,27 +49,15 @@ var polledKinds = map[string][]string{
 }
 
 // Message requests most may accept, and delete, through the connector (requests.md "What each
-// network offers"); the other networks are listed with Open in app.
+// network offers"): wherever the network's own client can. Discord has no delete call.
 var (
-	acceptMessageRequest = map[string]bool{"signal": true, "x": true, "discord": true}
-	deleteMessageRequest = map[string]bool{"signal": true, "x": true}
+	acceptMessageRequest = map[string]bool{"signal": true, "x": true, "discord": true, "messenger": true, "instagram": true, "linkedin": true}
+	deleteMessageRequest = map[string]bool{"signal": true, "x": true, "messenger": true, "instagram": true, "linkedin": true}
 )
 
 // notInContactsNetworks are the networks without a request concept whose unknown senders are
 // pointed out (requests.md "Requests view").
 var notInContactsNetworks = []string{"whatsapp", "telegram"}
-
-// requestOpenURL is each network's web address for its requests, which the phone hands to the
-// network's app when it is installed (requests.md: [unverified] for the apps).
-var requestOpenURL = map[string]string{
-	"messenger": "https://www.messenger.com/requests/",
-	"instagram": "https://www.instagram.com/direct/requests/",
-	"linkedin":  "https://www.linkedin.com/messaging/",
-	"x":         "https://x.com/messages/requests",
-	"discord":   "https://discord.com/message-requests",
-	"reddit":    "https://chat.reddit.com/",
-	"slack":     "https://app.slack.com/",
-}
 
 // RequestView is one row of the Requests view.
 type RequestView struct {
@@ -116,7 +104,7 @@ func (c *Core) requestsNotify() bool { return c.requestPrefs()["notify"] != "off
 func (c *Core) messageRequestView(conv *store.Conversation) *RequestView {
 	v := &RequestView{ID: "conv:" + strconv.FormatInt(conv.ID, 10), Kind: requestKindMessage, Network: conv.Network,
 		AccountID: conv.AccountID, ConversationID: conv.ID, Name: conv.Title, Avatar: conv.Avatar, TS: conv.LastActivityTS,
-		Context: "Message request", OpenChat: true, OpenURL: requestOpenURL[conv.Network]}
+		Context: "Message request", OpenChat: true, OpenURL: c.conversationRequestLink(conv)}
 	if p, err := c.Store.FirstIncomingSummary(c.ctx, conv.ID); err == nil && p != "" {
 		v.Preview = p
 	} else {
@@ -127,9 +115,6 @@ func (c *Core) messageRequestView(conv *store.Conversation) *RequestView {
 	}
 	if deleteMessageRequest[conv.Network] {
 		v.Decline = "Delete"
-	}
-	if conv.Network == "linkedin" {
-		v.Context = "Message request: reply to accept"
 	}
 	return v
 }
@@ -181,7 +166,8 @@ func (c *Core) listRequests() (map[string]any, error) {
 		}
 		others = append(others, &RequestView{ID: "conv:" + strconv.FormatInt(conv.ID, 10), Kind: requestKindContact,
 			Network: conv.Network, AccountID: conv.AccountID, ConversationID: conv.ID, Name: conv.Title, Avatar: conv.Avatar,
-			Context: "Not in your contacts", Preview: conv.Preview, TS: conv.LastActivityTS, OpenChat: true, Dismiss: true})
+			Context: "Not in your contacts", Preview: conv.Preview, TS: conv.LastActivityTS, OpenChat: true, Dismiss: true,
+			OpenURL: c.conversationRequestLink(conv)})
 	}
 	return map[string]any{"requests": pending, "not_in_contacts": others, "count": len(pending),
 		"notify": prefs["notify"] != "off"}, nil
@@ -509,10 +495,25 @@ func (c *Core) answerMessageRequest(convID int64, accept bool) error {
 		return errors.New("this network is not connected right now")
 	}
 	if accept {
-		if _, ok := room.login.Client.(bridgev2.MessageRequestAcceptingNetworkAPI); !ok {
+		if room.h.net.AcceptMessageRequest != nil {
+			// A connector without an accept call (LinkedIn): most's own call, then the portal's flag
+			// is cleared as bridgev2 does after an accept.
+			ctx, cancel := context.WithTimeout(c.ctx, requestsTimeout)
+			err := room.h.net.AcceptMessageRequest(ctx, room.login, room.portal)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if room.portal.MessageRequest {
+				room.portal.MessageRequest = false
+				room.portal.UpdateBridgeInfo(c.ctx)
+				if err = room.portal.Save(c.ctx); err != nil {
+					c.log.Err(err).Msg("Failed to save the portal after accepting a message request")
+				}
+			}
+		} else if _, ok := room.login.Client.(bridgev2.MessageRequestAcceptingNetworkAPI); !ok {
 			return errors.New("open this request in the network's app")
-		}
-		if res := room.h.br.QueueMatrixEvent(c.ctx, localmx.AcceptMessageRequestEvent(room.roomID)); res.Error != nil {
+		} else if res := room.h.br.QueueMatrixEvent(c.ctx, localmx.AcceptMessageRequestEvent(room.roomID)); res.Error != nil {
 			return res.Error
 		}
 		c.log.Info().Int64("conversation", convID).Str("network", conv.Network).Msg("Accepted a message request")

@@ -1,6 +1,6 @@
 package io.most.shared
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,23 +8,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,10 +104,12 @@ fun groupRequests(rows: List<RequestRow>): List<Pair<String, List<RequestRow>>> 
         .sortedWith(compareBy({ requestNetworkOrder.indexOf(it.key).let { i -> if (i < 0) requestNetworkOrder.size else i } }, { it.key }))
         .map { (n, list) -> n to list.sortedByDescending { it.ts } }
 
-/** The Requests view (requests.md "Requests view"). */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The hub's rows under the rail's Requests filter (requests.md "Requests view"): pending requests in
+ * place of the threads, grouped by network, then Not in contacts. The rail stays as it is.
+ */
 @Composable
-fun RequestsScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
+fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier: Modifier = Modifier) {
     var list by remember { mutableStateOf<RequestList?>(null) }
     val errors = remember { mutableStateMapOf<String, String>() }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
@@ -142,59 +138,55 @@ fun RequestsScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, Stri
             refresh.trySend(Unit)
         }
     }
-    var menu by remember { mutableStateOf(false) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Requests") }, navigationIcon = { BackIconButton(onBack) }, actions = {
-            IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                val notify = list?.notify ?: true
-                DropdownMenuItem(text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Notify about new requests", modifier = Modifier.weight(1f, fill = false))
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = notify, onCheckedChange = null)
-                    }
-                }, onClick = {
-                    menu = false
-                    scope.launch { runCatching { api.setRequestsNotify(!notify) }; refresh.trySend(Unit) }
+    fun actions(row: RequestRow) = RequestActions(
+        onAccept = { act(row) { api.answerRequest(row.id, true) } },
+        onDecline = { act(row) { api.answerRequest(row.id, false) } },
+        onOpenApp = { runCatching { uri.openUri(row.openUrl) } },
+        onOpenChat = { onOpenConversation(row.conversationId, row.name) },
+        onDismiss = { act(row) { api.dismissRequest(row.id) } },
+    )
+    val l = list
+    LazyColumn(modifier.fillMaxSize()) {
+        item(key = "settings") {
+            val notify = l?.notify ?: true
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Notify about new requests", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = notify, onCheckedChange = { on ->
+                    scope.launch { runCatching { api.setRequestsNotify(on) }; refresh.trySend(Unit) }
                 })
-                DropdownMenuItem(text = { Text("Refresh") }, onClick = {
-                    menu = false
-                    scope.launch { runCatching { api.refreshRequests() } }
-                })
+                TextButton(onClick = { scope.launch { runCatching { api.refreshRequests() } } }) { Text("Refresh") }
             }
-        })
-    }) { padding ->
-        val l = list
+        }
         when {
-            l == null -> Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
-            l.requests.isEmpty() && l.notInContacts.isEmpty() -> Text(
-                "No requests. Message requests, friend requests and invitations show here.",
-                modifier = Modifier.padding(padding).padding(16.dp))
-            else -> LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            l == null -> item(key = "loading") { Text("Loading…", modifier = Modifier.padding(16.dp)) }
+            l.requests.isEmpty() && l.notInContacts.isEmpty() -> item(key = "empty") {
+                Text("No requests. Message requests, friend requests and invitations show here.", modifier = Modifier.padding(16.dp))
+            }
+            else -> {
                 for ((network, rows) in groupRequests(l.requests)) {
                     item(key = "h:$network") { RequestHeader(networkLabel(network), network) }
-                    items(rows, key = { it.id }) { row ->
-                        RequestItem(api, row, busy[row.id] == true, errors[row.id],
-                            onAccept = { act(row) { api.answerRequest(row.id, true) } },
-                            onDecline = { act(row) { api.answerRequest(row.id, false) } },
-                            onOpenApp = { runCatching { uri.openUri(row.openUrl) } },
-                            onOpenChat = { onOpenConversation(row.conversationId, row.name) },
-                            onDismiss = { act(row) { api.dismissRequest(row.id) } })
-                    }
+                    items(rows, key = { it.id }) { row -> RequestItem(api, row, busy[row.id] == true, errors[row.id], actions(row)) }
                 }
                 if (l.notInContacts.isNotEmpty()) {
                     item(key = "h:contacts") { RequestHeader("Not in contacts", null) }
-                    items(l.notInContacts, key = { "c:" + it.id }) { row ->
-                        RequestItem(api, row, busy[row.id] == true, errors[row.id],
-                            onAccept = {}, onDecline = {}, onOpenApp = {},
-                            onOpenChat = { onOpenConversation(row.conversationId, row.name) },
-                            onDismiss = { act(row) { api.dismissRequest(row.id) } })
-                    }
+                    items(l.notInContacts, key = { "c:" + it.id }) { row -> RequestItem(api, row, busy[row.id] == true, errors[row.id], actions(row)) }
                 }
             }
         }
     }
+}
+
+/** What a request row's buttons and long-press menu do. */
+class RequestActions(val onAccept: () -> Unit, val onDecline: () -> Unit, val onOpenApp: () -> Unit,
+    val onOpenChat: () -> Unit, val onDismiss: () -> Unit)
+
+/** The actions a row offers, in order, as (label, action key): the same on the row and in its menu. */
+fun requestActionLabels(row: RequestRow): List<Pair<String, String>> = buildList {
+    if (row.accept.isNotBlank()) add(row.accept to "accept")
+    if (row.decline.isNotBlank()) add(row.decline to "decline")
+    if (row.openUrl.isNotBlank()) add("Open in app" to "open_app")
+    if (row.openChat) add("Open chat" to "open_chat")
+    if (row.dismiss) add("Dismiss" to "dismiss")
 }
 
 @Composable
@@ -208,11 +200,22 @@ private fun RequestHeader(title: String, network: String?) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun RequestItem(api: Api, row: RequestRow, busy: Boolean, error: String?, onAccept: () -> Unit, onDecline: () -> Unit,
-    onOpenApp: () -> Unit, onOpenChat: () -> Unit, onDismiss: () -> Unit) {
+private fun RequestItem(api: Api, row: RequestRow, busy: Boolean, error: String?, actions: RequestActions) {
     val title = row.name.ifBlank { "Someone" }
-    Column(Modifier.fillMaxWidth().then(if (row.openChat) Modifier.clickable(onClick = onOpenChat) else Modifier)
+    var menu by remember { mutableStateOf(false) }
+    fun run(key: String) = when (key) {
+        "accept" -> actions.onAccept()
+        "decline" -> actions.onDecline()
+        "open_app" -> actions.onOpenApp()
+        "open_chat" -> actions.onOpenChat()
+        else -> actions.onDismiss()
+    }
+    val labels = requestActionLabels(row)
+    androidx.compose.foundation.layout.Box {
+    Column(Modifier.fillMaxWidth()
+        .combinedClickable(onClick = { if (row.openChat) actions.onOpenChat() else menu = true }, onLongClick = { menu = true })
         .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Only pictures most already holds; a web address would be a request to the network.
@@ -238,15 +241,22 @@ private fun RequestItem(api: Api, row: RequestRow, busy: Boolean, error: String?
             }
         }
         Row(Modifier.padding(start = 56.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (row.accept.isNotBlank()) Button(onClick = onAccept, enabled = !busy) { Text(row.accept) }
-            if (row.decline.isNotBlank()) OutlinedButton(onClick = onDecline, enabled = !busy) { Text(row.decline) }
-            if (row.decline.isBlank() && row.openUrl.isNotBlank()) OutlinedButton(onClick = onOpenApp) { Text("Open in app") }
-            if (row.openChat) TextButton(onClick = onOpenChat) { Text("Open chat") }
-            if (row.dismiss) TextButton(onClick = onDismiss, enabled = !busy) { Text("Dismiss") }
+            for ((label, key) in labels) when (key) {
+                "accept" -> Button(onClick = { run(key) }, enabled = !busy) { Text(label) }
+                "decline" -> OutlinedButton(onClick = { run(key) }, enabled = !busy) { Text(label) }
+                "open_app" -> OutlinedButton(onClick = { run(key) }) { Text(label) }
+                "open_chat" -> {} // the row's own tap
+                else -> TextButton(onClick = { run(key) }, enabled = !busy) { Text(label) }
+            }
         }
         if (error != null) {
             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 56.dp, top = 4.dp))
         }
+    }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        for ((label, key) in labels) DropdownMenuItem(text = { Text(label) }, enabled = !busy || key == "open_app" || key == "open_chat",
+            onClick = { menu = false; run(key) })
+    }
     }
 }

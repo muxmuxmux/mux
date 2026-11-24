@@ -201,6 +201,8 @@ data class NewChatOption(
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
     val known: String = "",
+    /** What the network takes in a 1:1, offered before the chat exists (chat-networks.md "Sending media"). */
+    val media: MediaFeatures? = null,
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */
@@ -264,8 +266,8 @@ data class HubFilter(
     val hasDraft: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
-    /** Archived threads too, as in the Snoozed list (views.md "Reminders and snooze"). */
-    val includeArchived: Boolean = false,
+    /** Only threads with a snooze not yet due, archived or not (views.md "Reminders and snooze"). */
+    val snoozedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
     /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
     val profileId: String? = null,
@@ -290,7 +292,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.mutedOnly) put("muted_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
-        if (filter.includeArchived) put("include_archived", true)
+        if (filter.snoozedOnly) put("snoozed_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))

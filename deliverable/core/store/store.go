@@ -52,6 +52,13 @@ func New(db *sql.DB) *Store {
 	return &Store{DB: db}
 }
 
+// Reader returns a Store over db, a read-only pool on the same file, for the queries the UI waits
+// on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
+// fires no hooks.
+func (s *Store) Reader(db *sql.DB) *Store {
+	return &Store{DB: db, fts5: s.fts5}
+}
+
 // Upgrade creates or migrates the most_* tables.
 func (s *Store) Upgrade(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS most_version (version INTEGER NOT NULL)`); err != nil {

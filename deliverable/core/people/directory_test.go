@@ -114,9 +114,11 @@ func TestDirectorySuggestions(t *testing.T) {
 	// Two directory persons with the same name on different networks: never suggested.
 	tgEve := f.dirIdent("telegram:me", store.OriginDirectory, "contact", "telegram", "11", "Eve Roe")
 	liEve := f.dirIdent("linkedin:me", store.OriginDirectory, "connection", "linkedin", "ACoAA2", "Eve Roe")
-	// A card and a directory person: suggested.
+	// A card and a directory connection: suggested.
 	card := f.ident("androidcontacts", "device/1", "Adam Sen")
-	slackAdam := f.dirIdent("slack:me", store.OriginDirectory, "member", "slack", "T1-U1", "Adam Sen Gupta")
+	liAdam := f.dirIdent("linkedin:me", store.OriginDirectory, "connection", "linkedin", "ACoAA3", "Adam Sen Gupta")
+	// A workspace member is a stranger: never suggested, even against a card.
+	slackAdam := f.dirIdent("slack:me", store.OriginDirectory, "member", "slack", "T1-U1", "Adam Sen Roy")
 	// Search-only: never.
 	searchOnly := f.dirIdent("messenger:me", store.OriginSearch, "", "messenger", "99", "Nadja Bell")
 	f.recompute()
@@ -126,8 +128,11 @@ func TestDirectorySuggestions(t *testing.T) {
 	if f.suggested(tgEve, liEve) {
 		t.Error("two directory persons suggested")
 	}
-	if !f.suggested(card, slackAdam) {
-		t.Error("card and directory person not suggested")
+	if !f.suggested(card, liAdam) {
+		t.Error("card and directory connection not suggested")
+	}
+	if f.suggested(card, slackAdam) {
+		t.Error("card and workspace stranger suggested")
 	}
 	if f.suggested(wa, searchOnly) {
 		t.Error("search-only identity suggested")

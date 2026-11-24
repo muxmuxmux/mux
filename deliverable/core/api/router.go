@@ -230,7 +230,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return c.Store.ListHub(ctx, p.Limit, p.IncludeArchived)
+		return c.reads.ListHub(ctx, p.Limit, p.IncludeArchived)
 
 	case "conversation.get":
 		p, err := parse[struct {
