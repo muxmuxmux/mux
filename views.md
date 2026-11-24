@@ -150,16 +150,19 @@ Everything the hub shows is stored on the device, so opening the app never waits
 
 - The hub draws the list it last showed at once, in its first frame, and replaces it with the
   core's answer when that arrives. The app keeps that last list in memory while its process lives
-  and in one file in its private storage for a cold start. It keeps only the unfiltered hub (the
-  remembered channel and profile apply, the filter chips do not), and replaces it as the hub
-  refreshes, writing the file at most every few seconds.
+  and in one file in its private storage for a cold start. It keeps only the first screen (40
+  rows) of the unfiltered hub (the remembered channel and profile apply, the filter chips do not),
+  and replaces it as the hub refreshes, writing the file at most every few seconds.
+- The first request after opening asks for that first screen only; the full list follows at once.
+  The app decodes the hub's rows off the main thread.
 - The core answers the hub from the store as soon as the store is open, without waiting for any
   network to start, connect or catch up (see
   [architecture.md](architecture.md#the-uis-reads)).
 - The first answer is scoped to the remembered profile, so an unscoped list never flashes before
   it.
 - The log records, with counts only, when the hub first showed rows and whether they came from the
-  snapshot or the core, and how long after the core's start the core first answered the hub.
+  snapshot or the core, and how long after the core's start the core first answered the hub list
+  itself (not the Archived or Snoozed lists or the rail's counts of them).
 
 ### Top bar
 

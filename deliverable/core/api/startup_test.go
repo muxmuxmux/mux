@@ -121,6 +121,11 @@ func TestHubAnsweredBeforeNetworksStart(t *testing.T) {
 	}
 	defer c.Shutdown()
 	defer func() { _ = lock.Rollback() }()
+	// The rail's Snoozed count asks first; it is not the hub list, so it is not what gets logged.
+	answersWithin(t, c, "hub.threads", map[string]any{"snoozed_only": true}, time.Second)
+	if c.firstHub.Load() {
+		t.Fatal("the Snoozed count was logged as the first hub list")
+	}
 	res := answersWithin(t, c, "hub.threads", map[string]any{"limit": 400}, time.Second)
 	if !strings.Contains(string(res), `"title":"Fords"`) {
 		t.Fatalf("hub without the stored chat: %s", res)

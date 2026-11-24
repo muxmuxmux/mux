@@ -76,9 +76,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -168,14 +170,20 @@ fun HubScreen(
         refresh.receiveAsFlow().collect {
             try {
                 val effective = channel?.apply(filter) ?: filter
-                val t = api.threads(effective.copy(profileId = profileId))
+                // The first answer asks for one screen of rows, which the core and the app turn
+                // around fastest, then the full list follows (views.md "Opening the app").
+                // The rows are decoded off the main thread: a full list is hundreds of them.
+                if (!answered) {
+                    threads = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId), limit = HubSnapshot.FIRST_SCREEN_ROWS) }
+                    answered = true
+                }
+                val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
                 threads = t
-                answered = true
-                allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
+                allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
                 // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
-                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry(t, allThreads, accounts, labels))
+                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
                 suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
