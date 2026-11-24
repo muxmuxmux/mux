@@ -74,6 +74,27 @@ suspend fun Api.sendLocation(conversationId: Long, lat: Double, lng: Double, nam
 
 suspend fun Api.recentStickers(): List<Item> = client.request("media.recent_stickers", buildJsonObject { put("limit", 48) })
 
+/** The kinds nearly every chat network takes, for a composer whose network's own list is unknown. */
+val CommonMedia = MediaFeatures(kinds = mapOf("image" to MediaKind(), "video" to MediaKind(), "file" to MediaKind()))
+
+/**
+ * What a composer offers for its target (views.md "Composer"): the chat's own media when they list
+ * any, else [network]'s 1:1 media, else [CommonMedia]; an unknown or empty list never leaves the
+ * composer with emoji alone. Null only for a conversation the core says takes no files (an email or
+ * GitHub thread).
+ */
+fun composerMedia(features: ChatFeatures, network: MediaFeatures? = null): MediaFeatures? {
+    if (features.known && !features.attachable) return null
+    return features.media?.takeIf { it.offersAny } ?: network?.takeIf { it.offersAny } ?: CommonMedia
+}
+
+/** The media for a reply target: an existing chat's own (with [loaded] its features), or a "new chat" network's. */
+fun composerMedia(target: ReplyTarget, loaded: (Long) -> ChatFeatures): MediaFeatures? = when (target) {
+    is ReplyTarget.Existing -> composerMedia(loaded(target.channel.id))
+    is ReplyTarget.New -> composerMedia(ChatFeatures.Unknown, target.option.media)
+    is ReplyTarget.Email -> null
+}
+
 /** The kind a picked file is sent as, or null when the network takes none that fits. */
 fun sendKind(source: PickSource, file: PickedFile, media: MediaFeatures): String? {
     val m = file.mime
@@ -120,25 +141,29 @@ private sealed interface Pending {
 
 /**
  * The attachment, emoji and microphone buttons of a composer, with every sheet and dialog they open.
- * [conversationId] null (a chat not started yet) leaves only the emoji button.
+ * [media] is what to offer (see [composerMedia]); null leaves only the emoji button. A chat not
+ * started yet has no [conversationId] but a [startConversation], which runs when the user taps Send
+ * in a preview or dialog (views.md "Reply channel").
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComposerMediaButtons(
     api: Api,
     conversationId: Long?,
-    features: ChatFeatures,
+    media: MediaFeatures?,
     onInsertText: (String) -> Unit,
     replyTo: () -> String? = { null },
     onSent: () -> Unit = {},
     onError: (String?) -> Unit,
+    startConversation: (suspend () -> Long)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var sending by remember { mutableStateOf(false) }
-    val media = features.media ?: MediaFeatures()
-    val canAttach = conversationId != null && (media.kinds.isNotEmpty() || media.location)
+    val canSend = conversationId != null || startConversation != null
+    val canAttach = canSend && media != null && media.offersAny
+    @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
 
     val pick = rememberPicker(
         onPicked = { source, file ->
@@ -153,10 +178,11 @@ fun ComposerMediaButtons(
     val services = rememberDeviceServices()
 
     fun send(block: suspend (Long) -> Unit) {
-        val conv = conversationId ?: return
+        if (!canSend) return
         sending = true
         scope.launch {
-            val err = runAction { block(conv) }
+            // A "new chat" target starts its 1:1 only now, on the user's tap on Send.
+            val err = runAction { block(conversationId ?: startConversation!!()) }
             sending = false
             if (err == null) { pending = null; onSent() }
             onError(err)
@@ -238,7 +264,7 @@ fun ComposerMediaButtons(
             onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo()) } },
             onCancel = { recorder.cancel(); pending = null })
         Pending.Emoji -> EmojiPickerDialog(allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
-            stickers = if (conversationId == null) null else StickerSource(api, media,
+            stickers = if (!canSend) null else StickerSource(api, media,
                 onSendItem = { item -> send { api.forward(item.nativeId, it) } },
                 onSendGif = { g ->
                     send { conv ->
