@@ -552,19 +552,18 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		bf := BatteryFeature{ID: "graph_birthdays", Title: "Telegram birthdays (Graph)", On: birthdays, Link: "graph",
 			Cadence: "Every " + wakepolicy.FormatDuration(tgBirthdaysEvery) + ", at poll passes"}
 		sf.State, bf.State = onText(stories), onText(birthdays)
-		t := &c.graphTG
-		t.mu.Lock()
-		for _, due := range t.stories {
-			if ms := due.UnixMilli(); sf.NextTS == 0 || ms < sf.NextTS {
-				sf.NextTS = ms
+		if on {
+			if accs, err := c.Store.ListAccountsByNetwork(ctx, "telegram"); err == nil {
+				for _, a := range accs {
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchStories, a.ID).UnixMilli(); ms > 0 && (sf.NextTS == 0 || ms < sf.NextTS) {
+						sf.NextTS = ms
+					}
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchBirthdays, a.ID).UnixMilli(); ms > 0 && (bf.NextTS == 0 || ms < bf.NextTS) {
+						bf.NextTS = ms
+					}
+				}
 			}
 		}
-		for _, due := range t.birthdays {
-			if ms := due.UnixMilli(); bf.NextTS == 0 || ms < bf.NextTS {
-				bf.NextTS = ms
-			}
-		}
-		t.mu.Unlock()
 		if sf.NextTS > 0 {
 			sf.LastTS = sf.NextTS - tgStoriesEvery.Milliseconds()
 		}

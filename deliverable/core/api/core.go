@@ -179,6 +179,8 @@ type Core struct {
 	graphFetching atomic.Bool
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
 	graphTG graphTelegram
+	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
+	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 
 	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
 	replies replyEngine

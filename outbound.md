@@ -104,7 +104,16 @@ Send later schedules one message in one conversation for a time the user picks.
   [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
   channel, and the composer clears.
 - Send later combines with the composer's translate mode: what is scheduled is the translation the
-  preview shows, not the original. The scheduled message carries only the translated text.
+  preview shows, not the original. The scheduled message is sent as the translated text; it
+  remembers that it was translated, and keeps the original only for that mark.
+- After scheduling, a snackbar confirms the time ("Scheduled for Tomorrow 9:00") with **Undo**,
+  which cancels it.
+- Each pending message shows in its chat as a pending bubble, in the channel, person and merged
+  group views, with **Send now**, **Edit**, **Change time** and **Cancel** (see
+  [views.md](views.md#pending-scheduled-messages)), and the hub row of its thread carries a clock
+  mark. The UI lists one chat's pending messages with `scheduled.list` given its conversations, and
+  follows the `scheduled.changed` event, which names the conversations whose queue changed: on
+  scheduling, editing, cancelling, and when a message is claimed, sent or fails.
 - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.

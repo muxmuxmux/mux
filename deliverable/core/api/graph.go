@@ -267,13 +267,35 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.network":
 		p, err := parse[struct {
-			Limit int `json:"limit"` // 0 for 250, -1 for all
+			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		r, err := c.graph.Network(ctx, p.Limit)
-		return r, ok, err
+		if err != nil || r == nil || len(r.Nodes) == 0 {
+			return r, ok, err
+		}
+		// Each person's profiles, for the page's profile filter; on a copy, the result is cached.
+		out := *r
+		out.Nodes = make([]graph.NetworkNode, len(r.Nodes))
+		copy(out.Nodes, r.Nodes)
+		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
+			in := map[int64][]string{}
+			for _, pr := range profiles {
+				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
+					for id := range persons {
+						in[id] = append(in[id], pr.ID)
+					}
+				}
+			}
+			for i := range out.Nodes {
+				if ps := in[out.Nodes[i].Person.ID]; len(ps) > 0 {
+					out.Nodes[i].Profiles = ps
+				}
+			}
+		}
+		return &out, ok, nil
 
 	case "graph.circles":
 		cs, err := c.graph.Circles(ctx)

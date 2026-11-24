@@ -35,6 +35,8 @@ type Thread struct {
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
 	Reminder *Reminder `json:"reminder,omitempty"`
+	// Scheduled counts the thread's pending send-later messages, for the row's clock mark.
+	Scheduled int `json:"scheduled,omitempty"`
 	Labels   []int64   `json:"labels,omitempty"`
 	// GitHubRepos are the repositories ("owner/name") of the thread's GitHub conversations.
 	GitHubRepos []string `json:"github_repos,omitempty"`

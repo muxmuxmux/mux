@@ -270,18 +270,26 @@ through a connection it holds, and the profile plays them.
 
 - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
   for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
-  minutes and only while Graph and the source are on, and stops at the first flood-wait answer
-  until it has passed. Each story's photo or video (at most 20 MB) is downloaded into the blob store
-  and its caption kept; a story is dropped when it expires.
-- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`) at most every 7
-  hours, as Telegram recommends; each gives a `born_on` claim (with the year when shared), trusted
-  below the phone card.
+  minutes and only while Graph and the source are on. One fetch reads at most 3 pages of that list
+  and makes no call per contact (stories Telegram only stubs in the list wait for a later fetch).
+  Only stories not stored yet have their photo or video downloaded (at most 20 MB each, at most 10
+  per fetch), and their caption is kept; a story is dropped when it expires.
+- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
+  most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
+  shared), trusted below the phone card.
 - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
   `most` makes only when the user taps **Mark seen**.
-- The first poll runs when the core starts and the Telegram account is loaded, then on the timer
-  within those limits. Each poll is bounded (3 minutes for stories, 45 seconds per story file, 1
-  minute for birthdays), so a stuck call never stops the next one, and each writes one log line with
-  its counts (stories, people, media, birthdays), never names.
+- **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
+  account, and recorded before the call is made, so starting the app, a crash or a restart never
+  causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
+  attempt. The first time Graph sees an account (a fresh install, or an install from before this
+  rule), its first fetches wait an hour.
+- **FLOOD_WAIT.** When Telegram answers a Graph call with FLOOD_WAIT, Graph keeps a "not before"
+  time in `graph.db` of 1.5 times the asked wait and makes no Graph call to Telegram for any
+  account until then, logging it once. Chats and the Telegram connection itself are not affected.
+- Each fetch is bounded (3 minutes for stories, 45 seconds per story file, 1 minute for
+  birthdays), so a stuck call never stops the next one, and each writes one log line with its
+  counts (stories, people, media, list calls, downloads, birthdays), never names.
 
 ### Events from email and calendar feeds
 
@@ -469,6 +477,7 @@ A world map of where people live.
     one coarse location read as in Settings, which keeps only the nearest city; no new permission
     is asked for beyond that one;
   - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+  - **Share**: see [Sharing a picture](#sharing-a-picture).
   The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
   least 48 dp.
 - People whose place the gazetteer does not know are left off the map without a notice.
@@ -510,24 +519,68 @@ A world map of where people live.
 The **Graph** page draws everyone who has at least one [connection](#connections) as one live
 picture, for fun and for seeing one's circles at a glance.
 
-- **What is on it.** People with at least one link, up to the 250 most connected (by the summed
-  weight of their links), and every link among them. Above the picture: "The 250 most connected of
-  N people" when there are more, else "N people". A person is their picture in a ring of their
-  circle's colour, sized by how connected they are; a person with no picture shows their initial.
-  Links within a circle take the circle's colour, links across circles are faint grey, and a
-  stronger link is thicker. Names show under people once they are big enough on screen.
+- **What is on it.** Everyone with at least one link, and every link among them; there is no cap
+  (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
+  colour, at the size a picked person used to have (26) and a little larger the more connected
+  they are; a person with no picture shows their initial. Links within a circle take the circle's
+  colour, links across circles are faint grey, and a stronger link is thicker. Names show under
+  people once they are big enough on screen. There is no caption over the picture.
+- **The colours are circles**, not networks: each colour is one circle, a group of people found
+  from how they are linked (see [Circles](#circles)). A **Colours = circles** chip at the top left
+  opens the legend: every circle's colour, name and size, each a filter.
 - **It is alive.** The picture is a force simulation: people push each other apart and links pull
   them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
-  so separate circles stay in view. It moves into place when opened and comes to rest. Dragging a
-  person pulls them and, through their links, their neighbours along; letting go lets the picture
-  settle again. Dragging the background pans, and a pinch zooms around the fingers. With the
-  system's reduced-motion setting on, the picture is laid out at once and only moves while dragged.
-- **Tapping a person** shows a card with their picture, name, how many connections they have on
-  the page, and **Open profile**; Back from the profile returns to the page.
+  so separate circles stay in view. Everyone starts next to their own circle and the first moments
+  are spent warm, so the picture **settles into its circles on its own** in a short animated
+  settle when the page opens (no tug needed). Dragging a person pulls them and, through their
+  links, their neighbours along; letting go lets the picture settle again. Dragging the background
+  pans, and a pinch zooms around the fingers. With the system's reduced-motion setting on, the
+  picture is laid out at once and only moves while dragged.
+- **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
+  groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
+- **Selection.** Tapping a person selects them: they and the people they are linked to (first
+  level) stay at full strength with their names shown, their links are drawn highlighted and
+  thicker, and everyone and everything else fades to about a fifth. A card at the bottom shows
+  their picture, name, how many connections they have on the page, and **Open profile**; Back
+  from the profile returns to the page. Tapping the background clears the selection.
+- **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
+  - **Search**: a field that finds people on the page by name; picking one selects them, moves the
+    picture to them and zooms in;
+  - **Filters**: a sheet (below);
+  - **Share**: see [Sharing a picture](#sharing-a-picture);
+  - **Fit all**: shows the whole picture again.
+- **Filters** (the sheet), each narrowing who is drawn; links are kept only between people still
+  drawn:
+  - **Networks**: people reachable on any of the chosen networks (WhatsApp, Telegram, email, …);
+  - **Circles**: the chosen circles, each with its colour and name;
+  - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
+  - **People**: everyone, or **only people I chat with** (not those known only from the address
+    book);
+  - **Starred or Keep in touch only**;
+  - **City or country**: one of the places people on the page live in;
+  - sliders: **Max people** (the most connected first), **Minimum link strength** (weaker links
+    hidden, and people left with none), **Spacing** (link length and push), and **Hops from the
+    selected person** (off, 1, 2 or 3: only people within that many links of the selection).
+  - **Reset** returns every filter to everyone.
 - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
-  library exists, and a few hundred people need only the plain all-pairs version.
+  library exists.
 - The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
-  the same in-memory edges as the profile's connections; circles are found among the people shown.
+  the same in-memory edges as the profile's connections: each person with their circle, how
+  connected they are, the networks they can be reached on, whether the user chats with them, star
+  and cadence, city and country, and the profiles they are in; and each circle with its name.
+
+## Sharing a picture
+
+The Graph page and the Map each have **Share**:
+
+- The share step shows a preview of the picture as it is on screen now, with a **Hide names**
+  switch, and says plainly that the picture shows people's pictures and, unless hidden, their
+  names.
+- **Share** renders the current view to an image with the `most` logo mark and wordmark in the
+  top left corner and a small footer ("Made with most · on-device"), and opens the phone's share
+  sheet with it. The image is written to one cache file, overwritten on each share, and handed to
+  the receiving app the way Connect's codes are (a `content://` link with read permission only).
+- Nothing is uploaded by `most`; what the user shares it with is up to them.
 
 ## Connections
 

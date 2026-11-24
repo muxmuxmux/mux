@@ -8,10 +8,13 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
 )
 
 // SVG Tiny PS checking and rasterising (sender-logos.md "Rendering the SVG"). The core draws the
@@ -37,18 +40,51 @@ var forbiddenSVG = map[string]bool{
 	"switch": true, "font-face-uri": true, "cursor": true, "feimage": true,
 }
 
+// xmlDecl matches an XML declaration's encoding pseudo-attribute.
+var xmlDecl = regexp.MustCompile(`^(\xef\xbb\xbf)?(<\?xml[^>]*?\bencoding\s*=\s*)(["'])([A-Za-z0-9._-]+)(["'])`)
+
+// svgUTF8 transcodes a logo to UTF-8 by its XML declaration, and declares it UTF-8: UTF-8 and ASCII
+// stay as they are, ISO-8859-1 (Latin-1) and windows-1252 are transcoded, any other encoding is
+// refused. Only the check and the drawing read the result; the certificate's hash covers the bytes
+// as fetched.
+func svgUTF8(svg []byte) ([]byte, error) {
+	m := xmlDecl.FindSubmatchIndex(svg)
+	if m == nil {
+		return svg, nil
+	}
+	var dec *encoding.Decoder
+	switch strings.ToLower(string(svg[m[8]:m[9]])) {
+	case "utf-8", "utf8", "us-ascii", "ascii":
+		return svg, nil
+	case "iso-8859-1", "iso8859-1", "iso_8859-1", "latin1", "latin-1", "l1":
+		dec = charmap.ISO8859_1.NewDecoder()
+	case "windows-1252", "cp1252":
+		dec = charmap.Windows1252.NewDecoder()
+	default:
+		return nil, fmt.Errorf("%w: charset %q", ErrUnsafeSVG, svg[m[8]:m[9]])
+	}
+	out, err := dec.Bytes(svg)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnsafeSVG, err)
+	}
+	// The declaration is ASCII in both encodings, so it sits at the same place after transcoding.
+	return append(append(append([]byte(nil), out[:m[8]]...), "UTF-8"...), out[m[9]:]...), nil
+}
+
 // CheckSVG accepts only a self-contained SVG document: an <svg> root, no DOCTYPE or entities, no
 // forbidden element, no event attribute and no reference outside the document.
 func CheckSVG(svg []byte) error {
 	if len(svg) == 0 || len(svg) > MaxSVGBytes {
 		return fmt.Errorf("%w: size %d", ErrUnsafeSVG, len(svg))
 	}
+	svg, err := svgUTF8(svg)
+	if err != nil {
+		return err
+	}
 	dec := xml.NewDecoder(bytes.NewReader(svg))
 	dec.Strict = true
 	dec.CharsetReader = func(label string, r io.Reader) (io.Reader, error) {
-		if l := strings.ToLower(label); l == "utf-8" || l == "us-ascii" {
-			return r, nil
-		}
+		// svgUTF8 has already transcoded the document and declared it UTF-8.
 		return nil, fmt.Errorf("charset %q", label)
 	}
 	depth, elements, root := 0, 0, false
@@ -127,6 +163,9 @@ func externalURL(s string) bool {
 // RasterizeSVG checks an SVG and draws it as a LogoPixels square PNG, keeping its aspect ratio.
 func RasterizeSVG(svg []byte) (out []byte, err error) {
 	if err = CheckSVG(svg); err != nil {
+		return nil, err
+	}
+	if svg, err = svgUTF8(svg); err != nil {
 		return nil, err
 	}
 	defer func() {

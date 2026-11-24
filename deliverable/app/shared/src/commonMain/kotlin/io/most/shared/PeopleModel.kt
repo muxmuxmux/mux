@@ -36,6 +36,8 @@ data class Thread(
     val draft: String = "",
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
+    /** The thread's pending send-later messages, for the row's clock mark (views.md "Hub list"). */
+    val scheduled: Int = 0,
     val labels: List<Long> = emptyList(),
     /** owner/name of the thread's GitHub conversations. */
     val githubRepos: List<String> = emptyList(),
