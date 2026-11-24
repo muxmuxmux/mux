@@ -30,9 +30,11 @@ class ProfileScopesTest {
         val all = listOf(personal, initech)
         assertEquals(listOf(ScopeNote("Org acme and org initech are in Initech; this profile gets the rest of GitHub")),
             scopeNotes(ProfileScope(gh), personal, all, words))
-        // Before the account is added, the note says only where the organizations are.
-        assertEquals(listOf(ScopeNote("Org acme and org initech are in Initech")),
+        // Before the account is added, the notes say where the account and the organizations are.
+        assertEquals(listOf(ScopeNote("In Personal"), ScopeNote("Org acme and org initech are in Initech")),
             scopeNotes(ProfileScope(gh), Profile("p3", "Side"), all, words))
+        assertEquals(listOf(ScopeNote("Org acme and org initech are in Initech")),
+            scopeNotes(ProfileScope(gh), Profile("p3", "Side"), listOf(initech), words))
     }
 
     @Test
