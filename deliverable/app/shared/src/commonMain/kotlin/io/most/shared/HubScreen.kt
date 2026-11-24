@@ -173,7 +173,7 @@ fun HubScreen(
     LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
     val selectedRows = selection.selected(shownRows)
     /** Ends selection, runs [run], then reports it; [undo] gets the result's Undo when there is one. */
-    fun bulk(verb: String, run: suspend () -> BulkResult, undo: (suspend () -> Unit)? = null) {
+    fun bulk(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) {
         selection = HubSelection.None
         scope.launch {
             val r = run()
@@ -247,13 +247,13 @@ fun HubScreen(
                 onMarkRead = { val rows = selectedRows; bulk("Marked read") { HubBulk.markRead(api, rows) } },
                 onMarkUnread = { val rows = selectedRows; bulk("Marked unread") { HubBulk.markUnread(api, rows) } },
                 onArchive = { val rows = selectedRows
-                    bulk("Archived", { HubBulk.archive(api, rows, true) }) { HubBulk.archive(api, rows, false) } },
+                    bulk("Archived", undo = { HubBulk.archive(api, rows, false) }) { HubBulk.archive(api, rows, true) } },
                 onMute = { muted -> val rows = selectedRows
-                    bulk(if (muted) "Muted" else "Unmuted", { HubBulk.mute(api, rows, muted) }) { HubBulk.restoreMute(api, rows) } },
+                    bulk(if (muted) "Muted" else "Unmuted", undo = { HubBulk.restoreMute(api, rows) }) { HubBulk.mute(api, rows, muted) } },
                 onPin = { pinned -> val rows = selectedRows
                     var changed = emptyList<Thread>()
-                    bulk(if (pinned) "Pinned" else "Unpinned", { HubBulk.pin(api, rows, pinned).also { changed = it.second }.first }) {
-                        HubBulk.pin(api, changed, !pinned)
+                    bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
+                        HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
                     } },
                 onClearReminder = { val rows = selectedRows; bulk("Cleared the reminder of") { HubBulk.clearReminder(api, rows) } },
                 onDialog = { kind -> bulkDialog = BulkDialog(kind, selectedRows) },
@@ -422,17 +422,17 @@ fun HubScreen(
     bulkDialog?.let { d ->
         val rows = d.rows
         val close = { bulkDialog = null }
-        fun done(verb: String, run: suspend () -> BulkResult, undo: (suspend () -> Unit)? = null) { close(); bulk(verb, run, undo) }
+        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run) }
         when (d.kind) {
             BulkDialog.Kind.Remind, BulkDialog.Kind.Snooze -> {
                 val remind = d.kind == BulkDialog.Kind.Remind
                 ReminderDialog(if (remind) ReminderMode.Remind else ReminderMode.Snooze,
                     onPick = { ts, archive -> done(if (remind) "Set a reminder on" else "Snoozed") { HubBulk.reminder(api, rows, ts, notify = remind, archive = archive) } },
-                    onUntilMessage = { done("Snoozed", { HubBulk.archive(api, rows, true) }) { HubBulk.archive(api, rows, false) } },
+                    onUntilMessage = { done("Snoozed", undo = { HubBulk.archive(api, rows, false) }) { HubBulk.archive(api, rows, true) } },
                     onDismiss = close)
             }
             BulkDialog.Kind.Labels -> BulkLabelDialog(api, rows,
-                onSave = { checked, cleared -> done("Labelled", { HubBulk.setLabels(api, rows, checked, cleared) }) { HubBulk.restoreLabels(api, rows) } },
+                onSave = { checked, cleared -> done("Labelled", undo = { HubBulk.restoreLabels(api, rows) }) { HubBulk.setLabels(api, rows, checked, cleared) } },
                 onDismiss = close)
             BulkDialog.Kind.Profile -> {
                 val ps = profiles
@@ -598,9 +598,10 @@ private fun ThreadRow(
         ) {
             // One network's badge, or the several-channels badge (views.md "Hub list").
             val badge = avatarBadgeOf(thread)
-            Box(Modifier.clip(CircleShape).clickable(onClick = onToggle)) {
+            // Not clipped, so the network badge past the circle's edge stays whole.
+            Box(Modifier.clickable(onClick = onToggle)) {
+                Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
                 if (selected) SelectedMark()
-                else Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
