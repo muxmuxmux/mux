@@ -38,6 +38,14 @@ kotlin {
             implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
             // OPUS-MT (Mongolian) on ONNX Runtime.
             implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+            // Connect (views.md "Connect"): the back camera, ML Kit's bundled QR model (no download),
+            // and ZXing's encoder for the codes the app draws.
+            implementation("androidx.camera:camera-camera2:1.4.2")
+            implementation("androidx.camera:camera-lifecycle:1.4.2")
+            implementation("androidx.camera:camera-view:1.4.2")
+            implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+            implementation("com.google.mlkit:barcode-scanning:17.3.0")
+            implementation("com.google.zxing:core:3.5.3")
         }
     }
 }

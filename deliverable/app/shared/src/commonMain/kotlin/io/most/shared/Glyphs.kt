@@ -515,7 +515,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "bitchat" -> Glyphs.Bitchat
     // Not brands.
     "email", "imap" -> Glyphs.Mail
-    "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

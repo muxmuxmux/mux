@@ -429,6 +429,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "connect.") {
+			if result, ok, err := c.handleConnect(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "profiles.") || method == "device.timezone" {
 			if result, ok, err := c.handleProfiles(method, params); ok {
 				return result, err

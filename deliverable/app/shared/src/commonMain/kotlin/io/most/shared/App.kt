@@ -47,6 +47,8 @@ sealed interface Screen {
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
     data class SettingsPage(val section: SettingsSection) : Screen
+    /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
+    data class Connect(val sharePersonId: Long? = null) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -100,6 +102,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onArchived = { push(Screen.Archived) },
                     onSettings = { push(Screen.Settings) },
+                    onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     railTopContent = { TodayRailEntry(graph) { push(Screen.Today) } },
@@ -126,6 +129,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
+                    onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -189,6 +193,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
+                    onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                    onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })

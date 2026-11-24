@@ -86,6 +86,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
+    /** Opens Connect (views.md "Connect"): the QR button while search is shown, and the menu entry. */
+    onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -235,6 +237,7 @@ fun HubScreen(
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                    if (onConnect != null) DropdownMenuItem(text = { Text("Connect") }, onClick = { overflow = false; onConnect() })
                     IncognitoMenuItem(api) { overflow = false }
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     if (scheduledCount > 0) {
@@ -252,7 +255,8 @@ fun HubScreen(
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -351,6 +355,8 @@ fun HubScreen(
             }
             }
             }
+        }
+        HubSearchActions(search.open && onConnect != null, Modifier.align(Alignment.BottomStart)) { onConnect?.invoke() }
         }
     }
     }

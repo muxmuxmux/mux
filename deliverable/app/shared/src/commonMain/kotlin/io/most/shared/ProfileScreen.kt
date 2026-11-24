@@ -96,6 +96,8 @@ fun ProfileScreen(
     onAllActivity: (Long) -> Unit,
     onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
+    /** Opens Connect in share mode with this person's codes (views.md "Connect"). */
+    onShare: ((Long) -> Unit)? = null,
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -231,6 +233,7 @@ fun ProfileScreen(
                     // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                     TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
                     TextButton(onClick = { renaming = true }) { Text("Rename") }
+                    if (onShare != null) TextButton(onClick = { onShare(p.id) }) { Text("Share") }
                 }
                 HorizontalDivider()
                 SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")

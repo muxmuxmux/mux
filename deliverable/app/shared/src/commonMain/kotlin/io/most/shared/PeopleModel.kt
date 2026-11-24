@@ -60,6 +60,8 @@ data class IdentityInfo(
     val source: String = "",
     /** How each account knows the identity (directory.md "Provenance"). */
     val sources: List<IdentitySource> = emptyList(),
+    /** The username the directory learned (a Telegram username), or blank. */
+    val username: String = "",
 ) {
     /** The handle shown under the name: a phone, an email, or the network's own ID. */
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
