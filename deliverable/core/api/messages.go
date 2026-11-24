@@ -396,6 +396,7 @@ func (c *Core) setIncognito(on bool) error {
 func (c *Core) settingsView() map[string]any {
 	view := c.privacyView()
 	view["giphy_key"] = c.giphyKey()
+	view["links"] = c.linkSettingsView()
 	return view
 }
 
