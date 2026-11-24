@@ -170,8 +170,31 @@ func (c *Core) setAppVisible(on bool) {
 	for _, a := range c.githubAccounts() {
 		a.SetForeground(on)
 	}
+	// Networks that keep connections only while the app is open (irc.md "Battery and connection").
+	type visTarget struct {
+		fn func(*bridgev2.Bridge, bool)
+		br *bridgev2.Bridge
+	}
+	var targets []visTarget
+	c.mu.Lock()
+	for _, h := range c.bridges {
+		if h.running && h.net != nil && h.net.AppVisible != nil && h.br != nil {
+			targets = append(targets, visTarget{h.net.AppVisible, h.br})
+		}
+	}
+	c.mu.Unlock()
+	for _, t := range targets {
+		t.fn(t.br, on)
+	}
 	c.publishNextTimer()
 	c.kdeconnectSetVisible(on)
+}
+
+// appVisible reports whether the app last said it is on screen.
+func (c *Core) appVisible() bool {
+	c.github.mu.Lock()
+	defer c.github.mu.Unlock()
+	return c.github.foreground
 }
 
 // ---- network list and login ----

@@ -105,6 +105,12 @@ type Network struct {
 	// BenignErrors are error lines the connector logs that are expected in most, each given as the
 	// texts the line must all contain; the core logs them at debug level instead.
 	BenignErrors [][]string
+	// KeepaliveWanted, when set, reports whether a login needs the shared keepalive now, such as
+	// an IRC login whose connection is open; nil means every login with a Wake does.
+	KeepaliveWanted func(login *bridgev2.UserLogin) bool
+	// AppVisible, when set, tells the network's connector whether the app is on screen
+	// (core-api.md "app.visible"), for connections kept only while the app is open (irc.md).
+	AppVisible func(br *bridgev2.Bridge, visible bool)
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.

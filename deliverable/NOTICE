@@ -21,6 +21,8 @@ Licences of note
   X) and Signal's libsignal (libsignal-ffi) are AGPL-3.0; this is why most is AGPL-3.0. The bridges' LICENSE.exceptions grant extra rights to Beeper and Element only.
 - go.mau.fi/libsignal is GPL-3.0, which the AGPL-3.0 (section 13) allows to be combined with it.
 - mautrix-go, whatsmeow and go.mau.fi/util are MPL-2.0.
+- ergochat/irc-go, the IRC client of most's own IRC connector, is ISC; its ircevent package, which
+  descends from thoj/go-ircevent, is BSD-3-Clause.
 - github.com/beeper/poly1305 ships no licence file. It is a fork of golang.org/x/crypto's
   chacha20poly1305 whose sources carry the Go Authors' BSD-style header, so golang.org/x/crypto's
   licence is shown for it.
@@ -81,7 +83,7 @@ is not affiliated with, sponsored or endorsed by any of them. The marks are used
 network a message or chat is on.
 
 In the one-colour icons, brands whose owners had their marks removed from Simple Icons (LinkedIn,
-Slack), and networks that have no mark there (Bitchat, KDE Connect), are shown with most's own
+Slack), and networks that have no mark there (Bitchat, KDE Connect, IRC), are shown with most's own
 neutral glyphs. KDE Connect's is a monitor beside a phone, not KDE's logo; "KDE" and "KDE Connect"
 are trademarks of KDE e.V., used only to name the protocol most speaks.
 The app icon is most's own bridge logo.
@@ -112,7 +114,7 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (101)
+Go modules in the core (102)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
@@ -136,6 +138,7 @@ Go modules in the core (101)
 - github.com/emersion/go-sasl, v0.0.0-20241020182733-b788ff22d5a6, MIT, https://github.com/emersion/go-sasl
 - github.com/emersion/go-smtp, v0.26.0, MIT, https://github.com/emersion/go-smtp
 - github.com/emersion/go-vcard, v0.0.0-20241024213814-c9703dde27ff, MIT, https://github.com/emersion/go-vcard
+- github.com/ergochat/irc-go, v0.7.0, ISC AND BSD-3-Clause, https://github.com/ergochat/irc-go
 - github.com/flynn/noise, v1.1.0, BSD-3-Clause, https://github.com/flynn/noise
 - github.com/fxamacker/cbor/v2, v2.9.4, MIT, https://github.com/fxamacker/cbor
 - github.com/gabriel-vasile/mimetype, v1.4.16, MIT, https://github.com/gabriel-vasile/mimetype

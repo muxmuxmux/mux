@@ -32,6 +32,7 @@ NETWORKS = {
     "github": "github",
     "bitchat": "bitchat",
     "kdeconnect": "kdeconnect",
+    "irc": "irc",
     "gmail": "gmail",
     "mail": "mail",
     "generic": "generic",

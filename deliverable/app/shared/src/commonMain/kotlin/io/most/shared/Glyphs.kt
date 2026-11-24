@@ -112,6 +112,33 @@ object Glyphs {
 
 
 
+    /**
+     * IRC: most's own mark, a speech bubble with a channel hash in it. IRC has no logo of its own.
+     */
+    val Irc: ImageVector = glyph("irc") {
+        stroked(1.8f) {
+            moveTo(6f, 4f)
+            lineTo(18f, 4f)
+            curveTo(19.7f, 4f, 21f, 5.3f, 21f, 7f)
+            lineTo(21f, 14f)
+            curveTo(21f, 15.7f, 19.7f, 17f, 18f, 17f)
+            lineTo(10.5f, 17f)
+            lineTo(6.5f, 20.5f)
+            lineTo(6.5f, 17f)
+            lineTo(6f, 17f)
+            curveTo(4.3f, 17f, 3f, 15.7f, 3f, 14f)
+            lineTo(3f, 7f)
+            curveTo(3f, 5.3f, 4.3f, 4f, 6f, 4f)
+            close()
+        }
+        stroked(1.6f) {
+            moveTo(10.6f, 7.2f); lineTo(9.6f, 13.8f)
+            moveTo(14.6f, 7.2f); lineTo(13.6f, 13.8f)
+            moveTo(8.3f, 9.3f); lineTo(16.1f, 9.3f)
+            moveTo(7.9f, 11.7f); lineTo(15.7f, 11.7f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -663,6 +690,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "slack" -> Glyphs.Slack
     "bitchat" -> Glyphs.Bitchat
     "kdeconnect" -> Glyphs.KdeConnect
+    "irc" -> Glyphs.Irc
     // Not brands.
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact

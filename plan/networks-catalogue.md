@@ -421,6 +421,9 @@ Rule of thumb:
 
 ### IRC
 
+Now intended behavior: [irc.md](../irc.md) (P1, `most`'s own bridgev2 connector on ergochat/irc-go).
+The research below is kept for reference.
+
 Two paths:
 
 - **mautrix/irc** (bv2, AGPL, pushed 2026-11-16) has no release and calls itself "very early stage".

@@ -150,10 +150,11 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 
 // noBroadcastNetworks never get broadcasts, each with the reason shown (outbound.md "Ban safety"): Discord
 // treats bulk messages from a user account as self-bot use, and X suspends accounts for bulk or
-// automated DMs (safety.md).
+// automated DMs (safety.md); on IRC repeated text gets the user banned (irc.md "Safety").
 var noBroadcastNetworks = map[string]string{
 	"discord": "Discord chats never get broadcasts",
 	"x":       "X chats never get broadcasts",
+	"irc":     "IRC chats never get broadcasts",
 }
 
 func networkOf(cv *store.Conversation) string {

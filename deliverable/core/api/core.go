@@ -429,6 +429,10 @@ func (c *Core) startBridge(networkID string) error {
 		h.net.AdjustBridge(bcfg)
 	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
+	if h.net.AppVisible != nil {
+		// Before the logins connect, so While most is open connections know (irc.md).
+		h.net.AppVisible(br, c.appVisible())
+	}
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)

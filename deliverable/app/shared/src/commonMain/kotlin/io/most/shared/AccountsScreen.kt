@@ -386,6 +386,8 @@ fun healthOf(state: String): Health = when (state) {
     "CONNECTING", "STARTING", "" -> Health(HealthLevel.Busy, "Connecting")
     "TRANSIENT_DISCONNECT" -> Health(HealthLevel.Busy, "Reconnecting")
     "BRIDGE_UNREACHABLE" -> Health(HealthLevel.Busy, "Waiting for the network")
+    // An IRC connection closed while most is not open (irc.md "Battery and connection").
+    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while most is closed")
     "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
     "LOGGED_OUT" -> Health(HealthLevel.Bad, "Logged out", relogin = true)
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")

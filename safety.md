@@ -126,6 +126,12 @@ those accounts.
   honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
   GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
 
+- IRC (see [irc.md](irc.md#safety)) sends only what the user typed, plus the protocol itself
+  (registration, SASL, keepalive, joining the user's channels, history and read-marker commands, and
+  one NickServ `IDENTIFY` for that sign-in method). It answers no CTCP requests, never registers
+  nicks or channels, and never kicks, bans or invites. Broadcasts never send on IRC. Tests use a
+  fake IRC server only.
+
 - Bitchat (see [bitchat.md](bitchat.md)) is off until the user turns it on, and asks for the
   Bluetooth permissions only then. It creates its own new identity and never touches another
   account. It sends only what the user typed (a queued private message is re-sent until a receipt
@@ -172,6 +178,7 @@ those accounts.
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
 | KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
+| IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
@@ -215,5 +222,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
 | libsignal moves with every Signal release | A monthly bump needs a new Rust build | Build `libsignal-ffi` from source at the exact version mautrix-signal pins, with its pinned toolchain; the bump script stops when the pin moves |
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
+| IRC battery use on a direct connection | A busy channel wakes the phone often | Direct connections stay open only while `most` is open by default; a bouncer is recommended and keeps history (see [irc.md](irc.md#battery-and-connection)) |
+| IRC network bans (K-lines) | The user's address or nick is banned from the network | No automation, no broadcasts, no CTCP replies, channels joined only by the user, and a reconnect no faster than once a minute |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

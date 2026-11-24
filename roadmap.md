@@ -37,6 +37,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
+| **P1** | IRC, direct (Libera.Chat, OFTC, other servers) or through the user's bouncer (soju, ZNC), at the user's request ([irc.md](irc.md)) | chat |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
 | **P1** | KDE Connect on the local network, opt-in: pairing, shared files, links and text, pings and the computer's notifications, one conversation per paired computer, at the user's request ([kdeconnect.md](kdeconnect.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
@@ -135,6 +136,13 @@ The user also asked for KDE Connect. `most` is its own KDE Connect device on the
 [kdeconnect.md](kdeconnect.md)), beside the official Android app if that is installed: the protocol
 runs in Go in the core, and the Android app only holds a Wi-Fi multicast lock while it runs. It is
 opt-in and off by default. Clipboard sync, mDNS and the other plugins are phase 2.
+
+The user also asked for IRC. IRC is simple and open, so `most` adds it with its own small
+connector on ergochat/irc-go (see [irc.md](irc.md)), with no account to create and no cloud setup.
+Direct connections stay open only while `most` is open, because IRC needs a live connection; the
+user's own bouncer (soju or ZNC) is recommended for history while the phone sleeps. Its battery cost
+with Always on is measured on the test phone before that choice is recommended for direct
+connections.
 
 The user also asked for Graph (see [graph.md](graph.md)), and for all of its green steps. They are
 built now and shown where the person already is (the profile, the thread, the hub row, a
