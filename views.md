@@ -918,8 +918,22 @@ view's reply composer.
 - The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
   emoji the network allows.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
-  video or a file opens it in the system's viewer. A received GIF shows its first frame until
-  tapped.
+  video opens it in the system's player. A received GIF shows its first frame until tapped.
+- Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
+  person view and merged groups, and from an email's image attachment.
+
+### Media viewer
+
+- A black screen with the picture fitted to it. Pinch zooms up to 5×; while zoomed, dragging pans,
+  and a double tap zooms in or back out.
+- It shows the picture already in the bubble at once, then the full-resolution file when it has
+  loaded.
+- GIFs and stickers move, as they do in the network's app.
+- Swiping left and right goes through the conversation's pictures, oldest first, newest last.
+- Swiping down (when not zoomed) or Back closes it.
+- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
+  phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
+  forward picker; an email attachment has no Forward).
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
