@@ -108,7 +108,9 @@ are grouped by network, newest first within a network, in the networks' usual or
 
 Message requests come with the chat sync and need no polling. The other sources are read on a
 timer, every 45 minutes, plus when the app comes to the foreground if the last read is more than 10
-minutes old:
+minutes old. The timer never sets the exact wake-up alarm (see
+[architecture.md](architecture.md#timers-and-wake-ups)); a read that came due while the phone slept
+runs when the core is next awake:
 
 - Discord friend requests: read from the connected session's state, with no request to Discord.
 - Reddit chat requests: kept from the chat sync, with no extra request.
