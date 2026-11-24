@@ -16,16 +16,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 /**
  * The one switch between the colour network icons and the one-colour ones (views.md "Network
@@ -54,16 +60,31 @@ object NetworkLogos {
     }
 }
 
+/** What fills a colour network icon's shape (views.md "Network branding"). */
+enum class Backdrop {
+    /** The brand colour. */
+    Brand,
+    /** White, for the multi-colour marks and the marks drawn in their brand colour. */
+    White,
+    /** Instagram's official 2016 gradient. */
+    Instagram,
+    /** Telegram's official blue gradient. */
+    Telegram,
+}
+
 /**
- * How a network's icon is coloured while the colour icons are on: the mark in [mark] on [background]
- * (or on [gradient] when it has one). An [encircled] mark is itself a filled disc with the symbol cut
- * out (Telegram, Google Messages, GitHub): in a circle it is drawn whole in the brand colour on white,
- * which is the brand's own logo.
+ * How a network's icon is coloured while the colour icons are on: [background] is the brand colour
+ * and [backdrop] what fills the shape. The icon is [official], drawn in its own colours, when the
+ * brand has an official multi-colour mark (OfficialMarks.kt); otherwise the network's mark tinted
+ * [mark]. [markScale] sizes the mark against the shape instead of the caller's fraction. An
+ * [encircled] mark is itself a filled disc (GitHub's Octocat): in a circle it fills the whole shape.
  */
 data class NetworkColours(
     val background: Color,
     val mark: Color = Color.White,
-    val gradient: List<Color> = emptyList(),
+    val backdrop: Backdrop = Backdrop.Brand,
+    val official: ImageVector? = null,
+    val markScale: Float? = null,
     val encircled: Boolean = false,
 )
 
@@ -74,25 +95,29 @@ fun simpleIconsSlug(network: String): String? = when (network) {
     else -> null
 }
 
-private val InstagramGradient = listOf(Color(0xFFFFDC80), Color(0xFFF77737), Color(0xFFE1306C), Color(0xFFC13584), Color(0xFF833AB4))
-
 /**
  * A network's colours (views.md "Network branding"): the brand colour from Simple Icons where the mark
- * comes from there, a chosen colour for the app's own glyphs, and null for the generic glyph, which
- * stays neutral.
+ * comes from there, the official mark and backdrop where the brand has a multi-colour logo or a
+ * gradient, a chosen colour for the app's own glyphs, and null for the generic glyph, which stays
+ * neutral.
  */
 fun networkColours(network: String): NetworkColours? {
     simpleIconsSlug(network)?.let { slug ->
         val hex = BrandMarks.hex[slug] ?: return null
         return when (slug) {
-            "instagram" -> NetworkColours(hex, gradient = InstagramGradient)
-            "telegram", "googlemessages", "github" -> NetworkColours(hex, encircled = true)
+            "instagram" -> NetworkColours(hex, backdrop = Backdrop.Instagram)
+            "telegram" -> NetworkColours(hex, backdrop = Backdrop.Telegram, official = OfficialMarks.TelegramPlane, markScale = 1f)
+            "messenger" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.Messenger)
+            "googlemessages" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.GoogleMessages)
+            "gmail" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.Gmail)
+            "reddit" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f)
+            "github" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f, encircled = true)
             else -> NetworkColours(hex)
         }
     }
     return when (network) {
-        "linkedin" -> NetworkColours(Color(0xFF0A66C2))
-        "slack" -> NetworkColours(Color(0xFF4A154B))
+        "linkedin" -> NetworkColours(Color(0xFF0A66C2), official = OfficialMarks.LinkedInLetters, markScale = 0.9f)
+        "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
@@ -104,16 +129,49 @@ fun networkColours(network: String): NetworkColours? {
     }
 }
 
+/** Telegram's official gradient, top to bottom (telegram.org/img/t_logo.svg). */
+val TelegramGradient = listOf(Color(0xFF2AABEE), Color(0xFF229ED9))
+
 /**
- * The background a brand colour gets on the current theme: near-black brands (X, GitHub, Slack,
- * Bitchat) are lifted a little on a dark theme, so the tile does not vanish into the surface.
+ * Instagram's official 2016 gradient (commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg, a
+ * 132-unit square): an elliptical yellow, orange-red and magenta glow from below the bottom-left corner,
+ * under an elliptical blue-violet wash fading out from the top left. Each ellipse is the file's
+ * gradientTransform, as a centre, a rotation and two radii.
+ */
+fun DrawScope.drawInstagramGradient() {
+    val sx = size.width / 132f
+    val sy = size.height / 132f
+    drawRect(Color(0xFFC837AB))
+    ellipticalGradient(Offset(34.534f * sx, 140.001f * sy), -90f, 128.83f * sx, 119.85f * sy,
+        arrayOf(0f to Color(0xFFFFDD55), 0.1f to Color(0xFFFFDD55), 0.5f to Color(0xFFFF543E), 1f to Color(0xFFC837AB)))
+    ellipticalGradient(Offset(-21.78f * sx, 9.364f * sy), 78.677f, 57.59f * sy, 237.44f * sx,
+        arrayOf(0f to Color(0xFF3771C8), 0.128f to Color(0xFF3771C8), 1f to Color(0x006600FF)))
+}
+
+/** A radial gradient stretched into an ellipse of radii [rx], [ry] turned by [degrees] about [centre]. */
+private fun DrawScope.ellipticalGradient(centre: Offset, degrees: Float, rx: Float, ry: Float, stops: Array<Pair<Float, Color>>) {
+    // Far enough, in the unit circle's coordinates, to cover the whole shape from the centre.
+    val reach = (abs(centre.x) + abs(centre.y) + size.width + size.height) / minOf(rx, ry) + 1f
+    withTransform({
+        translate(centre.x, centre.y)
+        rotate(degrees, pivot = Offset.Zero)
+        scale(rx, ry, pivot = Offset.Zero)
+    }) {
+        drawRect(Brush.radialGradient(*stops, center = Offset.Zero, radius = 1f),
+            topLeft = Offset(-reach, -reach), size = Size(2 * reach, 2 * reach))
+    }
+}
+
+/**
+ * The background a brand colour gets on the current theme: near-black brands (X, Bitchat) are lifted
+ * a little on a dark theme, so the tile does not vanish into the surface.
  */
 fun brandBackgroundOn(brand: Color, darkTheme: Boolean): Color =
     if (darkTheme && brand.luminance() < 0.03f) lerp(brand, Color.White, 0.2f) else brand
 
 /**
- * A network's icon as a filled [shape] of [size]: the brand colour with the mark in white. The generic
- * glyph has no brand and sits in the neutral surface colour.
+ * A network's icon as a filled [shape] of [size]: the brand's own logo (see [networkColours]). The
+ * generic glyph has no brand and sits in the neutral surface colour.
  */
 @Composable
 fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFraction: Float = 0.6f,
@@ -121,12 +179,11 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
     val colours = networkColours(network)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var mod = Modifier.size(size).clip(shape)
-    mod = when {
-        colours == null -> mod.background(MaterialTheme.colorScheme.surfaceVariant)
-        colours.encircled && shape == CircleShape -> mod.background(Color.White)
-        colours.gradient.isNotEmpty() -> mod.background(Brush.linearGradient(colours.gradient,
-            start = Offset(0f, Float.POSITIVE_INFINITY), end = Offset(Float.POSITIVE_INFINITY, 0f)))
-        else -> mod.background(brandBackgroundOn(colours.background, dark))
+    mod = if (colours == null) mod.background(MaterialTheme.colorScheme.surfaceVariant) else when (colours.backdrop) {
+        Backdrop.White -> mod.background(Color.White)
+        Backdrop.Telegram -> mod.background(Brush.verticalGradient(TelegramGradient))
+        Backdrop.Instagram -> mod.drawBehind { drawInstagramGradient() }
+        Backdrop.Brand -> mod.background(brandBackgroundOn(colours.background, dark))
     }
     // Selected: an accent ring with a thin surface gap inside it, visible on any brand colour.
     if (selected) mod = mod.border(2.dp, MaterialTheme.colorScheme.primary, shape).padding(2.dp)
@@ -136,10 +193,14 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
         when {
             colours == null -> Icon(networkGlyph(network), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(size * markFraction))
+            // A multi-colour mark on white sits a little larger than a white mark on a filled shape.
+            colours.official != null -> Icon(colours.official, contentDescription = null, tint = Color.Unspecified,
+                modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
             // The whole disc in the brand colour, a hair larger than the clip so no white edge shows.
             colours.encircled && shape == CircleShape -> Icon(networkGlyph(network), contentDescription = null,
-                tint = brandBackgroundOn(colours.background, dark), modifier = Modifier.requiredSize(size * 1.06f))
-            else -> Icon(networkGlyph(network), contentDescription = null, tint = colours.mark, modifier = Modifier.size(size * markFraction))
+                tint = colours.mark, modifier = Modifier.requiredSize(size * 1.06f))
+            else -> Icon(networkGlyph(network), contentDescription = null, tint = colours.mark,
+                modifier = Modifier.size(size * (colours.markScale ?: markFraction)))
         }
     }
 }

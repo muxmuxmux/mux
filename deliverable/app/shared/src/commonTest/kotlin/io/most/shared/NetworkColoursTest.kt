@@ -1,12 +1,15 @@
 package io.most.shared
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** The colour network icons and the hub's avatar badge (views.md "Network branding", "Hub list"). */
@@ -18,13 +21,63 @@ class NetworkColoursTest {
             "gmessages" to 0xFF1A73E8, "signal" to 0xFF3B45FD, "discord" to 0xFF5865F2, "reddit" to 0xFFFF4500,
             "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335,
         )
-        for ((network, argb) in expected) {
-            assertEquals(Color(argb), networkColours(network)?.background, network)
+        for ((network, argb) in expected) assertEquals(Color(argb), networkColours(network)?.background, network)
+        for (network in listOf("whatsapp", "signal", "discord", "x", "instagram")) {
             assertEquals(Color.White, networkColours(network)?.mark, network)
+            assertNull(networkColours(network)?.official, network)
         }
-        assertTrue(networkColours("instagram")!!.gradient.size > 1)
-        assertTrue(networkColours("telegram")!!.encircled)
+        assertEquals(Backdrop.Instagram, networkColours("instagram")!!.backdrop)
+        assertTrue(networkColours("github")!!.encircled)
         assertFalse(networkColours("whatsapp")!!.encircled)
+    }
+
+    @Test
+    fun multiColourMarksSitOnWhite() {
+        val expected = mapOf(
+            "gmail" to OfficialMarks.Gmail, "slack" to OfficialMarks.Slack,
+            "gmessages" to OfficialMarks.GoogleMessages, "messenger" to OfficialMarks.Messenger,
+        )
+        for ((network, mark) in expected) {
+            val c = networkColours(network)!!
+            assertSame(mark, c.official, network)
+            assertEquals(Backdrop.White, c.backdrop, network)
+        }
+        // Reddit's and GitHub's one-colour marks are drawn in the brand colour on white.
+        for (network in listOf("reddit", "github")) {
+            val c = networkColours(network)!!
+            assertEquals(Backdrop.White, c.backdrop, network)
+            assertEquals(c.background, c.mark, network)
+        }
+    }
+
+    @Test
+    fun whiteOfficialMarksSitOnTheBrand() {
+        val telegram = networkColours("telegram")!!
+        assertSame(OfficialMarks.TelegramPlane, telegram.official)
+        assertEquals(Backdrop.Telegram, telegram.backdrop)
+        assertEquals(listOf(Color(0xFF2AABEE), Color(0xFF229ED9)), TelegramGradient)
+        val linkedin = networkColours("linkedin")!!
+        assertSame(OfficialMarks.LinkedInLetters, linkedin.official)
+        assertEquals(Backdrop.Brand, linkedin.backdrop)
+    }
+
+    @Test
+    fun officialMarksParse() {
+        val marks = listOf(OfficialMarks.Gmail, OfficialMarks.Slack, OfficialMarks.GoogleMessages,
+            OfficialMarks.Messenger, OfficialMarks.TelegramPlane, OfficialMarks.LinkedInLetters)
+        for (mark in marks) {
+            val group = mark.root.firstOrNull() as? VectorGroup
+            val paths = group?.filterIsInstance<VectorPath>().orEmpty()
+            assertTrue(paths.isNotEmpty() && paths.all { it.pathData.size > 3 && it.fill != null }, mark.name)
+        }
+        assertEquals(5, (OfficialMarks.Gmail.root.first() as VectorGroup).size)
+        assertEquals(4, (OfficialMarks.Slack.root.first() as VectorGroup).size)
+    }
+
+    @Test
+    fun oneColourIconsKeepTheOneColourMarks() {
+        assertSame(BrandMarks.Gmail, networkGlyph("gmail"))
+        assertSame(Glyphs.Slack, networkGlyph("slack"))
     }
 
     @Test

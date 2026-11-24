@@ -9,15 +9,31 @@ https://github.com/simple-icons/simple-icons), released under CC0 1.0 Universal
 (https://creativecommons.org/publicdomain/zero/1.0/). They are regenerated with
 deliverable/scripts/gen-brand-marks.py and gen-network-icons.py.
 
+The official multi-colour marks in app/shared/src/commonMain/kotlin/io/most/shared/OfficialMarks.kt,
+which the colour network icons draw, are taken from the brands' own logo files, also regenerated
+with gen-brand-marks.py:
+  Gmail (2020 logo)            https://commons.wikimedia.org/wiki/File:Gmail_icon_(2020).svg
+  Slack (2019 logo)            https://commons.wikimedia.org/wiki/File:Slack_icon_2019.svg
+  Google Messages (2022 icon)  https://commons.wikimedia.org/wiki/File:Google_Messages_icon_(2022).svg
+  Messenger (2020 logo)        https://commons.wikimedia.org/wiki/File:Facebook_Messenger_logo_2020.svg
+  Telegram (paper plane)       https://telegram.org/img/t_logo.svg
+  LinkedIn ("in" letters)      https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg
+Instagram's gradient in NetworkColours.kt is taken from
+https://commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg and Telegram's from
+https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files were downloaded
+from; the marks are not licensed to most by their owners. They are reproduced unaltered, only
+redrawn as vector paths.
+
 The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta
 Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal
-Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.) and GitHub
-(GitHub Inc.). most is not affiliated with, sponsored or endorsed by any of them. The marks are used
-only to show which network a message or chat is on.
+Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub
+Inc.), Slack (Slack Technologies, LLC, a Salesforce company) and LinkedIn (LinkedIn Corporation). most
+is not affiliated with, sponsored or endorsed by any of them. The marks are used only to show which
+network a message or chat is on.
 
-Brands whose owners had their marks removed from Simple Icons (LinkedIn, Slack), and networks that
-have no mark there (Bitchat), are shown with most's own neutral glyphs; their marks are not taken
-from any other source. The app icon is most's own bridge logo.
+In the one-colour icons, brands whose owners had their marks removed from Simple Icons (LinkedIn,
+Slack), and networks that have no mark there (Bitchat), are shown with most's own neutral glyphs.
+The app icon is most's own bridge logo.
 
 Gazetteer
 ---------
