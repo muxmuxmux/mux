@@ -45,6 +45,7 @@ data class ChatFeatures(
     val receiptOverride: String = "",
     val sendTyping: Boolean = true,
     val receiptBanner: Boolean = true,
+    val fetchLinkPreviews: Boolean = false,
     val media: MediaFeatures? = null,
 )
 

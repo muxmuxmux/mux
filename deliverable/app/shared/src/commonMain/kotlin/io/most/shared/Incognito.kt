@@ -52,12 +52,15 @@ data class Privacy(
     val sendTyping: Boolean = true,
     val networkModes: Map<String, String> = emptyMap(),
     val banner: Boolean = true,
+    /** Fetch link previews for links without one (chat-networks.md "Link previews"). */
+    val linkPreviews: Boolean = false,
 )
 
 private fun privacyOf(o: JsonObject?): Privacy {
     fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.content
     val nets = (o?.get("network_receipt_modes") as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-    return Privacy(str("incognito") == "true", str("receipt_mode") ?: "never", str("send_typing") != "false", nets, str("receipt_banner") != "false")
+    return Privacy(str("incognito") == "true", str("receipt_mode") ?: "never", str("send_typing") != "false", nets,
+        str("receipt_banner") != "false", str("link_previews") == "true")
 }
 
 object IncognitoState {
@@ -73,12 +76,13 @@ suspend fun Api.privacy(): Privacy = privacyOf(client.call("settings.get") as? J
 
 suspend fun Api.setPrivacy(
     incognito: Boolean? = null, mode: String? = null, sendTyping: Boolean? = null, banner: Boolean? = null,
-    networkModes: Map<String, String>? = null,
+    networkModes: Map<String, String>? = null, linkPreviews: Boolean? = null,
 ): Privacy = privacyOf(client.call("settings.set_privacy", buildJsonObject {
     incognito?.let { put("incognito", it) }
     mode?.let { put("receipt_mode", it) }
     sendTyping?.let { put("send_typing", it) }
     banner?.let { put("receipt_banner", it) }
+    linkPreviews?.let { put("link_previews", it) }
     networkModes?.let { m -> put("network_receipt_modes", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
 }) as? JsonObject)
 
@@ -282,6 +286,16 @@ fun IncognitoSettingsScreen(api: Api, networks: List<String>, onBack: () -> Unit
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = p.banner, onCheckedChange = { on -> save { api.setPrivacy(banner = on) } })
+            }
+            Spacer(Modifier.padding(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Fetch link previews")
+                    Text("For links without a preview from the network. The site sees your IP address and that you got the link. " +
+                        "Never in Incognito, Manual or Bitchat chats.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = p.linkPreviews, onCheckedChange = { on -> save { api.setPrivacy(linkPreviews = on) } })
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             Text("Per network", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

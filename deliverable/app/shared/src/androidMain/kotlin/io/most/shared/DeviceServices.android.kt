@@ -206,6 +206,54 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
         }
     }
 
+    override suspend fun fetchPage(url: String): String? = withContext(Dispatchers.IO) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
+        val conn = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext null
+        try {
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 10_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", UserAgent)
+            conn.setRequestProperty("Accept", "text/html")
+            if (conn.responseCode != 200 || conn.contentType?.contains("html", ignoreCase = true) != true) return@withContext null
+            val buf = ByteArray(256 * 1024)
+            var n = 0
+            conn.inputStream.use { input ->
+                while (n < buf.size) {
+                    val r = input.read(buf, n, buf.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+            }
+            String(buf, 0, n, Charsets.UTF_8)
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun cacheFile(dir: String, key: String) = File(context.cacheDir, "$dir/" + key.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(80))
+
+    override suspend fun downloadCached(url: String, maxAgeMs: Long): String? = withContext(Dispatchers.IO) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
+        val f = cacheFile("linkimages", url.hashCode().toUInt().toString(16) + "-" + url.length)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs) return@withContext f.path
+        val bytes = httpGet(url, "image/*")?.takeIf { it.size <= 5 * 1024 * 1024 } ?: return@withContext null
+        f.parentFile?.mkdirs()
+        f.writeBytes(bytes)
+        f.path
+    }
+
+    override fun cacheRead(key: String, maxAgeMs: Long): String? = runCatching {
+        val f = cacheFile("linkpreviews", key)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs) f.readText() else null
+    }.getOrNull()
+
+    override fun cacheWrite(key: String, text: String) {
+        runCatching { cacheFile("linkpreviews", key).apply { parentFile?.mkdirs() }.writeText(text) }
+    }
+
     override suspend fun download(url: String, name: String): String? = withContext(Dispatchers.IO) {
         val bytes = httpGet(url) ?: return@withContext null
         scratch(name).also { it.writeBytes(bytes) }.path
