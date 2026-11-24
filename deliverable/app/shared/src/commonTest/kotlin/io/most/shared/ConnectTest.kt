@@ -32,7 +32,8 @@ class ConnectTest {
     fun selfCodesPerNetwork() {
         val codes = selfQrCodes(self)
         val by = codes.associate { it.network to it.content }
-        assertEquals(AllCodeKey, codes.first().key)
+        assertEquals("whatsapp", codes.first().network, "the first network code comes first; there is no all-in-one code")
+        assertTrue(codes.none { it.content.startsWith("BEGIN:VCARD") })
         assertEquals("https://wa.me/15145550100", by["whatsapp"])
         assertEquals("https://t.me/matusf", by["telegram"])
         assertEquals("https://signal.me/#p/+15145550100", by["signal"])
@@ -65,30 +66,8 @@ class ConnectTest {
     }
 
     @Test
-    fun allIsAVCard30WithEverything() {
-        val all = selfQrCodes(self).first().content
-        val lines = all.split("\r\n")
-        assertEquals("BEGIN:VCARD", lines.first())
-        assertEquals("END:VCARD", lines.last())
-        assertTrue("VERSION:3.0" in lines)
-        assertTrue("N:Ford;Matus;;;" in lines)
-        assertTrue("FN:Matus Faro" in lines)
-        assertTrue("TEL;TYPE=CELL:+15145550100" in lines)
-        assertTrue("TEL;TYPE=CELL:+421900123456" in lines)
-        assertTrue("EMAIL;TYPE=INTERNET:me@example.com" in lines)
-        assertTrue("URL:https://t.me/matusf" in lines)
-        assertTrue(lines.none { it.startsWith("URL:bitchat") })
-        // And it parses back.
-        val back = parseScan(all)
-        assertEquals(ScanKind.Contact, back.kind)
-        assertEquals("Matus Faro", back.name)
-        assertEquals(listOf("+15145550100", "+421900123456"), back.phones)
-    }
-
-    @Test
-    fun vCardEscapes() {
-        val v = vCard("Ann; B, C", emptyList(), emptyList(), emptyList())
-        assertTrue("FN:Ann\\; B\\, C" in v.split("\r\n"))
+    fun scannedVCardUnescapes() {
+        val v = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:;Ann\\; B\\, C;;;\r\nFN:Ann\\; B\\, C\r\nEND:VCARD"
         assertEquals("Ann; B, C", parseVCard(v).name)
     }
 
@@ -111,7 +90,7 @@ class ConnectTest {
         assertNull(by["bitchat"], "only the device signs its own Bitchat code")
         assertEquals("mailto:nadja@example.com", by["email"])
         assertEquals("tel:+15145550199", by["phone"])
-        assertTrue(codes.first().content.contains("FN:Nadja Bell"))
+        assertTrue(codes.none { it.content.startsWith("BEGIN:VCARD") })
         assertEquals(1, codes.count { it.network == "whatsapp" })
     }
 

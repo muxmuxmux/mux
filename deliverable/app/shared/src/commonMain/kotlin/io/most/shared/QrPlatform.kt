@@ -14,7 +14,15 @@ expect fun encodeQr(text: String): QrMatrix?
 /**
  * The live back-camera preview that decodes QR codes on the device (views.md "Connect"). It asks
  * for the camera permission when first shown; [onUnavailable] says why it can't scan (denied, no
- * camera). Each decoded code goes to [onCode] while not [paused]. Frames are never stored or sent.
+ * camera) and whether asking again could help, or gets null once it can scan. Each change of
+ * [askAgain] asks for the permission again, or opens the app's settings when the system no longer
+ * asks. Each decoded code goes to [onCode] while not [paused]. Frames are never stored or sent.
  */
 @Composable
-expect fun QrScanner(modifier: Modifier, paused: Boolean, onCode: (String) -> Unit, onUnavailable: (String) -> Unit)
+expect fun QrScanner(
+    modifier: Modifier,
+    paused: Boolean,
+    askAgain: Int,
+    onCode: (String) -> Unit,
+    onUnavailable: (reason: String?, canAsk: Boolean) -> Unit,
+)

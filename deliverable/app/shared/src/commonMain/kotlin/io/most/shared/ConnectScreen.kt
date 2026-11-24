@@ -3,11 +3,12 @@ package io.most.shared
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -29,16 +31,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,31 +67,8 @@ import kotlinx.coroutines.launch
 /** The pref that remembers the last picked chip (views.md "Connect"). */
 private const val ConnectChipPref = "connect.chip"
 
-/** A QR glyph: three finder squares and a few modules. */
-val QrGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "qr", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        addPath(
-            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
-                "M3,3h8v8H3zM5,5v4h4V5zM13,3h8v8h-8zM15,5v4h4V5zM3,13h8v8H3zM5,15v4h4v-4zM6,6h2v2H6zM16,6h2v2h-2zM6,16h2v2H6z" +
-                    "M13,13h2v2h-2zM15,15h2v2h-2zM17,13h4v2h-4zM13,17h2v4h-2zM17,17h2v2h-2zM19,19h2v2h-2z",
-            ),
-            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
-            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
-        )
-    }.build()
-}
-
-/** The hub's Connect button: floats at the bottom left while the search area is shown (views.md). */
-@Composable
-fun ConnectFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    SmallFloatingActionButton(onClick = onClick, modifier = modifier) {
-        Icon(QrGlyph, contentDescription = "Connect: show and scan QR codes", modifier = Modifier.size(22.dp))
-    }
-}
-
 private fun chipGlyph(network: String): ImageVector = when (network) {
-    "all" -> Glyphs.Contact
-    "phone" -> Glyphs.Contact
+    "contact", "phone" -> Glyphs.Contact
     "email" -> Glyphs.Mail
     else -> networkGlyph(network)
 }
@@ -113,11 +94,11 @@ fun QrImage(content: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Connect (views.md "Connect"): the back camera scanning at the top, the picked network's code at the
- * bottom with the network chips below it. With [sharePersonId] it shows that person's codes instead,
- * without scanning.
+ * Connect (views.md "Connect"): the back camera fills the screen and scans continuously; the picked
+ * network's code floats over it on a white card near the top, with the network chips wrapping under
+ * it. With [sharePersonId] it shows that person's codes instead, on a dark background, without scanning.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ConnectScreen(
     api: Api,
@@ -134,6 +115,8 @@ fun ConnectScreen(
     var ownerAvatar by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf<String?>(null) }
     var cameraNote by remember { mutableStateOf<String?>(null) }
+    var cameraCanAsk by remember { mutableStateOf(false) }
+    var askAgain by remember { mutableStateOf(0) }
     var scan by remember { mutableStateOf<Scanned?>(null) }
     var match by remember { mutableStateOf<ConnectMatch?>(null) }
     var targets by remember { mutableStateOf<List<MessageTarget>>(emptyList()) }
@@ -192,94 +175,101 @@ fun ConnectScreen(
         scope.launch { try { if (!share) api.setPref(0, ConnectChipPref, key) } catch (e: Exception) { e.rethrowCancellation() } }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-        )
-    }) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                if (!share) {
-                    val note = cameraNote
-                    if (note == null) {
-                        Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-                            QrScanner(Modifier.fillMaxSize(), paused = scan != null,
-                                onCode = { raw -> if (scan == null && raw != dismissed) scan = parseScan(raw) },
-                                onUnavailable = { cameraNote = it })
-                            Text("Point the camera at any QR code", color = Color.White, style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
-                                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-                        }
-                    } else {
-                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(16.dp))
-                    }
-                }
-                Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Everything floats over the camera, so the bars and text are light on a dark, see-through backdrop.
+    Scaffold(
+        containerColor = Color.Black,
+        contentColor = Color.White,
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Black.copy(alpha = 0.35f),
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                ),
+            )
+        },
+    ) { padding ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The camera fills the whole screen, edge to edge behind the top bar.
+            if (!share) {
+                QrScanner(Modifier.fillMaxSize(), paused = scan != null, askAgain = askAgain,
+                    onCode = { raw -> if (scan == null && raw != dismissed) scan = parseScan(raw) },
+                    onUnavailable = { reason, canAsk -> cameraNote = reason; cameraCanAsk = canAsk })
+            }
+            val screenHeight = maxHeight
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val list = codes
                     when {
-                        list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                        list.isEmpty() -> Text(
+                        list == null -> OverlayText("Loading…")
+                        list.isEmpty() -> OverlayText(
                             if (share) "No codes for this contact: they have no phone number, email or network profile link."
-                            else "No codes yet. Log in to an account to show your code.",
-                            textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                            else "No codes yet. Log in to an account to show your code.")
                         else -> {
                             val code = list.firstOrNull { it.key == picked } ?: list.first()
-                            if (ownerName.isNotBlank() || ownerAvatar.isNotBlank()) {
-                                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                    Avatar(ownerName, "", ownerAvatar, api, size = 40)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(ownerName.ifBlank { "You" }, style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center) {
-                                val side = minOf(maxWidth, maxHeight)
-                                QrImage(code.content, Modifier.size(side))
-                            }
-                            Text(code.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            Text(code.handle, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 16.dp))
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                for (c in list) {
-                                    FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
-                                        leadingIcon = { Icon(chipGlyph(c.network), contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                        label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) })
+                            // While a scan's card is open the code shrinks so both fit, and stays scannable.
+                            val qrMax = if (scan != null) minOf(180.dp, screenHeight * 0.25f) else screenHeight * 0.5f
+                            CodeCard(code, ownerName, ownerAvatar, api, qrMax)
+                            if (scan == null) {
+                                FlowRow(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.55f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                ) {
+                                    for (c in list) {
+                                        FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
+                                            leadingIcon = { Icon(chipGlyph(c.network), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                labelColor = Color.White,
+                                                iconColor = Color.White,
+                                                selectedContainerColor = Color.White,
+                                                selectedLabelColor = Color.Black,
+                                                selectedLeadingIconColor = Color.Black,
+                                            ))
+                                    }
                                 }
                             }
                         }
                     }
                     notice?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        OverlayText(it, color = MaterialTheme.colorScheme.errorContainer)
+                    }
+                    if (!share && scan == null) {
+                        val note = cameraNote
+                        if (note == null) OverlayText("Point the camera at any QR code")
+                        else {
+                            OverlayText(note)
+                            if (cameraCanAsk) Button(onClick = { askAgain++ }) { Text("Allow camera to scan") }
+                        }
                     }
                 }
-            }
-            scan?.let { s ->
-                ScanCard(s, match, targets, busy, api,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                    onOpenPerson = onOpenPerson,
-                    onAdd = { adding = true },
-                    onMessage = { t ->
-                        busy = true
-                        scope.launch {
-                            try {
-                                val conv = api.connectMessage(t)
-                                close()
-                                onOpenConversation(conv.id, conv.title)
-                            } catch (e: Exception) {
-                                e.rethrowCancellation(); notice = e.message
-                            } finally { busy = false }
-                        }
-                    },
-                    onOpen = { url -> openUrl(url) },
-                    onClose = { close() })
+                scan?.let { s ->
+                    ScanCard(s, match, targets, busy, api,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).heightIn(max = screenHeight * 0.55f),
+                        onOpenPerson = onOpenPerson,
+                        onAdd = { adding = true },
+                        onMessage = { t ->
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val conv = api.connectMessage(t)
+                                    close()
+                                    onOpenConversation(conv.id, conv.title)
+                                } catch (e: Exception) {
+                                    e.rethrowCancellation(); notice = e.message
+                                } finally { busy = false }
+                            }
+                        },
+                        onOpen = { url -> openUrl(url) },
+                        onClose = { close() })
+                }
             }
         }
     }
@@ -295,6 +285,42 @@ fun ConnectScreen(
                     onOpenPerson(saved)
                 } catch (e: Exception) { e.rethrowCancellation(); notice = e.message }
             }
+        }
+    }
+}
+
+/** A short line over the camera, light on a translucent dark backdrop. */
+@Composable
+private fun OverlayText(text: String, color: Color = Color.White) {
+    Text(text, color = color, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+        modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+}
+
+/** The solid white card with whose code it is and the code itself, scannable over any background. */
+@Composable
+private fun CodeCard(code: QrCode, ownerName: String, ownerAvatar: String, api: Api, qrMax: Dp) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = Color.Black),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (ownerName.isNotBlank() || ownerAvatar.isNotBlank()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Avatar(ownerName, "", ownerAvatar, api, size = 40)
+                    Spacer(Modifier.width(10.dp))
+                    Text(ownerName.ifBlank { "You" }, style = MaterialTheme.typography.titleMedium, color = Color.Black,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                QrImage(code.content, Modifier.size(minOf(maxWidth, qrMax)))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(code.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1A56DB))
+            Text(code.handle, fontWeight = FontWeight.Medium, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -315,9 +341,9 @@ private fun ScanCard(
     onClose: () -> Unit,
 ) {
     Card(modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
-        Column(Modifier.padding(16.dp).heightIn(max = 420.dp)) {
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(chipGlyph(s.network.ifBlank { if (s.kind == ScanKind.Contact) "all" else "" }), contentDescription = null, modifier = Modifier.size(22.dp))
+                Icon(chipGlyph(s.network.ifBlank { if (s.kind == ScanKind.Contact) "contact" else "" }), contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.networkName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
