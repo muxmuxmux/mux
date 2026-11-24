@@ -74,6 +74,8 @@ var (
 	// "Dec 12, 2026", "December 12"
 	monthDayRe = regexp.MustCompile(`(?i)\b(` + monthAlt + `)\.?[ ]+(\d{1,2})(?:st|nd|rd|th)?(?:,?[ ]+(\d{4}))?\b`)
 	isoDateRe  = regexp.MustCompile(`\b(20\d{2})-(\d{2})-(\d{2})\b`)
+	// "12.12.2026", day first, as European airlines write it.
+	dotDateRe = regexp.MustCompile(`\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b`)
 	// "18:30", "6:30 PM", "6:30pm", "6 PM"
 	clockRe = regexp.MustCompile(`(?i)\b([01]?\d|2[0-3])(?::|h)([0-5]\d)\s*([ap]\.?m\.?)?|\b(1[0-2]|0?[1-9])\s*([ap]\.?m\.?)`)
 )
@@ -120,6 +122,12 @@ func findDates(text string, ref time.Time) []dateHit {
 		d, _ := strconv.Atoi(text[m[6]:m[7]])
 		add(m[0], m[1], y, time.Month(mo), d)
 	}
+	for _, m := range dotDateRe.FindAllStringSubmatchIndex(text, -1) {
+		d, _ := strconv.Atoi(text[m[2]:m[3]])
+		mo, _ := strconv.Atoi(text[m[4]:m[5]])
+		y, _ := strconv.Atoi(text[m[6]:m[7]])
+		add(m[0], m[1], y, time.Month(mo), d)
+	}
 	for _, m := range dayMonthRe.FindAllStringSubmatchIndex(text, -1) {
 		d, _ := strconv.Atoi(text[m[2]:m[3]])
 		mo := months[strings.ToLower(text[m[4]:m[5]])]
@@ -148,6 +156,30 @@ func sortHits(h []dateHit) {
 			h[j], h[j-1] = h[j-1], h[j]
 		}
 	}
+}
+
+// DatesIn lists the dates a text names, in order, a date without a year placed on or after ref.
+func DatesIn(text string, ref time.Time) []time.Time {
+	var out []time.Time
+	for _, h := range findDates(text, ref) {
+		out = append(out, h.date)
+	}
+	return out
+}
+
+// DateHit is a date found in text and where.
+type DateHit struct {
+	Pos  int
+	Date time.Time
+}
+
+// DateHitsIn lists the dates a text names with their positions.
+func DateHitsIn(text string, ref time.Time) []DateHit {
+	var out []DateHit
+	for _, h := range findDates(text, ref) {
+		out = append(out, DateHit{h.pos, h.date})
+	}
+	return out
 }
 
 // clockHit is a time of day found in text.

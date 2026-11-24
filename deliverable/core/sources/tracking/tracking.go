@@ -601,7 +601,7 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 		sort.SliceStable(ev, func(a, b int) bool { return ev[a].TS < ev[b].TS })
 		d := trk.Fold(ev)
 		if why := over(&d, newest, now); why != "" {
-			res.SkippedByWhy[why]++
+			res.SkippedByWhy[d.Kind+":"+why]++
 			res.Skipped++
 			continue
 		}
@@ -819,9 +819,29 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		}
 	}
 	if len(ids) == 0 && len(strong) == 0 {
-		// A booking code alone links into every chat with it, and never creates one.
-		if ids, err = e.match(ctx, f.Kind, weak); err != nil || len(ids) == 0 {
-			return false, err
+		// A booking code alone links into every chat with it, a flight number without its date
+		// into that flight departing around the message's time; neither creates one.
+		var pnrs []trk.Key
+		for _, k := range weak {
+			if k.Type == "fnum" {
+				ids = append(ids, e.matchFlightNumber(ctx, k.Value, s.ts)...)
+			} else {
+				pnrs = append(pnrs, k)
+			}
+		}
+		if len(pnrs) > 0 {
+			more, err := e.match(ctx, f.Kind, pnrs)
+			if err != nil {
+				return false, err
+			}
+			for _, id := range more {
+				if !containsID(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if len(ids) == 0 {
+			return false, nil
 		}
 		changed := false
 		for _, id := range ids {
@@ -873,6 +893,44 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		changed = changed || c
 	}
 	return changed, nil
+}
+
+// matchFlightNumber finds the flights with a number that depart from a day before to three days
+// after a message.
+func (e *Engine) matchFlightNumber(ctx context.Context, fnum string, ts int64) []int64 {
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT tracking_id, value FROM most_tracking_key WHERE type = 'flight' AND value LIKE ? ESCAPE '\'`,
+		strings.NewReplacer(`%`, `\%`, `_`, `\_`).Replace(fnum)+":%")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	at := time.UnixMilli(ts)
+	for rows.Next() {
+		var id int64
+		var v string
+		if rows.Scan(&id, &v) != nil {
+			continue
+		}
+		_, date, _ := strings.Cut(v, ":")
+		d, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			continue
+		}
+		if !d.Before(at.AddDate(0, 0, -2)) && !d.After(at.AddDate(0, 0, 3)) && !containsID(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func containsID(l []int64, id int64) bool {
+	for _, v := range l {
+		if v == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) create(ctx context.Context, f trk.Finding, keys []trk.Key, ts int64) (int64, error) {
