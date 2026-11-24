@@ -213,7 +213,7 @@ fun requestRowActions(row: RequestRow): RequestRowActions {
 
 /**
  * Below this content width a request row puts its actions on a line under the text, so nothing is
- * squeezed: a 360 dp phone with the rail open leaves the list about 296 dp.
+ * squeezed: a 360 dp phone with the rail open leaves the list about 304 dp.
  */
 val RequestActionsInlineMinWidth = 400.dp
 
