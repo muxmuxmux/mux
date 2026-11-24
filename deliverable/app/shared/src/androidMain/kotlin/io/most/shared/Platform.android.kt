@@ -2,6 +2,7 @@ package io.most.shared
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -22,5 +23,18 @@ actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? {
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    BackHandler(enabled = enabled, onBack = onBack)
+    BackHandler(enabled = enabled && LocalScreenActive.current, onBack = onBack)
+}
+
+@Composable
+actual fun PlatformPredictiveBackHandler(enabled: Boolean, onProgress: (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit) {
+    PredictiveBackHandler(enabled = enabled) { events ->
+        try {
+            events.collect { onProgress(it.progress) }
+            onBack()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            onCancel()
+            throw e
+        }
+    }
 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,7 +85,7 @@ fun SettingsScreen(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
-        var selected by remember { mutableStateOf(SettingsSection.Accounts) }
+        var selected by rememberSaveable { mutableStateOf(SettingsSection.Accounts) }
         if (!wide) {
             Scaffold(topBar = {
                 TopAppBar(title = { Text("Settings") }, navigationIcon = { BackButton(onBack) })

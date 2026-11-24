@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,10 +132,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
     var picked by remember { mutableStateOf<ForceNode?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var filters by remember { mutableStateOf(NetworkFilters()) }
+    var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
     val panel = remember { FilterPanelState() }
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchText by remember { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchText by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val controller = remember { ForceGraphController() }
     val shareState = remember { ShareState() }

@@ -419,7 +419,7 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
  */
 @Composable
 fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember(card.conversationId) { mutableStateOf(true) }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh) {

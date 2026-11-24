@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 // network the core sends, so they are cheap to test and never touch the simulation's code.
 
 /** What the Graph page shows. Empty sets mean "all". */
+@kotlinx.serialization.Serializable
 data class NetworkFilters(
     val networks: Set<String> = emptySet(),
     val circles: Set<Long> = emptySet(),

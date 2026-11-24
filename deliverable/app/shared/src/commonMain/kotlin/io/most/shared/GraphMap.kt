@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,19 +136,11 @@ fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): GeoCamera = when 
     else -> GeoCamera(35.0, 10.0, 2)
 }
 
-/**
- * What the Map screen was showing, kept while the app runs so coming back from a profile opened on
- * the map restores it (graph.md "Map": returning keeps your place). Cleared when the map is closed.
- */
-object GraphMapMemory {
-    var query: String? = null
-    var camera: GeoCamera? = null
-    var searchOpen: Boolean = false
-    var searchText: String = ""
-    var sheetKey: String? = null
-
-    fun clear() { query = null; camera = null; searchOpen = false; searchText = ""; sheetKey = null }
-}
+/** Saves the map's camera with the Map screen's state (views.md "Opening screens"). */
+val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
+    save = { c -> c?.let { listOf(it.lat, it.lng, it.zoom) } },
+    restore = { l -> if (l.size == 3) GeoCamera(l[0], l[1], l[2]) else null },
+)
 
 /**
  * The world map with people's blobs of faces. [onCluster] gets a tapped blob; from person zoom a
@@ -356,14 +350,15 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null) {
-    // Coming back from a profile opened here restores what the map showed (GraphMapMemory).
-    val remembered = GraphMapMemory.takeIf { it.camera != null && it.query == query }
+    // Coming back from a profile opened here restores what the map showed: the back stack keeps this
+    // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
     var data by remember { mutableStateOf<GraphMapData?>(null) }
-    var camera by remember { mutableStateOf(remembered?.camera) }
+    var camera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
     var sheet by remember { mutableStateOf<GraphMapCluster?>(null) }
-    var pendingSheet by remember { mutableStateOf(remembered?.sheetKey) }
-    var searchOpen by remember { mutableStateOf(remembered?.searchOpen ?: false) }
-    var searchText by remember { mutableStateOf(remembered?.searchText ?: "") }
+    // The people sheet a profile was opened from, shown again on the way back.
+    var pendingSheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchText by rememberSaveable { mutableStateOf("") }
     var askCity by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
@@ -389,15 +384,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             }
         }
     }
-    // Remember what the map shows for the way back from a profile.
-    LaunchedEffect(camera, searchOpen, searchText, sheet) {
-        GraphMapMemory.query = query
-        GraphMapMemory.camera = camera
-        GraphMapMemory.searchOpen = searchOpen
-        GraphMapMemory.searchText = searchText
-        GraphMapMemory.sheetKey = sheet?.key
-    }
-    val close = { GraphMapMemory.clear(); onBack() }
+    val close = { onBack() }
     suspend fun reload() { data = runCatching { api.graphMap() }.getOrNull() ?: data }
     LaunchedEffect(Unit) {
         reload()
@@ -499,7 +486,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             Text("${s.label} · ${people.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(people, key = { it.id }) { p ->
-                    Row(Modifier.fillMaxWidth().clickable { sheet = null; onOpenProfile(p.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().clickable { pendingSheet = s.key; sheet = null; onOpenProfile(p.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(p.name, "", p.avatar, api, size = 36)
                         Spacer(Modifier.width(10.dp))

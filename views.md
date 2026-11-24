@@ -109,6 +109,33 @@ own keep their words.
 - Destructive items (Delete, Delete for me, Exclude, a request's Delete or Decline) have their text
   and icon in the error colour.
 
+## Opening screens
+
+Screens open on a back stack: each screen opens on top of the one it was opened from, and Back
+returns to it.
+
+- **The back stack keeps each screen as it was.** Coming back to a screen shows it as it was left:
+  its scroll position, the search field with its query and results, the chips and filters, the
+  rail's selection and whether it is open, and the blocks that were expanded or collapsed.
+- The hub stays alive under every other screen, so coming back to it reloads nothing and its list
+  does not jump. A screen below the top other than the hub keeps its state but not its content, and
+  reloads its content when it shows again.
+- A screen that Back closed is forgotten: opening it again starts it afresh (the Map opened again
+  from the rail, for example).
+- The stack and the screens' state survive Android stopping the app in the background.
+- **Screens slide in from the right.** An opened screen slides in from the right edge over the one
+  below, which moves a little to the left and dims. Back plays the same motion in reverse. A screen
+  that takes another's place (New conversation opening a chat) slides in the same way.
+- On Android 14 and later the system back gesture drives that motion (predictive back): the top
+  screen follows the finger to the right, uncovering the screen below, and letting go either
+  completes Back or settles the screen back in place.
+- With animations turned off (reduced motion), screens cross-fade without sliding, which Android
+  shows as an instant switch.
+- Dialogs, bottom sheets, menus and the full-screen viewers open over the current screen, outside
+  this motion.
+- On a wide window, Settings shows its sections beside its tabs within its own screen; a screen
+  opened from a section slides in over Settings.
+
 ## Hub list
 
 The hub list is the first screen.

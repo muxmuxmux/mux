@@ -63,10 +63,10 @@ class OneTimeCodeSourceTest {
 
     @Test
     fun notificationOpensTheSourceView() {
-        val stack = mutableListOf<Screen>(Screen.Hub)
+        val stack = BackStack(Screen.Hub)
         applyNavRequest(stack, NavRequest.CodeSource(5, notACode = true))
-        assertEquals(Screen.CodeSource(5, true), stack.last())
+        assertEquals(Screen.CodeSource(5, true), stack.top.screen)
         applyNavRequest(stack, NavRequest.CodeSource(5, notACode = false))
-        assertEquals(listOf(Screen.Hub, Screen.CodeSource(5, false)), stack)
+        assertEquals(listOf(Screen.Hub, Screen.CodeSource(5, false)), stack.screens)
     }
 }

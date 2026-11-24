@@ -10,8 +10,17 @@ expect fun decodeImage(bytes: ByteArray): ImageBitmap?
 /** Loads a local image file, scaled down to at most [maxSize] pixels on the long side. */
 expect fun loadImageFile(path: String, maxSize: Int): ImageBitmap?
 
+/** Back for the screen on top; a screen kept under the top (the hub, views.md "Opening screens") never gets it. */
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
+
+/**
+ * Back that follows the system back gesture where the platform has one (Android 14's predictive
+ * back): [onProgress] gets the gesture's progress from 0 to 1, then either [onBack] when it commits
+ * or [onCancel] when the user lets go without committing. A plain Back press just calls [onBack].
+ */
+@Composable
+expect fun PlatformPredictiveBackHandler(enabled: Boolean, onProgress: (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit)
 
 /** Runs a bridgev2 "cookies" login step in an embedded web view (login-and-health.md). */
 @Composable
