@@ -116,17 +116,17 @@ It also offers the actions the hub, person view and merge screens need:
 
 - Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
   source registry with each source's switch, turning it on, pausing it or turning it off with its
-  data deleted, switching a source and forgetting what a source gave; the Today feed (its day
-  sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
-  fine as it is); the places people live, filtered by a query, with coordinates from the on-device gazetteer;
-  Nearby (setting the user's city from a name or a point, who is there, in town and trips); facts
-  from text and pointers with confirm and reject; the ICS feeds (add, remove, list); a
-  person's connections with their evidence, the circles with their bridges, and Who do I know at…; the Reconnect screen; the moments of one person, and
-  the hub's lifts and moment lines; starring a person and setting their cadence; the birthday
-  notification switch, with a `graph.notify` event per birthday announced; hiding a person from Graph and showing them again; and a person's facts with
-  their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
-  changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
-  Every Graph request answers "off" (or empty) while Graph is off
+  data deleted, switching a source and forgetting what a source gave; a person's stories and
+  statuses (with their media), and marking one seen on its network; a person's facts with their
+  sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
+  connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
+  right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
+  cluster's people; the user's city (set from a name or a point); the circles with their bridges
+  and Who do I know at…; the ICS feeds (add, remove, list); hiding a person from Graph and showing
+  them again; and the notification switches, with a `graph.notify` event per birthday or visitor
+  announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
+  and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
+  request answers "off" (or empty) while Graph is off
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and

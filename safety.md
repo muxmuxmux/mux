@@ -125,15 +125,16 @@ those accounts.
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
 
-- Graph (see [graph.md](graph.md)) adds no request to any network. It reads only what `most`
-  already holds and what device sources the user turned on hand it. A later Graph source that
-  would contact a host lists it in the source registry first, and risky networks (Instagram,
-  Facebook, LinkedIn, X) get pointers only: that something exists and a link to the network's own
-  app, never fetched or re-rendered content. Graph never views a story, reacts, follows or marks
-  anything seen. Calendar feeds are fetched only from the hosts of the ICS links the user
-  added. Network emails and WhatsApp statuses are read only from what is already stored, and a
-  status is never opened in `most`, so no view receipt is sent. Its map loads OpenStreetMap tiles like location messages do, and Nearby reads the
-  phone's location only once per tap on Use my location, keeping just the city.
+- Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
+  Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
+  every 7 hours) on the Telegram connection the account already has, stopping at the first
+  flood-wait until it passes; the hosts of the ICS links the user added; and OpenStreetMap tiles,
+  as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
+  LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
+- Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
+  `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
+  for that one status or story.
+- Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
 
 ## Session limits
 

@@ -92,6 +92,7 @@ func TestFactsFromText(t *testing.T) {
 	f.msg("dm-ana", []string{"whatsapp/ana"}, "", "I moved to Paris", day.Add(3*time.Minute)) // the user's own: ignored
 	f.msg("big", append(big, "whatsapp/ana"), "whatsapp/ana", "I moved to Vienna", day.Add(4*time.Minute))
 	f.on()
+	_ = f.g.SetSourceOn(f.ctx, SourceTextMessages, false)
 	f.scan()
 	if n := len(f.recent()); n != 0 {
 		t.Fatalf("read text while the source is off: %d", n)

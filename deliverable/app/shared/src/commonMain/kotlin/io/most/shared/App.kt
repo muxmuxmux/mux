@@ -40,12 +40,10 @@ sealed interface Screen {
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
-    data object Today : Screen
     data object GraphSettings : Screen
-    data object Places : Screen
-    data object Reconnect : Screen
-    data object Nearby : Screen
     data object Circles : Screen
+    /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
+    data class GraphMap(val query: String? = null) : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -117,7 +115,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
-                    railTopContent = { TodayRailEntry(graph) { push(Screen.Today) } },
+                    railGraphContent = { GraphRailSection(graph, onMap = { push(Screen.GraphMap()) }, onConnections = { push(Screen.Circles) }) },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -143,6 +141,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onEdit = { push(Screen.EditPerson(it)) },
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
+                    onOpenMap = { push(Screen.GraphMap(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -197,19 +196,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                             onOpenPerson = { push(Screen.Person(it)) },
                             onOpenGroup = { push(Screen.Channel(it, "")) })
                     })
-                Screen.Today -> TodayScreen(api, onBack = { pop() },
-                    onOpenPerson = { push(Screen.Person(it)) },
-                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                    onSettings = { push(Screen.GraphSettings) },
-                    onPlaces = { push(Screen.Places) },
-                    onReconnect = { push(Screen.Reconnect) },
-                    onNearby = { push(Screen.Nearby) },
-                    onCircles = { push(Screen.Circles) })
                 Screen.Circles -> CirclesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
-                Screen.Nearby -> NearbyScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) },
-                    onOpenProfile = { push(Screen.Profile(it)) })
-                Screen.Reconnect -> ReconnectScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) })
-                Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },

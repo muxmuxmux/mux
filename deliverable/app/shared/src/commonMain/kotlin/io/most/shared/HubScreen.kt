@@ -95,8 +95,10 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    /** Rail destinations below Inbox and Drafts. */
     railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Graph's rail section: Map and Connections (graph.md "In the channel rail"). */
+    railGraphContent: @Composable ColumnScope.() -> Unit = {},
     /** Settings → Graph (graph.md). */
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
@@ -236,6 +238,7 @@ fun HubScreen(
             bottomContent = railBottomContent,
             draftCount = draftCount,
             topContent = railTopContent,
+            graphContent = railGraphContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -595,8 +598,9 @@ private fun ThreadRow(
         ) {
             // One network's badge, or the several-channels badge (views.md "Hub list").
             val badge = avatarBadgeOf(thread)
-            // Not clipped, so the network badge past the circle's edge stays whole.
-            Box(Modifier.clickable(onClick = onToggle)) {
+            // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
+            // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
+            Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
                 Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
                 if (selected) SelectedMark()
             }

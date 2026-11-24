@@ -189,10 +189,6 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-- While Graph is on (see [graph.md](graph.md#today)), a **Today** entry follows (below Drafts when
-  it shows). It is a destination, not a filter: tapping it opens the Today screen. It has a dot,
-  not a count, while Today has a card the user has not seen. It is absent while Graph is off or
-  paused.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
@@ -238,6 +234,9 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
+- While Graph is on, a small **Graph** section follows the labels under its own divider: **Map**
+  and **Connections** (see [graph.md](graph.md#in-the-channel-rail)). They are destinations, not
+  filters: tapping one opens its screen. The section is absent while Graph is off or paused.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -914,9 +913,10 @@ group chat.
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; **Share** opens
   [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
-- **About.** While Graph is on, an About section lists the person's facts with their sources (see
-  [graph.md](graph.md#profile)), Star and Keep in touch, and the person's **Connections** (see
-  [graph.md](graph.md#on-the-profile)). It is absent while Graph is off.
+- **Graph.** While Graph is on, the profile shows, under its header: the person's current
+  **stories and statuses** (a ring on the picture and a strip that plays them in most's viewer,
+  with no seen receipt unless the user taps Mark seen), **About**, **Life events**, **Keep in
+  touch** and a **Connections** graph (see [graph.md](graph.md#on-the-profile)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -1406,7 +1406,7 @@ action. It is organised into sections.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
-- **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
+- **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
@@ -1460,32 +1460,27 @@ The other entry points stay: the rail's **+** opens Accounts, the profile switch
 profiles…, a hub row's long-press **Edit…** opens the Edit screen, and New conversation's **Browse
 all people** opens the People directory.
 
-## Today and Graph settings
+## Graph settings
 
-- **Today** opens from the rail's Today entry while Graph is on. It is described in
-  [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
-  person, one line, its source, **Why do I see this?** and its actions.
-- **Reconnect** opens from the row of views at the top of Today (see [graph.md](graph.md#the-reconnect-screen)):
-  Fading, Waiting on you and Starred.
-- **Places** opens from the row of views at the top of Today (see [graph.md](graph.md#places)): the cities people live
-  in, with a search field, and a Map view.
-- **Circles** opens from the row of views at the top of Today (see [graph.md](graph.md#circles)):
-  circles, bridges and Who do I know at….
-- **Nearby** opens from the row of views at the top of Today (see [graph.md](graph.md#nearby)): your city, who lives
-  there or near, and who is in town.
+- **Map** and **Connections** open from the rail's Graph section (see
+  [graph.md](graph.md#in-the-channel-rail)); everything else Graph shows is on the contact profile,
+  the person view and the hub (see [graph.md](graph.md#on-the-profile)).
 - **Graph** in Settings (its own section) opens the Graph settings screen:
-  - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
+  - the main switch with the state (On, Paused or Off) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
     Graph's data**;
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
+  - **Your city**, typed or from **Use my location** (see [graph.md](graph.md#in-town-and-trips));
   - the people hidden from Graph, each with **Show again**;
   - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
     **Remove**;
-  - **Notify me of birthdays**, off by default (see [graph.md](graph.md#birthday-notifications));
+  - **Notify me of birthdays** and **Notify me when someone is in town**, both on by default (see
+    [graph.md](graph.md#notifications));
   - **Delete Graph's data**, which asks for confirmation.
-- While Graph is on, hub rows can be **lifted** by a moment and the filter chips gain **Moments**,
-  and the person view shows moments in its timeline (see [graph.md](graph.md#moments)).
+- While Graph is on, hub rows can be **lifted** by a moment and carry a story ring, the filter
+  chips gain **Moments**, and the person view shows moments in its timeline and a story ring on its
+  header picture (see [graph.md](graph.md#moments)).
 
 ## People directory
 

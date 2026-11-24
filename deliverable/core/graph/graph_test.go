@@ -127,21 +127,44 @@ func birthdayCard(key, date string) ContactCard {
 }
 
 // TestOffByDefault: Graph is off, has no file, and ingests and shows nothing (graph.md "On and off").
-func TestOffByDefault(t *testing.T) {
+func TestOnByDefault(t *testing.T) {
 	f := newFixture(t)
-	if f.g.State() != StateOff || f.g.HasData() {
+	if f.g.State() != StateOn || !f.g.HasData() {
 		t.Fatalf("state %q, data %v", f.g.State(), f.g.HasData())
 	}
-	f.ingest(birthdayCard("a", "1988-11-25"))
+	for _, s := range f.g.SourceList(f.ctx) {
+		if !s.Enabled {
+			t.Errorf("source %s off by default", s.ID)
+		}
+	}
+	// Off is remembered: a restart stays off, with no graph.db.
+	if err := f.g.SetState(f.ctx, StateOff); err != nil {
+		t.Fatal(err)
+	}
+	f.g.Close()
+	g2, err := New(f.dir, f.st.DB)
+	if err != nil || g2.State() != StateOff {
+		t.Fatalf("after off and restart: %v %q", err, g2.State())
+	}
 	if _, err := os.Stat(filepath.Join(f.dir, FileName)); !os.IsNotExist(err) {
 		t.Fatalf("graph.db exists while off: %v", err)
 	}
+	g2.Now = func() time.Time { return f.now }
+	f.g = g2
+	f.ingest(birthdayCard("a", "1988-11-25"))
 	if feed := f.today(); feed.State != StateOff || len(feed.Sections) != 0 {
 		t.Fatalf("feed while off: %+v", feed)
 	}
-	// Pausing with no data stays off.
+	// Pausing with no data stays off; turning on again clears the marker.
 	if err := f.g.SetState(f.ctx, StatePaused); err != nil || f.g.State() != StateOff {
 		t.Fatalf("pause with no data: %v %q", err, f.g.State())
+	}
+	f.on()
+	f.g.Close()
+	g3, _ := New(f.dir, f.st.DB)
+	defer g3.Close()
+	if g3.State() != StateOn {
+		t.Fatalf("on did not survive a restart: %q", g3.State())
 	}
 }
 

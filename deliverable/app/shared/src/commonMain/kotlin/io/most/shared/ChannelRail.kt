@@ -143,8 +143,10 @@ fun ChannelRail(
     bottomContent: @Composable ColumnScope.() -> Unit = {},
     /** The number of drafts; the Drafts entry shows below Inbox only while there are some. */
     draftCount: Int = 0,
-    /** Destinations below Inbox and Drafts, such as Graph's Today (graph.md "Today"). */
+    /** Destinations below Inbox and Drafts. */
     topContent: @Composable ColumnScope.() -> Unit = {},
+    /** Graph's own section after the labels, before "+" (graph.md "In the channel rail"). */
+    graphContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -170,6 +172,7 @@ fun ChannelRail(
                 for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
                     tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
             }
+            graphContent()
             // A plain icon on the rail's background, without a tile, right after the last entry.
             Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
