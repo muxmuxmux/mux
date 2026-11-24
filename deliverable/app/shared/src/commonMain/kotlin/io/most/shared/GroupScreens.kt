@@ -119,7 +119,7 @@ fun GroupScreen(
                 merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
-        for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
+        for (c in g.conversations) if (c.unreadCount > 0) api.markReadOnOpen(c.id)
     }
 
     LaunchedEffect(conversationId, nets) {
@@ -267,7 +267,7 @@ fun GroupScreen(
                     },
                     onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
                     onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()

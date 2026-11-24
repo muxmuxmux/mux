@@ -130,6 +130,8 @@ fun PeopleDirectoryScreen(
     onAccounts: () -> Unit,
     onAddTo: (Long) -> Unit,
     onMerged: (Long) -> Unit,
+    /** Above the search field: the merge suggestions line (views.md "People directory"). */
+    header: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var everyone by remember { mutableStateOf(false) }
@@ -185,6 +187,7 @@ fun PeopleDirectoryScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            header()
             OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
                 placeholder = { Text("Search everyone") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))

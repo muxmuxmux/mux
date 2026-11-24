@@ -125,17 +125,36 @@ The hub list is the first screen.
 - While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
   shows the active profile's icon and name in its colour, Global and Everything included. Tapping
   it opens the profile switcher. Without a custom profile no chip shows.
-- The overflow menu starts with **Search**, which reveals the search area with the field focused
-  (see [Search and filters](#search-and-filters)). Then it holds **Connect** (see [Connect](#connect)), **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
-  see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
-  **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
-  **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
-- **Incognito** toggles the global Incognito setting (see
-  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
-  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
-  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
-  label.
+- The overflow menu is short and holds only quick, frequent actions, in this order:
+  - **Search**, which reveals the search area with the field focused (see
+    [Search and filters](#search-and-filters));
+  - **Connect**, the QR screen (see [Connect](#connect));
+  - **Incognito**, a toggle (below);
+  - **Archived** (see [Archive](#archive));
+  - **Scheduled**, only while messages are scheduled (see
+    [outbound.md](outbound.md#send-later));
+  - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
+    some.
+- The overflow button shows a small dot while suggestions are open.
+- **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
+  (see [Incognito](#incognito)), with a check mark while it is on. Under its name a short note says
+  what the chosen mode does and what networks still reveal ("No read receipts or typing. WhatsApp
+  still marks read when you send."). While it is on, the top bar shows a small "Incognito" or
+  "Manual" label.
+
+### Incognito
+
+The Incognito page is part of Settings' Privacy section. It sets the receipt policy of
+[chat-networks.md](chat-networks.md#incognito):
+
+- **Read receipts:** **Normal**, **Incognito** (never send receipts or typing) or **Manual** (opening
+  a chat leaves it unread; **Mark as read** marks it read and sends the receipt). Each option says
+  what it does in one line.
+- **Send typing:** on or off. Off while Incognito is chosen.
+- **Per network:** each connected network has **Follow the setting**, **Normal**, **Incognito** or
+  **Manual**, with a note on what that network reveals anyway ("WhatsApp marks the chat read when you
+  send").
+- **Show the receipts banner in chats:** on by default.
 
 ### Channel rail
 
@@ -160,8 +179,8 @@ list) is narrowed to the space beside it.
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
-  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Telegram, Google
-  Messages, Signal), then any other network in alphabetical order. A network with several accounts
+  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
+  Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
   gets one entry per account. Marketplace chats have no entry of their own; they are under
   Messenger.
 - While a custom profile exists, the rail lists the active profile's channels: those with at least
@@ -262,14 +281,18 @@ scrolling page.
 Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn, Slack, Signal (its own broadcast mark, not Signal's logo),
-  Discord (headphones, not Discord's logo), Gmail and GitHub (a neutral generic glyph for other
-  sources), drawn in
-  the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
+- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
+  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
+  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
+  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
+  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
+  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
+  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
 - Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
+- Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
+  holding a heart, never Instagram's camera logo.
 - An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
   surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
@@ -384,7 +407,7 @@ Archive hides a chat from the hub without leaving or deleting it.
   WhatsApp, Telegram or Gmail.
 - A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
   activity. Messages older than the archive (history arriving later) do not.
-- The **Archived** view, from the top bar's overflow menu, lists the archived threads newest first,
+- The **Archived** view, from the hub's overflow menu, lists the archived threads newest first,
   each with **Unarchive** on its long-press menu. Opening one works as from the hub.
 - Archived threads are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
@@ -396,7 +419,7 @@ Archive hides a chat from the hub without leaving or deleting it.
 The user sorts chats and people with their own labels, such as "Family" or "Climbing".
 
 - A label has a name and a colour from a fixed palette of eight.
-- The **Labels** screen, from the top bar's overflow menu, lists the labels with how many threads
+- The **Labels** screen, in Settings → Labels, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
 - **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
@@ -606,7 +629,8 @@ the name or picture opens the [contact profile](#contact-profile).
   the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content and as wide as the timeline, fitted to that width with no sideways
-  scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
+  scrolling and at most 60% of the screen (480 dp) tall with **Show more** beyond, a plain-text email
+  as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
 - Chat messages use the channel view's bubbles and long-press menu (see
@@ -842,8 +866,10 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   error when it failed.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
   newest message, until they stop or the indicator times out.
-- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
-  composer.
+- In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
+  the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
+  and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
+  receipt for this chat now; **Mark as read** also clears the chat's unread count.
 
 ### Message actions
 
@@ -917,10 +943,14 @@ group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 
-- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
-  is on.
+- Opening a channel view marks the conversation read the way its receipt mode says (see
+  [chat-networks.md](chat-networks.md#incognito)): in Normal it is marked read and the receipt goes
+  out; in Incognito it is marked read on this device only; in Manual it stays unread until **Mark as
+  read**. The person view and merged groups follow each conversation's own mode.
+- The chat menu has **Read receipts here**: **Follow settings**, **Always send** or **Never send**.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
-  seconds without typing or when the message is sent, unless Incognito is on.
+  seconds without typing or when the message is sent, when the typing switch is on and the chat's
+  mode is not Incognito.
 
 ## Voice notes and translation
 
@@ -1014,7 +1044,7 @@ The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Tran
 
 ### Voice and translation settings
 
-The **Voice and translation** screen, from the hub's overflow menu, holds:
+The **Voice and translation** screen, in Settings → Language, holds:
 
 - the speech model: installed or not, its size, **Download** and **Delete**;
 - **Auto-transcribe voice notes**, on or off;
@@ -1048,10 +1078,68 @@ Hub search and New conversation show their results in groups (see
    one line.
 4. **Messages**: matching items.
 
+## Settings
+
+**Settings**, from the hub's overflow menu, is the one home for everything that is not a quick
+action. It is organised into sections.
+
+- On a phone, Settings is a list of sections. Tapping a section opens its page; a section that is a
+  single screen (Accounts, Profiles, People, Labels, Language) opens that screen directly.
+- On a wide window (600 dp or wider, such as a tablet or the Mac app), the sections are side tabs
+  with the selected section's content beside them.
+- Back leaves a section page, then Settings.
+
+### Sections
+
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards, the
+  connection doctor, the calendar and phone sources, and Bitchat.
+- **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
+- **People:** the [People directory](#people-directory), with the merge suggestions (see
+  [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
+  splitting people.
+- **Labels:** the Labels screen (see [Labels](#labels)).
+- **Notifications:** where each kind of notification is set. It has links to each network's and
+  account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
+  the event reminders (in the calendar account's settings).
+- **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
+  [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
+  opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
+- **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
+- **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
+  a note that remote email images are approved per sender, from the email itself (see
+  [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+- **Storage and diagnostics:** **Logs**, which also holds the debug level.
+- **About:** the app's name and what it is.
+
+### Where the old menu items went
+
+| Old overflow menu item | New home |
+|---|---|
+| Search | Overflow menu |
+| Incognito | Overflow menu, and Settings → Privacy |
+| Archived | Overflow menu |
+| Scheduled | Overflow menu while non-empty, and Settings → Messaging |
+| People | Settings → People |
+| Suggestions | Settings → People, at the top of the People directory |
+| Merge contacts | Settings → People: select people in the directory and tap **Merge**, or start from a suggestion's **Edit** or a person's Edit screen |
+| Labels | Settings → Labels |
+| Blasts | Settings → Messaging |
+| Accounts | Settings → Accounts (also the channel rail's **+**) |
+| Voice and translation | Settings → Language |
+| Logs | Settings → Storage and diagnostics |
+
+The other entry points stay: the rail's **+** opens Accounts, the profile switcher opens Edit
+profiles…, a hub row's long-press **Edit…** opens the Edit screen, and New conversation's **Browse
+all people** opens the People directory.
+
 ## People directory
 
 The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
-from the hub's overflow menu and from New conversation's **Browse all people**.
+from Settings → People and from New conversation's **Browse all people**.
+
+- While merge suggestions are open, a line at the top says how many ("3 suggested merges") and opens
+  the Suggestions list (see [people.md](people.md#suggestions)), where each is approved, edited or
+  dismissed.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.

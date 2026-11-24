@@ -5,7 +5,6 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -33,7 +32,6 @@ type IMAP struct {
 	conns    map[*fakeConn]bool
 	stores   []string
 	logins   int
-	token    string
 	moved    []string
 	drafts   []*Msg
 	// dropNextAppend loses the next appended draft (deleted at once by another client);
@@ -280,7 +278,7 @@ func (c *fakeConn) run() {
 		c.f.mu.Unlock()
 		_ = c.c.Close()
 	}()
-	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] fake Gmail ready\r\n")
+	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] fake Gmail ready\r\n")
 	selected := false
 	for {
 		line, err := c.readCommand()
@@ -298,30 +296,14 @@ func (c *fakeConn) run() {
 		}
 		switch cmd {
 		case "CAPABILITY":
-			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2\r\n" + tag + " OK done\r\n")
+			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
 		case "LOGIN":
 			c.f.mu.Lock()
 			c.f.logins++
 			ok := len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
-				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] logged in\r\n")
-			} else {
-				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
-			}
-		case "AUTHENTICATE":
-			c.f.mu.Lock()
-			c.f.logins++
-			want := "user=" + c.f.user + "\x01auth=Bearer " + c.f.token + "\x01\x01"
-			hasToken := c.f.token != ""
-			c.f.mu.Unlock()
-			ir := ""
-			if len(args) > 1 {
-				ir = args[1]
-			}
-			got, _ := base64.StdEncoding.DecodeString(ir)
-			if len(args) > 0 && strings.EqualFold(args[0], "XOAUTH2") && hasToken && string(got) == want {
-				c.write(tag + " OK authenticated\r\n")
+				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] logged in\r\n")
 			} else {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}
@@ -711,13 +693,6 @@ func (f *IMAP) Logins() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.logins
-}
-
-// AcceptToken makes XOAUTH2 logins with this access token succeed.
-func (f *IMAP) AcceptToken(token string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.token = token
 }
 
 // SetFlagsQuietly changes a message's flags without telling idling clients, like a change the

@@ -79,18 +79,13 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
-    onMerge: () -> Unit,
-    onSuggestions: () -> Unit,
-    onLogs: () -> Unit,
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
-    onLabels: () -> Unit = {},
-    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
-    onVoiceSettings: () -> Unit = {},
-    onPeople: () -> Unit = {},
+    /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
+    onSettings: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the QR button while search is shown, and the menu entry. */
     onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
@@ -230,23 +225,24 @@ fun HubScreen(
                         }
                     }
                 }
+                // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
+                var scheduledCount by remember { mutableStateOf(0) }
+                LaunchedEffect(overflow) {
+                    if (overflow) scheduledCount = try { api.scheduledList().count { it.status == "pending" } }
+                        catch (e: Exception) { e.rethrowCancellation(); 0 }
+                }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                     if (onConnect != null) DropdownMenuItem(text = { Text("Connect") }, onClick = { overflow = false; onConnect() })
-                    DropdownMenuItem(text = { Text("People") }, onClick = { overflow = false; onPeople() })
-                    DropdownMenuItem(text = { Text("Merge contacts") }, onClick = { overflow = false; onMerge() })
-                    DropdownMenuItem(
-                        text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
-                        onClick = { overflow = false; onSuggestions() },
-                    )
-                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
-                    DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
-                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
-                    DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
-                    DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
-                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
-                    DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                     IncognitoMenuItem(api) { overflow = false }
+                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
+                    if (scheduledCount > 0) {
+                        DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
+                        onClick = { overflow = false; onSettings() },
+                    )
                 }
             }
         })

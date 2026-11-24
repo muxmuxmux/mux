@@ -1,33 +1,149 @@
 package api
 
 import (
+	"context"
+	"strconv"
 	"testing"
+
+	"most/core/store"
 )
 
-// TestIncognito: the setting persists, and while it is on neither a read receipt nor typing gets as
-// far as the store or a bridge (this core has neither, so reaching them would panic).
-func TestIncognito(t *testing.T) {
-	dir := t.TempDir()
-	c := &Core{cfg: Config{DataDir: dir}}
-	if c.incognito() {
-		t.Fatal("Incognito is on by default")
+// TestReceiptPolicyMatrix: the effective mode of a chat from the global mode, its network's mode and
+// its own override, and what marking read does in each mode (chat-networks.md "Incognito").
+func TestReceiptPolicyMatrix(t *testing.T) {
+	globals := map[string]ReceiptPolicy{
+		"normal": {},
+		"never":  {Incognito: true},
+		"manual": {Incognito: true, Chosen: ModeManual},
 	}
-	if _, ok, err := c.handleMessages("settings.set_incognito", []byte(`{"on":true}`)); !ok || err != nil {
-		t.Fatalf("set_incognito: %v %v", ok, err)
+	for name, p := range globals {
+		if got := string(p.Global()); got != name {
+			t.Errorf("global %s = %s", name, got)
+		}
+		// The chat's own override wins over everything.
+		if p.ModeFor("whatsapp", OverrideAlways) != ModeNormal || p.ModeFor("whatsapp", OverrideNever) != ModeNever {
+			t.Errorf("%s: chat override not applied", name)
+		}
+		// A network's mode wins over the global one; other networks follow the global mode.
+		p.Networks = map[string]ReceiptMode{"telegram": ModeManual}
+		if p.ModeFor("telegram", "") != ModeManual || p.ModeFor("whatsapp", "") != p.Global() {
+			t.Errorf("%s: network override wrong", name)
+		}
 	}
-	if err := c.sendReadReceipt(1); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		mode       ReceiptMode
+		auto       bool
+		mark, send bool
+	}{
+		{ModeNormal, true, true, true},
+		{ModeNormal, false, true, true},
+		{ModeNever, true, true, false},
+		{ModeNever, false, true, false},
+		{ModeManual, true, false, false},
+		{ModeManual, false, true, true},
 	}
-	if err := c.typing(1, true); err != nil {
-		t.Fatal(err)
+	for _, tc := range cases {
+		if d := DecideRead(tc.mode, tc.auto); d.MarkLocal != tc.mark || d.SendReceipt != tc.send {
+			t.Errorf("%s auto=%v: %+v", tc.mode, tc.auto, d)
+		}
 	}
+	typing := ReceiptPolicy{}
+	if !typing.TypingAllowed(ModeNormal) || !typing.TypingAllowed(ModeManual) || typing.TypingAllowed(ModeNever) {
+		t.Error("typing follows the mode wrongly")
+	}
+	typing.TypingOff = true
+	if typing.TypingAllowed(ModeNormal) {
+		t.Error("typing switch off ignored")
+	}
+}
 
-	again := &Core{cfg: Config{DataDir: dir}}
-	if err := again.loadSettings(); err != nil {
+// TestNothingSentAutomatically: opening a chat in Incognito or Manual mode sends no receipt, Manual
+// leaves it unread, and only an explicit action sends one; the settings persist.
+func TestNothingSentAutomatically(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newBareCore(t)
+	var sent []int64
+	c.receiptHook = func(id int64) { sent = append(sent, id) }
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
+	conv, _, err := st.EnsureConversation(ctx, "!dm:most.local", "whatsapp:1", "dm")
+	if err != nil {
 		t.Fatal(err)
 	}
-	res, _, _ := again.handleMessages("settings.get", nil)
-	if on, _ := res.(map[string]any)["incognito"].(bool); !on {
-		t.Fatalf("Incognito did not persist: %v", res)
+	if _, err = st.InsertItem(ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message", NativeID: "$in", TS: 1000, Summary: "hi"}, true); err != nil {
+		t.Fatal(err)
+	}
+	unread := func() int {
+		cv, _ := st.GetConversation(ctx, conv)
+		return cv.UnreadCount
+	}
+	set := func(body string) {
+		t.Helper()
+		if _, ok, err := c.handleReceipts("settings.set_privacy", []byte(body)); !ok || err != nil {
+			t.Fatalf("set_privacy %s: %v %v", body, ok, err)
+		}
+	}
+	reset := func() { _ = st.SetConversationUnread(ctx, conv, true); sent = nil }
+
+	// Normal: opening marks read and sends.
+	reset()
+	if err = c.markRead(conv, true); err != nil || unread() != 0 || len(sent) != 1 {
+		t.Fatalf("normal open: unread %d, sent %v, %v", unread(), sent, err)
+	}
+	// Incognito: opening marks read here only; Mark as read sends nothing either.
+	set(`{"receipt_mode":"never"}`)
+	reset()
+	_ = c.markRead(conv, true)
+	_ = c.markRead(conv, false)
+	if unread() != 0 || len(sent) != 0 {
+		t.Fatalf("never: unread %d, sent %v", unread(), sent)
+	}
+	if f, _ := c.features(conv); f.SendTyping || f.ReceiptMode != "never" {
+		t.Fatalf("never features: %+v", f)
+	}
+	// Manual: opening leaves it unread and sends nothing; Mark as read does both.
+	set(`{"receipt_mode":"manual"}`)
+	reset()
+	_ = c.markRead(conv, true)
+	if unread() == 0 || len(sent) != 0 {
+		t.Fatalf("manual open: unread %d, sent %v", unread(), sent)
+	}
+	_ = c.markRead(conv, false)
+	if unread() != 0 || len(sent) != 1 {
+		t.Fatalf("manual mark read: unread %d, sent %v", unread(), sent)
+	}
+	// The banner's explicit Send read receipt works in any mode.
+	set(`{"receipt_mode":"never"}`)
+	reset()
+	if err = c.sendReceiptNow(conv); err != nil || len(sent) != 1 {
+		t.Fatalf("explicit receipt: %v %v", sent, err)
+	}
+	// "Always send receipts here" makes this chat Normal while Incognito is on.
+	if _, _, err = c.handleReceipts("chat.set_receipts", []byte(`{"conversation_id":`+strconv.FormatInt(conv, 10)+`,"value":"always"}`)); err != nil {
+		t.Fatal(err)
+	}
+	reset()
+	_ = c.markRead(conv, true)
+	if len(sent) != 1 {
+		t.Fatalf("always override: sent %v", sent)
+	}
+	// The quick toggle off is Normal; on returns to the chosen mode.
+	if _, _, err = c.handleReceipts("chat.set_receipts", []byte(`{"conversation_id":`+strconv.FormatInt(conv, 10)+`,"value":""}`)); err != nil {
+		t.Fatal(err)
+	}
+	set(`{"receipt_mode":"manual"}`)
+	if _, _, err = c.handleMessages("settings.set_incognito", []byte(`{"on":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	if c.receiptPolicy().Global() != ModeNormal {
+		t.Fatal("toggle off is not Normal")
+	}
+	_, _, _ = c.handleMessages("settings.set_incognito", []byte(`{"on":true}`))
+	if c.receiptPolicy().Global() != ModeManual {
+		t.Fatal("toggle on did not return to Manual")
+	}
+	view := c.settingsView()
+	if view["receipt_mode"] != "manual" || view["incognito"] != true {
+		t.Fatalf("settings view %v", view)
 	}
 }

@@ -1,7 +1,7 @@
 // Package fileimport reads the contact exports a user downloads from a network (directory.md "File
 // imports"): LinkedIn's Connections.csv and Facebook's friends JSON. Each becomes contact cards on its
 // own contacts network, through the same path as the phone's address book, so the cards glue
-// identities by name and email like Google Contacts.
+// identities by name and email like phone contacts.
 package fileimport
 
 import (

@@ -109,7 +109,8 @@ fun buildEmailDocument(sanitizedBody: String, csp: String): String = buildString
     append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
     append("<meta name=\"color-scheme\" content=\"light\">")
     // Emails are designed for a light background: they render on a light card in both themes.
-    append("<style>html,body{margin:0;padding:0;background:#ffffff;color:#202124;}")
+    // The page is as tall as its content, never as tall as the view (email.md, Measuring).
+    append("<style>html,body{margin:0;padding:0;background:#ffffff;color:#202124;height:auto!important;min-height:0!important;}")
     append("body{padding:8px;font-family:sans-serif;font-size:15px;line-height:1.4;word-wrap:break-word;overflow-wrap:anywhere;}")
     // Fit the bubble's width: images shrink, long words and URLs wrap, even inside table cells.
     append("img{max-width:100%;height:auto;}pre{white-space:pre-wrap;}td,th,a{overflow-wrap:anywhere;word-break:break-word;}")
@@ -214,3 +215,12 @@ fun LinkConfirmDialog(url: String?, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** The version of the email height measurement; heights stored by an older one are measured again. */
+const val VIEW_HEIGHT_VERSION = "v2"
+
+/** The key a measured height is stored under for a part and remote-image choice. */
+fun viewHeightKey(part: String, allowRemote: Boolean) = "$VIEW_HEIGHT_VERSION:$part/$allowRemote"
+
+/** The tallest an inline HTML email shows (email.md, Maximum height): 60% of the screen, at most 480 dp. */
+fun inlineEmailCapDp(screenHeightDp: Float): Float = minOf(480f, screenHeightDp * 0.6f).coerceAtLeast(160f)

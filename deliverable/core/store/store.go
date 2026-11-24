@@ -242,6 +242,13 @@ func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value
 	return s.execIdentityChange(ctx, identityID, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
 }
 
+// SetIdentityHandle sets the handle in an identity's extras (data-model.md), such as an Instagram
+// username, which people search matches.
+func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) error {
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.handle', ?)
+		WHERE id = ? AND COALESCE(json_extract(extra, '$.handle'), '') <> ?`, handle, id, handle)
+}
+
 // RemoveIdentityKey deletes one key of an identity.
 func (s *Store) RemoveIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
 	return s.execIdentityChange(ctx, identityID, `DELETE FROM most_identity_key WHERE identity_id = ? AND type = ? AND value = ?`, identityID, typ, value)

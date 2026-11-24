@@ -93,6 +93,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
             DropdownMenuItem(text = { Text("Mark unread" + if (features.networkMarkUnread) "" else local) },
                 onClick = { dismiss(); act { api.markChatUnread(conv.id) } })
         }
+        ChatReceiptsMenuItem(api, conv.id, features, dismiss, onError = { error = it })
         DropdownMenuItem(text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
     }

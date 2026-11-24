@@ -9,9 +9,9 @@ Contact sources are essential. A WhatsApp identity carries only a phone number a
 only an address, so linking one person's WhatsApp to the same person's Gmail needs something that
 knows both: an address book. [contacts.md](contacts.md) describes the sources:
 
-- Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
-  phones and emails together.
-- The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
+- The Android phone's own address book (P1) is the primary seed, because one contact card holds
+  phones and emails together, and it carries the Google contacts the phone syncs. It needs no
+  sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
 - Each chat account's **directory** (its address book, contacts, friends, connections or workspace
@@ -19,7 +19,7 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
   Directory identities group like any other identity: Telegram contacts and WhatsApp address-book
   entries bring phone keys, so they auto-merge by phone.
 
-A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
+A contact card is stored as an identity on its contacts network (`androidcontacts`, and at P2
 `maccontacts`), with the card's phones and emails as its identity keys (see
 [data-model.md](data-model.md)). A card never takes part in a conversation; it only glues identities
 and names the person.
@@ -40,9 +40,14 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
+  - Instagram: none, because the connector reports only the username (`instagram:<username>`), which
+    is the identity's handle for search but not a key. An Instagram identity joins a person by a
+    name suggestion or a manual merge.
   - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
     profile email. A Slack identity joins a person by a name suggestion or a manual merge.
-  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
+  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
+    identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
+    key; it becomes the identity's handle, which search matches.
 
 ## Merge rules
 
@@ -192,9 +197,10 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
-starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
-merging and splitting.
+The **Merge contacts** screen merges contacts chosen together. It opens from a suggestion's
+**Edit** and from the People directory's **Add to…**; to merge any contacts without starting from
+one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
+from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle,
   including directory identities and live network results (see

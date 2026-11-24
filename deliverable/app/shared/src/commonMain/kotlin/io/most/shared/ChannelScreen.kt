@@ -66,7 +66,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var editing by remember { mutableStateOf<Item?>(null) }
     // An email bubble's Reply or Reply all puts the composer in reply mode (views.md "Reply channel").
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
-    val features by produceState(ChatFeatures(), conversationId, IncognitoState.on) {
+    val features by produceState(ChatFeatures(), conversationId, IncognitoState.revision, conv?.unreadCount) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
     }
     val typers = rememberTypers(api, conversationId)
@@ -120,7 +120,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
                 if (!markedRead || (conv?.unreadCount ?: 0) > 0) {
                     markedRead = true
-                    api.markRead(conversationId)
+                    // Opening, not the user's Mark as read: the receipt policy decides (Manual leaves it unread).
+                    api.markReadOnOpen(conversationId)
                 }
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
@@ -232,9 +233,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            IncognitoChatNote(api)
+            ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
             chatActions.Dialogs()
-            TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && !IncognitoState.on)
+            TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && features.sendTyping)
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, items.lastOrNull()?.id)
             // The conversation's "always translate and send" setting applies here too (views.md).

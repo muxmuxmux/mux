@@ -7,8 +7,9 @@ those accounts.
 
 - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
-- New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new
-  session raises checkpoint risk.
+- New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
+  each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
+  added alone, days after the last of them, and left alone for days before the next Meta session.
 - 2FA stays on for Meta accounts, and usage stays human-like.
 - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
   user's VocalCord notifications.
@@ -53,6 +54,37 @@ those accounts.
     deletes in bulk. The starting mute of guild channels stays on the device;
   - the email-and-password flow, the likeliest to be challenged, is not offered, and `most` never
     logs the session out or touches the account's other sessions.
+- X is logged in only by the user, in the webview on x.com's own sign-in page, and the X Chat
+  passcode is typed only by the user. X's terms of service forbid accessing the service other than
+  through its published interfaces unless X allows it, and its automation rules forbid automated
+  or bulk DMs; X suspends or locks accounts it finds automated or spammy. `most` is an unofficial
+  client, so it keeps X human-paced and quiet (see [chat-networks.md](chat-networks.md#x-p1)):
+  - no automation: every send, reaction, edit and delete is a tap or a send later the user
+    scheduled, and blasts never send on X (see [outbound.md](outbound.md#ban-safety));
+  - one consistent client: the webview's sign-in and the connector's later requests present the
+    same desktop Chrome browser;
+  - a small footprint: the connector's default sync of 20 chats, the shared backfill limits, no
+    directory paging, and a single X lookup only when the user types an @handle;
+  - no account actions: `most` never follows, posts, likes or reposts, never accepts message
+    requests by itself, never changes the account's DM settings, and never logs the session out or
+    touches the account's other sessions;
+  - the passcode is tried only when the user submits it, never retried automatically, because X
+    allows only a few wrong guesses before X Chat locks; creating a passcode, which turns on X Chat
+    keys for the account, happens only when the user types a new one;
+  - the username-and-password flow, which drives X's sign-in API from outside a browser, is not
+    offered.
+- Instagram is logged in only by the user, in the webview on instagram.com's own sign-in page
+  (see [chat-networks.md](chat-networks.md#instagram-p1)). `most` stores only the session cookies the
+  connector keeps, never a password. The connector's username-and-password flows are not offered:
+  one signs in as an emulated Instagram Android app, which Instagram sees as a new phone, and the
+  other posts the password from outside a browser; both are likelier to meet a checkpoint than
+  signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
+  is a tap or a send later the user scheduled, blasts keep the Meta cap (see
+  [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
+  never accepts message requests, follows, blocks or reports anyone, never touches posts or
+  stories, and never logs the session out or touches the account's other sessions. When Instagram
+  asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
+  its own.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -101,6 +133,7 @@ those accounts.
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
+| X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -121,7 +154,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
-| Google OAuth policy | Email, contacts or calendar login breaks | Own GCP project in production; app-password fallback for mail |
+| Google app-password policy | Gmail login breaks if Google removes app passwords | Google contacts and calendars come through the phone; Gmail would then need an own OAuth client, deferred |
 | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
 | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
 | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
@@ -132,6 +165,10 @@ Beeper keeps running in parallel until the user decides to switch.
 | Reddit changes its chat login | Login or renewal breaks until `most` adapts | The `com.reddit.token` login and the `<rs-app>` token are undocumented; the connector reports the failure on the login screen and the account turns red with "log in again" |
 | Discord bans or locks the account | Losing the Discord account, or a forced password reset and phone verification | Discord's terms forbid self-bots and modified clients; the connector's docs warn that Discord may ban users who are too suspicious. No automation, one consistent client fingerprint, a conservative backfill, guilds bridged only on request, DMs only to friends, no mass actions, and no email-and-password login. The user accepts the remaining risk for this account |
 | The Discord connector is unreleased | A bump or a Discord change breaks Discord in `most` | The `megadiscord` commit is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests |
+| X suspends or locks the account | Losing the X account or its DMs, or a forced verification | X's terms forbid unpublished access and its automation rules forbid automated or bulk DMs. No automation, no blasts, one consistent desktop browser, the default sync of 20 chats, no account actions, logins only by the user, and no password login. The user accepts the remaining risk for this account |
+| X rate limits | Sends, history or lookups fail for a while | X caps DMs per account per day (lower for unverified accounts; the exact numbers are **[unverified]**) and rate-limits its web APIs, sometimes through Cloudflare. The connector reports X's rate-limit answers and stops instead of retrying in a loop; `most` sends only what the user sends and looks users up only on request |
+| X Chat locks after wrong passcodes | Older encrypted X Chat history lost after a reset | The passcode is tried only on the user's submit, never automatically; the step shows the guesses left |
+| The X connector's pin is a `main` commit | A bump or an X change breaks X in `most` | The pinned commit builds unmodified on the release set and is rebuilt with every bump; moving it is a deliberate step with its own build and tests |
 | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |

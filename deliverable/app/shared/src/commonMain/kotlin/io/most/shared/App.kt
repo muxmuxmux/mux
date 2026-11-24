@@ -42,6 +42,8 @@ sealed interface Screen {
     data object People : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
+    data object Settings : Screen
+    data class SettingsPage(val section: SettingsSection) : Screen
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     data class Connect(val sharePersonId: Long? = null) : Screen
 }
@@ -76,24 +78,25 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
-            androidx.compose.runtime.key(stack.size, current) { when (val s = current) {
+            // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
+            lateinit var render: @Composable (Screen) -> Unit
+            val settingsNav = SettingsNav(open = { push(it) }, openDrafts = {
+                // Back to the hub, on the rail's Drafts entry (views.md "Drafts").
+                hubChrome.pick(DraftsChannel)
+                while (stack.size > 1) pop()
+            })
+            render = { screen -> when (val s = screen) {
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
-                    onMerge = { push(Screen.Merge()) },
-                    onSuggestions = { push(Screen.Suggestions) },
-                    onLogs = { push(Screen.Logs) },
                     onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onArchived = { push(Screen.Archived) },
-                    onLabels = { push(Screen.Labels) },
-                    onBlasts = { push(Screen.Blasts) },
-                    onVoiceSettings = { push(Screen.VoiceSettings) },
-                    onPeople = { push(Screen.People) },
+                    onSettings = { push(Screen.Settings) },
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
@@ -168,14 +171,18 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
-                    onMerged = { push(Screen.Person(it)) })
+                    onMerged = { push(Screen.Person(it)) },
+                    header = { SuggestionsLine(api) { push(Screen.Suggestions) } })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
+                Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
+                is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
             } }
+            androidx.compose.runtime.key(stack.size, current) { render(current) }
         }
     } }
 }
@@ -200,8 +207,10 @@ fun networkColor(network: String): Color = when (network) {
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
     "reddit" -> Color(0xFFFF4500)
+    "instagram" -> Color(0xFFD62976)
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)
+    "x" -> Color(0xFF14171A)
     "bitchat" -> Color(0xFF2FB872)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)

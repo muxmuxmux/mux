@@ -12,7 +12,7 @@ class DiscordTest {
     @Test
     fun branding() {
         assertEquals("Discord", networkLabel("discord"))
-        assertEquals(Glyphs.Discord, networkGlyph("discord"))
+        assertEquals(BrandMarks.Discord, networkGlyph("discord"))
     }
 
     @Test

@@ -3,12 +3,14 @@
 # keep mautrix-meta's req and mautrix-slack's slack-go replaces in sync, check that the libsignal pin
 # still matches mautrix-signal's, rebuild, test, and rewrite deps.lock. mautrix-discord is a
 # branch-commit pin outside the release set: it keeps its pinned megadiscord commit, or moves to
-# DISCORD_COMMIT when given, and is rebuilt and tested with the rest.
-# Usage: [DISCORD_COMMIT=<megadiscord commit>] bump-release.sh v0.2612.0
+# DISCORD_COMMIT when given, and is rebuilt and tested with the rest. mautrix-twitter (X) is a
+# main-commit pin the same way: it keeps its pinned commit, or moves to TWITTER_COMMIT when given.
+# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
+TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
 for r in whatsapp telegram meta gmessages linkedin slack signal; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
@@ -27,6 +29,11 @@ if [ -n "$DISCORD" ]; then
   DMOD=$(go mod download -json "go.mau.fi/mautrix-discord@$DISCORD" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["GoMod"])')
   DGO=$(sed -n 's#^replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo \(.*\)#\1#p' "$DMOD")
   [ -n "$DGO" ] && go mod edit -replace "github.com/bwmarrin/discordgo=github.com/beeper/discordgo@$DGO"
+fi
+# And mautrix-twitter's pinned main commit. Its req replace is mautrix-meta's fork too; the one copied
+# from mautrix-meta above stays.
+if [ -n "$TWITTER" ]; then
+  go get "go.mau.fi/mautrix-twitter@$TWITTER"
 fi
 go mod tidy
 # mautrix-signal pins an exact libsignal release; build-libsignal.sh and the native section of
@@ -76,6 +83,12 @@ info() {
   echo
   echo "# Replace directive required by mautrix-discord:"
   echo "github.com/bwmarrin/discordgo => $(info github.com/bwmarrin/discordgo)"
+  echo
+  echo "# Main-commit pin, outside the monthly release set (chat-networks.md \"X\"): mautrix-twitter's last"
+  echo "# release lags its X Chat fixes, so one commit of main is pinned. bump-release.sh keeps it unless"
+  echo "# TWITTER_COMMIT names another."
+  echo "# branch_pin: go.mau.fi/mautrix-twitter main"
+  info go.mau.fi/mautrix-twitter
   echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
   if [ -n "$native" ]; then echo; echo "$native"; fi

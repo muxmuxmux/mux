@@ -18,6 +18,17 @@ class ChannelRailTest {
     }
 
     @Test
+    fun instagramSitsWithTheMetaNetworks() {
+        val instagram = Account("instagram:1784", "chat", "instagram")
+        val messenger = Account("messenger:1000", "chat", "messenger")
+        val telegram = Account("telegram:5", "chat", "telegram")
+        val keys = railChannels(listOf(reddit, telegram, instagram, messenger, whatsapp)).map { it.key }
+        assertEquals(listOf("net:whatsapp", "net:messenger", "net:instagram", "net:telegram", "net:reddit"), keys)
+        assertEquals("Instagram", networkLabel("instagram"))
+        assertEquals(BrandMarks.Instagram, networkGlyph("instagram"))
+    }
+
+    @Test
     fun aProfilesOwnAccountShowsBeforeItHasConversations() {
         val channels = railChannels(listOf(whatsapp, signal))
         val work = Profile("p1", "Work", members = listOf(ProfileMember(mode = "include", accountId = "whatsapp:1")))

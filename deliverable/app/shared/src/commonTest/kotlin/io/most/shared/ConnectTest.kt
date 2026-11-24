@@ -100,7 +100,7 @@ class ConnectTest {
                 IdentityInfo(1, "whatsapp", "15145550199", phones = listOf("+15145550199")),
                 IdentityInfo(2, "whatsapp", "lid-123"),
                 IdentityInfo(3, "telegram", "777", username = "nadjab"),
-                IdentityInfo(4, "gcontacts", "x/1", emails = listOf("Nadja@Example.com"), phones = listOf("+15145550199")),
+                IdentityInfo(4, "androidcontacts", "device/1", emails = listOf("Nadja@Example.com"), phones = listOf("+15145550199")),
                 IdentityInfo(5, "bitchat", "abcd"),
             ),
         )

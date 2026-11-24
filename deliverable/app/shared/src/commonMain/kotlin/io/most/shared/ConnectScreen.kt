@@ -88,7 +88,7 @@ fun ConnectFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun chipGlyph(network: String): ImageVector = when (network) {
     "all" -> Glyphs.Contact
     "phone" -> Glyphs.Contact
-    "email" -> Glyphs.Gmail
+    "email" -> Glyphs.Mail
     else -> networkGlyph(network)
 }
 
