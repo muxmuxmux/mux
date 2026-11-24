@@ -42,6 +42,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
 | **P1** | IRC, direct (Libera.Chat, OFTC, other servers) or through the user's bouncer (soju, ZNC), at the user's request ([irc.md](irc.md)) | chat |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
+| **P1** | LocalSend, opt-in: receive files and text from devices on the same Wi-Fi after an Accept, and send files to them from a device's thread or the share sheet, at the user's request ([localsend.md](localsend.md)); Android first, macOS later | nearby |
 | **P1** | KDE Connect on the local network, opt-in: pairing, shared files, links and text, pings and the computer's notifications, one conversation per paired computer, at the user's request ([kdeconnect.md](kdeconnect.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; circles and Who do I know at… in hub search; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
@@ -141,6 +142,10 @@ The user also asked for Bitchat. It is a native peer on the Bluetooth mesh (see
 cloud setup. It is opt-in and off by default; its battery cost in Always mode is measured on the
 test phone before that mode is recommended. Couriers, the Nostr fallback, files and voice are phase 2.
 
+The user also asked for LocalSend (see [localsend.md](localsend.md)): a Go peer of the open LocalSend
+protocol v2 on the local network, with no account, server or cloud setup. It is opt-in and off by
+default, and every incoming transfer waits for the user's Accept. Android comes first; the macOS app
+gets it later from the same core.
 The user also asked for KDE Connect. `most` is its own KDE Connect device on the local network (see
 [kdeconnect.md](kdeconnect.md)), beside the official Android app if that is installed: the protocol
 runs in Go in the core, and the Android app only holds a Wi-Fi multicast lock while it runs. It is

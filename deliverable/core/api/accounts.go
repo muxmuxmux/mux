@@ -16,6 +16,7 @@ import (
 	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
 	"most/core/sources/kdeconnect"
+	"most/core/sources/localsend"
 	"most/core/store"
 )
 
@@ -190,6 +191,8 @@ func (c *Core) removeAccount(id string) error {
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:
 		c.bitchatRemoveAccount()
+	case acc.Network == localsend.Network:
+		c.localsendRemoveAccount()
 	case acc.Network == arrivals.Network:
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
 	case acc.Network == kdeconnect.Network:

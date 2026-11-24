@@ -106,7 +106,7 @@ Legend:
 | Steam chat | gaming chat | Go client generated from Steam protobufs; NL meanwhile (the community bridge needs a C# sidecar) | no | L | Section 4 |
 | Bitchat | local mesh | **shipped (phase 1)**: native peer, Kotlin radio + Go protocol core | no | later phases: files, voice, Nostr | Section 5 |
 | Berty, Meshtastic, Delta Chat, Bonjour, Tox | local / offline | section 5 (Meshtastic: community bv2 kabili207/matrix-meshtastic) | no (Meshtastic needs a radio) | S–L | Section 5 |
-| Nearby: LocalSend, Quick Share, KDE Connect, AirDrop arrivals, Bonjour chat | local network | a `nearby` source (section 6) | no | S–L | LocalSend first |
+| Nearby: LocalSend, Quick Share, KDE Connect, AirDrop arrivals, Bonjour chat | local network | LocalSend **built** (`sources/localsend`, see localsend.md); the rest a `nearby` source (section 6) | no | S–L | LocalSend first |
 | Reddit | social chat | **shipped**: `most`'s own Matrix-based connector | no | done | Data API closed to personal use |
 | Microsoft Teams (work/school) | work chat | community bv2 YourSandwich/mautrix-teams (client tokens, no Azure app); or Graph with the user's Entra app, polling | no (bv2) / user app + tenant consent (Graph) | M (bv2) / L | Depends on employer policy |
 | Skype | — | retired 5 May 2025 (moved to Teams Free) | — | — | Dead |
@@ -762,7 +762,10 @@ carries no ban risk.
   like AirDrop's "Everyone for 10 minutes". On Android it runs in the existing foreground service
   while the switch is on.
 
-### LocalSend (recommended first)
+### LocalSend (built, see localsend.md)
+
+- **Built** as its own network `localsend` (not a shared `nearby` network), at the user's request:
+  see [localsend.md](../localsend.md). Each device is its own thread; transfers wait for Accept.
 
 - **What it is:** a popular open-source AirDrop alternative (Flutter app for Android, iOS, macOS,
   Windows and Linux) with an open protocol. https://github.com/localsend/localsend

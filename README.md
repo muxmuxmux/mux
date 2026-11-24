@@ -54,6 +54,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
   encryption and verification by recovery key.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
+- [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
 - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
 - [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
   battery cost of a live connection.

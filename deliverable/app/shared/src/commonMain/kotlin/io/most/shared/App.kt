@@ -228,6 +228,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
+                LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
         }
     } }
@@ -260,6 +262,7 @@ fun networkColor(network: String): Color = when (network) {
     "x" -> Color(0xFF14171A)
     "line" -> Color(0xFF00C300)
     "bitchat" -> Color(0xFF2FB872)
+    "localsend" -> Color(0xFF008080)
     "kdeconnect" -> Color(0xFF1D99F3)
     "irc" -> Color(0xFF00897B)
     "gmail" -> Color(0xFFD93025)

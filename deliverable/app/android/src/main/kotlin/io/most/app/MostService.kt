@@ -72,12 +72,16 @@ class MostService : Service() {
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)
                         "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
+                        "localsend.state" -> LocalSendAndroid.onState(this@MostService, evt)
+                        "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
+                        "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
                         "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
                         "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
             // The call history syncs on change, at start and every six hours (phone.md).
             scope.launch {
                 CallHistory.periodic(this@MostService)

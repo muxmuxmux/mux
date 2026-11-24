@@ -330,7 +330,7 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail and Matrix show their real marks, from Simple Icons
+  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail, Matrix and LocalSend show their real marks, from Simple Icons
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
@@ -347,7 +347,7 @@ Network identity is shown by each network's icon:
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
-  green on black, KDE Connect #1D99F3, IRC teal #00897B, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
   brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
@@ -1539,7 +1539,7 @@ action. It is organised into sections.
 ### Sections
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
-  among them), any inline issues, and the phone calendar and call history sources.
+  and LocalSend among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People page](#people-page): the merge suggestions (see
   [people.md](people.md#suggestions)), with **Search everyone** opening the
@@ -1558,7 +1558,7 @@ action. It is organised into sections.
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.

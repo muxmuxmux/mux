@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.wifi.WifiManager
 import android.util.Log
 import io.most.shared.kdeconnectStateOf
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +16,6 @@ import kotlinx.serialization.json.JsonObject
  */
 object KdeConnectLock {
     private const val TAG = "most"
-    private var lock: WifiManager.MulticastLock? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     /** A kdeconnect.state event: hold the lock while running, release it otherwise. */
@@ -39,14 +37,8 @@ object KdeConnectLock {
     }
 
     private fun acquire(app: Context) {
-        if (lock?.isHeld != true) {
-            try {
-                val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-                lock = wifi.createMulticastLock("most-kdeconnect").apply { setReferenceCounted(false); acquire() }
-            } catch (e: Exception) {
-                Log.w(TAG, "KDE Connect: no multicast lock", e)
-            }
-        }
+        // The lock is shared with the other local-network sources (MulticastLocks).
+        MulticastLocks.hold(app, "kdeconnect", true)
         if (callback == null) {
             val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
             val cb = object : ConnectivityManager.NetworkCallback() {
@@ -64,8 +56,7 @@ object KdeConnectLock {
     }
 
     private fun release(app: Context) {
-        lock?.let { if (it.isHeld) it.release() }
-        lock = null
+        MulticastLocks.hold(app, "kdeconnect", false)
         callback?.let { cb -> runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         callback = null
     }

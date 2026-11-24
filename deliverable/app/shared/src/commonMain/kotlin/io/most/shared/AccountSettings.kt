@@ -223,6 +223,12 @@ fun AccountSettingsScreen(
                 BitchatSettingsSection(api)
             }
 
+            if (acc.network == "localsend") {
+                // LocalSend's own settings live on its one account (localsend.md "What the user sees").
+                Section("LocalSend")
+                LocalSendSettingsSection(api)
+            }
+
             if (acc.network == "kdeconnect") {
                 // KDE Connect's own settings live on its one account (kdeconnect.md "What the user sees").
                 Section("KDE Connect")

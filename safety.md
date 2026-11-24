@@ -172,6 +172,11 @@ those accounts.
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
 
+- LocalSend (see [localsend.md](localsend.md)) is off until the user turns it on and never touches
+  another account. It never accepts an incoming transfer without the user's Accept, and never sends
+  a file or text by itself: every send starts from the user's Send in a device's thread, or from the
+  share sheet after the user picked the device and confirmed. Tests use in-process peers over
+  loopback only.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)) is off until the user turns it on. It creates
   its own device identity and never reads or changes the official KDE Connect app's data or
   pairings. It pairs only on the user's tap, after showing the verification key, and sends only
@@ -210,6 +215,7 @@ those accounts.
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
+| LocalSend | No account; one local certificate per device, kept when the account is removed |
 | KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
 | IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |

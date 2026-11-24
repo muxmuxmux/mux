@@ -32,6 +32,7 @@ object NotificationIcons {
         "x" -> R.drawable.ic_net_x
         "line" -> R.drawable.ic_net_line
         "bitchat" -> R.drawable.ic_net_bitchat
+        "localsend" -> R.drawable.ic_net_localsend
         "kdeconnect" -> R.drawable.ic_net_kdeconnect
         "irc" -> R.drawable.ic_net_irc
         "gmail" -> R.drawable.ic_net_gmail

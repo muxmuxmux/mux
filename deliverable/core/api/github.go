@@ -441,6 +441,7 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 			return nil, true, err
 		}
 		c.setAppVisible(p.Visible)
+		c.localsendSetVisible(p.Visible)
 		if p.Visible {
 			c.requestsOnOpen()
 		}
