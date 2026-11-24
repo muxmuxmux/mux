@@ -202,6 +202,21 @@ object Glyphs {
 
     // ---- UI icons ----
 
+    /** Connect: a person with a plus. */
+    val PersonAdd: ImageVector = glyph("person-add") {
+        stroked(1.9f) {
+            moveTo(10f, 4f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 11.2f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 4f)
+            close()
+            moveTo(2.8f, 20f)
+            curveTo(3.4f, 16.4f, 6.3f, 14.2f, 10f, 14.2f)
+            curveTo(12.2f, 14.2f, 14.1f, 15f, 15.4f, 16.3f)
+            moveTo(19f, 8f); lineTo(19f, 14f)
+            moveTo(16f, 11f); lineTo(22f, 11f)
+        }
+    }
+
     val Search: ImageVector = glyph("search") {
         stroked(2.2f) {
             moveTo(10.5f, 4f)
