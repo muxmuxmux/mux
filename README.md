@@ -38,6 +38,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
 - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+- [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
+  verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.
 - [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
   needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.

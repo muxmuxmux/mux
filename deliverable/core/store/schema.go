@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 12
+const schemaVersion = 13
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -375,6 +375,35 @@ CREATE TABLE IF NOT EXISTS most_request (
 	ts         INTEGER NOT NULL,
 	notified   INTEGER NOT NULL DEFAULT 0,
 	UNIQUE (account_id, kind, native_id)
+);
+`,
+	// v13: sender logos (sender-logos.md, data-model.md "Sender logos"): Gmail's latest DMARC
+	// verdict per sender address and per domain, and the BIMI and website-icon cache per domain.
+	// New tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_sender_auth (
+	address    TEXT PRIMARY KEY,
+	domain     TEXT NOT NULL,
+	org_domain TEXT NOT NULL,
+	result     TEXT NOT NULL,
+	ts         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_sender_auth_org_idx ON most_sender_auth(org_domain);
+CREATE TABLE IF NOT EXISTS most_domain_auth (
+	org_domain   TEXT PRIMARY KEY,
+	result       TEXT NOT NULL,
+	ts           INTEGER NOT NULL,
+	last_fail_ts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS most_sender_logo (
+	org_domain TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	status     TEXT NOT NULL,
+	blob       TEXT NOT NULL DEFAULT '',
+	verified   INTEGER NOT NULL DEFAULT 0,
+	detail     TEXT NOT NULL DEFAULT '',
+	checked_ts INTEGER NOT NULL,
+	PRIMARY KEY (org_domain, kind)
 );
 `,
 }

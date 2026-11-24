@@ -81,6 +81,10 @@ into Matrix events.
 - **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
   elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
   every full refresh. A thread left without messages is removed too.
+- **Authentication results:** each stored Gmail message's topmost `Authentication-Results`
+  header (the one `mx.google.com` adds) is read for its DMARC verdict and kept per sender address
+  and domain. Sender logos use it (see [sender-logos.md](sender-logos.md#authenticated-senders)).
+  The parsing is one shared helper of the email source; headers lower in the message are ignored.
 - **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
   each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,

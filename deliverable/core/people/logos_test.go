@@ -1,0 +1,172 @@
+package people
+
+import (
+	"testing"
+	"time"
+
+	"most/core/logos"
+	"most/core/store"
+)
+
+// TestSenderLogoPriority (sender-logos.md "Picture priority", "The domain heuristic"): a merged
+// single-person domain is a website-icon candidate, a shared domain never is, BIMI applies while on,
+// a network photo and a pinned choice win, and a DMARC fail removes every logo.
+func TestSenderLogoPriority(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	now := time.Now().UnixMilli()
+	alerts := f.ident("gmail", "alerts@bank.example", "Bank", "email:alerts@bank.example")
+	notif := f.ident("gmail", "notifications@bank.example", "Bank notifications", "email:notifications@bank.example")
+	alice := f.ident("gmail", "alice@mail.example", "Alice", "email:alice@mail.example")
+	bob := f.ident("gmail", "bob@mail.example", "Bob", "email:bob@mail.example")
+	for _, a := range []string{"alerts@bank.example", "notifications@bank.example"} {
+		if err := f.s.RecordSenderAuth(ctx, a, "bank.example", "bank.example", "pass", now-1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, a := range []string{"alice@mail.example", "bob@mail.example"} {
+		if err := f.s.RecordSenderAuth(ctx, a, "mail.example", "mail.example", "pass", now-1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.recompute()
+	if _, _, err := f.e.Merge(ctx, []int64{f.personOf(alerts), f.personOf(notif)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	bank := f.personOf(alerts)
+	if f.personOf(notif) != bank {
+		t.Fatal("bank identities not merged")
+	}
+
+	// Lookups: the targets are both authenticated domains for BIMI, and only bank.example (one
+	// person, two addresses) for website icons.
+	tg := f.e.LogoTargets()
+	if len(tg.BIMI) != 2 || len(tg.Favicon) != 1 || tg.Favicon[0] != "bank.example" {
+		t.Fatalf("targets = %+v", tg)
+	}
+	set := func(domain, kind, blob string, verified bool) {
+		t.Helper()
+		if err := f.s.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: domain, Kind: kind, Status: store.LogoOK, Blob: blob, Verified: verified, CheckedTS: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("bank.example", store.LogoFavicon, "mxc://x/bank-icon", false)
+	set("mail.example", store.LogoFavicon, "mxc://x/mail-icon", false)
+	f.recompute()
+	// Website icons are off by default: no picture yet.
+	if got := f.person(bank).Avatar; got != "" {
+		t.Fatalf("favicon off: avatar = %q", got)
+	}
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: true, Favicon: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(bank).Avatar; got != "mxc://x/bank-icon" {
+		t.Fatalf("favicon on: bank = %q", got)
+	}
+	// A shared domain never gets a website icon.
+	if got := f.person(f.personOf(alice)).Avatar; got != "" {
+		t.Fatalf("shared domain: alice = %q", got)
+	}
+	// BIMI comes before the website icon, and applies to a shared domain too.
+	set("bank.example", store.LogoBIMI, "mxc://x/bank-bimi", true)
+	set("mail.example", store.LogoBIMI, "mxc://x/mail-bimi", false)
+	f.recompute()
+	if got := f.person(bank).Avatar; got != "mxc://x/bank-bimi" {
+		t.Fatalf("bimi: bank = %q", got)
+	}
+	if got := f.person(f.personOf(bob)).Avatar; got != "mxc://x/mail-bimi" {
+		t.Fatalf("bimi on a shared domain: bob = %q", got)
+	}
+	if v, _ := f.s.LogoVerifiedByBlob(ctx, "mxc://x/bank-bimi"); !v {
+		t.Fatal("the VMC logo is not marked verified")
+	}
+	// BIMI off: back to the website icon.
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: false, Favicon: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(bank).Avatar; got != "mxc://x/bank-icon" {
+		t.Fatalf("bimi off: bank = %q", got)
+	}
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A pinned website icon shows even with website icons off; pinned initials keep initials.
+	if err := f.s.SetPersonPhoto(ctx, bank, &store.PhotoChoice{Logo: logos.PinFavicon}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(bank).Avatar; got != "mxc://x/bank-icon" {
+		t.Fatalf("pinned favicon: bank = %q", got)
+	}
+	if err := f.s.SetPersonPhoto(ctx, bank, &store.PhotoChoice{Logo: logos.PinInitials}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(bank).Avatar; got != "" {
+		t.Fatalf("pinned initials: bank = %q", got)
+	}
+	if err := f.s.SetPersonPhoto(ctx, bank, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A contact or network photo wins over a logo.
+	card := f.ident("androidcontacts", "acct/1", "Bank", "email:alerts@bank.example")
+	if _, err := f.s.DB.Exec(`UPDATE most_identity SET avatar = 'mxc://x/card' WHERE id = ?`, card); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(f.personOf(alerts)).Avatar; got != "mxc://x/card" {
+		t.Fatalf("card photo: bank = %q", got)
+	}
+	if _, err := f.s.DB.Exec(`UPDATE most_identity SET avatar = '' WHERE id = ?`, card); err != nil {
+		t.Fatal(err)
+	}
+
+	// A later DMARC fail on the domain removes the logo for every sender of it.
+	if err := f.s.RecordSenderAuth(ctx, "alerts@bank.example", "bank.example", "bank.example", "fail", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.RecordSenderAuth(ctx, "notifications@bank.example", "bank.example", "bank.example", "pass", now+1); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(f.personOf(alerts)).Avatar; got != "" {
+		t.Fatalf("after a DMARC fail: bank = %q", got)
+	}
+}
+
+// TestDomainHeuristicConflicts: a person with addresses on two organisational domains never gets a
+// website icon; subdomains share their organisational domain.
+func TestDomainHeuristicConflicts(t *testing.T) {
+	st := &logos.State{
+		Auth: &store.AuthState{Senders: map[string]store.SenderAuth{
+			"a@mail.shop.example": {Address: "a@mail.shop.example", OrgDomain: "shop.example", Result: "pass", TS: 1},
+			"c@other.example":     {Address: "c@other.example", OrgDomain: "other.example", Result: "pass", TS: 1},
+		}, Domains: map[string]store.DomainAuth{}},
+		Logos: map[string]map[string]*store.SenderLogo{store.LogoBIMI: {}, store.LogoFavicon: {
+			"shop.example": {OrgDomain: "shop.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/shop"},
+		}},
+		Settings: store.LogoSettings{BIMI: true, Favicon: true},
+	}
+	persons := [][]string{
+		{"a@mail.shop.example", "b@shop.example"}, // one person, one organisational domain
+		{"c@other.example", "d@another.example"},  // two domains: a conflict
+		{"e@unseen.example"},                      // never authenticated
+	}
+	st.DomainPersons = logos.CountDomainPersons(persons)
+	if st.DomainPersons["shop.example"] != 1 {
+		t.Fatalf("counts = %v", st.DomainPersons)
+	}
+	if pl := st.ForPerson(persons[0]); pl.FaviconStatus != logos.FaviconEligible || logos.Pick("", "", "", pl, st.Settings) != "mxc://x/shop" {
+		t.Fatalf("shop = %+v", pl)
+	}
+	if pl := st.ForPerson(persons[1]); pl.FaviconStatus != logos.FaviconConflict {
+		t.Fatalf("conflict = %+v", pl)
+	}
+	if pl := st.ForPerson(persons[2]); pl.FaviconStatus != logos.FaviconUnauthenticated {
+		t.Fatalf("unauthenticated = %+v", pl)
+	}
+}

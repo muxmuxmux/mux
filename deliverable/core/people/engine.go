@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"most/core/logos"
 	"most/core/store"
 )
 
@@ -50,6 +51,10 @@ type Engine struct {
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
 	marketplaceOnly  map[int64]bool
+	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
+	// domain, as of the last recomputation (sender-logos.md).
+	logoTargets   logos.Targets
+	domainPersons map[string]int
 }
 
 // IsMarketplaceOnly reports whether every identity of a person is seen only in Marketplace chats,
@@ -130,6 +135,10 @@ type snapshot struct {
 	marketplaceOnly map[int64]bool
 	// photos are the chosen photos by preference scope (data-model.md "Chosen photo").
 	photos map[string]store.PhotoPref
+	// logos is the sender-logo state (sender-logos.md); its DomainPersons is filled by the plan.
+	logos *logos.State
+	// logoTargets are the lookups the plan found due.
+	logoTargets logos.Targets
 }
 
 // onlyInMarketplace reports whether every identity of a person (member indexes) is seen only in
@@ -209,6 +218,9 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	if snap.photos, err = e.s.PhotoChoices(ctx); err != nil {
+		return nil, err
+	}
+	if snap.logos, err = loadLogoState(ctx, e.s); err != nil {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
@@ -438,6 +450,7 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if err != nil {
 		return nil, err
 	}
+	e.logoTargets, e.domainPersons = snap.logoTargets, snap.logos.DomainPersons
 	change := &Change{Identities: len(snap.idents)}
 	t1 := time.Now()
 	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
@@ -555,12 +568,25 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		}
 	}
 
+	// The domain heuristic counts persons per email domain over the whole grouping
+	// (sender-logos.md "The domain heuristic").
+	addrs := make([][]string, len(plans))
+	for gi, p := range plans {
+		addrs[gi] = emailAddrs(snap, p.members)
+	}
+	snap.logos.DomainPersons = logos.CountDomainPersons(addrs)
+	snap.logoTargets = bimiTargets(snap.logos)
 	for gi, p := range plans {
 		p.name = pickName(snap, p.members)
 		if name, ok := g.renames[gi]; ok {
 			p.name = name
 		}
-		p.avatar = chosenAvatar(snap, p.members, pickAvatar(snap, p.members))
+		pl := snap.logos.ForPerson(addrs[gi])
+		if pl.FaviconStatus == logos.FaviconEligible {
+			snap.logoTargets.Favicon = append(snap.logoTargets.Favicon, pl.Domain)
+		}
+		pinned, pinnedAvatar := chosenAvatar(snap, p.members)
+		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
 			if snap.selfRefs[snap.idents[i].Ref] {
@@ -642,10 +668,11 @@ func pickAvatar(snap *snapshot, ids []int) string {
 	return best
 }
 
-// chosenAvatar applies the person's chosen photo (people.md "Person name and picture"): the most
-// recent choice on any member wins; an identity choice follows that identity's picture; a choice
-// that no longer applies falls back to auto.
-func chosenAvatar(snap *snapshot, ids []int, auto string) string {
+// chosenAvatar reads the person's chosen photo (people.md "Person name and picture"): the most
+// recent choice on any member wins. It returns the pinned kind for logos.Pick: "" for Automatic,
+// "photo" with the chosen identity's current picture or the user's own photo ("" when the identity
+// has none or left the person), or a pinned logo kind.
+func chosenAvatar(snap *snapshot, ids []int) (string, string) {
 	var best *store.PhotoPref
 	for _, i := range ids {
 		r := snap.idents[i].Ref
@@ -654,20 +681,23 @@ func chosenAvatar(snap *snapshot, ids []int, auto string) string {
 		}
 	}
 	if best == nil {
-		return auto
+		return "", ""
+	}
+	if best.Choice.Logo != "" {
+		return best.Choice.Logo, ""
 	}
 	if best.Choice.Blob != "" {
-		return best.Choice.Blob
+		return "photo", best.Choice.Blob
 	}
 	if network, native, ok := store.PhotoIdentity(best.Choice.Identity); ok {
 		for _, i := range ids {
 			id := snap.idents[i]
 			if id.Ref.Network == network && id.Ref.NativeID == native && id.Avatar != "" {
-				return id.Avatar
+				return "photo", id.Avatar
 			}
 		}
 	}
-	return auto
+	return "photo", ""
 }
 
 // looksLikePhone reports whether a display name is only a phone number.

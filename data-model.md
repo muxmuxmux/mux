@@ -204,8 +204,10 @@ A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is 
 `most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
 group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
 value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
-picture (`{"conversation":"<native_id>"}` a conversation's, for a group), and `{"blob":"<mxc uri>"}`
-a photo of the user's own in the local blob store. No value means Automatic. The people engine
+picture (`{"conversation":"<native_id>"}` a conversation's, for a group), `{"blob":"<mxc uri>"}`
+a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"logo":"favicon"}` or
+`{"logo":"initials"}` a person's sender logo or initials (see
+[sender-logos.md](sender-logos.md#picture-priority)). No value means Automatic. The people engine
 applies a person's choice when it computes `person.avatar`; the hub applies a group's.
 
 ## Pins
@@ -254,6 +256,22 @@ person thread covers all of the person's 1:1 channels.
 - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
   added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
   Deleting a label deletes its `label_thread` rows.
+## Sender logos
+
+The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, never synced:
+
+- `sender_auth(address, domain, org_domain, result, ts)`: the latest Gmail DMARC verdict per sender
+  address (lowercased), by message date. `result` is `pass` (DMARC passed and `header.from` is the
+  `From` domain), `fail`, or another verdict (`none`, `unaligned`, …).
+- `domain_auth(org_domain, result, ts, last_fail_ts)`: the latest verdict per organisational domain,
+  and the time of its latest DMARC fail.
+- `sender_logo(org_domain, kind, status, blob, verified, detail, checked_ts)`: one row per domain and
+  kind (`bimi` or `favicon`). `status` is `ok`, `none` (no record, no icon) or `invalid` (a check
+  failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`
+  marks a VMC. `checked_ts` drives the daily cache.
+- Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
+  means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+
 ## Item texts
 
 Text the device derives from an item, for voice-note transcription and translation (see
@@ -282,7 +300,8 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 
 - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
-  `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
+  `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
+(see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
   channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
   `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see

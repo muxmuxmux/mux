@@ -50,7 +50,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
     Appearance("Appearance", "Colour network icons"),
-    Privacy("Privacy", "Incognito and remote images"),
+    Privacy("Privacy", "Incognito, remote images and sender logos"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
     Battery("Battery", "How often most wakes the phone, and every background feature"),
     Storage("Storage and diagnostics", "Logs and the debug level"),
@@ -229,6 +229,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         })
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
+                    // Sender logos (sender-logos.md "Settings").
+                    SenderLogosSettings(api)
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                     PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }

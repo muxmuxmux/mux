@@ -18,7 +18,7 @@ The core's schedules fall into three kinds (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
-  stories and birthdays) never wake the phone themselves. The policy decides whether they run at
+  stories and birthdays, sender-logo lookups) never wake the phone themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
 
@@ -178,6 +178,8 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Email (IMAP IDLE);
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
    - GitHub, message requests and the contact directory (polls);
+   - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
+     [sender-logos.md](sender-logos.md#lookups-and-caching));
    - Transcription and translation: only when asked, never in the background.
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,
