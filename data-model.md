@@ -179,6 +179,16 @@ survives merges and splits and can sync), key `default_channel`. Its value names
 local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
 When the anchor's person holds several such preferences after a merge, the most recently set wins.
 
+## Chosen photo
+
+A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
+group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
+value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
+picture (`{"conversation":"<native_id>"}` a conversation's, for a group), and `{"blob":"<mxc uri>"}`
+a photo of the user's own in the local blob store. No value means Automatic. The people engine
+applies a person's choice when it computes `person.avatar`; the hub applies a group's.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
