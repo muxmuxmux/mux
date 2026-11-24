@@ -1180,6 +1180,47 @@ The **Voice and translation** screen, in Settings → Language, holds:
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 
+## One-time codes
+
+`most` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
+from every source: SMS and RCS, email, WhatsApp, Telegram, Signal and the other chats. It offers each
+code where it can be used at once. The research and the options weighed are in
+[plan/one-time-codes.md](plan/one-time-codes.md).
+
+- **Which messages:** an incoming message from someone else that notifies (or is held for a
+  profile's summary) and is less than 15 minutes old. History, the user's own messages and muted
+  chats never offer a code.
+- **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
+  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be near a code word in
+  one of several languages: "code", "OTP", "PIN", "passcode", "kód", "Bestätigungscode", "código"
+  and others. Amounts, dates, times, phone numbers, card endings, links, and order, tracking,
+  reference and promo codes are not codes. Each code gets a confidence: high or medium.
+- **The issuer** is the service the code is for ("Your Revolut code…", "G-" for Google, an SMS sender
+  name, the email's sender), shown with the source: "Revolut · SMS".
+- **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
+  minutes. After it, the code is no longer offered; the message stays.
+- **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
+  in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
+  "Expires in 9 min", and a **Copy 123 456** button (see
+  [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
+- **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
+  the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
+  **Copy** and **✕**. Tapping the text opens the chat. It goes away when the code is copied,
+  dismissed or expired, and the same code is never offered twice.
+- **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
+  suggestion show dots. Copying changes nothing else: the message is not marked read, no read
+  receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
+  later follows the receipt policy as always.
+- **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
+  only while the phone is unlocked and never Telegram's own login code. The banner and the
+  notification then say "Copied". `most` does not clear the clipboard afterwards: it cannot tell
+  from the background whether the user copied something since. Android clears it on its own.
+- **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
+  any other message.
+- **Settings:** **One-time codes** (on) and **Copy codes automatically** (off), on Settings →
+  Notifications (see [Sections](#sections)). The channel's sound and lock-screen behaviour are
+  Android's own channel settings.
+
 ## Search
 
 Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
@@ -1225,7 +1266,8 @@ action. It is organised into sections.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
-  the event reminders (in the calendar account's settings).
+  the event reminders (in the calendar account's settings). It also holds the
+  [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
 - **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
   [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).

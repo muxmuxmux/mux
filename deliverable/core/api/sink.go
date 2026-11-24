@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2/status"
 
@@ -37,6 +38,13 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			evt[k] = v
 		}
 		evt["notify"] = deliver
+		// A one-time code in a message that notifies, or is held for a summary, is shown at once
+		// (views.md "One-time codes").
+		if deliver || fields["delivery"] == "held" {
+			if code := c.detectOTP(ctx, it, conv, time.Now()); code != nil {
+				evt["otp"] = code
+			}
+		}
 	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
