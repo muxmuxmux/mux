@@ -138,7 +138,7 @@ fun EmailComposeDialog(
                             Text("From " + (accounts.firstOrNull { it.id == accountId }?.address ?: accounts.first().address))
                         }
                         DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
-                            for (a in accounts) DropdownMenuItem(text = { Text(a.address) }, onClick = { accountId = a.id; accountMenu = false })
+                            for (a in accounts) DropdownMenuItem(leadingIcon = menuCheck(a.id == accountId), text = { Text(a.address) }, onClick = { accountId = a.id; accountMenu = false })
                         }
                     }
                     OutlinedTextField(to, { to = it }, label = { Text("To") }, singleLine = true, modifier = Modifier.fillMaxWidth())

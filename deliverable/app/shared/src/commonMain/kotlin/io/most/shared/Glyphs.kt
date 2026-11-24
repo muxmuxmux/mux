@@ -29,16 +29,16 @@ import androidx.compose.ui.unit.dp
 // in BrandMarks.kt. All use a 24×24 viewport and are
 // tinted by the caller.
 
-private fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+internal fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .apply(block).build()
 
-private val Fill = SolidColor(Color.Black)
+internal val Fill = SolidColor(Color.Black)
 
-private fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = null, stroke = Fill, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
 
-private fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = Fill, pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero, pathBuilder = block)
 
 object Glyphs {
@@ -376,6 +376,15 @@ object Glyphs {
         stroked(2.2f) {
             moveTo(6f, 6f); lineTo(18f, 18f)
             moveTo(18f, 6f); lineTo(6f, 18f)
+        }
+    }
+
+    /** Open in another app: a box with an arrow leaving it (requests.md "Open in app"). */
+    val OpenExternal: ImageVector = glyph("open_external") {
+        stroked(2f) {
+            moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f)
+            moveTo(20f, 4f); lineTo(11f, 13f)
+            moveTo(18f, 14f); lineTo(18f, 19f); lineTo(5f, 19f); lineTo(5f, 6f); lineTo(10f, 6f)
         }
     }
 

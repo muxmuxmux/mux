@@ -197,7 +197,8 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   file or sticker, with an optional caption and reply target; send a location; and list the
   stickers and GIFs the user has received (see
   [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
-  takes, with their file types and limits.
+  takes, with their file types and limits. A person's "new chat" options carry the same list for
+  the network's 1:1s, so the composer can offer them before the chat exists.
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.

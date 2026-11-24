@@ -129,6 +129,11 @@ takes it. Each is sent only after the user picks or records it and taps Send.
   only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
   kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
   fails gets an error and is not sent; it never appears as a failed message.
+- A chat with no conversation yet (a "new chat" channel, see
+  [views.md](views.md#reply-channel)) offers what the network takes in a 1:1: the room features of
+  one of the account's existing 1:1s, or the connector's 1:1 features when it has none. The same
+  applies to a chat whose own features are unavailable (its account is not connected) or list
+  nothing. Sending there first starts the 1:1, then sends the file.
 
 | Kind | Matrix event | Sent as |
 |---|---|---|

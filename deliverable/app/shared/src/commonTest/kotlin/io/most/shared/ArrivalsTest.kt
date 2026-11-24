@@ -59,7 +59,7 @@ class ArrivalsTest {
         val arrivals = Account(id = "quickshare:device", kind = "files", network = "quickshare")
         assertFalse(ArrivalsChannel in railChannels(listOf(chat, phone)))
         val rail = railChannels(listOf(arrivals, chat, phone))
-        assertEquals(listOf("net:whatsapp", "net:androidcalllog", "net:quickshare"), rail.map { it.key })
+        assertEquals(listOf("net:androidcalllog", "net:quickshare", "net:whatsapp"), rail.map { it.key })
         assertTrue(arrivalsPromptShown(ArrivalsAccess.Off))
         assertFalse(arrivalsPromptShown(ArrivalsAccess.Unavailable))
     }

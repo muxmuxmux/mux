@@ -271,11 +271,15 @@ fun PersonScreen(
                 if (p != null) {
                     // Call where search used to be; search moves into the "…" menu (views.md "Header").
                     CallButton(p.displayName, remember(p.identities) { callOptions(p.identities) })
+                    // Open in <Network>, one per network the person is on (views.md "Open in app").
+                    val openInApp = rememberOpenInApp(api, p.channels)
+                    val openUrl = rememberUrlOpener { error = it }
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
-                        DropdownMenuItem(text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
-                        DropdownMenuItem(text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
                         })
+                        OpenInAppMenuItems(openInApp, dismiss, openUrl)
                     })
                 }
             },
@@ -407,10 +411,13 @@ fun PersonScreen(
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
-                        val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
-                        ComposerMediaButtons(api, targetConv?.takeIf { f.attachable }, f, onInsertText = { draft += it },
+                        // The toolbar follows the Send dropdown's channel; a "new chat" one offers its
+                        // network's 1:1 media and starts the chat on Send (views.md "Composer").
+                        val newChat = (target as? ReplyTarget.New)?.option
+                        ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
-                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
+                            startConversation = newChat?.let { o -> { api.startChat(o.identityId, o.accountId).id } })
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.

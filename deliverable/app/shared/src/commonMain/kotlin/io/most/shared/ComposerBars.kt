@@ -178,11 +178,11 @@ fun TranslateBar(
                 Box {
                     BarChip(fromLabel, "Translate from") { fromMenu = true }
                     DropdownMenu(expanded = fromMenu, onDismissRequest = { fromMenu = false }) {
-                        DropdownMenuItem(text = { Text("Detect automatically" + if (from == null) "  ✓" else "") },
+                        DropdownMenuItem(leadingIcon = menuCheck(from == null), text = { Text("Detect automatically") },
                             onClick = { fromMenu = false; onFrom(null) })
                         HorizontalDivider()
                         for (l in langs) {
-                            DropdownMenuItem(text = { Text(languageName(l) + if (from == l) "  ✓" else "") },
+                            DropdownMenuItem(leadingIcon = menuCheck(from == l), text = { Text(languageName(l)) },
                                 onClick = { fromMenu = false; onFrom(l) })
                         }
                     }
@@ -192,7 +192,7 @@ fun TranslateBar(
                     BarChip(languageName(to), "Translate to") { toMenu = true }
                     DropdownMenu(expanded = toMenu, onDismissRequest = { toMenu = false }) {
                         for (l in langs) {
-                            DropdownMenuItem(text = { Text(languageName(l) + if (to == l) "  ✓" else "") },
+                            DropdownMenuItem(leadingIcon = menuCheck(to == l), text = { Text(languageName(l)) },
                                 onClick = { toMenu = false; onTo(l) })
                         }
                     }

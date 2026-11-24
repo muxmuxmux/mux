@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -86,6 +89,11 @@ data class NetworkColours(
     val official: ImageVector? = null,
     val markScale: Float? = null,
     val encircled: Boolean = false,
+    /**
+     * The name of a bundled bitmap mark ([bundledMark]) drawn unaltered on the backdrop, for a brand
+     * whose owner-supplied mark is a bitmap rather than vector paths; null for the others.
+     */
+    val bitmapMark: String? = null,
 )
 
 /** The Simple Icons slug of a network that has a real mark, or null. */
@@ -127,8 +135,9 @@ fun networkColours(network: String): NetworkColours? {
         "kdeconnect" -> NetworkColours(Color(0xFF1D99F3))
         // IRC has no brand: most's own teal.
         "irc" -> NetworkColours(Color(0xFF00897B))
-        // Bonjour chat has no brand of its own in most: a purple for the local network.
-        "bonjour" -> NetworkColours(Color(0xFF8E24AA))
+        // Bonjour chat: Apple's Bonjour mark, the bitmap the project owner supplied, unaltered on
+        // white; amber, clear of Reddit's orange (xmpp.md "Bonjour chat").
+        "bonjour" -> NetworkColours(Color(0xFFF57C00), backdrop = Backdrop.White, bitmapMark = "bonjour", markScale = 0.78f)
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
@@ -204,6 +213,16 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
             colours == null -> Icon(networkGlyph(network), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(size * markFraction))
             // A multi-colour mark on white sits a little larger than a white mark on a filled shape.
+            colours.bitmapMark != null -> {
+                val bitmap = remember(colours.bitmapMark) { bundledMark(colours.bitmapMark) }
+                if (bitmap != null) {
+                    Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
+                } else {
+                    Icon(networkGlyph(network), contentDescription = null, tint = colours.background,
+                        modifier = Modifier.size(size * markFraction))
+                }
+            }
             colours.official != null -> Icon(colours.official, contentDescription = null, tint = Color.Unspecified,
                 modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
             // The whole disc in the brand colour, a hair larger than the clip so no white edge shows.

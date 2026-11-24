@@ -223,13 +223,13 @@ fun SelectionBar(selected: List<Thread>, allSelected: Boolean, hasCustomProfile:
                 IconButton(onClick = { overflow = true }) { Icon(Glyphs.More, contentDescription = "More actions", modifier = Modifier.size(22.dp)) }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     val close = { overflow = false }
-                    if (anyUnread && anyMarkUnread) DropdownMenuItem(text = { Text("Mark unread") }, onClick = { close(); actions.onMarkUnread() })
-                    if (chats.isNotEmpty()) DropdownMenuItem(text = { Text(if (allMuted) "Unmute" else "Mute") }, onClick = { close(); actions.onMute(!allMuted) })
-                    if (selected.any { it.reminder != null }) DropdownMenuItem(text = { Text("Unsnooze") }, onClick = { close(); actions.onClearReminder() })
-                    DropdownMenuItem(text = { Text(if (allPinned) "Unpin" else "Pin to top") }, onClick = { close(); actions.onPin(!allPinned) })
-                    DropdownMenuItem(text = { Text("Labels…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Labels) })
-                    if (hasCustomProfile) DropdownMenuItem(text = { Text("Profile…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Profile) })
-                    if (canDelete) DropdownMenuItem(
+                    if (anyUnread && anyMarkUnread) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { close(); actions.onMarkUnread() })
+                    if (chats.isNotEmpty()) DropdownMenuItem(leadingIcon = menuIcon(if (allMuted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text(if (allMuted) "Unmute" else "Mute") }, onClick = { close(); actions.onMute(!allMuted) })
+                    if (selected.any { it.reminder != null }) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Undo), text = { Text("Unsnooze") }, onClick = { close(); actions.onClearReminder() })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (allPinned) "Unpin" else "Pin to top") }, onClick = { close(); actions.onPin(!allPinned) })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Labels…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Labels) })
+                    if (hasCustomProfile) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Layers), text = { Text("Profile…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Profile) })
+                    if (canDelete) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), 
                         text = { Text("Delete chats…", color = MaterialTheme.colorScheme.error) },
                         onClick = { overflow = false; actions.onDialog(BulkDialog.Kind.Delete) },
                     )

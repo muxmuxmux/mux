@@ -38,7 +38,8 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 ## Open in app
 
 **Open in app** opens the exact thread or person in the network's app (or its site when the app is
-not installed), from the IDs `most` already holds. Each link form was checked on an Android phone
+not installed), from the IDs `most` already holds. The same links back **Open in <Network>** in a
+conversation header's "…" menu (see [views.md](views.md#open-in-app)). Each link form was checked on an Android phone
 for which app claims it; "docs" means the network documents the form.
 
 | Network | Link | Built from | Status |
@@ -80,7 +81,18 @@ are grouped by network, newest first within a network, in the networks' usual or
   **Open chat**, **Open in app** and **Dismiss**, which hides the one chat from the section for
   good. Only chats with a message in the last 30 days are listed, and only on accounts whose
   contact directory has synced at least once (see [directory.md](directory.md)).
-- Each row's actions are buttons on the row and, the same, in its long-press menu.
+- A row is laid out for the list's own width, which the open rail narrows (a 360 dp phone leaves
+  about 296 dp): the picture, the network icon with the name and time, then the preview (or the
+  context) on the left, and at most two compact actions. Where the list is narrower than 400 dp,
+  the actions sit on a line under the text instead of beside it, so nothing is squeezed.
+  - The **primary** action is one of: **Accept** where `most` can accept, otherwise **Open in
+    app**, otherwise **Open chat**. Accept and Open in app are never both on the row.
+  - The **secondary** action, an icon button beside it, is **Decline** (or Delete, Ignore), or
+    **Dismiss** on a Not in contacts row.
+  - Everything else (Open in app and Open chat when Accept is primary, Dismiss) is in the row's
+    **⋯** menu, which a long-press also opens. Each menu item has an icon; Open in app has the
+    "open externally" one.
+- Tapping a chat request opens it as a chat; tapping any other row opens its menu.
 - A line above the rows has the notification switch (see [Notifications](#notifications)) and
   **Refresh**, which reads the polled sources now.
 

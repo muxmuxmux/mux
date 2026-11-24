@@ -68,8 +68,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
     var accountRevision by remember { mutableStateOf(0) }
-    val features by produceState(ChatFeatures(), conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
-        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
+    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
+        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
@@ -192,13 +192,19 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
                 // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
                 // button, as their menu is the email actions.
+                // Open in <Network>: the chat or email thread in its own app (views.md "Open in app").
+                val openInApp = conv?.let { c ->
+                    openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl)))
+                }.orEmpty()
+                val openUrl = rememberUrlOpener { error = it }
                 if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
                 else ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss)
+                        OpenInAppMenuItems(openInApp, dismiss, openUrl)
                     })
-                EmailThreadMenu(api, conv, onBack)
+                EmailThreadMenu(api, conv, onBack, extra = { dismiss -> OpenInAppMenuItems(openInApp, dismiss, openUrl) })
                 GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
             },
         )
@@ -294,7 +300,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 },
                 leading = {
                     if (editing == null) {
-                        ComposerMediaButtons(api, conversationId.takeIf { features.attachable }, features,
+                        val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
+                        ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
                             onError = { error = it })

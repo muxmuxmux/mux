@@ -163,17 +163,17 @@ class ThreadActions internal constructor(private val api: Api, private val scope
     /** Menu entries for a thread ([threadId]) or the thread of [conversationId]. */
     @Composable
     fun MenuItems(threadId: String?, conversationId: Long, archived: Boolean, reminder: ReminderInfo?, dismiss: () -> Unit) {
-        DropdownMenuItem(text = { Text("Snooze…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Snooze) })
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Snooze), text = { Text("Snooze…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Snooze) })
         if (reminder != null) {
             // Unsnooze while pending; Clear removes the mark once it has come due.
-            DropdownMenuItem(text = { Text(if (reminder.firedTs > 0) "Clear" else "Unsnooze") },
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Undo), text = { Text(if (reminder.firedTs > 0) "Clear" else "Unsnooze") },
                 onClick = { dismiss(); act { api.clearReminder(threadId, conversationId) } })
         }
-        DropdownMenuItem(text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Labels) })
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Labels) })
         if (archived) {
-            DropdownMenuItem(text = { Text("Unarchive") }, onClick = { dismiss(); act { api.unarchive(threadId, conversationId) } })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Unarchive") }, onClick = { dismiss(); act { api.unarchive(threadId, conversationId) } })
         } else {
-            DropdownMenuItem(text = { Text("Archive") }, onClick = { dismiss(); act { api.archive(threadId, conversationId) } })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Archive") }, onClick = { dismiss(); act { api.archive(threadId, conversationId) } })
         }
     }
 
