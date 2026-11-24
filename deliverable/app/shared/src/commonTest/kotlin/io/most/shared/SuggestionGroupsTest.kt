@@ -25,6 +25,17 @@ class SuggestionGroupsTest {
     }
 
     @Test
+    fun higherTierAnchorsFirst() {
+        // Two directory people each in two suggestions; the engaged person, in one, still anchors.
+        val tier = mapOf(1L to "engaged", 2L to "directory", 3L to "directory", 4L to "card")
+        val engaged = P(1); val dirA = P(2, recent = 9); val dirB = P(3, recent = 9); val card = P(4)
+        val cards = groupByAnchor(listOf(S("s1", dirA, engaged), S("s2", dirA, card), S("s3", dirB, card)),
+            members = { it.a to it.b }, key = { it.id }, recency = { it.recent }, rank = { tierRank(tier[it.id] ?: "") })
+        assertEquals(listOf(1L, 4L), cards.map { it.anchor.id })
+        assertEquals(listOf(2L, 3L), cards[1].candidates.map { it.second.id })
+    }
+
+    @Test
     fun eachPersonAnchorsAtMostOnce() {
         val a = P(1); val b = P(2); val c = P(3)
         val cards = group(listOf(S("ab", a, b), S("ac", a, c), S("bc", b, c)))

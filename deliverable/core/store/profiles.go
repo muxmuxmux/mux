@@ -48,8 +48,10 @@ type ProfileMember struct {
 	// ThreadID is the local thread the key names now: "p:<id>" for a person, or a thread ID.
 	ThreadID string `json:"thread_id,omitempty"`
 	PersonID int64  `json:"person_id,omitempty"`
-	// AccountID is set for an account member.
+	// AccountID is set for an account member, and for a repository member (its account).
 	AccountID string `json:"account_id,omitempty"`
+	// Repo is "owner/name" of a repository member, name "*" for every repository of the owner.
+	Repo string `json:"repo,omitempty"`
 }
 
 // Profile is one row of most_profile with its members.
@@ -132,6 +134,10 @@ func (s *Store) ListProfiles(ctx context.Context) ([]*Profile, error) {
 		pm := ProfileMember{Key: m.key, Mode: m.mode, AddedTS: m.added}
 		if strings.HasPrefix(m.key, "acct:") {
 			pm.AccountID = strings.TrimPrefix(m.key, "acct:")
+		} else if acc, owner, name, ok := ParseRepoKey(m.key); ok {
+			pm.AccountID, pm.Repo = acc, owner+"/"+name
+		} else if strings.HasPrefix(m.key, "repo:") {
+			continue
 		} else if tid, err := r.resolve(ctx, m.key); err != nil {
 			return nil, err
 		} else {
@@ -385,7 +391,7 @@ func (s *Store) profileKeysOf(ctx context.Context, profileID, mode, threadID str
 	r := s.resolver()
 	var out []memberRow
 	for _, m := range all {
-		if m.mode != mode || (profileID != "" && m.profileID != profileID) || strings.HasPrefix(m.key, "acct:") {
+		if m.mode != mode || (profileID != "" && m.profileID != profileID) || strings.HasPrefix(m.key, "acct:") || strings.HasPrefix(m.key, "repo:") {
 			continue
 		}
 		tid, err := r.resolve(ctx, m.key)
@@ -518,11 +524,12 @@ type Membership struct {
 	// Order lists Global, then the custom profiles in the user's order.
 	Order    []string
 	rank     map[string]int
-	accounts map[string][]string          // account ID -> custom profiles
-	persons  map[int64][]string           // person ID -> custom profiles
-	assigned map[string]string            // thread ID -> profile
-	excluded map[string]map[string]bool   // thread ID -> profiles
-	byID     map[string]*Profile          // every profile
+	accounts map[string][]string        // account ID -> custom profiles
+	persons  map[int64][]string         // person ID -> custom profiles
+	repos    map[string][]string        // repository member key -> custom profiles
+	assigned map[string]string          // thread ID -> profile
+	excluded map[string]map[string]bool // thread ID -> profiles
+	byID     map[string]*Profile        // every profile
 }
 
 // LoadMembership reads the profiles and resolves their keys.
@@ -531,7 +538,7 @@ func (s *Store) LoadMembership(ctx context.Context) (*Membership, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Membership{rank: map[string]int{}, accounts: map[string][]string{}, persons: map[int64][]string{},
+	m := &Membership{rank: map[string]int{}, accounts: map[string][]string{}, persons: map[int64][]string{}, repos: map[string][]string{},
 		assigned: map[string]string{}, excluded: map[string]map[string]bool{}, byID: map[string]*Profile{}}
 	for i, p := range profiles {
 		m.Order = append(m.Order, p.ID)
@@ -546,7 +553,11 @@ func (s *Store) LoadMembership(ctx context.Context) (*Membership, error) {
 				if id == GlobalProfile {
 					continue
 				}
-				if pm.AccountID != "" {
+				if pm.Repo != "" {
+					owner, name, _ := strings.Cut(pm.Repo, "/")
+					key := RepoKey(pm.AccountID, owner, name)
+					m.repos[key] = appendUnique(m.repos[key], id)
+				} else if pm.AccountID != "" {
 					m.accounts[pm.AccountID] = appendUnique(m.accounts[pm.AccountID], id)
 				} else if pm.PersonID != 0 {
 					m.persons[pm.PersonID] = appendUnique(m.persons[pm.PersonID], id)
@@ -593,6 +604,26 @@ type Claim struct {
 	ProfileID string `json:"profile_id"`
 	ByAccount bool   `json:"by_account"`
 	ByPerson  bool   `json:"by_person"`
+	// ByRepo is a claim through a GitHub repository member (github.md "Repositories").
+	ByRepo bool `json:"by_repo,omitempty"`
+}
+
+// The ways a profile claims a conversation.
+const (
+	byAccount = iota
+	byPerson
+	byRepo
+)
+
+func (c *Claim) mark(way int) {
+	switch way {
+	case byAccount:
+		c.ByAccount = true
+	case byPerson:
+		c.ByPerson = true
+	case byRepo:
+		c.ByRepo = true
+	}
 }
 
 // Claims lists the custom profiles that claim a conversation through its account or person,
@@ -600,29 +631,33 @@ type Claim struct {
 func (m *Membership) Claims(c *Conversation, withExcluded bool) []Claim {
 	tid := ThreadIDOf(c)
 	var out []Claim
-	add := func(id string, byAccount bool) {
+	add := func(id string, way int) {
 		if !withExcluded && m.excluded[tid][id] {
 			return
 		}
 		for i := range out {
 			if out[i].ProfileID == id {
-				if byAccount {
-					out[i].ByAccount = true
-				} else {
-					out[i].ByPerson = true
-				}
+				out[i].mark(way)
 				return
 			}
 		}
-		out = append(out, Claim{ProfileID: id, ByAccount: byAccount, ByPerson: !byAccount})
+		cl := Claim{ProfileID: id}
+		cl.mark(way)
+		out = append(out, cl)
 	}
 	for _, id := range m.accounts[c.AccountID] {
-		add(id, true)
+		add(id, byAccount)
 	}
 	// A person member claims only the person's own thread; groups follow their account.
 	if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 		for _, id := range m.persons[*c.ThreadPersonID] {
-			add(id, false)
+			add(id, byPerson)
+		}
+	}
+	// A repository member claims its repository's GitHub threads on its account.
+	for _, key := range repoMatchKeys(c) {
+		for _, id := range m.repos[key] {
+			add(id, byRepo)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return m.rank[out[i].ProfileID] < m.rank[out[j].ProfileID] })
@@ -633,7 +668,9 @@ func (m *Membership) Claims(c *Conversation, withExcluded bool) []Claim {
 func (m *Membership) Assigned(threadID string) string { return m.assigned[threadID] }
 
 // Excluded reports whether a thread is excluded from a profile.
-func (m *Membership) Excluded(threadID, profileID string) bool { return m.excluded[threadID][profileID] }
+func (m *Membership) Excluded(threadID, profileID string) bool {
+	return m.excluded[threadID][profileID]
+}
 
 // Of returns the profiles a conversation is in, in profile order: its thread's assignment, else
 // the custom profiles that claim it, else Global.
@@ -803,7 +840,9 @@ type OtherClaim struct {
 	ProfileID  string   `json:"profile_id"`
 	ByAccount  bool     `json:"by_account"`
 	ByPerson   bool     `json:"by_person"`
+	ByRepo     bool     `json:"by_repo,omitempty"`
 	AccountIDs []string `json:"account_ids"`
+	Repos      []string `json:"repos,omitempty"`
 }
 
 // ProfileMatch is one thread a profile holds or would hold (views.md "Matches and ambiguity").
@@ -813,15 +852,17 @@ type ProfileMatch struct {
 	PersonID *int64 `json:"person_id,omitempty"`
 	Title    string `json:"title"`
 	Avatar   string `json:"avatar,omitempty"`
-	// Reason is "account", "person", "both" or "assigned".
-	Reason     string       `json:"reason"`
-	AccountIDs []string     `json:"account_ids"`
-	Networks   []string     `json:"networks"`
-	Assigned   bool         `json:"assigned"`
-	Excluded   bool         `json:"excluded"`
-	Ambiguous  bool         `json:"ambiguous"`
-	Others     []OtherClaim `json:"others"`
-	LastTS     int64        `json:"last_activity_ts"`
+	// Reason is "account", "person", "repository", "both" or "assigned".
+	Reason     string   `json:"reason"`
+	AccountIDs []string `json:"account_ids"`
+	// Repos are the repositories ("owner/name") that bring the thread into this profile.
+	Repos     []string     `json:"repos,omitempty"`
+	Networks  []string     `json:"networks"`
+	Assigned  bool         `json:"assigned"`
+	Excluded  bool         `json:"excluded"`
+	Ambiguous bool         `json:"ambiguous"`
+	Others    []OtherClaim `json:"others"`
+	LastTS    int64        `json:"last_activity_ts"`
 }
 
 // ProfileMatches lists the threads a profile holds, the ones assigned to it and the ones excluded
@@ -875,10 +916,13 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 			if mine.ByAccount {
 				pm.AccountIDs = appendUnique(pm.AccountIDs, c.AccountID)
 			}
-			switch {
+			if mine.ByRepo {
+				pm.Repos = appendUnique(pm.Repos, GitHubRepoOf(c))
+			}
+			switch r := reasonOf(*mine); {
 			case pm.Reason == "":
-				pm.Reason = reasonOf(mine.ByAccount, mine.ByPerson)
-			case pm.Reason != reasonOf(mine.ByAccount, mine.ByPerson):
+				pm.Reason = r
+			case pm.Reason != r:
 				pm.Reason = "both"
 			}
 		}
@@ -893,8 +937,12 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 			}
 			o.ByAccount = o.ByAccount || cl.ByAccount
 			o.ByPerson = o.ByPerson || cl.ByPerson
+			o.ByRepo = o.ByRepo || cl.ByRepo
 			if cl.ByAccount {
 				o.AccountIDs = appendUnique(o.AccountIDs, c.AccountID)
+			}
+			if cl.ByRepo {
+				o.Repos = appendUnique(o.Repos, GitHubRepoOf(c))
 			}
 		}
 	}
@@ -928,12 +976,20 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 	return order, nil
 }
 
-func reasonOf(byAccount, byPerson bool) string {
+func reasonOf(cl Claim) string {
+	n := 0
+	for _, b := range []bool{cl.ByAccount, cl.ByPerson, cl.ByRepo} {
+		if b {
+			n++
+		}
+	}
 	switch {
-	case byAccount && byPerson:
+	case n > 1:
 		return "both"
-	case byPerson:
+	case cl.ByPerson:
 		return "person"
+	case cl.ByRepo:
+		return "repository"
 	}
 	return "account"
 }
@@ -996,6 +1052,7 @@ func (s *Store) ProfilesOfThread(ctx context.Context, threadID string) (*ThreadP
 				if out.Claims[i].ProfileID == cl.ProfileID {
 					out.Claims[i].ByAccount = out.Claims[i].ByAccount || cl.ByAccount
 					out.Claims[i].ByPerson = out.Claims[i].ByPerson || cl.ByPerson
+					out.Claims[i].ByRepo = out.Claims[i].ByRepo || cl.ByRepo
 					merged = true
 				}
 			}
@@ -1078,4 +1135,38 @@ func ValidateWindows(ws []Window) error {
 		}
 	}
 	return nil
+}
+
+// ProfileAccounts reports which accounts a profile's live network search may ask (directory.md
+// "Live search"): a custom profile's member accounts; for Global, the accounts no custom profile
+// claims. all is true for Everything (or ""), which asks every account.
+func (s *Store) ProfileAccounts(ctx context.Context, profileID string) (accounts map[string]bool, all bool, err error) {
+	if profileID == "" || profileID == EverythingProfile {
+		return nil, true, nil
+	}
+	m, err := s.LoadMembership(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	accounts = map[string]bool{}
+	if profileID == GlobalProfile {
+		list, err := s.ListAccounts(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, a := range list {
+			if len(m.accounts[a.ID]) == 0 {
+				accounts[a.ID] = true
+			}
+		}
+		return accounts, false, nil
+	}
+	for id, profiles := range m.accounts {
+		for _, p := range profiles {
+			if p == profileID {
+				accounts[id] = true
+			}
+		}
+	}
+	return accounts, false, nil
 }

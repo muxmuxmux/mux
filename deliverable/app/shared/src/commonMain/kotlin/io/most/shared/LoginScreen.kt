@@ -58,9 +58,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit) {
+fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit, onLogs: (String) -> Unit = {}) {
     var current by remember { mutableStateOf<LoginStepResponse?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<LoginProblem?>(null) }
     var busy by remember { mutableStateOf(true) }
     var ended by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -69,7 +69,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         try {
             current = api.loginStart(network, flowId)
         } catch (e: Exception) {
-            error = e.message; ended = true
+            e.rethrowCancellation()
+            problem = LoginProblem.of(e); ended = true
         }
         busy = false
     }
@@ -78,15 +79,27 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
     var goingBack by remember { mutableStateOf(false) }
 
     // A display-and-wait step (QR, pairing code) waits in the background until the network moves on.
+    // An error that arrives while it waits is shown like any other.
     val waitingStep = current?.takeIf { it.step?.type == "display_and_wait" && !it.done }
     LaunchedEffect(waitingStep?.loginId, waitingStep?.step?.stepId, waitingStep?.step?.displayAndWait?.data) {
         val w = waitingStep ?: return@LaunchedEffect
         try {
             current = api.loginWait(w.loginId, w.step!!.stepId)
         } catch (e: Exception) {
+            e.rethrowCancellation()
             if (!goingBack) {
-                error = e.message; ended = true
+                problem = LoginProblem.of(e); ended = true
             }
+        }
+    }
+
+    // A call that takes long says so, rather than spinning silently.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        slow = false
+        if (busy) {
+            kotlinx.coroutines.delay(45_000)
+            slow = true
         }
     }
 
@@ -97,9 +110,10 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         busy = true
         scope.launch {
             try {
-                current = api.loginCancelStep(loginId, stepId); error = null
+                current = api.loginCancelStep(loginId, stepId); problem = null
             } catch (e: Exception) {
-                error = e.message
+                e.rethrowCancellation()
+                problem = LoginProblem.of(e)
             }
             goingBack = false
             busy = false
@@ -108,7 +122,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
 
     // One submit at a time (login-and-health.md): a tap on Continue while the cookie step submits
     // itself is ignored, and an attempt that failed after the login moved on or succeeded shows no
-    // error.
+    // error. A step that comes back unchanged always says it did not work.
     fun submit(loginId: String, stepId: String, values: Map<String, String>) {
         if (busy) return
         busy = true
@@ -116,10 +130,15 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             try {
                 val next = api.loginSubmit(loginId, stepId, values)
                 if (current?.done != true) current = next
-                error = null
+                problem = when {
+                    !next.repeated -> null
+                    next.error.isNotBlank() -> LoginProblem(next.error, next.step?.instructions.orEmpty())
+                    else -> LoginProblem(LoginProblem.NO_REASON, "The \"${next.step?.stepId}\" step came back unchanged after Continue.")
+                }
             } catch (e: Exception) {
+                e.rethrowCancellation()
                 val c = current
-                if (c != null && !c.done && c.loginId == loginId && c.step?.stepId == stepId) error = e.message
+                if (c != null && !c.done && c.loginId == loginId && c.step?.stepId == stepId) problem = LoginProblem.of(e)
             }
             busy = false
         }
@@ -143,9 +162,14 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         Column(Modifier.padding(padding).fillMaxSize().then(scroll).padding(if (webStep) 8.dp else 16.dp)) {
             val resp = current
             val step = resp?.step
-            error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
+            problem?.let {
+                LoginErrorBlock(it, onLogs = { onLogs(network) })
                 Spacer(Modifier.height(8.dp))
+            }
+            if (slow && busy && problem == null) {
+                Text("This is taking longer than usual. ${networkLabel(network)} may still answer.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { onLogs(network) }) { Text("View logs") }
             }
             when {
                 ended -> OutlinedButton(onClick = onDone) { Text("Back") }
@@ -168,6 +192,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                         "user_input" -> UserInputStep(step, busy) { values -> submit(resp.loginId, step.stepId, values) }
                         "display_and_wait" -> {
                             val d = step.displayAndWait ?: DisplayAndWait()
+                            // GitHub's device code is entered on GitHub's own page (github.md).
+                            if (step.stepId == "most.github.device") GitHubDeviceButton()
                             DisplayStep(d, resp.qrPng)
                             if (d.canCancel) {
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
@@ -259,21 +285,70 @@ private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
                         Text("Open in Telegram on this device")
                     }
                 }
+                // Discord's QR is a discord.com/ra/ link, which its app on this device may open.
+                if (d.data.startsWith("https://discord.com/ra/")) {
+                    val uriHandler = LocalUriHandler.current
+                    Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Open in Discord on this device")
+                    }
+                }
             }
             "code" -> {
                 Text(d.data, fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 TextButton(onClick = { clipboard.setText(AnnotatedString(d.data)) }) { Text("Copy code") }
             }
             "emoji" -> Text(d.data, fontSize = 64.sp)
-            // A web sign-in (Google OAuth) opens in the system browser; Google blocks embedded web views.
-            "nothing" -> if (d.data.startsWith("https://")) {
-                val uriHandler = LocalUriHandler.current
-                Button(onClick = { runCatching { uriHandler.openUri(d.data) } }) { Text("Open Google sign-in") }
-            }
             else -> {}
         }
         Spacer(Modifier.height(16.dp))
         Text("Waiting…", style = MaterialTheme.typography.bodySmall)
         CircularProgressIndicator(Modifier.padding(8.dp))
+    }
+}
+
+/** A login problem to show: a short message and the raw text behind it (login-and-health.md). */
+data class LoginProblem(val message: String, val details: String = "") {
+    companion object {
+        const val NO_REASON = "That didn't work. The network didn't say why. Check the value and try again."
+
+        fun of(e: Throwable) = LoginProblem(
+            e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong (${e::class.simpleName ?: "error"}).",
+            e.toString(),
+        )
+    }
+}
+
+/**
+ * Every login problem is shown (login-and-health.md "Login errors"): selectable and copyable, with
+ * the raw text under Details and a link to the network's logs.
+ */
+@Composable
+fun LoginErrorBlock(p: LoginProblem, onLogs: () -> Unit) {
+    var open by remember(p) { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(p.message, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+            if (open && p.details.isNotBlank()) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(p.details, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            androidx.compose.foundation.layout.Row {
+                if (p.details.isNotBlank() && p.details != p.message) {
+                    TextButton(onClick = { open = !open }) { Text(if (open) "Hide details" else "Details") }
+                }
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(listOf(p.message, p.details).filter { it.isNotBlank() }.distinct().joinToString("\n\n")))
+                }) { Text("Copy") }
+                TextButton(onClick = onLogs) { Text("View logs") }
+            }
+        }
     }
 }

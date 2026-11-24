@@ -147,7 +147,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) }, onDoctor = { push(Screen.Doctor) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
-                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() })
+                is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
+                    onLogs = { push(Screen.LogsFor(it)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -191,6 +192,12 @@ fun networkColor(network: String): Color = when (network) {
     "gmessages" -> Color(0xFF1A73E8)
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
+    "reddit" -> Color(0xFFFF4500)
+    "instagram" -> Color(0xFFD62976)
+    "signal" -> Color(0xFF3A76F0)
+    "discord" -> Color(0xFF5865F2)
+    "x" -> Color(0xFF14171A)
+    "bitchat" -> Color(0xFF2FB872)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }

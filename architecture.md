@@ -6,7 +6,7 @@ user actions.
 
 ```
 ┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
-│ hub list · person timeline · channel view · agenda · login/merge  │
+│ hub list · person timeline · channel view · login/merge           │
 └───────────────▲──────────────────────────────┬───────────────────┘
         events  │        (JSON over C ABI)      │ calls
 ┌───────────────┴──────────────────────────────▼───────────────────┐
@@ -19,8 +19,9 @@ user actions.
 │  dedup/      activity keys (iCalUID, zoom id+start, meet code)    │
 │  localmx/    MatrixConnector+MatrixAPI → store                    │
 │  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
-│                       discord · linkedin · slack · …              │
-│  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom        │
+│                       discord · instagram · linkedin · slack · …  │
+│  sources/    gmail · imap · pop3 · gcal · zoom ·                  │
+│              github                                               │
 └───────────────────────────────────────────────────────────────────┘
  macOS Swift helper → ingest: iMessage, Contacts.framework
  Android Kotlin     → ingest: ContactsContract, SMS read fallback (P3), NotificationListener (P3)
@@ -34,6 +35,11 @@ user actions.
 - Build tags can drop individual connectors from the binary to reduce its size.
 - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
   monthly release set of the bridges, and a bump script rebuilds every connector together against it.
+- A connector with no release that suits the set, such as Discord's bridgev2 port or X's
+  mautrix-twitter (whose last release lags its X Chat fixes), is pinned to one
+  commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
+  build unmodified against the release set's shared libraries. The bump script keeps that commit, or
+  moves it only when given a new one, and rebuilds and tests it with the rest.
 
 ### Components
 
@@ -47,7 +53,11 @@ The core consists of these packages:
 - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
   [chat-networks.md](chat-networks.md).
 - The bridgev2 network connectors provide the chat networks.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.
+- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
+  [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
+  phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
+  mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
+  only carries its frames.
 
 ## Two ingestion paths into one store
 
@@ -93,7 +103,7 @@ The deliverable lives under `deliverable/`:
 ```
 deliverable/
   core/       Go module: api/, store/, people/, dedup/, localmx/,
-              sources/{gmail,imap,pop3,gcontacts,gcal,zoom}/, cmd/mostd
+              sources/{gmail,imap,pop3,gcal,zoom,github}/, cmd/mostd
   app/        Compose Multiplatform: shared/, android/, desktop/
   mac/        Swift helper: iMessage ingest, Contacts, menu bar, login item
   deps.lock   the pinned mautrix release set

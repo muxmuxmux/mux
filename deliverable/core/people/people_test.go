@@ -182,7 +182,7 @@ func TestAutoMergeAndContactCards(t *testing.T) {
 	wa := f.ident("whatsapp", "16135550123", "Nadja", "phone:+16135550123")
 	sms := f.ident("gmessages", "g.12", "+1 613-555-0123", "phone:+16135550123")
 	mail := f.ident("gmail", "nadja.ford@gmail.com", "Nadja Ford", "email:nadja.ford@gmail.com")
-	card := f.ident("gcontacts", "gmail:me/people/c1", "Nadja F.", "phone:+16135550123", "email:nadjaford+x@googlemail.com")
+	card := f.ident("androidcontacts", "gmail:me/people/c1", "Nadja F.", "phone:+16135550123", "email:nadjaford+x@googlemail.com")
 	other := f.ident("telegram", "999", "Eve")
 	f.recompute()
 
@@ -263,7 +263,7 @@ func TestRenameWinsAndClears(t *testing.T) {
 	if _, err := f.e.Rename(f.ctx, p, "Nomi"); err != nil {
 		t.Fatal(err)
 	}
-	f.ident("gcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
+	f.ident("androidcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
 	f.recompute()
 	if got := f.person(f.personOf(a)).DisplayName; got != "Nomi" {
 		t.Errorf("rename should win over the card: %q", got)
@@ -376,7 +376,7 @@ func TestDeterministicAcrossDevices(t *testing.T) {
 	data := []idn{
 		{"whatsapp", "16135550001", "A", "phone:+16135550001"},
 		{"gmessages", "g.1", "A sms", "phone:+16135550001"},
-		{"gcontacts", "acc/people/1", "A Card", "email:a@example.com"},
+		{"androidcontacts", "acc/people/1", "A Card", "email:a@example.com"},
 		{"gmail", "a@example.com", "A Mail", "email:a@example.com"},
 		{"telegram", "7", "B", "phone:+16135550002"},
 		{"messenger", "8", "C", ""},
@@ -392,7 +392,7 @@ func TestDeterministicAcrossDevices(t *testing.T) {
 			}
 		}
 		// Glue the card to the phone too, so one person spans phone and email keys.
-		cardID, _, _ := f.s.EnsureIdentity(f.ctx, "gcontacts", "acc/people/1", "")
+		cardID, _, _ := f.s.EnsureIdentity(f.ctx, "androidcontacts", "acc/people/1", "")
 		_ = f.s.AddIdentityKey(f.ctx, cardID, "phone", "+16135550001")
 		f.recompute()
 		return f.groups()
@@ -414,7 +414,7 @@ func TestPersonIDsStayStable(t *testing.T) {
 	f.recompute()
 	pa, pb := f.personOf(a), f.personOf(b)
 	// A card that links both merges them; the merged person keeps one of the old IDs.
-	f.ident("gcontacts", "acc/people/9", "AB", "phone:+16135550001", "phone:+16135550002")
+	f.ident("androidcontacts", "acc/people/9", "AB", "phone:+16135550001", "phone:+16135550002")
 	f.recompute()
 	if got := f.personOf(a); got != pa && got != pb {
 		t.Errorf("merged person got a new ID %d", got)
@@ -962,6 +962,51 @@ func TestDefaultSendChannel(t *testing.T) {
 	_ = f.s.DB.QueryRow(`SELECT COUNT(*) FROM most_pref WHERE key = 'default_channel'`).Scan(&n)
 	if n != 0 {
 		t.Errorf("clear left %d prefs", n)
+	}
+}
+
+// Hub order (views.md "Hub list"): pinned, unmuted unread, muted unread, then the rest by recency;
+// a muted account mutes its rows.
+func TestHubMutedOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "wa", Kind: "chat", Network: "whatsapp"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "tg", Kind: "chat", Network: "telegram"})
+	mk := func(native, acc string, ts int64, unread bool) int64 {
+		id, _, _ := f.s.EnsureConversation(ctx, native, acc, "group")
+		_, _ = f.s.InsertItem(ctx, &store.Item{AccountID: acc, ConversationID: id, Kind: "message", NativeID: native + "/m", TS: ts, Summary: "x"}, unread)
+		return id
+	}
+	readNew := mk("!read-new", "wa", 400, false)
+	mutedUnread := mk("!muted-unread", "tg", 300, true)
+	unread := mk("!unread", "wa", 100, true)
+	readOld := mk("!read-old", "tg", 50, false)
+	f.recompute()
+	threads, err := f.s.ListThreads(ctx, store.HubFilter{MutedAccounts: map[string]bool{"tg": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, th := range threads {
+		got = append(got, th.ConversationID)
+	}
+	// Unmuted rows by last message, unread or not; then muted rows by last message.
+	if fmt.Sprint(got) != fmt.Sprint([]int64{readNew, unread, mutedUnread, readOld}) {
+		t.Errorf("order = %v", got)
+	}
+	if threads[1].Muted || !threads[2].Muted || !threads[3].Muted {
+		t.Errorf("muted flags: %+v", threads)
+	}
+	muted, err := f.s.ListThreads(ctx, store.HubFilter{MutedOnly: true, MutedAccounts: map[string]bool{"tg": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, th := range muted {
+		got = append(got, th.ConversationID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]int64{mutedUnread, readOld}) {
+		t.Errorf("muted only = %v", got)
 	}
 }
 

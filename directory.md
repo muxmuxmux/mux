@@ -47,7 +47,7 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
 | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
-| Google Contacts, phone contacts | Cards | The existing sources ([contacts.md](contacts.md)) | existing | `card` |
+| Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 
 - Directory results reach the store the way the connector's own ghosts do: bridgev2 updates each
   result's ghost and `localmx` writes the identity, its name and its keys. Telegram contacts and
@@ -87,6 +87,9 @@ chat sync. These are `most`'s own limits, below anything the networks are known 
 | Slack | 200 | 10 s | 50 per workspace | 6 h | 2, 400 ms | 10, 200 | 50 |
 | Messenger | no paging | — | 0 | — | 3, 900 ms | 4, 40 | 20 |
 | LinkedIn | no paging | — | 0 | — | 3, 1,000 ms | 3, 25 | 10 |
+| GitHub | no directory | — | 0 | — | no search | — | — |
+
+GitHub logins are found only through the threads the user is notified about; its own request limits are in [github.md](github.md#rate-limits).
 
 Rules for every network:
 
@@ -136,9 +139,12 @@ everyone, chat or no chat.
 ### Live search
 
 While the user types in a search field, `most` also asks the networks, for every logged-in account
-whose network can search:
+whose network can search and that is in the search's profile scope (a custom profile's member
+accounts; for Global, the accounts no custom profile claims; every account for Everything or
+**Search everywhere**, see [views.md](views.md#search-and-filters)):
 
-- `SearchUsers` on WhatsApp (local), Telegram, Messenger, LinkedIn and Slack;
+- `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
+  LinkedIn and Slack;
 - `ResolveIdentifier` when the query is a complete identifier: an international phone number
   (WhatsApp, Telegram, Google Messages), a Telegram `@username` or `t.me/` link, or an email address
   (Slack, Google Messages).
@@ -174,7 +180,7 @@ Starting a chat with any result goes through the existing start-chat request (se
 ## File imports
 
 Exports the user downloads from a network are imported as contact cards on their own contacts
-network, so they glue by name and email exactly like Google Contacts (see
+network, so they glue by name and email exactly like phone contacts (see
 [people.md](people.md#merge-rules)):
 
 - **LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data →

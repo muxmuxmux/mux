@@ -62,11 +62,24 @@ fun ProfileGlyph(p: Profile, size: Int = 24, tint: Color = profileColor(p)) {
 }
 
 /**
- * The rail's channels in a profile (views.md "Channel rail"): only those with a thread in it. The
- * selected one always stays, so the top bar never names a channel the rail lacks.
+ * The rail's channels in a profile (views.md "Channel rail"): those with a thread in it, and the
+ * accounts that belong to it even before they have a conversation with messages (a new Signal link).
+ * The selected one always stays, so the top bar never names a channel the rail lacks.
  */
-fun profileRailChannels(all: List<RailChannel>, threads: List<Thread>, profileId: String?, selected: RailChannel?): List<RailChannel> =
-    if (profileId == null) all else all.filter { c -> c.key == selected?.key || threads.any { c.matches(it) } }
+fun profileRailChannels(all: List<RailChannel>, threads: List<Thread>, profileId: String?, selected: RailChannel?,
+    accounts: List<Account> = emptyList(), custom: List<Profile>? = null): List<RailChannel> =
+    if (profileId == null) all
+    else all.filter { c -> c.key == selected?.key || threads.any { c.matches(it) } || ownsChannel(profileId, c, accounts, custom) }
+
+/** Whether an account behind [c] belongs to the profile: a member of it, or for Global, of no custom profile. */
+private fun ownsChannel(profileId: String, c: RailChannel, accounts: List<Account>, custom: List<Profile>?): Boolean {
+    if (custom == null || c.labelId != null || c.repo != null || c.drafts || c.kind != null) return false
+    val ids = c.accountId?.let { listOf(it) } ?: accounts.filter { it.network == c.network }.map { it.id }
+    if (ids.isEmpty()) return false
+    val claimed = custom.flatMap { it.accountIds }.toSet()
+    return if (profileId == GlobalProfileId) ids.any { it !in claimed }
+    else (custom.firstOrNull { p -> p.id == profileId }?.accountIds ?: emptyList()).let { own -> ids.any { it in own } }
+}
 
 /** The swipe hook for H's hub layout: none until there is a custom profile. */
 fun ProfileState.swipe(): ProfileSwipe? =

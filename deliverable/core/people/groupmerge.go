@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -175,14 +176,36 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 			want[g.id] = anchor
 		}
 	}
+	memberRows, err := pairsQuery(ctx, db, `SELECT conversation_id, identity_id FROM most_conversation_identity`)
+	if err != nil {
+		return nil, nil, err
+	}
+	events, err := e.eventGroups(ctx, all, eligible, bySet, want, memberRows, personOf, selfPersons)
+	if err != nil {
+		return nil, nil, err
+	}
 	var changed []int64
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, ev := range events {
+		if ev.kind == ev.curKind && ev.group == ev.curGroup {
+			continue
+		}
+		var v any
+		if ev.group != 0 {
+			v = ev.group
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET thread_kind = ?, thread_person_id = NULL, thread_group_id = ? WHERE id = ?`,
+			ev.kind, v, ev.id); err != nil {
+			return nil, nil, err
+		}
+		changed = append(changed, ev.id)
+	}
 	for _, g := range all {
-		if want[g.id] == g.curGroup {
+		if _, ok := events[g.id]; ok || want[g.id] == g.curGroup {
 			continue
 		}
 		var v any
@@ -199,10 +222,6 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 	}
 
 	// Suggestions: compare the other members, as persons, of eligible groups on different networks.
-	memberRows, err := pairsQuery(ctx, db, `SELECT conversation_id, identity_id FROM most_conversation_identity`)
-	if err != nil {
-		return nil, nil, err
-	}
 	var cands []*groupConv
 	for _, g := range all {
 		if !eligible[g.id] {
@@ -259,6 +278,11 @@ func groupMatch(a, b *groupConv) string {
 		if b.members[p] {
 			shared++
 		}
+	}
+	// Every reason needs at least 2 shared members; most pairs share none, so the titles are only
+	// compared for the few that do.
+	if shared < 2 {
+		return ""
 	}
 	na, nb := len(a.members), len(b.members)
 	switch {
@@ -425,4 +449,119 @@ func (e *Engine) DismissGroupSuggestion(ctx context.Context, id string) (*Change
 		return nil, err
 	}
 	return e.recomputeLocked(ctx)
+}
+
+// eventThread is where a calendar event with several other attendees belongs.
+type eventThread struct {
+	id              int64
+	kind, curKind   string
+	group, curGroup int64
+}
+
+// eventGroups places calendar events with two or more other attendees (calendar-meetings.md "Events
+// in threads"): an event whose other attendees, as persons, are exactly the other members of a group
+// (a merged group's members together) joins that group's thread; any other stands alone. A single
+// group an event joins becomes its own anchor (thread_group_id), so the group's timeline holds both;
+// those anchors are added to want. Events with fewer attendees are classify's, unless they still
+// carry a group link, which goes.
+func (e *Engine) eventGroups(ctx context.Context, all []*groupConv, eligible map[int64]bool, bySet map[string][]*groupConv,
+	want map[int64]int64, memberRows map[int64][]int64, personOf map[int64]int64, selfPersons map[int64]bool) (map[int64]*eventThread, error) {
+	db := e.s.DB
+	rows, err := db.QueryContext(ctx, `SELECT id, thread_kind, COALESCE(thread_group_id, 0) FROM most_conversation WHERE kind = 'event' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	cur := map[int64]*eventThread{}
+	for rows.Next() {
+		ev := &eventThread{}
+		if err = rows.Scan(&ev.id, &ev.curKind, &ev.curGroup); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		cur[ev.id] = ev
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(cur) == 0 {
+		return nil, err
+	}
+	attendees, err := pairsQuery(ctx, db, `
+		SELECT DISTINCT it.conversation_id, ii.identity_id FROM most_conversation c
+		CROSS JOIN most_item it ON it.conversation_id = c.id
+		CROSS JOIN most_item_identity ii ON ii.item_id = it.id
+		WHERE c.kind = 'event'`)
+	if err != nil {
+		return nil, err
+	}
+	key := func(idents ...[]int64) (string, int) {
+		set := map[int64]bool{}
+		for _, list := range idents {
+			for _, ident := range list {
+				if p, ok := personOf[ident]; ok && !selfPersons[p] {
+					set[p] = true
+				}
+			}
+		}
+		ids := make([]int64, 0, len(set))
+		for p := range set {
+			ids = append(ids, p)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		var b strings.Builder
+		for _, p := range ids {
+			b.WriteString(strconv.FormatInt(p, 10))
+			b.WriteByte(',')
+		}
+		return b.String(), len(ids)
+	}
+	// Each group's member set, a merged group's members together; the lowest anchor wins a tie.
+	type target struct {
+		anchor int64
+		single bool
+	}
+	groups := map[string]target{}
+	add := func(k string, n int, t target) {
+		if n < 2 {
+			return
+		}
+		if old, ok := groups[k]; !ok || t.anchor < old.anchor {
+			groups[k] = t
+		}
+	}
+	for _, members := range bySet {
+		if len(members) < 2 {
+			continue
+		}
+		var lists [][]int64
+		for _, g := range members {
+			lists = append(lists, memberRows[g.id])
+		}
+		k, n := key(lists...)
+		add(k, n, target{anchor: members[0].id})
+	}
+	for _, g := range all {
+		if eligible[g.id] && want[g.id] == 0 {
+			k, n := key(memberRows[g.id])
+			add(k, n, target{anchor: g.id, single: true})
+		}
+	}
+	out := map[int64]*eventThread{}
+	for id, ev := range cur {
+		k, n := key(attendees[id])
+		if n < 2 {
+			if ev.curGroup != 0 {
+				ev.kind, ev.group = ev.curKind, 0
+				out[id] = ev
+			}
+			continue
+		}
+		ev.kind, ev.group = ThreadStandalone, 0
+		if t, ok := groups[k]; ok {
+			ev.kind, ev.group = ThreadGroup, t.anchor
+			if t.single {
+				want[t.anchor] = t.anchor
+			}
+		}
+		out[id] = ev
+	}
+	return out, nil
 }

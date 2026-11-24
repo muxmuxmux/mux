@@ -28,6 +28,9 @@ type Attachment struct {
 	Name string `json:"name,omitempty"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
+	// Part is the IMAP part number the attachment is fetched by.
+	Part      string `json:"part,omitempty"`
+	ContentID string `json:"content_id,omitempty"`
 }
 
 // Parsed is what most keeps of one email message.
@@ -129,18 +132,17 @@ func Parse(raw []byte) (*Parsed, error) {
 			}
 			if strings.HasPrefix(ct, "image/") && ph.Get("Content-Id") != "" {
 				body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
-				if keepInline(ph, ct, body) {
-					continue
-				}
-				p.Attachments = append(p.Attachments, Attachment{Name: name, Type: ct, Size: int64(len(body))})
+				keepInline(ph, ct, body)
 				continue
 			}
-			n, _ := io.Copy(io.Discard, part.Body)
-			p.Attachments = append(p.Attachments, Attachment{Name: name, Type: ct, Size: n})
+			_, _ = io.Copy(io.Discard, part.Body)
 		}
 	}
 	if p.HTML != "" {
 		p.RemoteImages = remoteImageRe.MatchString(p.HTML)
+	}
+	for _, a := range ListAttachments(raw, p.HTML) {
+		p.Attachments = append(p.Attachments, Attachment{Name: a.Name, Type: a.Type, Size: a.Size, Part: a.Part, ContentID: a.ContentID})
 	}
 	return p, nil
 }

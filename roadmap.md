@@ -10,7 +10,6 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | WhatsApp | chat |
 | **P1** | Telegram | chat |
 | **P1** | Gmail, several accounts | email |
-| **P1** | Google Contacts | contacts |
 | **P1** | Person grouping and dedup | feature |
 | **P1** | Google Messages: SMS, MMS and RCS | chat |
 | **P1** | Hub, person view, contact profile and All activity | feature |
@@ -18,6 +17,11 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Merging the same group across networks (manual, with suggestions) | feature |
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
+| **P1** | Reddit chat and DMs, at the user's request ([chat-networks.md](chat-networks.md#reddit-p1)) | chat |
+| **P1** | Signal, as a linked device, pulled forward from P2 at the user's request | chat |
+| **P1** | Discord, several accounts, pulled forward from P2 at the user's request | chat |
+| **P1** | X (Twitter) DMs and X Chat, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#x-p1)) | chat |
+| **P1** | Instagram DMs, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#instagram-p1)) | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
@@ -29,16 +33,19 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
-| P2 | Google Calendar, several accounts | calendar |
+| **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
+| **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
+| **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
+| P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
+| P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |
 | P2 | iMessage (macOS only) | chat |
 | P2 | Generic IMAP and POP3 | email |
-| P2 | Signal, Discord | chat |
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |
 | P2 | On-device voice-note transcription and translation | feature |
-| P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
+| P3 | LINE, Google Voice, Google Chat, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |
 | P3 | NotificationListener fallback (Android) | chat |
 
@@ -65,7 +72,7 @@ The measurements are reported to the user before any later phase starts.
 
 - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
 - `localmx` complete, as in [chat-networks.md](chat-networks.md).
-- The `gmail` and `gcontacts` sources.
+- The `gmail` and `github` sources.
 - The `people` component.
 - The schema-first API with its event stream and required queries.
 - Login flows and account health.
@@ -87,6 +94,34 @@ The user pulled LinkedIn and Slack forward from P2, so they are built now, besid
 They need no measurement gate of their own: each is one more pure Go connector on the shared
 release set, logged in by the user on the phone (see
 [chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
+
+The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `most` adds it with its own
+small connector on mautrix-go's Matrix client, logged in by the user in the webview (see
+[chat-networks.md](chat-networks.md#reddit-p1)). It needs no measurement gate of its own.
+
+The user also pulled Signal forward from P2. It is one more connector on the shared release set,
+logged in by the user as a linked device from the Signal app on the phone (see
+[chat-networks.md](chat-networks.md#signal-p1)). Unlike the others it links the Rust
+`libsignal-ffi`, built from source by the build scripts.
+
+The user also pulled Instagram DMs forward from P3. Its connector, `igconnector`, is in the
+mautrix-meta module Messenger already uses, so it adds no module and no measurement gate. The user
+logs in on instagram.com in the webview, as one new Meta session added alone, days apart from the
+others (see [chat-networks.md](chat-networks.md#instagram-p1) and [safety.md](safety.md)).
+
+The user also asked for GitHub as P1. It is a native source that polls GitHub's REST API with the
+user's own token (see [github.md](github.md)), so it needs no connector and no measurement gate.
+
+The user also asked for calendar integration, so the phone's calendar on Android is built now (see
+[calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)). It reads the calendars
+the phone already syncs, so it needs no sign-in, scope or cloud setup. Google Contacts is dropped:
+phone contacts carry the Google contacts the phone syncs (see [contacts.md](contacts.md)). The Google
+Calendar API is deferred indefinitely, since it would need an own OAuth client, and Zoom stays P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, on hold.
+
+The user also asked for Bitchat. It is a native peer on the Bluetooth mesh (see
+[bitchat.md](bitchat.md)): a Go protocol core and a Kotlin radio helper, with no account, server or
+cloud setup. It is opt-in and off by default; its battery cost in Always mode is measured on the
+test phone before that mode is recommended. Couriers, the Nostr fallback, files and voice are phase 2.
 
 ## Phase 4: P2 wave
 

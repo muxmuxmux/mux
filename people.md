@@ -9,9 +9,9 @@ Contact sources are essential. A WhatsApp identity carries only a phone number a
 only an address, so linking one person's WhatsApp to the same person's Gmail needs something that
 knows both: an address book. [contacts.md](contacts.md) describes the sources:
 
-- Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
-  phones and emails together.
-- The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
+- The Android phone's own address book (P1) is the primary seed, because one contact card holds
+  phones and emails together, and it carries the Google contacts the phone syncs. It needs no
+  sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
 - Each chat account's **directory** (its address book, contacts, friends, connections or workspace
@@ -19,7 +19,7 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
   Directory identities group like any other identity: Telegram contacts and WhatsApp address-book
   entries bring phone keys, so they auto-merge by phone.
 
-A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
+A contact card is stored as an identity on its contacts network (`androidcontacts`, and at P2
 `maccontacts`), with the card's phones and emails as its identity keys (see
 [data-model.md](data-model.md)). A card never takes part in a conversation; it only glues identities
 and names the person.
@@ -40,9 +40,14 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
+  - Instagram: none, because the connector reports only the username (`instagram:<username>`), which
+    is the identity's handle for search but not a key. An Instagram identity joins a person by a
+    name suggestion or a manual merge.
   - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
     profile email. A Slack identity joins a person by a name suggestion or a manual merge.
-  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
+  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
+    identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
+    key; it becomes the identity's handle, which search matches.
 
 ## Merge rules
 
@@ -211,9 +216,13 @@ The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsA
 - **One card per anchor.** When one person has several candidates ("Matt" could be "Matt A" or
   "Matt B"), they form one matching card: "Is Matt (WhatsApp) the same as…", with the candidates
   listed beneath. Each candidate shows its picture, name, networks, how it is known (its identities)
-  and the reason.
-  - The anchor is the person in the most suggestions; on a tie, the more recently active one. Each
-    person anchors at most one card. The core's ranking orders the cards and the candidates.
+  and the reason. A `directory` candidate says how it is known in plain words, for example "In
+  your LinkedIn connections" (see [directory.md](directory.md#provenance)).
+  - The anchor is the person of the higher [tier](#tiers-and-directory-identities) (`engaged`, then
+    `card`, then `directory`); within a tier, the person in the most suggestions; on a tie, the
+    more recently active one. Each person anchors at most one card. The core's ranking (see
+    [Tiers and directory identities](#tiers-and-directory-identities)) orders the cards and the
+    candidates.
   - The user checks the candidate to merge, or several if they are truly one person, then taps
     **Merge**: the checked candidates are merged into the anchor and the unchecked ones are
     dismissed for this pair. **Dismiss all** dismisses every candidate; **Skip** hides the card until
@@ -277,3 +286,12 @@ of the person's identities, like a pin, so it follows the person:
   identity that stayed, so the person keeps it and the split-off identities do not.
 - A person member claims only the person's own thread (their 1:1 chats, 1:1 emails and 1:1 events),
   never the groups they are in.
+
+## Event attendees
+
+Calendar event attendees are `email` identities, grouped like any other identity: by their email
+key with the person's other addresses, chats and contact cards, and by manual merges. The thread an
+event joins is decided by its exact set of other attendees as persons, after grouping (see
+[calendar-meetings.md](calendar-meetings.md#events-in-threads)): one person is that person's thread,
+exactly a group's members is that group's thread, anything else stands alone. Events never take part
+in group merging or group suggestions.

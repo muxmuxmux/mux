@@ -74,6 +74,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
     val unread = opener.mark
+    // A GitHub thread's state, CI and reason (github.md "Rendering").
+    val githubThread = rememberGitHubThread(api, conv)
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -157,11 +159,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                     Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
                     if (market != null) MarketplaceLabel(market.party)
+                    githubThread?.let { GitHubStateChips(it) }
                     conv?.let {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NetworkIcon(it.network, 12)
                             Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Bitchat's Nearby indicator (bitchat.md).
+                            if (it.network == "bitchat") { Text(" "); BitchatNearbyChip(api) }
                         }
                     }
                 }
@@ -170,13 +175,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             actions = {
                 // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
                 // button, as their menu is the email actions.
-                if (conv?.kind == "email_thread") ThreadPinButton(api, conversationId)
+                if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
                 else ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss)
                     })
                 EmailThreadMenu(api, conv, onBack)
+                GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
             },
         )
     }) { padding ->
@@ -186,6 +192,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -215,6 +223,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
+                        else if (item.kind == "event") CalendarEventCard(api, item)
+                        // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
+                        else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
                     }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
@@ -237,6 +248,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             translateSend.Sheet()
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
+            // A calendar event has nothing to send to (calendar-meetings.md).
+            if (conv?.kind == "event") return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},

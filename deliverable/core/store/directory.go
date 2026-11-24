@@ -122,13 +122,24 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	ids := make([]int64, len(entries))
+	// changed is true when anything grouping reads changed: a new identity, name, avatar, key or
+	// provenance row. Only then is people grouping recomputed, once for the page.
+	changed := false
+	affected := func(res sql.Result, err error) error {
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
+			}
+		}
+		return err
+	}
 	for i, e := range entries {
 		var mx any
 		if e.MXID != "" {
 			mx = e.MXID
 		}
 		// "dir" marks an identity a directory created, which CollectOrphanIdentities may remove.
-		if _, err = tx.ExecContext(ctx, `INSERT INTO most_identity (network, native_id, mxid, extra) VALUES (?, ?, ?, '{"dir":"1"}') ON CONFLICT DO NOTHING`, e.Network, e.NativeID, mx); err != nil {
+		if err = affected(tx.ExecContext(ctx, `INSERT INTO most_identity (network, native_id, mxid, extra) VALUES (?, ?, ?, '{"dir":"1"}') ON CONFLICT DO NOTHING`, e.Network, e.NativeID, mx)); err != nil {
 			return nil, err
 		}
 		var id int64
@@ -138,12 +149,12 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 		}
 		ids[i] = id
 		if e.Name != "" && curName == "" {
-			if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, e.Name, id); err != nil {
+			if err = affected(tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, e.Name, id)); err != nil {
 				return nil, err
 			}
 		}
 		if e.Avatar != "" {
-			if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar = ''`, e.Avatar, id); err != nil {
+			if err = affected(tx.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar = ''`, e.Avatar, id)); err != nil {
 				return nil, err
 			}
 		}
@@ -164,9 +175,17 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 			}
 		}
 		for _, k := range e.Keys {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, id, k[0], k[1]); err != nil {
+			if err = affected(tx.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, id, k[0], k[1])); err != nil {
 				return nil, err
 			}
+		}
+		var known int
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE identity_id = ? AND account_id = ? AND origin = ? AND (relation = ? OR ? = '')`,
+			id, accountID, origin, e.Relation, e.Relation).Scan(&known); err != nil {
+			return nil, err
+		}
+		if known == 0 {
+			changed = true
 		}
 		if err = addIdentitySource(ctx, tx, id, accountID, origin, e.Relation, gen); err != nil {
 			return nil, err
@@ -175,7 +194,9 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.identityChanged(ids[0])
+	if changed {
+		s.identityChanged(ids[0])
+	}
 	return ids, nil
 }
 

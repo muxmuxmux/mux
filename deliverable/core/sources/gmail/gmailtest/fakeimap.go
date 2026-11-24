@@ -5,9 +5,9 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"regexp"
 	"slices"
@@ -32,9 +32,14 @@ type IMAP struct {
 	conns    map[*fakeConn]bool
 	stores   []string
 	logins   int
-	token    string
 	moved    []string
-	stalled  bool
+	drafts   []*Msg
+	// dropNextAppend loses the next appended draft (deleted at once by another client);
+	// blindSearches makes that many header searches find nothing.
+	dropNextAppend bool
+	blindSearches  int
+	partFetches    int
+	stalled        bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
 }
@@ -56,6 +61,27 @@ type fakeConn struct {
 	r      *bufio.Reader
 	wmu    sync.Mutex
 	idling bool
+	// inDrafts is set while the Drafts mailbox is selected; lits are the current command's literals.
+	inDrafts bool
+	lits     []string
+}
+
+// box is the selected mailbox's message list.
+func (c *fakeConn) box() *[]*Msg {
+	if c.inDrafts {
+		return &c.f.drafts
+	}
+	return &c.f.msgs
+}
+
+// arg resolves a token that stands for a literal.
+func (c *fakeConn) arg(tok string) string {
+	if strings.HasPrefix(tok, "\x00LIT") {
+		if n, err := strconv.Atoi(strings.Trim(tok[len("\x00LIT"):], "\x00")); err == nil && n < len(c.lits) {
+			return c.lits[n]
+		}
+	}
+	return tok
 }
 
 // New starts a server that accepts one user and password.
@@ -166,6 +192,7 @@ var literalRe = regexp.MustCompile(`\{(\d+)\+?\}$`)
 // readCommand reads one command line, following literals.
 func (c *fakeConn) readCommand() (string, error) {
 	var b strings.Builder
+	c.lits = nil
 	for {
 		line, err := c.r.ReadString('\n')
 		if err != nil {
@@ -186,7 +213,8 @@ func (c *fakeConn) readCommand() (string, error) {
 		if _, err = io.ReadFull(c.r, buf); err != nil {
 			return "", err
 		}
-		b.WriteString(strconv.Quote(string(buf)))
+		b.WriteString(fmt.Sprintf("\x00LIT%d\x00", len(c.lits)))
+		c.lits = append(c.lits, string(buf))
 	}
 }
 
@@ -250,7 +278,7 @@ func (c *fakeConn) run() {
 		c.f.mu.Unlock()
 		_ = c.c.Close()
 	}()
-	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] fake Gmail ready\r\n")
+	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] fake Gmail ready\r\n")
 	selected := false
 	for {
 		line, err := c.readCommand()
@@ -268,48 +296,64 @@ func (c *fakeConn) run() {
 		}
 		switch cmd {
 		case "CAPABILITY":
-			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2\r\n" + tag + " OK done\r\n")
+			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
 		case "LOGIN":
 			c.f.mu.Lock()
 			c.f.logins++
-			ok := len(args) == 2 && args[0] == c.f.user && args[1] == c.f.pass
+			ok := len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
-				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] logged in\r\n")
-			} else {
-				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
-			}
-		case "AUTHENTICATE":
-			c.f.mu.Lock()
-			c.f.logins++
-			want := "user=" + c.f.user + "\x01auth=Bearer " + c.f.token + "\x01\x01"
-			hasToken := c.f.token != ""
-			c.f.mu.Unlock()
-			ir := ""
-			if len(args) > 1 {
-				ir = args[1]
-			}
-			got, _ := base64.StdEncoding.DecodeString(ir)
-			if len(args) > 0 && strings.EqualFold(args[0], "XOAUTH2") && hasToken && string(got) == want {
-				c.write(tag + " OK authenticated\r\n")
+				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] logged in\r\n")
 			} else {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}
 		case "LIST":
 			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n" +
 				"* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n* LIST (\\Trash \\HasNoChildren) \"/\" \"[Gmail]/Trash\"\r\n" +
-				"* LIST (\\Junk \\HasNoChildren) \"/\" \"[Gmail]/Spam\"\r\n* LIST (\\HasNoChildren) \"/\" \"Work\"\r\n" +
+				"* LIST (\\Junk \\HasNoChildren) \"/\" \"[Gmail]/Spam\"\r\n* LIST (\\Drafts \\HasNoChildren) \"/\" \"[Gmail]/Drafts\"\r\n* LIST (\\HasNoChildren) \"/\" \"Work\"\r\n" +
 				"* LIST (\\HasNoChildren) \"/\" \"Family trips\"\r\n" + tag + " OK listed\r\n")
 		case "SELECT", "EXAMINE":
 			c.f.mu.Lock()
-			n, v, next := len(c.f.msgs), c.f.validity, c.f.nextUID
+			c.inDrafts = len(args) > 0 && strings.Contains(args[0], "Drafts")
+			n, v, next := len(*c.box()), c.f.validity, c.f.nextUID
+			if c.inDrafts {
+				v = 3
+			}
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
 		case "SEARCH":
+			var since time.Time
+			for k := 0; k+1 < len(args); k++ {
+				if strings.EqualFold(args[k], "SINCE") {
+					since, _ = time.Parse("2-Jan-2006", strings.Trim(args[k+1], `"`))
+				}
+			}
+			var headerName, headerVal string
+			for k := 0; k+2 < len(args); k++ {
+				if strings.EqualFold(args[k], "HEADER") {
+					headerName, headerVal = args[k+1], args[k+2]
+				}
+			}
 			c.f.mu.Lock()
+			blind := headerName != "" && c.f.blindSearches > 0
+			if blind {
+				c.f.blindSearches--
+			}
 			var ids []string
-			for i, m := range c.f.msgs {
+			for i, m := range *c.box() {
+				if blind {
+					break
+				}
+				if !since.IsZero() && m.Date.Before(since) {
+					continue
+				}
+				if headerName != "" {
+					h, _ := splitMessage(m.Raw)
+					if !strings.Contains(headerValue(h, headerName), headerVal) {
+						continue
+					}
+				}
 				if uid {
 					ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
 				} else {
@@ -337,10 +381,32 @@ func (c *fakeConn) run() {
 				c.write(tag + " BAD move\r\n")
 				continue
 			}
-			for _, seq := range c.f.remove(c.matching(uid, args[0]), args[1]) {
+			for _, seq := range c.f.remove(c.box(), c.matching(uid, args[0]), args[1]) {
 				c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 			}
 			c.write(tag + " OK moved\r\n")
+		case "APPEND":
+			// APPEND mailbox [(flags)] [date] literal
+			if len(args) < 2 || !strings.Contains(args[0], "Drafts") {
+				c.write(tag + " NO [TRYCREATE] only Drafts in this fake\r\n")
+				continue
+			}
+			raw := []byte(c.arg(args[len(args)-1]))
+			var flags []string
+			if strings.HasPrefix(args[1], "(") {
+				flags = strings.Fields(strings.Trim(args[1], "()"))
+			}
+			c.f.mu.Lock()
+			drop := c.f.dropNextAppend
+			c.f.dropNextAppend = false
+			c.f.mu.Unlock()
+			var newUID uint32
+			if !drop {
+				newUID = c.f.AddDraft(&Msg{Flags: flags, Labels: []string{`\Draft`}, Raw: raw})
+			}
+			c.write(fmt.Sprintf("%s OK [APPENDUID 3 %d] appended\r\n", tag, newUID))
+		case "EXPUNGE":
+			c.write(tag + " OK expunged\r\n")
 		case "IDLE":
 			c.f.mu.Lock()
 			c.idling = true
@@ -409,14 +475,15 @@ func (c *fakeConn) matching(uid bool, set string) []int {
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
 	var star uint32
-	if len(c.f.msgs) > 0 {
-		star = uint32(len(c.f.msgs))
+	msgs := *c.box()
+	if len(msgs) > 0 {
+		star = uint32(len(msgs))
 		if uid {
-			star = c.f.msgs[len(c.f.msgs)-1].UID
+			star = msgs[len(msgs)-1].UID
 		}
 	}
 	var out []int
-	for i, m := range c.f.msgs {
+	for i, m := range msgs {
 		n := uint32(i + 1)
 		if uid {
 			n = m.UID
@@ -442,7 +509,7 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 	names := tokens(items)
 	for _, i := range c.matching(uid, set) {
 		c.f.mu.Lock()
-		m := *c.f.msgs[i]
+		m := *(*c.box())[i]
 		c.f.mu.Unlock()
 		var b strings.Builder
 		fmt.Fprintf(&b, "* %d FETCH (", i+1)
@@ -485,6 +552,17 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 					data = header
 				case section == "TEXT":
 					data = body
+				case section != "" && section[0] >= '0' && section[0] <= '9':
+					// A numbered part, or its MIME header.
+					path, mimeOnly := strings.CutSuffix(section, ".MIME")
+					h, b := partOf(m.Raw, path)
+					data = b
+					if mimeOnly {
+						data = h
+					}
+					c.f.mu.Lock()
+					c.f.partFetches++
+					c.f.mu.Unlock()
 				case strings.HasPrefix(section, "HEADER.FIELDS"):
 					for _, l := range strings.Split(string(header), "\r\n") {
 						if strings.HasPrefix(strings.ToUpper(l), "MESSAGE-ID:") {
@@ -520,7 +598,7 @@ func (c *fakeConn) store(uid bool, set, op, values string) {
 	add := strings.HasPrefix(op, "+")
 	labels := strings.Contains(op, "X-GM-LABELS")
 	for _, i := range idx {
-		m := c.f.msgs[i]
+		m := (*c.box())[i]
 		list := &m.Flags
 		if labels {
 			list = &m.Labels
@@ -538,14 +616,14 @@ func (c *fakeConn) store(uid bool, set, op, values string) {
 
 // remove takes messages out of All Mail (moved to dest) and returns their sequence numbers, highest
 // first, as EXPUNGE responses must be sent.
-func (f *IMAP) remove(idx []int, dest string) []int {
+func (f *IMAP) remove(box *[]*Msg, idx []int, dest string) []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var seqs []int
 	for k := len(idx) - 1; k >= 0; k-- {
 		i := idx[k]
-		f.moved = append(f.moved, fmt.Sprintf("%d %s", f.msgs[i].UID, dest))
-		f.msgs = append(f.msgs[:i], f.msgs[i+1:]...)
+		f.moved = append(f.moved, fmt.Sprintf("%d %s", (*box)[i].UID, dest))
+		*box = append((*box)[:i], (*box)[i+1:]...)
 		seqs = append(seqs, i+1)
 	}
 	return seqs
@@ -617,9 +695,135 @@ func (f *IMAP) Logins() int {
 	return f.logins
 }
 
-// AcceptToken makes XOAUTH2 logins with this access token succeed.
-func (f *IMAP) AcceptToken(token string) {
+// SetFlagsQuietly changes a message's flags without telling idling clients, like a change the
+// client missed while disconnected.
+func (f *IMAP) SetFlagsQuietly(uid uint32, flags ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.token = token
+	for _, m := range f.msgs {
+		if m.UID == uid {
+			m.Flags = flags
+		}
+	}
+}
+
+// Drop closes every client connection, as a network change would.
+func (f *IMAP) Drop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for c := range f.conns {
+		_ = c.c.Close()
+	}
+}
+
+// PartFetches counts fetches of single numbered parts.
+func (f *IMAP) PartFetches() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.partFetches
+}
+
+// partOf returns the MIME header and the raw (still encoded) body of a numbered part.
+func partOf(raw []byte, path string) (header, body []byte) {
+	h, b := splitMessage(raw)
+	for _, step := range strings.Split(path, ".") {
+		n, err := strconv.Atoi(step)
+		if err != nil {
+			return nil, nil
+		}
+		_, params, err := mime.ParseMediaType(headerValue(h, "Content-Type"))
+		boundary := params["boundary"]
+		if err != nil || boundary == "" {
+			if n == 1 {
+				return h, b // the single body of a non-multipart entity
+			}
+			return nil, nil
+		}
+		chunks := strings.Split(string(b), "--"+boundary)
+		// chunks[0] is the preamble; the last is the closing "--" epilogue.
+		if n >= len(chunks)-1 {
+			return nil, nil
+		}
+		chunk := strings.TrimPrefix(chunks[n], "\r\n")
+		chunk = strings.TrimSuffix(chunk, "\r\n")
+		h, b = splitMessage([]byte(chunk))
+	}
+	return h, b
+}
+
+func headerValue(h []byte, key string) string {
+	lines := strings.Split(strings.ReplaceAll(string(h), "\r\n\t", " "), "\r\n")
+	for _, l := range lines {
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(k), key) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// AddDraft puts a message in the Drafts mailbox. Its thread is the one its In-Reply-To names in All
+// Mail, else a new one, as Gmail threads drafts.
+func (f *IMAP) AddDraft(m *Msg) uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m.UID = f.nextUID
+	f.nextUID += 3
+	if m.GmID == 0 {
+		m.GmID = 9000 + uint64(m.UID)
+	}
+	if m.Date.IsZero() {
+		m.Date = time.Now()
+	}
+	if m.ThrID == 0 {
+		h, _ := splitMessage(m.Raw)
+		irt := headerValue(h, "In-Reply-To")
+		for _, x := range f.msgs {
+			xh, _ := splitMessage(x.Raw)
+			if irt != "" && headerValue(xh, "Message-ID") == irt {
+				m.ThrID = x.ThrID
+			}
+		}
+		if m.ThrID == 0 {
+			m.ThrID = 70000 + uint64(m.UID)
+		}
+	}
+	f.drafts = append(f.drafts, m)
+	return m.UID
+}
+
+// Drafts returns a copy of the Drafts mailbox.
+func (f *IMAP) Drafts() []Msg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Msg, 0, len(f.drafts))
+	for _, m := range f.drafts {
+		out = append(out, *m)
+	}
+	return out
+}
+
+// RemoveDraft deletes a draft as another client would.
+func (f *IMAP) RemoveDraft(uid uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, m := range f.drafts {
+		if m.UID == uid {
+			f.drafts = append(f.drafts[:i], f.drafts[i+1:]...)
+			return
+		}
+	}
+}
+
+// DropNextAppend makes the next appended draft vanish, as if another client deleted it at once.
+func (f *IMAP) DropNextAppend() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dropNextAppend = true
+}
+
+// BlindSearches makes the next n header searches find nothing.
+func (f *IMAP) BlindSearches(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blindSearches = n
 }

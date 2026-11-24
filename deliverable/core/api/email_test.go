@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,6 +27,11 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 		"\r\nSubject: Coffee?\r\nMessage-ID: <c1@example.com>\r\nDate: Mon, 16 Nov 2026 10:00:00 +0000\r\n\r\nTomorrow at 10?\r\n")})
 	testGmailServers = gmailServers{imap: f.Addr(), smtp: "127.0.0.1:1", plain: true}
 	t.Cleanup(func() { testGmailServers = gmailServers{} })
+	pdf := "%PDF-1.4 attachment body"
+	f.Add(&gmailtest.Msg{ThrID: 43, Labels: []string{`\Inbox`}, Raw: []byte("From: Nadja <nadja@example.com>\r\nTo: " + addr +
+		"\r\nSubject: Invoice\r\nMessage-ID: <inv1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n" +
+		"--b\r\nContent-Type: text/plain\r\n\r\nAttached.\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"../in voice.pdf\"\r\n" +
+		"Content-Transfer-Encoding: base64\r\n\r\n" + base64.StdEncoding.EncodeToString([]byte(pdf)) + "\r\n--b--\r\n")})
 	dir := t.TempDir()
 	start := func() *Core {
 		core, err := New(Config{DataDir: dir, LogLevel: "debug", Networks: []string{"none"}})
@@ -117,10 +123,10 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	if raw, _ := json.Marshal(html.Result); !strings.Contains(string(raw), `"always_remote":true`) || !strings.Contains(string(raw), "img-src data: https: http:") {
 		t.Fatalf("always for this sender is not applied: %s", raw)
 	}
-	if r := call(core, fmt.Sprintf(`{"method":"email.view_height","params":{"item_id":%d,"key":"main/false","width":360,"height":412}}`, itemID)); !r.OK {
+	if r := call(core, fmt.Sprintf(`{"method":"email.view_height","params":{"item_id":%d,"key":"main/false","width":360,"height":412,"zoom":60}}`, itemID)); !r.OK {
 		t.Fatalf("email.view_height: %s", r.Error)
 	}
-	if it, _ := core.Store.GetItem(core.ctx, itemID); !strings.Contains(string(it.Payload), `"view_heights":{"main/false":{"w":360,"h":412}}`) {
+	if it, _ := core.Store.GetItem(core.ctx, itemID); !strings.Contains(string(it.Payload), `"view_heights":{"main/false":{"w":360,"h":412,"z":60}}`) {
 		t.Fatalf("height not stored: %s", it.Payload)
 	}
 	// The composer's "Email · <address>" entries: the sender's person has their address with this
@@ -153,6 +159,38 @@ func TestGmailAppPasswordLogin(t *testing.T) {
 	reply := call(core, fmt.Sprintf(`{"method":"email.compose","params":{"reply_to_item_id":%d,"body":"Yes"}}`, itemID))
 	if raw, _ := json.Marshal(reply.Result); !reply.OK || !strings.Contains(string(raw), `Re: Coffee?`) {
 		t.Fatalf("email.compose reply: %s %s", raw, reply.Error)
+	}
+	// Attachments: listed, previewed only from the cached MIME, fetched over IMAP when not cached.
+	var invoiceID int64
+	_ = core.Store.DB.QueryRow(`SELECT id FROM most_item WHERE kind = 'email' AND summary LIKE 'Invoice%'`).Scan(&invoiceID)
+	atts := call(core, fmt.Sprintf(`{"method":"email.attachments","params":{"item_id":%d}}`, invoiceID))
+	if raw, _ := json.Marshal(atts.Result); !atts.OK || !strings.Contains(string(raw), `"part":"2"`) || !strings.Contains(string(raw), `"cached":true`) {
+		t.Fatalf("email.attachments: %s %s", raw, atts.Error)
+	}
+	got := call(core, fmt.Sprintf(`{"method":"email.attachment","params":{"item_id":%d,"part":"2","preview":true}}`, invoiceID))
+	var att struct {
+		Path string `json:"path"`
+	}
+	raw, _ := json.Marshal(got.Result)
+	_ = json.Unmarshal(raw, &att)
+	if data, err := os.ReadFile(att.Path); !got.OK || err != nil || string(data) != pdf || filepath.Base(att.Path) != "in voice.pdf" ||
+		!strings.HasPrefix(att.Path, filepath.Join(dir, "blobs", "files")) {
+		t.Fatalf("email.attachment: %s %s %v", raw, got.Error, err)
+	}
+	// Without the cached MIME, a preview never downloads, and a tap fetches the part over IMAP.
+	it, _ := core.Store.GetItem(core.ctx, invoiceID)
+	blobPath, _ := core.blobs.PathFor(core.blobs.URI(it.BlobRef))
+	_ = os.Remove(blobPath)
+	_ = os.RemoveAll(filepath.Dir(filepath.Dir(att.Path)))
+	if r := call(core, fmt.Sprintf(`{"method":"email.attachment","params":{"item_id":%d,"part":"2","preview":true}}`, invoiceID)); r.OK {
+		t.Fatal("a preview downloaded")
+	}
+	fetchesBefore := f.PartFetches()
+	got = call(core, fmt.Sprintf(`{"method":"email.attachment","params":{"item_id":%d,"part":"2"}}`, invoiceID))
+	raw, _ = json.Marshal(got.Result)
+	_ = json.Unmarshal(raw, &att)
+	if data, err := os.ReadFile(att.Path); !got.OK || err != nil || string(data) != pdf || f.PartFetches() <= fetchesBefore {
+		t.Fatalf("email.attachment over IMAP: %s %s %v", raw, got.Error, err)
 	}
 	labels := call(core, fmt.Sprintf(`{"method":"email.labels","params":{"conversation_id":%d}}`, convOf(core, itemID)))
 	if raw, _ := json.Marshal(labels.Result); !labels.OK || !strings.Contains(string(raw), `"Work"`) || !strings.Contains(string(raw), `"archive"`) {

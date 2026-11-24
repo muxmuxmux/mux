@@ -144,7 +144,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, c.gmailNetworkInfo(), gcontactsNetworkInfo()), nil
+		return append(out, c.gmailNetworkInfo(), c.githubNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -368,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleAccounts(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleSpaces(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
@@ -398,8 +401,23 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleDeviceContacts(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "calendar.") {
+			if result, ok, err := c.handleCalendar(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "group") {
 			if result, ok, err := c.handleGroups(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "github.") || method == "app.visible" || method == "profiles.set_repo_member" {
+			if result, ok, err := c.handleGitHub(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "bitchat.") {
+			if result, ok, err := c.handleBitchat(method, params); ok {
 				return result, err
 			}
 		}
@@ -431,6 +449,22 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if acc := c.githubAccount(conv); acc != nil {
+		// A GitHub comment, only ever on the user's Send (github.md "Actions").
+		it, err := c.sendGitHub(acc, conv, text, replyTo)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if bitchatConversation(conv) {
+		// Bitchat sends only on the user's Send (bitchat.md).
+		it, err := c.sendBitchat(conv, text)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}
@@ -492,6 +526,20 @@ func (c *Core) markRead(convID int64) error {
 		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
 			return err
 		}
+	}
+	if acc := c.githubAccount(conv); acc != nil {
+		// GitHub read state syncs through the notification (github.md "Sync"); a failure leaves
+		// it unread on GitHub, which the next poll shows.
+		c.sourcesWG.Add(1)
+		go func() {
+			defer c.sourcesWG.Done()
+			if err := acc.MarkRead(c.ctx, conv); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to mark a GitHub notification read")
+			}
+		}()
+	}
+	if bitchatConversation(conv) {
+		c.bitchatMarkRead(conv)
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	return c.sendReadReceipt(convID)

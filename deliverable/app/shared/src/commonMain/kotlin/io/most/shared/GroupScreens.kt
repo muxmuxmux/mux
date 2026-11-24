@@ -218,6 +218,8 @@ fun GroupScreen(
             }
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -239,6 +241,8 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
+                        } else if (item.kind == "event") {
+                            CalendarEventCard(api, item, onOpenConversation)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }

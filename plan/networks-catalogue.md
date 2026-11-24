@@ -1,4 +1,4 @@
-# Networks catalogue (2026-11-23)
+# Networks catalogue (2026-11-23, status as of main 7ad56dd)
 
 A living catalogue of every account and network type `most` has, plans, or could support, with
 implementation notes, to pick what comes next. This is research in `plan/`, not the contract: the
@@ -8,7 +8,10 @@ root docs ([roadmap.md](../roadmap.md), [chat-networks.md](../chat-networks.md),
 **How this was checked.**
 
 - The "what we have" columns come from the root docs, `deliverable/deps.lock` and
-  `deliverable/core/networks` / `deliverable/core/sources` on `main`.
+  `deliverable/core/networks` / `deliverable/core/sources` on `main` at 7ad56dd, plus decisions Matus
+  made since: Google Contacts and Google OAuth removed, the Google Calendar API deferred, Zoom on
+  hold. At 7ad56dd, roadmap.md and contacts.md still list Google Contacts as P1 and email.md still
+  describes Google OAuth, so those docs have yet to follow the decision.
 - Third-party facts come from [RESEARCH.md](RESEARCH.md), [beeper-chesly-features.md](beeper-chesly-features.md)
   and three web surveys of 2026-11-23: native protocols and APIs, mesh and E2EE messengers, and
   regional, work-chat and email. Repo stars, licences and last-push dates came from `gh api` that
@@ -18,8 +21,13 @@ root docs ([roadmap.md](../roadmap.md), [chat-networks.md](../chat-networks.md),
 
 Legend:
 
-- **Status:** `shipped` (code on main), `P1-wip` (P1, being built), `P1`, `P2`, `P3`, `—` (not
-  planned).
+- **Status:**
+  - `shipped`: on main and running on the phone.
+  - `removed`: built or planned, then dropped by decision.
+  - `deferred`: postponed indefinitely.
+  - `on hold`: waiting on Matus.
+  - `P2`, `P3`: the roadmap's priorities.
+  - `—`: not planned.
 - **Path:**
   - `bv2`: an existing bridgev2 connector, embeddable in-process.
   - `legacy`: a pre-bridgev2 bridge to port.
@@ -29,8 +37,9 @@ Legend:
   - `NL`: Android NotificationListener only.
 - **Effort:** S (days), M (1–2 weeks), L (3–6 weeks), XL (more, or research-grade).
 - **Server?** Whether it needs a server, webhook or cloud resource, which conflicts with the no-server
-  rule. "user app" means the user must register their own API app or OAuth client. That is allowed
-  per [safety.md](../safety.md), with instructions shipped.
+  rule. "user app" means the user must register their own API app or OAuth client. safety.md allows
+  that with shipped instructions, but Matus removed Google OAuth for exactly this reason. So treat
+  every "user app" path as needing his explicit go-ahead.
 
 ## 1. Status table
 
@@ -38,24 +47,29 @@ Legend:
 
 | Network / source | Kind | Status | Path | Login | Notes |
 |---|---|---|---|---|---|
-| WhatsApp | chat | shipped (P1) | bv2 mautrix-whatsapp | QR / pair code, linked device | 4 linked-device slots; Meta ban risk. The WhatsApp Business app works the same way |
-| Telegram | chat | shipped (P1) | bv2 mautrix-telegram (Go) | phone + code / QR, own API ID | Own keepalive for Doze |
-| Messenger | chat | shipped (P1) | bv2 mautrix-meta | cookies (webview) | Highest checkpoint risk; Marketplace threads handled |
-| Google Messages (SMS/MMS/RCS) | chat | shipped (P1) | bv2 mautrix-gmessages | Google cookies + emoji confirm | Phone relays everything; pairing test pending user approval |
-| LinkedIn | chat | shipped (P1, pulled forward) | bv2 mautrix-linkedin | email+password (may fail) or cookies | No identity keys |
-| Slack | chat | P1-wip (docs in commit 8bbd432 on a worktree branch; no code on main) | bv2 mautrix-slack | browser cookie step, email code | Several workspaces = several logins |
-| Gmail, several accounts | email | shipped (P1) | go-lib IMAP/SMTP (`sources/gmail`) | app password or OAuth (user's GCP client) | IDLE on All Mail |
-| Google Contacts | contacts | shipped (P1) | api People API (`sources/gcontacts`) | OAuth, same grant | 30-min poll with sync token |
-| Android phone contacts | contacts | shipped (P1 in contacts.md, `sources/devicecontacts`) | helper ContactsContract | permission | roadmap.md still lists device contacts as P2 (it means macOS) |
-| Google Calendar | calendar | P2 | api Calendar API | OAuth, same grant | Poll with syncToken |
-| Zoom | meetings | P2 | api Zoom REST | user's own unpublished OAuth app per account | Polling |
+| WhatsApp | chat | shipped | bv2 mautrix-whatsapp | QR / pair code, linked device | 4 linked-device slots; Meta ban risk. The WhatsApp Business app works the same way |
+| Telegram | chat | shipped | bv2 mautrix-telegram (Go) | phone + code / QR, own API ID | Own keepalive for Doze |
+| Messenger | chat | shipped | bv2 mautrix-meta | cookies (webview) | Highest checkpoint risk; Marketplace cards shown as messages |
+| Google Messages (SMS/MMS/RCS) | chat | shipped | bv2 mautrix-gmessages | Google cookies + emoji confirm | Phone relays everything |
+| LinkedIn | chat | shipped | bv2 mautrix-linkedin | cookies (recommended) or email+password (may not work) | No identity keys |
+| Slack | chat | shipped | bv2 mautrix-slack | browser cookie step, email code | Several workspaces = several logins |
+| Signal | chat | shipped | bv2 mautrix-signal | linked-device QR | Rust `libsignal-ffi` built from source |
+| Discord | chat | shipped | bv2 mautrix-discord, one pinned `megadiscord` commit | QR, browser or token | Guilds opt-in; self-bot ToS risk |
+| Reddit | chat | shipped | `most`'s own bv2 connector, a Matrix client to `matrix.redditspace.com` | browser cookie step | Chat and DMs; no E2EE on Reddit's server |
+| Bitchat | nearby mesh | shipped (phase 1) | native BLE peer: Kotlin radio + Go protocol core (`sources/bitchat`) | none: a local identity | Opt-in, off by default; public mesh chat and private messages |
+| GitHub | code | shipped | native source `sources/github`, REST polling | classic personal access token (fine-grained tokens are refused by the notifications API) | Several accounts; organisations; notifications, issues, PRs, discussions as threads |
+| Gmail, several accounts | email | shipped | go-lib IMAP/SMTP (`sources/gmail`) | app password | Drafts synced, attachments, IDLE on All Mail |
+| Android phone contacts | contacts | shipped | helper ContactsContract (`sources/devicecontacts`) | permission | Covers Google contacts synced to the phone |
+| Android phone calendar | calendar | shipped | helper CalendarContract (`sources/devicecalendar`) | permission | Supplements chats only; not a calendar app |
+| Google Contacts | contacts | **removed** | People API | Google OAuth | Needed an own Google OAuth client; phone contacts cover it |
+| Google OAuth ("Sign in with Google") | login | **removed** | | | Same reason; Gmail uses app passwords |
+| Google Calendar API | calendar | **deferred** | Calendar API | Google OAuth | Same reason; the phone calendar covers synced accounts |
+| Zoom | meetings | **on hold** ([zoom.md](zoom.md)) | Zoom REST | user's own OAuth app | Join already works through meeting links |
 | iMessage | chat | P2 (macOS only) | helper beeper/platform-imessage (Swift, MIT) | the user's Mac | Full Disk Access + Accessibility |
 | Generic IMAP, POP3 | email | P2 | go-lib (same code as Gmail) | password / app password | Threads from References |
-| Signal | chat | P2 | bv2 mautrix-signal | linked-device QR | Rust libsignal-ffi; Android build verified |
-| Discord | chat | P2 | legacy mautrix-discord; bv2 only on the unreleased `megadiscord` branch | browser / token / QR | Self-bot ToS risk |
-| macOS contacts | contacts | P2 | helper CNContactStore | permission | |
-| Instagram | chat | P3 | bv2 `pkg/igconnector` in the mautrix/meta repo (separate from the Messenger connector since v26.07) | cookies, or username and password (v26.10+) | Meta risk |
-| LINE | chat | P3 | bv2 beeper/line | email + password | Single session |
+| macOS contacts and calendar | contacts, calendar | P2 | helper CNContactStore, EventKit | permission | |
+| Instagram | chat | P3 | bv2 `pkg/igconnector` in the mautrix/meta module (separate from Messenger since v26.07) | cookies, or username and password (v26.10+) | Meta risk |
+| LINE | chat | P3 | bv2 beeper/line | QR, email + password | Single session |
 | X / Twitter | chat | P3 | bv2 mautrix-twitter | cookies | XChat E2EE supported |
 | Google Voice | chat | P3 | bv2 mautrix-gvoice | cookies | Sending shells out to Electron for signatures |
 | Google Chat | chat | P3 | legacy mautrix-googlechat (Python); only a pre-alpha community Go port | cookies | Port needed |
@@ -63,18 +77,18 @@ Legend:
 | Native SMS read fallback | chat | P3 (Android) | helper Telephony provider | READ_SMS | Read-only, no RCS |
 | NotificationListener fallback | chat (any app) | P3 (Android) | NL | notification access | No history, no media |
 
-### What Beeper and Chesly support that `most` does not plan
+### What Beeper and Chesly support beyond `most`
 
 | Network | Beeper | Chesly | Best path for `most` | Effort |
 |---|---|---|---|---|
 | Tumblr | on-device | — | bv2 beeper/tumblr-dms | S |
 | GroupMe | Cloud only | — | bv2 beeper/groupme (in development) | S |
-| Reddit | Cloud only | listed | bv2 raymand211092/mautrix-reddit (MIT); beeper/reddit has **no licence** and can't be embedded | M |
+| Reddit | Cloud only | listed | **shipped** in `most` (own Matrix-based connector) | done |
 | WeChat | on-device | beta | no usable open path (matrix-wechat is stale and needs Windows); NL | NL: S |
 | Snapchat | Cloud only | beta | NL | S (NL) |
 | Viber | listed | — | NL | S (NL) |
 | TikTok | — | listed | NL | S (NL) |
-| Outlook / Microsoft 365 mail | — (no email) | GA, Microsoft OAuth | IMAP + XOAUTH2 with the user's Entra app | M |
+| Outlook / Microsoft 365 mail | — (no email) | GA, Microsoft OAuth | IMAP + XOAUTH2, which needs an own Entra app: the same objection that removed Google OAuth | M, if accepted |
 | iCloud, Yahoo, Proton, other IMAP | — | GA | generic IMAP (P2) | S–M on top of P2 |
 | iMessage on non-Mac devices | — | via a Mac + Chesly servers | conflicts with no-server; skip | — |
 | AI bots (ChatGPT Dots, Grok, Muse) | listed | beta | skip (cloud, low value) | — |
@@ -83,16 +97,17 @@ Legend:
 
 | Network | Category | Best path | Server? | Effort | Verdict |
 |---|---|---|---|---|---|
-| Matrix (native client) | chat | go-lib mautrix-go client + goolm crypto | no (uses existing homeservers) | M (no E2EE) / L | Unlocks Element users; Reddit's connectors are built on the same client |
-| IRC | chat | go-lib ergochat/irc-go (mautrix/irc is bv2 but "very early stage", no release) | no; a user bouncer (soju) helps | M | Cheap; low inbox value |
+| Matrix (native client) | chat | generalise the Reddit connector's mautrix-go client; goolm crypto | no (uses existing homeservers) | S–M (no E2EE) / L | Any homeserver |
+| IRC | chat | go-lib ergochat/irc-go with SASL (mautrix/irc is bv2 but "very early stage") | no; a user bouncer (soju/ZNC) helps | S–M | Cheap; low inbox value |
 | XMPP / Jabber | chat | community bv2 keplersj/mautrix-xmpp (MIT), or go-lib xmppo/go-xmpp / mellium.im/xmpp | no | S–M (bv2) / M; L–XL with OMEMO | Niche |
 | Bluesky DMs | chat | bv2 mautrix/bluesky | no | S | Cheap, official API |
 | Mastodon DMs | social DM | go-lib mattn/go-mastodon | no | S–M | DMs are direct-visibility posts |
 | Nostr DMs (NIP-17) | chat | go-lib `fiatjaf.com/nostr` | no (public relays) | M | Not Bitchat-compatible (section 5) |
 | Steam chat | gaming chat | Go client generated from Steam protobufs; NL meanwhile (the community bridge needs a C# sidecar) | no | L | Section 4 |
-| Bitchat | local mesh | native peer: Kotlin GATT helper + Go protocol core | no | L (XL full) | Section 5 |
+| Bitchat | local mesh | **shipped (phase 1)**: native peer, Kotlin radio + Go protocol core | no | later phases: files, voice, Nostr | Section 5 |
 | Berty, Meshtastic, Delta Chat, Bonjour, Tox | local / offline | section 5 (Meshtastic: community bv2 kabili207/matrix-meshtastic) | no (Meshtastic needs a radio) | S–L | Section 5 |
-| Reddit | social chat | community bv2 raymand211092/mautrix-reddit (MIT); beeper/reddit is unlicensed | no | M | Data API closed to personal use |
+| Nearby: LocalSend, Quick Share, KDE Connect, AirDrop arrivals, Bonjour chat | local network | a `nearby` source (section 6) | no | S–L | LocalSend first |
+| Reddit | social chat | **shipped**: `most`'s own Matrix-based connector | no | done | Data API closed to personal use |
 | Microsoft Teams (work/school) | work chat | community bv2 YourSandwich/mautrix-teams (client tokens, no Azure app); or Graph with the user's Entra app, polling | no (bv2) / user app + tenant consent (Graph) | M (bv2) / L | Depends on employer policy |
 | Skype | — | retired 5 May 2025 (moved to Teams Free) | — | — | Dead |
 | Google Chat | work chat | port mautrix-googlechat (Python, cookies); Deniel9204/mautrix-googlechat is a pre-alpha Go port | no | L | Chat API needs Workspace + GCP |
@@ -100,15 +115,15 @@ Legend:
 | Mattermost | work chat | community bv2 (bostrot, Apache-2.0; aiku), or the Go `Client4` | no | S–M | Only if used |
 | Rocket.Chat, Nextcloud Talk | work chat | go-lib / api with personal token (community bv2 sntxrr/matrix-nctalk for Talk) | no | M each | Only if used |
 | Webex, Zoom Team Chat | work chat | api with a user-created app, polling | user app | M–L | Low |
-| Session, SimpleX, Threema, Wire, Jami | E2EE chat | section 6 | no | M–XL | SimpleX via its CLI API is the only practical one |
+| Session, SimpleX, Threema, Wire, Jami | E2EE chat | section 7 | no | M–XL | SimpleX via its CLI API is the only practical one |
 | Viber, WeChat, KakaoTalk, Zalo, Snapchat, TikTok, Threads, Pokec, QQ | consumer chat | NL (community bv2 for KakaoTalk, TikTok and QQ exist, see section 3) | no | S | No safe native path |
 | WhatsApp Business Cloud API, Facebook Pages inbox | business | api, needs webhook | **yes** | — | Conflicts with no-server |
 | Twitch chat and whispers | gaming | IRC / EventSub WebSocket + Helix | user app (dev console) | S–M | Niche |
 | Xbox, PlayStation messages | gaming | no public API; NL | no | S (NL) | NL only |
-| GitHub notifications | dev | api REST, personal token, polling | no | S | Notification source, not chat |
+| GitHub | code | **shipped**: native source, REST polling, classic PAT | no | done | Threads per issue, PR and discussion |
 | Keybase | chat | local Keybase daemon | no | L | Poor value |
 | Farcaster direct casts | social | Warpcast API key, unstable | no | M | Low |
-| Outlook / Microsoft 365 | email | IMAP+SMTP XOAUTH2 | user app | M | High value for many |
+| Outlook / Microsoft 365 | email | IMAP+SMTP XOAUTH2 | user app (an own Entra app, like the removed Google OAuth) | M | Blocked by the same decision unless Matus makes an exception |
 | iCloud, Yahoo, AOL, Zoho, GMX, Seznam, Azet, Centrum | email | generic IMAP presets | no | S each | |
 | Fastmail | email | JMAP (go-jmap, EventSource push) or IMAP | no | M / S | |
 | Proton Mail | email | Bridge on macOS (paid plan); unofficial go-proton-api on Android | no | S (Mac) / L | |
@@ -117,40 +132,37 @@ Legend:
 
 ## 2. Candidates: next up
 
-Ranked by value to a personal unified inbox against effort. Value means how many of Matus's real
-conversations it brings in (Slovakia, Canada and Mongolia) and how safe it is. Slack is excluded
-because it is already P1 in progress.
+**Already built, so not ranked:** WhatsApp, Telegram, Messenger, Google Messages, LinkedIn, Slack,
+Signal, Discord, Reddit, Bitchat (phase 1), GitHub, Gmail, and the phone's contacts and calendar.
+**Not candidates by decision:** anything that needs an own Google OAuth client (Google Contacts, the
+Google Calendar API, Google Chat's official API), and Zoom while it is on hold.
+
+The rest is ranked by value to a personal unified inbox against effort. Value means how many of
+Matus's real conversations it brings in (Slovakia, Canada and Mongolia) and how safe it is.
 
 | # | Candidate | Effort | Why |
 |---|---|---|---|
-| 1 | **Signal** | M–L | A bv2 connector exists and the Android build is verified (RESEARCH.md §3). It has the lowest ban risk of any network, and its phone-number identities auto-merge. The cost is the build, not code: cgo plus the Rust `libsignal-ffi`, cross-built for Android arm64 and macOS at the exact version mautrix-signal pins (beeper/libsignal builds it), with the pinned Rust toolchain, every monthly bump. |
-| 2 | **Generic IMAP with presets** (iCloud, Outlook via XOAUTH2, Yahoo, Fastmail, Azet, Centrum, Seznam, Zoho, GMX) | M, then S per preset | Reuses the Gmail code. Every extra mailbox is high-volume traffic keyed by email address. Outlook needs the user's own Entra app registration. |
-| 3 | **Instagram** | S–M | Pure Go and in the same mautrix/meta module already linked. But since v26.07 it is its own connector (`pkg/igconnector` with `instameow`), wired up separately from Messenger. Login is cookies, or username and password (v26.10+). Instagram DMs are a major channel in Canada. Same Meta checkpoint rules: add it alone, days apart. |
-| 4 | **NotificationListener fallback** (Android) | M | One feature brings in **Viber**, which is big in Mongolia and mid-tier in Slovakia, plus Snapchat (Canada), WeChat, KakaoTalk, Threads, TikTok, Steam and Pokec. Zero ban risk; the cost is no history or media. |
-| 5 | **iMessage on macOS** | M–L | Already P2; iMessage is big in Canada. The MIT Swift code exists. Mac-only by design. |
-| 6 | **Google Calendar** | M | Already P2; it reuses the OAuth grant, and activities and dedup are designed. Completes the "BlackBerry Hub" picture. |
-| 7 | **LINE** | S–M | beeper/line is MIT, active and pure Go apart from an `ffmpeg` exec for media (which needs a bundled binary or a skip on Android). Login by QR or email and password; Letter Sealing E2EE. It is a single session (kicks out LINE desktop), and LINE is not big in Matus's regions; it ranks this high only because it is nearly free. |
-| 8 | **X / Twitter** | S–M | mautrix-twitter already handles XChat E2EE (Juicebox passcode recovery). Its last release is v0.2609.0, so check that it builds against the pinned mautrix-go. The official X Chat API is paid and webhook-based. |
-| 9 | **Bluesky DMs** | S–M | mautrix/bluesky is a bv2 DM bridge on the official chat API with an app password. Its last release is v0.2510.0, so it may need a newer commit to match the release set. Bluesky has group chats since June 2026; there is no media in DMs yet. |
-| 10 | **Discord** | M–L | High value if Matus uses Discord, but `main` is still the legacy bridge (v0.7.7 on mautrix-go v0.16). The bridgev2 port lives on the `megadiscord` branch: active, 414 commits ahead, no release, and its README warns it is "NOT ready". Embedding means pinning a branch commit that builds with the release set's mautrix-go, and re-checking that every bump. Login by browser, token or QR. User-account use breaks Discord's ToS, which its own docs note. |
+| 1 | **Generic IMAP with presets** (iCloud, Yahoo, AOL, Fastmail, Zoho, GMX, Seznam, Azet, Centrum) | M, then S per preset | Reuses the Gmail code, including drafts and attachments, and like Gmail it logs in with app passwords, so no OAuth client is needed. Every extra mailbox is high-volume traffic keyed by email address. Outlook is the exception: Microsoft accepts only OAuth (an own Entra app), so it waits for Matus's call. |
+| 2 | **Instagram** | S–M | Pure Go and in the mautrix/meta module already linked. Since v26.07 it is its own connector (`pkg/igconnector` on `instameow`), registered separately from Messenger. Login is cookies, or username and password (v26.10+). Instagram DMs are a major channel in Canada. Same Meta checkpoint rules: add it alone, days apart. |
+| 3 | **NotificationListener fallback** (Android) | M | One feature brings in **Viber**, big in Mongolia and mid-tier in Slovakia, plus Snapchat (Canada), WeChat, KakaoTalk, Threads, TikTok, Steam and Pokec. Zero ban risk; the cost is no history or media. |
+| 4 | **iMessage on macOS** | M–L | Already P2; iMessage is big in Canada. The MIT Swift code exists. Mac-only by design. |
+| 5 | **Native Matrix client** | S–M (no E2EE) / L | Much cheaper now: the shipped Reddit connector *is* a mautrix-go Matrix client inside a bridgev2 connector. Generalising it to any homeserver (password, SSO or OAuth login instead of `com.reddit.token`), then adding goolm E2EE with verification and key backup, reaches Element and every Matrix user. |
+| 6 | **LINE** | S–M | beeper/line is MIT, active and pure Go apart from an `ffmpeg` exec for media (bundle it, or skip media conversion on Android). Login by QR or email and password; Letter Sealing E2EE. A single session, and not big in Matus's regions; it ranks this high only because it is nearly free. |
+| 7 | **X / Twitter** | S–M | mautrix-twitter already handles XChat E2EE (Juicebox passcode recovery). Its last release is v0.2609.0, so it needs a commit that builds with the release set's mautrix-go, like Discord's branch pin. The official X Chat API is paid and webhook-based. |
+| 8 | **Bluesky DMs** | S–M | mautrix/bluesky is a bv2 DM bridge on the official chat API with an app password (no OAuth client). Its last release is v0.2510.0, so it also needs a pinned commit. Bluesky has group chats since June 2026; there is no media in DMs yet. |
+| 9 | **Nearby source: LocalSend first** | S–M | A Go LocalSend v2 peer (open spec, MIT Go implementation) lets files, links and text from people nearby land in the inbox, on Android and macOS, with no account and no risk. It sits naturally beside Bitchat's Nearby indicator. Quick Share and KDE Connect can follow (section 6). |
+| 10 | **IRC** | S–M | A native ergochat/irc-go client with SASL, best behind the user's soju or ZNC bouncer for history and read markers. mautrix/irc is too early. Low volume, but cheap and risk-free (section 4). |
 
 Honourable mentions:
 
-- **Reddit (M):** raymand211092/mautrix-reddit (MIT, 2026-01) is the embeddable option. beeper/reddit
-  works (Matrix client inside, captcha webview login) but has no licence, so it can't be embedded. The
-  official Data API is closed to personal scripts.
-- **Native Matrix client (M–L):** the same mautrix-go client code that the Reddit connectors use.
+- **XMPP (M; L–XL with OMEMO):** a native mellium.im/xmpp client, or keplersj/mautrix-xmpp for a quick
+  start (section 4).
+- **Bitchat later phases:** files, voice, couriers, the Nostr fallback and Wi-Fi Aware (section 5).
 - **Community connectors for work chat (S–M each, if Matus uses them):** Microsoft Teams work/school
-  (YourSandwich/mautrix-teams, AGPL, uses client tokens so no Azure app), Mattermost (bostrot,
-  Apache-2.0; aiku), and XMPP (keplersj/mautrix-xmpp, MIT). Each is young; check its mautrix-go
-  version against the release set.
-- **Tumblr, GroupMe, Zulip (S each):** bv2 connectors exist (beeper/tumblr-dms v0.1.0, beeper/groupme
-  in development, mautrix/zulip v0.2511.0); only if Matus uses them.
-- **IRC (M):** mautrix/irc is "very early stage" with no release; a native IRC library is as quick.
-  IRC on a phone wants the user's own bouncer.
-- **Steam chat (L):** Matus asked for it. Use NL now (S); a native Go client is L (section 4).
-- **Bitchat (L):** Matus asked for it. A differentiating project with no ban risk, but low day-to-day
-  inbox volume (section 5).
+  (YourSandwich/mautrix-teams, AGPL, client tokens, no Azure app) and Mattermost (bostrot,
+  Apache-2.0; aiku). Each is young; check its mautrix-go version against the release set.
+- **Tumblr, GroupMe, Zulip (S each):** bv2 connectors exist; only if Matus uses them.
+- **Steam chat (L):** use NL now (S); a native Go client is L (section 4).
 
 ## 3. Bridges: the mautrix family and other Matrix bridges
 
@@ -158,23 +170,23 @@ Honourable mentions:
 
 | Bridge | Lang | bridgev2? | Licence | Activity | In-process? | Notes |
 |---|---|---|---|---|---|---|
-| mautrix-whatsapp, -telegram, -meta, -gmessages, -linkedin | Go | yes | AGPL | monthly | yes (shipped) | Release set v0.2611.0 |
-| mautrix-slack | Go | yes | AGPL | monthly | yes (P1-wip) | |
-| mautrix-signal | Go + cgo + Rust FFI | yes | AGPL | monthly | yes, with `libsignal-ffi` (built per target, e.g. by beeper/libsignal) and `libc++_shared.so` | Verified on the emulator; the Rust build is the cost |
+| mautrix-whatsapp, -telegram, -meta (Messenger), -gmessages, -linkedin, -slack, -signal | Go (Signal + Rust FFI) | yes | AGPL | monthly | **shipped** | Release set v0.2611.0 |
+| `most`'s own `reddit` connector | Go (mautrix-go client) | yes | `most`'s (AGPL) | — | **shipped** | A Matrix client to `matrix.redditspace.com` |
+| `sources/bitchat`, `sources/github` | Go (+ Kotlin radio for Bitchat) | n/a: native sources | `most`'s | — | **shipped** | Not bridges |
 | Instagram: `pkg/igconnector` + `instameow` in mautrix/meta (`cmd/mautrix-instagram`) | Go | yes | AGPL | monthly | yes, wired up separately from Messenger | Since v26.07 the meta connector is Messenger-only. Login: cookies, or username and password (v26.10+) |
 | mautrix-twitter | Go | yes | AGPL | last release v0.2609.0 | yes | Handles XChat E2EE |
 | mautrix/bluesky | Go | yes | AGPL | last release v0.2510.0; pushed 2026-11-20 | yes | DMs and groups |
 | mautrix/zulip | Go | yes | AGPL | release v0.2511.0 | yes | |
 | mautrix/irc | Go | yes | AGPL | no release, "very early stage" | yes | Not ready |
-| mautrix-discord | Go | `main` legacy (v0.7.7, mautrix-go v0.16); bv2 on the `megadiscord` branch (414 commits ahead, active, "NOT ready", no release) | AGPL | active | only by pinning a `megadiscord` commit | Login by browser, token or QR; its docs note the ban risk |
+| mautrix-discord | Go | `main` legacy (v0.7.7, mautrix-go v0.16); bv2 on `megadiscord` | AGPL | active | **shipped** at a pinned `megadiscord` commit | With `beeper/discordgo` replace |
 | mautrix-gvoice | Go | yes | AGPL | pushed 2026-11-23 | not on Android as-is: sending shells out to Electron for WAA/botguard signatures, re-run hourly | Replace with a WebView or JS runtime (goja) **[unverified feasibility]** |
 | mautrix-googlechat | Python (master); Go `megabridge` branch stale since 2025-04 | legacy | AGPL; licence exceptions cover Beeper and Element only | stale | no | The only active Go option is Deniel9204/mautrix-googlechat, pre-alpha |
 | mautrix-imessage | Go | legacy | AGPL | slow | macOS only | `most` uses platform-imessage instead |
 | jasonlaguidice/imessage | Go + Rust FFI (rustpush) | yes **[unverified]** | **[unverified]** | community | no: needs a Mac's hardware key | iMessage without Messages.app; imessage.md rules out such routes |
 | beeper/line | Go (+ `ffmpeg` exec for media) | yes | **MIT** | active | yes, media conversion needs ffmpeg | QR or email+password, Letter Sealing |
 | beeper/teams | Go | yes | AGPL | experimental, pushed 2026-09 | yes | Consumer teams.live.com only; polling |
-| beeper/reddit | Go | yes | **no licence** | pushed 2026-11-23 | **no**: can't be embedded without a licence | DMs, groups, media, replies, reactions, receipts, typing |
-| raymand211092/mautrix-reddit | Go | yes | MIT | 2026-01 | yes | The embeddable Reddit option **[unverified feature set]** |
+| beeper/reddit | Go | yes | **no licence** | pushed 2026-11-23 | no: can't be embedded | Same approach as `most`'s connector |
+| raymand211092/mautrix-reddit | Go | yes | MIT | 2026-01, three commits | no | mautrix-go v0.20; uses the Data API's PM inbox, not Reddit Chat |
 | beeper/groupme | Go | yes | AGPL | in development | yes | |
 | beeper/tumblr-dms | Go | yes | AGPL | v0.1.0 | yes | |
 | YourSandwich/mautrix-teams | Go | yes | AGPL | community | yes | Teams work/school with client tokens, no Azure app |
@@ -212,35 +224,38 @@ Rule of thumb:
 
 ## 4. Per-network notes
 
-### Signal (P2)
+### Signal (shipped)
 
-- **Path:** bv2 mautrix-signal (signalmeow + Rust `libsignal-ffi`). Builds and runs on the emulator
-  (RESEARCH.md §3).
-- **Login:** linked-device QR from the phone; up to 5 linked devices.
-- **Risk:** low. E2EE is preserved because the device holds the keys.
+- **Built as:** bv2 mautrix-signal v0.2611.0 as a linked device (QR scanned in Signal on the phone).
+  Registering `most` as the primary device is never offered.
+- **Build:** `libsignal-ffi` v0.106.1, exactly the version mautrix-signal pins, built from source by
+  `scripts/build-libsignal.sh`:
+  - the tarball is checked by SHA-256 and built with `cargo --locked` under libsignal's pinned
+    toolchain (Rust 1.98.1 through rustup; Homebrew's cargo ignores the pin);
+  - it is built for `aarch64-linux-android` (NDK 27.1) and the host, and needs `cmake` for BoringSSL;
+  - the C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`;
+  - a `no_signal` build tag leaves Signal out where no Rust toolchain is available;
+  - the release bump stops when a new mautrix-signal needs another libsignal.
 - **Features:** DMs, groups, media, reactions, edits, deletes, read receipts, typing, disappearing
-  messages.
-- **Effort M–L:** the connector needs cgo plus the Rust `libsignal-ffi`, cross-built for
-  `aarch64-linux-android` and darwin at the exact version mautrix-signal pins (beeper/libsignal builds
-  it). That means rustup's pinned toolchain, `ANDROID_NDK_HOME` for `boring-sys`, and
-  `libc++_shared.so` in the APK. The release script must redo this on every monthly bump. The APK
-  grows by about 30 MB.
+  messages, polls, voice notes. Phone-number identities auto-merge. Low risk.
 
-### Discord (P2)
+### Discord (shipped)
 
-- **Path:** mautrix/discord (AGPL, 515 stars, active). `main` is still the legacy bridge (v0.7.7, on
-  mautrix-go v0.16), which can't share the release set. The bridgev2 port is on the `megadiscord`
-  branch: 414 commits ahead, active, no release, and its README warns it is "NOT ready". Embedding means
-  pinning a branch commit that builds with the release set's mautrix-go, and rechecking it every bump.
-  bwmarrin/discordgo (BSD-3) is bot-oriented.
-- **Login:** browser, token or QR remote-auth.
-- **ToS:** self-bots and user-token automation are against Discord's ToS, as the bridge's own docs
-  note. The risk is medium, and low
-  for passive reading with human-paced sends. https://support.discord.com/hc/articles/115002192352
+- **Built as:** mautrix-discord pinned at one `megadiscord` commit (`c0ade76546d2`, 2026-11-23), a
+  branch-commit pin beside the monthly release set. `main` is still the legacy bridge on mautrix-go
+  v0.16, which can't share the release set.
+  - The pinned commit's older dependencies are raised to the release set's versions.
+  - Its own replace of `bwmarrin/discordgo` by `beeper/discordgo` is repeated in `most`'s go.mod,
+    because replace directives don't propagate.
+  - A release-set bump keeps the commit; moving it is a separate, deliberate step
+    (`DISCORD_COMMIT`).
+- **Login:** QR from the Discord app, browser (webview cookie step) or token. Several accounts are
+  several logins.
+- **Guilds are opt-in:** none is bridged until the user picks it. Guild channels start muted on this
+  device.
+- **ToS:** user-account clients break Discord's ToS, as the bridge's own docs note. Risk is medium,
+  low for passive reading with human-paced sends. https://support.discord.com/hc/articles/115002192352
 - **E2EE:** none for text (DAVE covers only voice and video).
-- **Features:** DMs, group DMs, guild channels (subscribe selectively), media, reactions, edits, read
-  state through the undocumented ack endpoint.
-- **Effort M–L** until `megadiscord` is released; S once it joins the monthly release set.
 
 ### Instagram (P3)
 
@@ -310,44 +325,64 @@ Rule of thumb:
 
 ### Matrix, as a native client
 
-- **Library:** mautrix-go (`maunium.net/go/mautrix`, MPL-2.0, v0.33.0, already pinned). It has the full
-  client API plus `crypto` (Olm/Megolm, key backup, cross-signing, SAS and QR verification) and pure-Go
-  goolm. gomuks is the reference client built on it.
-- **Sync:** MSC4186 Simplified Sliding Sync was accepted in July 2026 and Synapse supports it, but
-  mautrix-go has no MSC4186 client **[unverified]**. Classic `/sync` with a filter and lazy-loaded
-  members works, as in gomuks.
-- **Login:** password, SSO, or OAuth 2.0 via MAS (MSC3861; gomuks added OAuth in July 2026,
-  https://mau.fi/blog/2026-07-mautrix-release/).
-- **Fit:** wrap the client as a `matrix` network connector so rooms become portals; the Reddit
-  connectors are exactly that pattern. Identities are MXIDs with no phone or email keys.
-- **Risk:** none. **Effort M** without E2EE, **L** with verification and key backup.
+- **What it is:** `most` as a Matrix client on the user's own accounts on any homeserver (matrix.org,
+  a self-hosted Synapse or Conduit, Beeper's, an employer's). This is not a bridge, and not `localmx`:
+  `localmx` replaces a homeserver for bridges, while this talks to a real one.
+- **Library:** mautrix-go (`maunium.net/go/mautrix`, MPL-2.0, v0.33.0, already pinned).
+  - It has the full client-server API plus `crypto`: Olm/Megolm, key backup, cross-signing, SAS and QR
+    verification.
+  - Its pure-Go `goolm` (build tag `goolm`, already used) means no libolm.
+  - `crypto/cryptohelper` wires the crypto store, device keys and decryption into the client.
+  - gomuks is the reference client built on it.
+- **Login:** homeserver discovery through `.well-known`, then password, SSO, or OAuth 2.0 through MAS
+  (MSC3861; matrix.org uses it; gomuks added OAuth in July 2026,
+  https://mau.fi/blog/2026-07-mautrix-release/). The access token and device ID go to the secret store.
+- **E2EE:**
+  - A new device must be verified: emoji SAS from another session, or the user's recovery key. The
+    recovery key also unlocks server-side key backup, so old encrypted history becomes readable.
+  - The crypto store lives in the core's SQLite.
+  - The verification UI is the bulk of the work.
+- **Sync:** classic `/sync` with a filter and lazy-loaded members, long-polling in the foreground
+  service. MSC4186 Simplified Sliding Sync was accepted in July 2026 and Synapse supports it, but
+  mautrix-go has no client for it **[unverified]**. It would only matter for very large accounts.
+- **How it maps to `most`:**
+  - Each joined room is a conversation: a DM room (from `m.direct`) is a 1:1 chat, and other rooms are
+    groups.
+  - `m.room.message` events are items, with `m.relates_to` for replies, edits and reactions (Matrix's
+    own shapes, so the existing message-feature code applies unchanged).
+  - `m.thread` threads fold under their root, as Messenger threads do.
+  - Read receipts and typing map one-to-one; Incognito suppresses both.
+  - Spaces become labels **[design choice]**.
+  - Identities are MXIDs (`@user:server`) with no phone or email keys. Some servers expose 3PIDs through
+    the identity server, but `most` should not query it.
+- **Reaches:** every Matrix homeserver. Reddit chat already ships as `most`'s own Matrix-client
+  connector (`core/networks/reddit`). Its only Reddit-specific parts are the `com.reddit.token` login
+  from a cookie-minted JWT, a few custom endpoints, and client-server API v1.2 without E2EE. A general
+  Matrix network is that connector with standard login and E2EE added.
+- **Risk:** none. **No server** of `most`'s own.
+- **Effort:** **S–M** without E2EE, reusing the Reddit connector's room, event and backfill mapping;
+  **L** with verification, cross-signing and key backup.
 
-### Reddit
+### Reddit (shipped)
 
-- **Chat is Matrix:** the homeserver is `https://matrix.redditspace.com`, with `t2_` user IDs, custom
-  endpoints for pagination and threads, message requests through `rooms.peek`, and media from
-  `/media/v3/download`.
-- **Embeddable connector:** raymand211092/mautrix-reddit (bv2, MIT, 2026-01) **[unverified feature
-  set and login]**.
-- **Reference connector:** github.com/beeper/reddit, a bv2 connector using mautrix-go as the Matrix
-  client (3 stars, pushed 2026-11-23, **no licence**, so it can't be embedded).
-  - Login: username, then password inside a hidden captcha webview, then optional TOTP with a fresh
-    captcha. The session cookies are exchanged for chat credentials and kept to renew the session.
-  - Supports DMs, groups, new chats, text and media, replies, reactions, read receipts, typing, block
-    and unblock. Its README says it is "not an official Reddit API integration".
-- **Licence:** beeper/reddit's code can't be reused without a licence. Use the MIT connector, ask
-  Beeper for a licence, or reimplement on the native Matrix client (the same code).
-- **Data API:** not viable.
-  - The free tier is 100 queries per minute per OAuth client. The $0.24 per 1,000 calls rate dates
-    from June 2023; commercial use is now negotiated.
-  - The Responsible Builder Policy (Nov 2025) requires approval before any access. Self-service keys
-    reportedly ended then, and personal scripts are reportedly denied.
-  - It never exposed chat anyway.
-  - https://r.datuan.dev/r/redditdev/comments/1oug31u/introducing_the_responsible_builder_policy_new/ ·
-    https://data365.co/blog/reddit-api-pricing
-- **Legacy private messages** were folded into chat in 2023–24 **[unverified that the old endpoints
-  still accept writes]**.
-- **Risk:** medium (an unofficial client behind a captcha login). **No E2EE. Effort M.**
+- **Built as:** `most`'s own bridgev2 connector, `reddit` (`core/networks/reddit`), a mautrix-go
+  Matrix client against Reddit's homeserver `https://matrix.redditspace.com`, the way Reddit's web
+  client at `www.reddit.com/chat` works. See chat-networks.md "Reddit".
+- **Why not the alternatives:**
+  - beeper/reddit takes the same approach but has **no licence**, so its code can't be embedded or
+    copied.
+  - raymand211092/mautrix-reddit (MIT) turned out unusable. It has three commits on mautrix-go v0.20,
+    polls the legacy private-message inbox through the Data API with a "script" app's secret plus the
+    password, and never touches Reddit Chat.
+  - The official Data API isn't Reddit Chat. Since the Responsible Builder Policy (Nov 2025), access
+    needs Reddit's approval, and `most` would have to create a Reddit app.
+    https://r.datuan.dev/r/redditdev/comments/1oug31u/introducing_the_responsible_builder_policy_new/
+- **Login:** a browser cookie step in the webview. The chat page carries a JWT that
+  `POST /_matrix/client/v3/login` (`com.reddit.token`) turns into a Matrix session. It lasts about a
+  day and is re-minted from the `reddit_session` cookie, which lasts about six months.
+- **Server facts:** client-server API up to v1.2, E2EE off. Users are `@t2_<id>:reddit.com`. A user
+  can't leave a 1:1 room, and chat requests arrive as invites.
+- **Risk:** medium (an unofficial client of Reddit's own web endpoints). No E2EE.
 
 ### Steam chat (asked for specifically)
 
@@ -383,33 +418,75 @@ Rule of thumb:
 
 ### IRC
 
-- **Connector:** mautrix/irc (bv2, AGPL, pushed 2026-11-16) has no release and calls itself "very
-  early stage", so it is not ready to embed.
-- **Go libraries:**
-  - ergochat/irc-go (ISC, from the Ergo authors, best IRCv3 support).
-  - lrstanley/girc (MIT, active).
-  - thoj/go-ircevent (BSD-3, simple).
-- **IRCv3 to use:** SASL, `draft/chathistory` with `draft/read-marker` (soju and Ergo support both
-  **[read-marker draft status unverified]**), `server-time`, `echo-message`, `+draft/react`,
-  `+draft/reply`.
-- **Mobile:** IRC needs a persistent connection, so in practice the user runs a bouncer (soju, ZNC)
-  with chathistory, and the phone reconnects and backfills. The bouncer is a user-owned server.
-- **Risk:** none. **No E2EE. Effort M** with a native library; S with mautrix/irc once it matures.
+Two paths:
+
+- **mautrix/irc** (bv2, AGPL, pushed 2026-11-16) has no release and calls itself "very early stage".
+  It would be S to embed once it matures. Today it isn't ready.
+- **A native client in the core (recommended):** ergochat/irc-go (ISC, from the Ergo authors, the best
+  IRCv3 support) as a `Source`.
+  - Alternatives: lrstanley/girc (MIT, active) and thoj/go-ircevent (BSD-3, simple).
+
+Details:
+
+- **Login:** server, port and TLS, nick, and SASL. Use SASL PLAIN with a password, or SASL EXTERNAL
+  with a client certificate, as Libera.Chat and OFTC prefer. The secret goes to the secret store.
+- **IRCv3 to request:** `sasl`, `server-time`, `message-tags`, `echo-message`, `batch`,
+  `draft/chathistory`, `draft/read-marker` **[draft status unverified]**, `+draft/react`,
+  `+draft/reply`, `away-notify`, `account-tag`.
+- **Bouncers:** IRC has no server-side history, so a phone that sleeps misses messages. The answer is
+  the user's own bouncer.
+  - **soju** supports `draft/chathistory` and `draft/read-marker`, and its `soju.im/bouncer-networks`
+    extension lists all upstream networks over one connection. `most` would reconnect, backfill and
+    sync read state from it. https://soju.im
+  - **ZNC** replays a playback buffer (with the `playback` module, by timestamp) but has weaker IRCv3
+    support.
+  - The bouncer is a server the user runs, not `most`'s. Without one, `most` keeps a live connection in
+    the foreground service and accepts gaps.
+- **Mapping:** each channel is a group conversation and each query is a 1:1 chat. Identities are
+  `nick!user@host`, with `account-tag` when the server provides it. There are no phone or email keys.
+- **Features:** text, `/me` actions, reactions and replies only where `+draft/*` tags are supported,
+  and media as links. No E2EE.
+- **Risk:** none.
+- **Effort:** **S–M** native with a bouncer (most of the work is chathistory backfill and read
+  markers); **M** for a robust direct connection without one.
 
 ### XMPP / Jabber
 
-- **Community connector:** keplersj/mautrix-xmpp (bv2, MIT) **[unverified maturity and OMEMO
-  support]**. It is the quickest start, at **S–M**.
-- **Go libraries:** xmppo/go-xmpp (BSD-3, 555 stars, active, fewer XEPs) and mellium.im/xmpp (BSD-2,
-  better designed, last push 2025-11).
-- **OMEMO in Go is immature.**
-  - Candidates: codeberg.org/mellium/omemo, meszmate/xmpp-go `crypto/omemo` (v2), jim-ww/omemo-go.
-    None is audited.
-  - Many contacts still use legacy OMEMO 0.3, so `most` would need both versions **[unverified gaps]**.
-- **XEPs for Conversations parity:** MAM (0313), Carbons (0280), Stream Management (0198), HTTP Upload
-  (0363), Reactions (0444), Chat Markers (0333), Retraction (0424), Corrections (0308), MUC (0045).
-  Push (0357) needs an app server, so skip it.
-- **Effort M** without OMEMO, **L–XL** with it.
+Two paths:
+
+- **keplersj/mautrix-xmpp** (community bv2, MIT) **[unverified maturity and OMEMO support]**.
+  - The quickest start, at **S–M**, and it gets bridgev2's message features for free.
+  - Check its mautrix-go version against the release set, and whether it does OMEMO. Without OMEMO it
+    can't read most Conversations users' chats.
+- **A native Go client (more control):**
+  - **mellium.im/xmpp** (BSD-2, last push 2025-11) is the better-designed library, with
+    stream-level XEP packages and a grant-funded OMEMO effort (codeberg.org/mellium/omemo).
+  - **xmppo/go-xmpp** (BSD-3, 555 stars, active) is simpler, with fewer XEPs.
+
+Details:
+
+- **Login:** a JID (`user@server`) and password over SCRAM-SHA-256 (or -1), with TLS. The server is
+  found from DNS SRV records. Optionally, account registration (XEP-0077) is left out.
+- **XEPs for Conversations parity:**
+  - history: MAM (0313); other devices' copies: Carbons (0280); mobile resume: Stream Management
+    (0198);
+  - media: HTTP File Upload (0363); reactions (0444); read markers (0333) and receipts (0184);
+  - retraction (0424) and corrections (0308);
+  - groups: MUC (0045), with bookmarks (0402).
+  - Push (0357) needs an app server, so skip it and keep the stream alive in the foreground service.
+- **E2EE (OMEMO):**
+  - OMEMO in Go is immature. Candidates are codeberg.org/mellium/omemo, meszmate/xmpp-go
+    `crypto/omemo` (OMEMO v2) and jim-ww/omemo-go. None is audited.
+  - Most clients (Conversations, Monal, Gajim) still speak legacy OMEMO 0.3 (the `eu.siacs`
+    namespace), so `most` would need 0.3 first and v2 later **[unverified compatibility gaps]**.
+  - Alternatives: cgo to libomemo-c (C, GPL-3) **[unverified licence fit]**, or OpenPGP (XEP-0373),
+    which few clients use.
+  - Without OMEMO, encrypted chats show "encrypted message, open in your XMPP app".
+- **Mapping:** 1:1 chats by bare JID; MUCs as groups. Identities are JIDs, which look like email but
+  are not mailboxes, so they get no `email` key.
+- **Risk:** none (an open federation). **No server** of `most`'s own.
+- **Effort:** **S–M** with mautrix-xmpp; **M** native without OMEMO; **L–XL** with OMEMO (0.3 plus
+  v2, trust UI).
 
 ### Bluesky DMs
 
@@ -460,11 +537,15 @@ Rule of thumb:
   account auth; PSN `gamingLoungeGroups` with an NPSSO cookie, as in psn-api) **[unverified]**.
 - Ban risk is medium. Native would be L, so use NL instead.
 
-### GitHub notifications
+### GitHub (shipped)
 
-- REST `/notifications` with a personal token. Poll, honouring `X-Poll-Interval` and `Last-Modified`.
-  Mark read with `PATCH /notifications/threads/{id}`. Library: google/go-github (BSD-3).
-- Not chat: each thread is an item that links to the web. **Effort S.**
+- **Built as:** a native source, `sources/github`, polling the REST API from the device; there is no
+  bridge, because matrix-hookshot needs webhooks and a public server. See github.md.
+- **Login:** a **classic personal access token**. Fine-grained tokens are refused by every
+  notifications endpoint, so they aren't offered. Several accounts (personal and work), including
+  organisations.
+- **Shape:** each issue, pull request or discussion with activity is a thread, and its comments and
+  reviews are items. Repositories are channels a profile can claim.
 
 ### Keybase
 
@@ -519,7 +600,8 @@ Rule of thumb:
 - **Generic IMAP/SMTP (P2):** the same code as Gmail without the `X-GM-*` items. emersion/go-imap v2
   is an option where Gmail's raw items aren't needed. Threads come from `References`/`In-Reply-To`.
   IDLE on INBOX plus a periodic pass over Sent. **M** for the source, then **S** per preset.
-- **Outlook.com and Microsoft 365:** basic auth is off, so IMAP and SMTP need XOAUTH2
+- **Outlook.com and Microsoft 365:** this needs an own Entra app, the same kind of setup that got
+  Google OAuth removed, so it waits for Matus's decision. Basic auth is off, so IMAP and SMTP need XOAUTH2
   (`IMAP.AccessAsUser.All`, `SMTP.Send`). The user creates an Entra public-client app with a loopback
   redirect, mirroring the Google flow; Microsoft 365 tenants may require admin consent. Graph mail
   pushes only by webhook. EWS retires for Exchange Online in October 2026, so avoid it. **M.**
@@ -577,9 +659,9 @@ Rule of thumb:
 - Shares come from secondary sources (DataReportal-style country reports) **[unverified exact
   figures]**.
 
-## 5. Local-network and offline messaging (Bitchat and friends)
+## 5. Mesh and offline messaging (Bitchat and friends)
 
-### Bitchat (asked for specifically)
+### Bitchat (shipped, phase 1)
 
 - **What it is:** a Bluetooth Low Energy mesh messenger released by Jack Dorsey in July 2025. No
   accounts, no phone numbers, no servers.
@@ -598,7 +680,13 @@ Rule of thumb:
 - **No usable Go port:** prestonw/bitchatgo is stale.
 - **Privacy caveats:** a fixed BLE service UUID makes Bitchat users detectable nearby, and the peer
   ID is stable.
-- **Recommended path: a native Bitchat peer.**
+- **Built (phase 1, see bitchat.md):** a native peer, opt-in and off by default, with two modes:
+  only while the app is open, or always, in the foreground service as `connectedDevice` with
+  duty-cycled scanning. It carries public mesh chat as one group conversation and private messages
+  as DMs with delivery and read receipts. Its identity is a local Curve25519 and Ed25519 key pair in
+  the secret store. The Android radio is a GATT server and client, scanner, advertiser and write
+  queue in Kotlin; the protocol core is Go (`sources/bitchat`).
+- **The design, as researched and built:**
   - A Kotlin GATT helper (scan, advertise, connect) passes raw frames over JNI to a Go protocol core:
     the packet codec, relay and dedup, fragments, and Noise XX through flynn/noise (BSD).
   - Validate the core against bitchat-android's golden vectors. Messages enter the store through
@@ -607,8 +695,8 @@ Rule of thumb:
   - On macOS, the Swift helper does the same over CoreBluetooth, which supports both the central and
     peripheral roles.
   - Writing the core from the whitepaper keeps `most` clear of the Android repo's GPL-3.0.
-- **Effort:** **L** for text DMs and public local rooms; **XL** with files, voice, couriers
-  (store-and-forward carriers), the Nostr fallback and Wi-Fi Aware.
+- **Later phases (XL in total):** files, voice, couriers (store-and-forward carriers), the Nostr
+  fallback, Wi-Fi Aware, and macOS over CoreBluetooth.
 - **Value:** low for day-to-day inbox volume, high for festivals, outages and travel. Zero ban risk.
 
 ### Android requirements for any BLE mesh
@@ -626,9 +714,9 @@ Rule of thumb:
 | 2 | **Berty / Wesh** | libp2p with BLE, mDNS and multipeer drivers | **Pure Go** (`berty.tech/weshnet`, active), gomobile-ready | Apache-2.0 / MIT | M–L | The cleanest fit for a Go core; the network is small |
 | 3 | **Meshtastic** | LoRa radios (kilometres of range); the phone drives a radio over BLE, serial or TCP with protobufs | Go protobuf bindings exist; a community bv2, kabili207/matrix-meshtastic | GPL-3 | M | Needs a $20–60 LoRa radio, **a purchase that needs Matus's approval**. The practical off-grid option, for example in rural Mongolia |
 | 4 | **Delta Chat** | Email (IMAP/SMTP), Autocrypt; chatmail relays | chatmail/core JSON-RPC server (Rust) | MPL-2.0 | M (S as plain email) | Messages already arrive in any IMAP inbox; full fidelity through the JSON-RPC core |
-| 5 | **Bonjour / link-local XMPP (XEP-0174)** | mDNS + direct TCP on the LAN, no server | Go: hashicorp/mdns + an XMPP stream | — | S–M | Chats with Pidgin and similar clients on the same Wi-Fi; almost no users left |
+| 5 | **Bonjour / link-local XMPP (XEP-0174)** | mDNS + direct TCP on the LAN, no server | Go: hashicorp/mdns + an XMPP stream | — | S–M | Chats with Pidgin and similar clients on the same Wi-Fi; almost no users left; see section 6 |
 | 6 | **Tox** | DHT P2P; also works over a LAN offline | go-toxcore-c (cgo) | GPL-3.0 | M–L | No offline delivery |
-| 7 | **Quick Share** | BLE + Wi-Fi Direct, file transfer only; AirDrop interop since Nov 2025 | Open reimplementations NearDrop (macOS) and rquickshare | — | M | Files, not chat |
+| 7 | **Quick Share** | BLE + Wi-Fi Direct, file transfer only; AirDrop interop since Nov 2025 | Open reimplementations NearDrop (macOS) and rquickshare | — | M | Files, not chat; see section 6 |
 | 8 | **Briar** | Tor; Bluetooth and Wi-Fi locally (Bramble, Java) | Java; briar-headless REST | GPL-3 | L | **Maintenance mode since 2026-07-09** (https://briarproject.org/news/2026-maintenance-mode/). Not recommended |
 | — | Reticulum / LXMF | Any medium, Python only | no Go | Reticulum licence | XL | Skip |
 | — | Bridgefy | Closed SDK, crypto broken in published research | — | proprietary | — | Not recommended |
@@ -637,16 +725,155 @@ Rule of thumb:
 
 **Recommendation:**
 
-- If Matus wants one, build the **Bitchat native peer** (L) first, behind an opt-in switch.
+- The **Bitchat native peer** shipped (phase 1), opt-in.
 - Add **Meshtastic** for real off-grid range once he approves buying a radio.
 - **Berty** is the cheapest to embed technically, but few people use it.
 - Delta Chat comes for free as email once generic IMAP exists.
 
-## 6. Privacy-focused E2EE messengers
+## 6. Local network and nearby
+
+A **`nearby` source** in the core would receive what people physically near Matus send him over the
+local network or radio: files, photos, links and short text. It needs no account and no server, and
+carries no ban risk.
+
+**How items land in the inbox:**
+
+- Each sending device is an identity of network `nearby`, keyed by its stable device fingerprint
+  (LocalSend's certificate hash, the Quick Share or KDE Connect device ID), named by its advertised
+  device name. A paired KDE Connect device or a repeat sender can be merged into a person by hand.
+  There are no phone or email keys.
+- Each identity's transfers form one conversation, "Nearby: <device name>". A file is a media item in
+  the blob store, a URL is a link item, and text is a text item.
+- Nothing is accepted silently. Every incoming offer shows a notification with sender, file names
+  and sizes, and **Accept / Decline**, as the protocols intend. Declined offers leave nothing behind.
+- Sending back (a picked file or text to a nearby device) is the same protocol's send path, only on
+  the user's tap.
+- Listening is opt-in: a "Visible to nearby devices" switch, off by default, with an optional timeout
+  like AirDrop's "Everyone for 10 minutes". On Android it runs in the existing foreground service
+  while the switch is on.
+
+### LocalSend (recommended first)
+
+- **What it is:** a popular open-source AirDrop alternative (Flutter app for Android, iOS, macOS,
+  Windows and Linux) with an open protocol. https://github.com/localsend/localsend
+- **Protocol (v2.x):** https://github.com/localsend/protocol
+  - Discovery: multicast UDP to `224.0.0.167:53317`. The default group sits in 224.0.0.0/24 because
+    some Android devices reject other multicast groups. An HTTP subnet scan is the legacy fallback.
+  - Transport: HTTP or HTTPS on port 53317. In HTTPS mode each device uses a self-signed certificate,
+    and its fingerprint (SHA-256 of the certificate) is the device's identity.
+  - Transfer: `POST /api/localsend/v2/prepare-upload` sends metadata only. The receiver accepts all,
+    some or none, and returns a `sessionId` and a token per file. Then
+    `POST /api/localsend/v2/upload?sessionId=…&fileId=…&token=…` carries each file, and
+    `/cancel` aborts. An optional PIN is passed as `?pin=`.
+  - Text is sent as a file with a `preview` of the text in its metadata **[unverified field name]**,
+    which LocalSend shows as a message.
+- **Go implementation:** bethropolis/localgo (MIT) says it implements LocalSend v2.1: multicast plus
+  HTTP discovery, HTTPS with a self-signed certificate, PIN, and a CLI with serve, discover and send.
+  https://pkg.go.dev/github.com/bethropolis/localgo. Use it as a library or a reference; the protocol
+  is small enough to write directly.
+- **Android:** the Go core can serve HTTPS on 53317 and send multicast. Receiving multicast needs a
+  `WifiManager.MulticastLock` held by the Kotlin side while visible. No special permission beyond
+  `INTERNET`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`.
+- **macOS:** the same Go code; the first listen triggers the Local Network privacy prompt.
+- **Effort S–M.** Interoperates with every LocalSend user on the same Wi-Fi.
+
+### Quick Share / Nearby Share (Android's built-in sharing)
+
+- **Protocol:** reverse-engineered and documented by NearDrop's PROTOCOL.md
+  (https://github.com/grishka/NearDrop).
+  - Over Wi-Fi LAN, devices advertise by mDNS (service type `_FC9F5ED42C8A._tcp`) with an encoded
+    endpoint name.
+  - Sessions use a UKEY2 key exchange, then protobuf "offline frames" encrypted with AES-CBC and
+    HMAC, and the receiver accepts or rejects the introduction.
+  - Phones also use BLE and Wi-Fi Direct/hotspot transports, which the open implementations don't
+    cover. So interop needs both devices on the same Wi-Fi **[unverified for every Android version]**.
+- **Open implementations:**
+  - NearDrop (Swift, macOS): receives from Android phones and can send **[unverified send support]**.
+  - rquickshare (Rust, GPL-3.0, Linux and macOS): sends and receives over LAN.
+    https://github.com/Martichou/rquickshare
+- **For `most`:**
+  - **macOS receiver and sender (M):** port the LAN protocol (mDNS, UKEY2, offline frames) to Go,
+    with NearDrop's PROTOCOL.md as the spec. Then any Android phone's Quick Share can send to the Mac's
+    `most`, and their files land in the inbox.
+  - **On Android:** the system already runs Quick Share. Rather than compete with it, make `most` a
+    share target (`ACTION_SEND`), so anything received by Quick Share can be sent into the Nearby
+    conversation with one tap **(S)**. A second, in-app Quick Share endpoint is possible over LAN but
+    would duplicate the system one **[unverified conflicts]**.
+- **AirDrop interop:** since 20 Nov 2025, Quick Share on the Pixel 10 family sends to and receives from
+  iPhones, iPads and Macs. Apple's side must be in "Everyone for 10 minutes" mode. Google built it in
+  Rust and said it would reach more Android phones during 2026. This is a system feature, not an API
+  `most` can use. https://9to5google.com/2025/11/20/android-quick-share-airdrop-pixel-10/ ·
+  https://blog.google/security/android-quick-share-support-for-airdrop-security/ ·
+  https://www.macrumors.com/2026/02/11/airdrop-quick-share-interoperability-more-phones/
+
+### Receiving AirDrop
+
+- **The protocol:** AirDrop runs over AWDL (Apple Wireless Direct Link, Apple's proprietary
+  peer-to-peer Wi-Fi) with BLE advertisements for discovery, then HTTPS between the devices.
+  - OpenDrop (Python, GPL-3.0, from TU Darmstadt's SEEMOO lab) reimplements AirDrop on Linux using
+    OWL, an open AWDL implementation. OWL needs a Wi-Fi card in monitor mode with frame injection.
+    https://github.com/seemoo-lab/opendrop · https://github.com/seemoo-lab/owl
+  - By default, OpenDrop can only reach Apple devices set to "Everyone", because contacts-only mode
+    needs Apple-signed certificates.
+- **On Android:** not feasible for an app. Stock Android exposes neither monitor mode nor frame
+  injection, so AWDL can't be spoken without root and a compatible chipset. The only route to AirDrop
+  on Android is Google's own Quick Share interop above, on supported phones, through the system
+  share flow. `most` then picks the files up as a share target.
+- **On macOS:** AirDrop is native. Received files go to `~/Downloads`, and the Swift helper could
+  surface new AirDrop arrivals as Nearby items. It would watch Downloads and recognise AirDrop by
+  the quarantine attribute that `sharingd` writes **[unverified attribute contents]**. This is **S**,
+  but it is read-only: `most` can't send by AirDrop except through the system share sheet
+  (`NSSharingService` with `.sendViaAirDrop`, a user-driven action).
+
+### KDE Connect
+
+- **What it is:** an open protocol (GPL apps for Linux, Windows, macOS, Android, and GSConnect for
+  GNOME) that pairs a phone and a computer for file and text sharing, notification mirroring, SMS,
+  clipboard and media control. https://kdeconnect.kde.org · https://invent.kde.org/network/kdeconnect-kde
+- **Protocol:** identity packets are broadcast by UDP on port 1716 (and announced over mDNS in newer
+  versions). Then comes a TCP connection in the 1714–1764 range, upgraded to TLS with self-signed
+  certificates, and pairing by a user-confirmed request. Packets are newline-delimited JSON with types
+  such as `kdeconnect.share.request` (files, text, URLs), `kdeconnect.notification` and
+  `kdeconnect.sms.messages` **[unverified exact types and ports per version]**.
+- **For `most`:** a Go KDE Connect peer is **M**. With only the share plugin, files, URLs and text
+  from a paired KDE Connect device land in the Nearby conversation. A paired Android phone could also
+  mirror its notifications to `most` on the Mac. That would be a cross-device NotificationListener
+  for long-tail apps, without `most` running on the phone **[design idea]**. No Go library is known
+  **[unverified]**; the protocol is simple JSON over TLS.
+- **Risk:** none; pairing is explicit on both sides.
+
+### Bonjour / XEP-0174 LAN chat
+
+- **What it is:** serverless "link-local" XMPP. Each client advertises `_presence._tcp` over mDNS, with
+  TXT records for nick and status, and peers open direct XMPP streams over TCP to each other. It is
+  what iChat Bonjour used, and Pidgin, Adium and Messages' old Bonjour account still interoperate
+  **[unverified for current macOS Messages]**. https://xmpp.org/extensions/xep-0174.html
+- **Go:** mDNS through hashicorp/mdns or grandcat/zeroconf (MIT), plus a minimal XMPP stream (the XMPP
+  library from section 4 can parse stanzas).
+- **For `most`:** people on the same Wi-Fi appear as Nearby identities; 1:1 text chat only, no
+  encryption, no history beyond what `most` stores.
+- **Effort S–M.** Low value: almost nobody runs a Bonjour chat client now. It costs little once XMPP
+  code exists.
+
+### Nearby options, ranked
+
+| # | Option | Platforms | What lands in the inbox | Effort |
+|---|---|---|---|---|
+| 1 | LocalSend peer | Android + macOS | Files, text, links from any LocalSend user on the Wi-Fi | S–M |
+| 2 | Share target ("Send to most") | Android (and the macOS share extension) | Anything received by Quick Share, AirDrop interop or any app | S |
+| 3 | AirDrop arrivals on macOS | macOS | Files received by AirDrop | S |
+| 4 | Quick Share LAN receiver and sender | macOS (Android uses the system's) | Files from Android phones on the Wi-Fi | M |
+| 5 | KDE Connect peer | Android + macOS | Files, text, links; on the Mac, optionally a paired phone's notifications | M |
+| 6 | Bonjour / XEP-0174 chat | Android + macOS | Text chat with LAN Bonjour clients | S–M |
+| — | Native AirDrop on Android | — | — | not feasible (AWDL needs monitor mode) |
+
+Bluetooth mesh and radio (Bitchat, Berty, Meshtastic) are in section 5.
+
+## 7. Privacy-focused E2EE messengers
 
 | App | Protocol and stack | Third-party clients? | Path for `most` | Effort |
 |---|---|---|---|---|
-| Signal | Signal protocol; libsignal (Rust) | Tolerated for linked devices | bv2 mautrix-signal | M |
+| Signal | Signal protocol; libsignal (Rust) | Tolerated for linked devices | bv2 mautrix-signal | **shipped** |
 | SimpleX | SMP relays; AGPL Haskell core | Yes: its CLI WebSocket JSON API is meant to be driven | Run the CLI as a sidecar on macOS; on Android, embed the Haskell core | M (macOS), L (Android) |
 | Session | Session protocol over the Oxen onion network; `libsession-util` (C++) | No official client API; no forward secrecy yet (V2 pending) | cgo to libsession | L–XL |
 | Threema | NaCl; proprietary servers | No: the Gateway is paid and business-only; unofficial clients are dead or risky | NL | XL native / S NL |
@@ -656,34 +883,79 @@ Rule of thumb:
 | Element / Matrix | Olm/Megolm | Yes | native Matrix client (section 4) | M–L |
 | Delta Chat | Autocrypt email | Yes | IMAP, or chatmail/core JSON-RPC | S / M |
 
-## 7. Notable surprises
+## 8. Notable surprises
 
 - Skype is gone (May 2025), so it drops from every list.
-- Go bridgev2 connectors exist for more networks than the roadmap assumes: Reddit (MIT community
-  connector; Beeper's is unlicensed), Zulip, Bluesky, GroupMe, Tumblr, and community ones for Teams
-  work/school, Mattermost, XMPP, KakaoTalk, TikTok, QQ, Nextcloud Talk and Meshtastic. mautrix/irc
-  exists but is not ready.
+- Reddit's only usable path was `most`'s own connector. beeper/reddit is unlicensed, and the MIT
+  "mautrix-reddit" turned out to poll the Data API's legacy inbox rather than Reddit Chat. Because
+  Reddit Chat is plain Matrix, writing the connector also laid most of the groundwork for a general
+  Matrix network.
+- GitHub's notifications API refuses fine-grained tokens; only classic personal access tokens work.
+- Discord shipped from an unreleased branch through a branch-commit pin. X (v0.2609.0) and Bluesky
+  (v0.2510.0) lag the release set in the same way and will need the same treatment.
 - Instagram is no longer part of the Messenger connector: since v26.07 it is a separate `igconnector`
   in the same mautrix/meta module, so it must be registered on its own.
-- Discord's bridgev2 port is still only on an unreleased branch, so Discord can't join the monthly
-  release set yet.
-- Reddit chat is Matrix (`matrix.redditspace.com`), and the Reddit Data API is closed to personal
-  scripts since the Responsible Builder Policy (Nov 2025). The only path is an unofficial bridge with
-  a cookie and captcha login.
+- Go bridgev2 connectors exist for more networks than the roadmap assumes: Zulip, Bluesky, GroupMe,
+  Tumblr, and community ones for Teams work/school, Mattermost, XMPP, KakaoTalk, TikTok, QQ, Nextcloud
+  Talk and Meshtastic. mautrix/irc exists but is not ready.
 - Bitchat's Nostr fallback looks like NIP-17 but is deliberately incompatible, so a Nostr source does
   not get halfway to Bitchat. Its Android repo is GPL-3.0, not public domain.
 - Briar went into maintenance mode on 2026-07-09.
+- An Android app can't receive AirDrop itself (AWDL needs Wi-Fi monitor mode), but Google's Quick
+  Share has talked to AirDrop since Nov 2025 on the Pixel 10 and is spreading. So the Android route to
+  AirDrop files is the system share flow into `most`, and on the Mac, AirDrop arrivals in Downloads.
+- LocalSend's protocol is open, small and has an MIT Go implementation, so a Nearby source is
+  cheaper than any chat network.
 - Viber, the reported runner-up in Mongolia and mid-tier in Slovakia, has no path but the
   NotificationListener, which raises that P3 item's value.
-- Steam has no maintained Go client; the native route is generating Go from Valve's protobufs and
-  porting SteamKit2's auth and chat calls.
+- The phone's own contacts and calendar make Google's APIs unnecessary for Google data already
+  synced to the phone, which is what let Google OAuth be removed.
 - X now has an official E2EE Chat API, but it is paid and webhook-based. The cookie bridge already
   decrypts XChat.
 - Chesly is fully server-side, and Beeper still runs 8 networks only in its cloud. So `most` is the
-  only on-device option for Slack, Discord, Google Messages, Google Chat, LINE and Reddit with several
-  accounts.
+  only on-device option for Slack, Discord, Google Messages, LINE and Reddit with several accounts.
 
-## 8. Sources
+## 9. Lessons from building
+
+What adding the shipped networks cost, as a guide for the next ones.
+
+**Size and disk:**
+
+- **A Rust libsignal build takes about 3.6 GB of temporary disk**, and a few minutes per target
+  (Android arm64 and the host). `build-libsignal.sh` frees it afterwards and caches the result in
+  `deliverable/build/third_party`, rebuilding only when the pin changes. Check free space before a
+  clean build or a release bump.
+- **The APK is now about 207 MB.** It holds every shipped connector, the static libsignal, and the
+  on-device language-tool runtimes. For scale, four connectors alone were 79 MB stripped in the
+  Phase 0 spike. Build tags (`no_signal` and per-connector tags) are the lever if size matters.
+
+**Upstream pins and workarounds.** Upstream code is never modified; every adaptation lives in
+`localmx`, `core/networks` or `deps.lock`.
+
+| Connector | What it needed |
+|---|---|
+| mautrix-meta (Messenger) | `imroc/req/v3` → `beeper/req/v3` replace, because a dependency's replace directives don't propagate |
+| mautrix-slack | `slack-go/slack` → `beeper/slackgo` replace, for the same reason |
+| mautrix-discord | A **branch-commit pin** of `megadiscord` outside the monthly release set, with its older dependencies raised to the release set's. Plus the `bwmarrin/discordgo` → `beeper/discordgo` replace, and its expected provisioning notice at start logged at debug instead of error |
+| mautrix-signal | `libsignal-ffi` built from source at exactly the pinned version (v0.106.1) with libsignal's pinned Rust toolchain (1.98.1, rustup only). The C++ runtime is linked statically. A `no_signal` tag covers builds without Rust, and the release bump stops when a new libsignal is needed |
+| mautrix-telegram | `most` runs the MTProto keepalive itself. It sets gotd's ping interval to ten years and sends plain pings about every 60 s through reflection on the connector's unexported `client` field (a test catches a rename), on the shared wake alarm. The same pass keeps WhatsApp's and Messenger's E2EE connections alive |
+| mautrix-linkedin | The password flow often fails at its first request (`unsupported_bootstrap`), so cookies are offered first and the password flow is labelled "may not work" |
+| Reddit | No usable upstream connector existed, so `most` wrote its own on mautrix-go's client |
+| Google | OAuth was built and then removed: an own Google Cloud OAuth client per user was too much setup. Gmail stays on app passwords; contacts and calendar come from the phone |
+
+**What this means for the candidates:**
+
+- Connectors on the monthly release set (Instagram's `igconnector`) are the cheapest.
+- Connectors whose last release lags the set (X, Bluesky, Zulip, beeper/* and community ones) need
+  a Discord-style branch-commit pin, and any replace directives copied into `most`'s go.mod.
+- Anything with Rust or C dependencies (SimpleX, Session, Wire, OMEMO through libomemo-c) costs
+  disk, toolchains and build time the way libsignal does.
+- Anything that needs an own OAuth app (Outlook, Teams via Graph, Google Chat's API, Twitch) hits
+  the objection that removed Google OAuth.
+- Where the protocol is Matrix underneath (Reddit), or simple and open (LocalSend, IRC), writing
+  `most`'s own connector or source has been quicker than adopting an unfit upstream one.
+
+## 10. Sources
 
 Project:
 
@@ -693,8 +965,9 @@ Project:
   [safety.md](../safety.md), [architecture.md](../architecture.md)
 - [RESEARCH.md](RESEARCH.md), [beeper-chesly-features.md](beeper-chesly-features.md),
   [protocol-features.md](protocol-features.md), `deliverable/deps.lock`
-- Code on main: `deliverable/core/networks/{whatsapp,telegram,messenger,gmessages,linkedin}.go`,
-  `deliverable/core/sources/{gmail,gcontacts,devicecontacts,google}`
+- Code on main at 7ad56dd: `deliverable/core/networks/{whatsapp,telegram,messenger,gmessages,linkedin,slack,signal,discord,reddit}.go`
+  and `networks/reddit/`, `deliverable/core/sources/{gmail,github,bitchat,devicecontacts,devicecalendar}`;
+  [bitchat.md](../bitchat.md), [github.md](../github.md), [zoom.md](zoom.md)
 
 Bridges:
 
@@ -747,4 +1020,11 @@ Networks and APIs:
   https://github.com/permissionlesstech/bitchat-android · https://github.com/flynn/noise ·
   https://briarproject.org/news/2026-maintenance-mode/ · https://github.com/berty/weshnet ·
   https://meshtastic.org · https://reticulum.network · https://github.com/chatmail/core
+- Nearby: https://github.com/localsend/protocol · https://github.com/localsend/localsend ·
+  https://pkg.go.dev/github.com/bethropolis/localgo · https://github.com/grishka/NearDrop ·
+  https://github.com/Martichou/rquickshare · https://github.com/seemoo-lab/opendrop ·
+  https://github.com/seemoo-lab/owl · https://kdeconnect.kde.org ·
+  https://9to5google.com/2025/11/20/android-quick-share-airdrop-pixel-10/ ·
+  https://blog.google/security/android-quick-share-support-for-airdrop-security/ ·
+  https://www.macrumors.com/2026/02/11/airdrop-quick-share-interoperability-more-phones/
 - Beeper and Chesly: see the sources in [beeper-chesly-features.md](beeper-chesly-features.md).

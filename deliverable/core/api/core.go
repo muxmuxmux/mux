@@ -29,7 +29,6 @@ import (
 	"most/core/outbound"
 	"most/core/people"
 	"most/core/secrets"
-	"most/core/sources/google"
 	"most/core/store"
 )
 
@@ -103,6 +102,7 @@ type Core struct {
 
 	device    deviceTracker
 	keepalive keepaliveState
+	keeper    *loginKeeper
 	calls     callTracker
 	sched     scheduler
 	profiles  profileState
@@ -114,10 +114,13 @@ type Core struct {
 	// Native sources (email.md): credentials and the running Gmail accounts.
 	secrets      secrets.Store
 	gmail        map[string]*gmailHandle
-	contacts     map[string]*contactsHandle
-	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+	emailDrafts  emailDraftSync
+	// github holds the running GitHub accounts (github.go).
+	github githubRuntime
+	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
+	bitchat bitchatRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
@@ -150,12 +153,14 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1),
-		blastWake: make(chan struct{}, 1)}
+		reminderWake: make(chan struct{}, 1),
+		blastWake:    make(chan struct{}, 1)}
+	c.keeper = newLoginKeeper(c.restartLogin)
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
 	c.ctx, c.cancel = context.WithCancel(c.log.WithContext(context.Background()))
+	c.keeper.logf = func(accountID, msg string) { c.log.Info().Str("account", accountID).Msg(msg) }
 	if err := c.loadSettings(); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to read settings; using defaults")
 	}
@@ -248,7 +253,7 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, benign: networks.BenignErrors()}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -381,7 +386,12 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
-	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
+	mx.StartMuted = h.net.StartMuted
+	bcfg := networks.BridgeConfig("!" + networkID)
+	if h.net.AdjustBridge != nil {
+		h.net.AdjustBridge(bcfg)
+	}
+	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)
@@ -455,6 +465,7 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	c.keeper.stopAll()
 	c.startWG.Wait()
 	c.mu.Lock()
 	var running []*bridgev2.Bridge
@@ -473,6 +484,9 @@ func (c *Core) Shutdown() {
 	}
 	c.peopleWG.Wait()
 	c.sourcesWG.Wait()
+	c.bitchat.mu.Lock()
+	c.bitchatStopLocked()
+	c.bitchat.mu.Unlock()
 	c.flushDrafts()
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
