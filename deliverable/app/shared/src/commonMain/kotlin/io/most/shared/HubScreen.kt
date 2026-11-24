@@ -255,7 +255,7 @@ fun HubScreen(
                     bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
                         HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
                     } },
-                onClearReminder = { val rows = selectedRows; bulk("Cleared the reminder of") { HubBulk.clearReminder(api, rows) } },
+                onClearReminder = { val rows = selectedRows; bulk("Unsnoozed") { HubBulk.clearReminder(api, rows) } },
                 onDialog = { kind -> bulkDialog = BulkDialog(kind, selectedRows) },
             ))
         else TopAppBar(title = {
@@ -424,13 +424,10 @@ fun HubScreen(
         val close = { bulkDialog = null }
         fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run) }
         when (d.kind) {
-            BulkDialog.Kind.Remind, BulkDialog.Kind.Snooze -> {
-                val remind = d.kind == BulkDialog.Kind.Remind
-                ReminderDialog(if (remind) ReminderMode.Remind else ReminderMode.Snooze,
-                    onPick = { ts, archive -> done(if (remind) "Set a reminder on" else "Snoozed") { HubBulk.reminder(api, rows, ts, notify = remind, archive = archive) } },
-                    onUntilMessage = { done("Snoozed", undo = { HubBulk.archive(api, rows, false) }) { HubBulk.archive(api, rows, true) } },
-                    onDismiss = close)
-            }
+            // One Snooze (views.md "Reminders and snooze"): the same preset sheet and core call as a single row.
+            BulkDialog.Kind.Snooze -> SnoozeSheet(
+                onSnooze = { ts -> done("Snoozed") { HubBulk.snooze(api, rows, ts) } },
+                onDismiss = close)
             BulkDialog.Kind.Labels -> BulkLabelDialog(api, rows,
                 onSave = { checked, cleared -> done("Labelled", undo = { HubBulk.restoreLabels(api, rows) }) { HubBulk.setLabels(api, rows, checked, cleared) } },
                 onDismiss = close)

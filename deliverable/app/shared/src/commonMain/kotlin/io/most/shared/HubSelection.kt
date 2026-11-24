@@ -157,8 +157,9 @@ object HubBulk {
     suspend fun restoreLabels(api: Api, before: List<Thread>) =
         bulkEach(before) { api.setThreadLabels(it.id, 0, it.labels) }
 
-    suspend fun reminder(api: Api, rows: List<Thread>, dueTs: Long, notify: Boolean, archive: Boolean) =
-        bulkEach(rows) { api.setReminder(it.id, 0, dueTs, notify = notify, archive = archive) }
+    /** Snoozes each row until [dueTs], through the same call as a single row's Snooze (views.md). */
+    suspend fun snooze(api: Api, rows: List<Thread>, dueTs: Long) =
+        bulkEach(rows) { api.snooze(it.id, 0, dueTs) }
 
     suspend fun clearReminder(api: Api, rows: List<Thread>) =
         bulkEach(rows.filter { it.reminder != null }) { api.clearReminder(it.id) }
@@ -173,7 +174,7 @@ object HubBulk {
 
 /** A bulk action's dialog and the rows it was opened for. */
 data class BulkDialog(val kind: Kind, val rows: List<Thread>) {
-    enum class Kind { Remind, Snooze, Labels, Profile, Delete }
+    enum class Kind { Snooze, Labels, Profile, Delete }
 }
 
 /** What the contextual bar can do; HubScreen runs each against the selected rows. */
@@ -224,8 +225,7 @@ fun SelectionBar(selected: List<Thread>, allSelected: Boolean, hasCustomProfile:
                     val close = { overflow = false }
                     if (anyUnread && anyMarkUnread) DropdownMenuItem(text = { Text("Mark unread") }, onClick = { close(); actions.onMarkUnread() })
                     if (chats.isNotEmpty()) DropdownMenuItem(text = { Text(if (allMuted) "Unmute" else "Mute") }, onClick = { close(); actions.onMute(!allMuted) })
-                    DropdownMenuItem(text = { Text("Remind me…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Remind) })
-                    if (selected.any { it.reminder != null }) DropdownMenuItem(text = { Text("Clear reminder") }, onClick = { close(); actions.onClearReminder() })
+                    if (selected.any { it.reminder != null }) DropdownMenuItem(text = { Text("Unsnooze") }, onClick = { close(); actions.onClearReminder() })
                     DropdownMenuItem(text = { Text(if (allPinned) "Unpin" else "Pin to top") }, onClick = { close(); actions.onPin(!allPinned) })
                     DropdownMenuItem(text = { Text("Labels…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Labels) })
                     if (hasCustomProfile) DropdownMenuItem(text = { Text("Profile…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Profile) })

@@ -380,9 +380,9 @@ The user acts on many hub rows at once.
   - **Archive** (an icon).
   - **Mute**, or **Unmute** when every selected row is muted. Rows of email threads are skipped, as
     their menu has no Mute.
-  - **Snooze…** (an icon) and **Remind me…** with the usual times (see
-    [Reminders and snooze](#reminders-and-snooze)), and **Clear reminder** while a selected row has
-    one.
+  - **Snooze…** (an icon), which opens the same Snooze sheet as a single row (see
+    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
+    picked, and **Unsnooze** while a selected row is snoozed.
   - **Pin to top**, which pins the unpinned rows in list order at the end of the pinned rows, or
     **Unpin** when every selected row is pinned.
   - **Labels…** shows every label with a check box: checked when every selected row has it,
