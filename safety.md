@@ -204,8 +204,9 @@ those accounts.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
-  every 7 hours) on the Telegram connection the account already has, stopping at the first
-  flood-wait until it passes; the hosts of the ICS links the user added; and OpenStreetMap tiles,
+  every 7 hours, spacing kept across restarts so starting the app never calls) on the Telegram
+  connection the account already has, with no call per contact, and none at all for 1.5 times any
+  FLOOD_WAIT Telegram asks for; the hosts of the ICS links the user added; and OpenStreetMap tiles,
   as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
   LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
 - Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
