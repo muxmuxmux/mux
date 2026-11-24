@@ -34,6 +34,12 @@ type Features struct {
 	Typing            bool     `json:"typing"`
 	Incognito         bool     `json:"incognito"`
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
+	// The chat's receipt policy (chat-networks.md "Incognito"): its effective mode, its own
+	// override, whether typing goes out, and whether the receipts banner shows.
+	ReceiptMode     string `json:"receipt_mode"`
+	ReceiptOverride string `json:"receipt_override,omitempty"`
+	SendTyping      bool   `json:"send_typing"`
+	ReceiptBanner   bool   `json:"receipt_banner"`
 	// Chat actions: true when the network takes them, false when they stay on this device
 	// (chat-networks.md "Chat actions").
 	NetworkMute       bool `json:"network_mute"`
@@ -83,18 +89,24 @@ func (c *Core) chatRoom(convID int64) (*chatRoom, error) {
 	return r, nil
 }
 
-func (c *Core) incognito() bool {
+func (c *Core) hideReceiptBanner() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.settings.Incognito
+	return c.settings.HideReceiptBanner
 }
 
 func (c *Core) features(convID int64) (*Features, error) {
-	f := &Features{Incognito: c.incognito()}
+	f := &Features{}
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil {
 		return f, err
 	}
+	mode := c.chatMode(conv)
+	policy := c.receiptPolicy()
+	f.ReceiptMode, f.ReceiptOverride = string(mode), c.chatOverride(convID)
+	f.Incognito = mode != ModeNormal
+	f.SendTyping = policy.TypingAllowed(mode)
+	f.ReceiptBanner = !c.hideReceiptBanner()
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
 		return f, nil
@@ -282,13 +294,11 @@ func (c *Core) deleteMessage(convID int64, target string) error {
 	return err
 }
 
-// typing tells the network the user started or stopped typing, unless Incognito is on.
+// typing tells the network the user started or stopped typing, when the typing switch is on and the
+// chat's mode is not Incognito.
 func (c *Core) typing(convID int64, typing bool) error {
-	if c.incognito() {
-		return nil
-	}
 	f, err := c.features(convID)
-	if err != nil || !f.Typing {
+	if err != nil || !f.Typing || !f.SendTyping {
 		return err
 	}
 	r, err := c.chatRoom(convID)
@@ -299,10 +309,14 @@ func (c *Core) typing(convID int64, typing bool) error {
 	return nil
 }
 
-// sendReadReceipt tells the network the conversation was read up to its newest message.
+// sendReadReceipt tells the network the conversation was read up to its newest message. Callers have
+// applied the receipt policy, or the user asked.
 func (c *Core) sendReadReceipt(convID int64) error {
-	if c.incognito() || (c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts) {
+	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
 		return nil
+	}
+	if c.receiptHook != nil {
+		c.receiptHook(convID)
 	}
 	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
 	if err != nil || latest == "" {
@@ -329,7 +343,9 @@ func (c *Core) setIncognito(on bool) error {
 }
 
 func (c *Core) settingsView() map[string]any {
-	return map[string]any{"incognito": c.incognito(), "giphy_key": c.giphyKey()}
+	view := c.privacyView()
+	view["giphy_key"] = c.giphyKey()
+	return view
 }
 
 // giphyKeyName names the optional Giphy API key in the secret store (chat-networks.md "GIF search").

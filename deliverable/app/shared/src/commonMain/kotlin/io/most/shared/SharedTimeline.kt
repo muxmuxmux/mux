@@ -81,7 +81,9 @@ class TimelineActions internal constructor(private val api: Api, private val sco
 
     /** The "Replying to" or "Editing" bar above the composer. */
     @Composable
-    fun ContextBar(onCancelEdit: () -> Unit) {
+    fun ContextBar(onCancelEdit: () -> Unit, receiptChats: List<Pair<Long, Int>> = emptyList()) {
+        // Incognito or Manual chats get the receipts banner (views.md "Message bubbles").
+        if (receiptChats.isNotEmpty()) ReceiptBanner(api, receiptChats, { featuresFor(it) })
         replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { "message" }}", r.summary) { replyingTo = null } }
         editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; onCancelEdit() } }
     }
@@ -91,7 +93,7 @@ class TimelineActions internal constructor(private val api: Api, private val sco
 fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActions {
     val scope = rememberCoroutineScope()
     val actions = remember(api) { TimelineActions(api, scope, onError) }
-    LaunchedEffect(IncognitoState.on) { actions.refresh() }
+    LaunchedEffect(IncognitoState.revision) { actions.refresh() }
     return actions
 }
 

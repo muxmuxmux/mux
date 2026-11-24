@@ -99,6 +99,8 @@ type Core struct {
 	startWG         sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
+	// receiptHook, when set (tests), sees every read receipt the core is about to send.
+	receiptHook func(convID int64)
 
 	device    deviceTracker
 	keepalive keepaliveState

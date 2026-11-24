@@ -176,7 +176,7 @@ fun PersonScreen(
                 merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
-        for (c in p.channels) if (c.unreadCount > 0) api.markRead(c.id)
+        for (c in p.channels) if (c.unreadCount > 0) api.markReadOnOpen(c.id)
     }
 
     LaunchedEffect(personId, nets) {
@@ -389,7 +389,7 @@ fun PersonScreen(
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {

@@ -73,12 +73,10 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 
 ## Incognito mode
 
-The global Incognito toggle is built and described in
-[chat-networks.md](chat-networks.md#incognito): while it is on, `most` never forwards read receipts
-or typing notifications to the network, and chats are marked read only locally. The rest of this
-section is P2:
+The receipt policy is built and described in [chat-networks.md](chat-networks.md#incognito): the
+Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides. The
+rest of this section is P2:
 
-- Per-conversation overrides of the global toggle.
 - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
   stay unsent.
 - The UI tells the user that sending a reply implicitly marks the chat read on most networks
