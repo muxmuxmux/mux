@@ -23,12 +23,12 @@ type reminder struct {
 
 func (e *Engine) reminders(ctx context.Context) []reminder {
 	set := e.Settings(ctx)
-	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder {
+	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder && !set.PickupReminder && !set.ReturnReminder {
 		return nil
 	}
 	now := e.o.Now().UnixMilli()
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT id, conversation_id, card, start_ts FROM most_tracking
-		WHERE kind = 'flight' AND archived_ts = 0 AND status <> 'cancelled' AND start_ts > ?`, now)
+		WHERE kind IN ('flight', 'car') AND archived_ts = 0 AND status <> 'cancelled' AND (start_ts > ? OR end_ts > ?)`, now, now)
 	if err != nil {
 		return nil
 	}
@@ -42,6 +42,20 @@ func (e *Engine) reminders(ctx context.Context) []reminder {
 		}
 		var d trk.Details
 		_ = json.Unmarshal([]byte(card), &d)
+		if d.Kind == trk.KindCar {
+			// A rental: two hours before pick-up and before return, each while still ahead.
+			lead := int64(2 * time.Hour / time.Millisecond)
+			if set.PickupReminder && d.Start.TS > now && len(d.Start.Local) > 10 {
+				out = append(out, reminder{id, conv, "pickup", d.Start.TS - lead, d.Start.TS})
+			}
+			if set.ReturnReminder && d.End.TS > now && len(d.End.Local) > 10 {
+				out = append(out, reminder{id, conv, "return", d.End.TS - lead, d.End.TS})
+			}
+			continue
+		}
+		if start <= now {
+			continue
+		}
 		dep := d.Depart.TS
 		if dep == 0 || len(d.Depart.Local) <= 10 {
 			continue
@@ -86,13 +100,27 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 		}
 		_ = e.st().SetSourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/%s", r.id, r.kind), "1")
 		text := "Check-in is open"
-		if r.kind == "leave" {
+		switch r.kind {
+		case "leave":
 			text = "Time to leave for the airport"
+		case "pickup":
+			text = "Car pick-up in 2 hours"
+		case "return":
+			text = "Car return in 2 hours"
 		}
 		row, _ := e.loadRow(ctx, r.id)
 		if row != nil {
 			if r.kind == "checkin" && row.card.CheckinURL != "" {
 				text += " · Check in from the card"
+			}
+			if r.kind == "pickup" || r.kind == "return" {
+				p := row.card.From
+				if r.kind == "return" {
+					p = row.card.To
+				}
+				if place := firstNonEmpty(p.Name, p.Code); place != "" {
+					text += " · " + place
+				}
 			}
 			if r.kind == "leave" {
 				text += " · departs " + time.UnixMilli(r.dep).In(zoneOr(trk.AirportZone(row.card.From.Code), e.o.Loc())).Format("15:04")

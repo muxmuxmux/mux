@@ -98,6 +98,9 @@ type Settings struct {
 	Budgets         map[string]int `json:"budgets"`
 	// LookbackDays is how far back the server lookback and the backfill read (tracking.md "Lookback").
 	LookbackDays int `json:"lookback_days"`
+	// PickupReminder and ReturnReminder remind of a car rental's pick-up and return, off by default.
+	PickupReminder bool `json:"pickup_reminder"`
+	ReturnReminder bool `json:"return_reminder"`
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -114,6 +117,7 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	if n, err := strconv.Atoi(p["leave_minutes"]); err == nil && n > 0 {
 		s.LeaveMinutes = n
 	}
+	s.PickupReminder, s.ReturnReminder = p["pickup_reminder"] == "1", p["return_reminder"] == "1"
 	s.LookbackDays = LookbackDays
 	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
 		s.LookbackDays = n
@@ -137,6 +141,8 @@ type Change struct {
 	LeaveMinutes    *int           `json:"leave_minutes"`
 	Budgets         map[string]int `json:"budgets"`
 	LookbackDays    *int           `json:"lookback_days"`
+	PickupReminder  *bool          `json:"pickup_reminder"`
+	ReturnReminder  *bool          `json:"return_reminder"`
 }
 
 // Set applies a settings change.
@@ -178,6 +184,12 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.CheckinReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "checkin_reminder", b(*c.CheckinReminder))
+	}
+	if c.PickupReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "pickup_reminder", b(*c.PickupReminder))
+	}
+	if c.ReturnReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "return_reminder", b(*c.ReturnReminder))
 	}
 	if c.LeaveReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "leave_reminder", b(*c.LeaveReminder))
@@ -434,6 +446,7 @@ func (e *Engine) ScanNew(ctx context.Context) (changed bool, err error) {
 	}
 	if changed {
 		e.archivePass(ctx)
+		_ = e.SyncTrips(ctx)
 	}
 	return changed, nil
 }
@@ -656,6 +669,7 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	res.Linked = 0
 	_ = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_tracking_source WHERE method <> 'service'`).Scan(&res.Linked)
 	e.archivePass(ctx)
+	_ = e.SyncTrips(ctx)
 	e.tally(ctx, res)
 	res.FinishedTS = e.o.Now().UnixMilli()
 	_ = st.SetSourceStateJSON(ctx, AccountID, "backfill_result", res)
@@ -1273,6 +1287,7 @@ func (e *Engine) archivePass(ctx context.Context) int {
 	}
 	if n > 0 {
 		e.updateAccountMessage(ctx)
+		_ = e.SyncTrips(ctx)
 	}
 	return n
 }
@@ -1291,6 +1306,9 @@ func (e *Engine) UpdateAccountMessage(ctx context.Context) { e.updateAccountMess
 // Card is a conversation's status card, with its trip and service note; nil when the conversation
 // is not a tracking chat.
 func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
+	if e.IsTrip(ctx, convID) {
+		return e.tripCard(ctx, convID)
+	}
 	id := e.RowOfConversation(ctx, convID)
 	if id == 0 {
 		return nil, nil
@@ -1303,7 +1321,7 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 		r.card.Kind = r.kind
 	}
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
-	c.TripTitle, c.Trip = e.trip(ctx, id)
+	c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
 	set := e.Settings(ctx)
 	svc := set.DeliveryService
 	if r.kind == trk.KindFlight {
@@ -1342,127 +1360,6 @@ func ago(d time.Duration) string {
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
-}
-
-// TripGroup is one trip: flights, stays, rentals, trains and buses that belong together
-// (tracking.md "Trips"), with its title ("Trip to Vienna, Aug 2026").
-type TripGroup struct {
-	IDs   []int64
-	Convs []int64
-	Title string
-	Start int64
-	Past  bool
-}
-
-// TripGroups groups the trackings into trips: the same booking code, a stay or rental overlapping a
-// flight's or another's dates (a day either side), or a connection (a flight leaving, within a day,
-// from where the previous one landed). Only groups of two or more are trips.
-func (e *Engine) TripGroups(ctx context.Context) []TripGroup {
-	type leg struct {
-		id, conv   int64
-		start, end int64
-		archived   bool
-		d          trk.Details
-	}
-	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.start_ts, t.end_ts, t.archived_ts > 0, t.card
-		FROM most_tracking t WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts, t.id`)
-	if err != nil {
-		return nil
-	}
-	var legs []leg
-	for rows.Next() {
-		var l leg
-		var card string
-		if rows.Scan(&l.id, &l.conv, &l.start, &l.end, &l.archived, &card) == nil {
-			_ = json.Unmarshal([]byte(card), &l.d)
-			if l.end == 0 {
-				l.end = l.start
-			}
-			legs = append(legs, l)
-		}
-	}
-	rows.Close()
-	parent := make([]int, len(legs))
-	for i := range parent {
-		parent[i] = i
-	}
-	var find func(int) int
-	find = func(i int) int {
-		for parent[i] != i {
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		}
-		return i
-	}
-	day := int64(24 * time.Hour / time.Millisecond)
-	for i := range legs {
-		for j := i + 1; j < len(legs); j++ {
-			a, b := &legs[i], &legs[j]
-			same := a.d.PNR != "" && a.d.PNR == b.d.PNR
-			bothFlights := a.d.Kind == trk.KindFlight && b.d.Kind == trk.KindFlight
-			overlap := a.start > 0 && b.start > 0 && b.start <= a.end+day && b.end >= a.start-day
-			connection := bothFlights && a.d.To.Code != "" && a.d.To.Code == b.d.From.Code && b.start >= a.start && b.start-a.end <= day
-			if same || connection || overlap && !bothFlights {
-				parent[find(j)] = find(i)
-			}
-		}
-	}
-	groups := map[int][]int{}
-	var order []int
-	for i := range legs {
-		r := find(i)
-		if _, ok := groups[r]; !ok {
-			order = append(order, r)
-		}
-		groups[r] = append(groups[r], i)
-	}
-	now := e.o.Now().UnixMilli()
-	var out []TripGroup
-	for _, r := range order {
-		members := groups[r]
-		if len(members) < 2 {
-			continue
-		}
-		g := TripGroup{Past: true}
-		var ds []trk.Details
-		for _, i := range members {
-			g.IDs = append(g.IDs, legs[i].id)
-			g.Convs = append(g.Convs, legs[i].conv)
-			ds = append(ds, legs[i].d)
-			if g.Start == 0 || legs[i].start > 0 && legs[i].start < g.Start {
-				g.Start = legs[i].start
-			}
-			if legs[i].end >= now-day {
-				g.Past = false
-			}
-		}
-		g.Title = trk.TripTitle(ds, e.o.Loc())
-		out = append(out, g)
-	}
-	return out
-}
-
-// trip is a tracking's trip: its title and the other chats of it.
-func (e *Engine) trip(ctx context.Context, id int64) (string, []trk.TripLink) {
-	out := []trk.TripLink{}
-	for _, g := range e.TripGroups(ctx) {
-		for _, m := range g.IDs {
-			if m != id {
-				continue
-			}
-			for i, other := range g.IDs {
-				if other == id {
-					continue
-				}
-				c, err := e.st().GetConversation(ctx, g.Convs[i])
-				if err == nil && c != nil {
-					out = append(out, trk.TripLink{ConversationID: c.ID, Title: c.Title})
-				}
-			}
-			return g.Title, out
-		}
-	}
-	return "", out
 }
 
 // RemoveData deletes every tracking row (the account removal deletes the chats).
