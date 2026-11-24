@@ -138,6 +138,7 @@ func (g *Graph) IngestCards(ctx context.Context, network, accountID string, card
 		}
 		res.Removed++
 	}
+	g.dropMoments()
 	return res, tx.Commit()
 }
 

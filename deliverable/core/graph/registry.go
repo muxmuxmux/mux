@@ -154,6 +154,9 @@ func (g *Graph) SourceList(ctx context.Context) []Source {
 	copy(out, Sources)
 	for i := range out {
 		out[i].Enabled = g.SourceOn(ctx, out[i].ID)
+		if out[i].ID == SourceICS {
+			out[i].Hosts = g.FeedHosts(ctx)
+		}
 	}
 	return out
 }

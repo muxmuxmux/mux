@@ -282,7 +282,7 @@ fun HubScreen(
             }) {
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            val list = threads
+            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
             val pullable = Modifier.fillMaxSize()
             when {
                 // Chats, People (chat or no chat), More on <network>, Messages (PeopleSearch.kt), in the
@@ -399,6 +399,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<L
         }
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
         FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
+        MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
         if (networks.size > 1) {
             for (n in networks) {
                 FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
@@ -520,6 +521,7 @@ private fun ThreadRow(
                     FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                 }
                 if (market != null) MarketplaceLabel(market.party)
+                HubMomentLine(thread)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val prefix = when {
                         thread.previewFromMe -> "You: "

@@ -91,6 +91,8 @@ data class GraphCard(
     val threadKind: String = "",
     val threadPersonId: Long = 0,
     val lastTs: Long = 0,
+    /** Opens the network's own app, for a pointer (graph.md "Network emails, statuses and events"). */
+    val pointerUrl: String = "",
 )
 
 @Serializable
@@ -122,6 +124,7 @@ data class GraphHidden(val personId: Long = 0, val name: String = "", val avatar
 data class GraphStatus(
     val state: String = "off",
     val hasData: Boolean = false,
+    val notifyBirthdays: Boolean = false,
     val sources: List<GraphSource> = emptyList(),
     val hidden: List<GraphHidden> = emptyList(),
 )
@@ -162,13 +165,20 @@ data class GraphPlacePerson(val person: GraphPerson = GraphPerson(), val address
 
 @Serializable
 data class GraphPlace(val key: String, val city: String = "", val region: String = "", val country: String = "",
-    val people: List<GraphPlacePerson> = emptyList())
+    val people: List<GraphPlacePerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0, val matched: Boolean = false)
 
 @Serializable
 data class GraphPlaces(val state: String = "off", val places: List<GraphPlace> = emptyList())
 
 suspend fun Api.graphPlaces(query: String): GraphPlaces =
     client.request("graph.places", buildJsonObject { put("query", query) })
+@Serializable
+data class GraphIcsFeed(val url: String = "", val host: String = "", val lastFetch: Long = 0, val error: String = "", val events: Int = 0)
+
+suspend fun Api.graphFeeds(): List<GraphIcsFeed> = client.request("graph.ics.list")
+suspend fun Api.graphAddFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.add", buildJsonObject { put("url", url) })
+suspend fun Api.graphRemoveFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.remove", buildJsonObject { put("url", url) })
+
 suspend fun Api.graphFacts(personId: Long): List<GraphFact> =
     client.request("graph.facts", buildJsonObject { put("person_id", personId) })
 
@@ -194,11 +204,15 @@ val TodayGlyph: ImageVector = ImageVector.Builder("today", 24.dp, 24.dp, 24f, 24
 class GraphUiState(val api: Api) {
     var state by mutableStateOf("off")
     var unseen by mutableStateOf(0)
+    /** Today's moments per person, for the hub's lifts and moment lines (graph.md "Moments"). */
+    var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
     suspend fun refresh() {
         val st = runCatching { api.graphStatus() }.getOrNull() ?: return
         state = st.state
         unseen = if (st.state == "on") runCatching { api.graphToday().unseen }.getOrDefault(0) else 0
+        decorations = if (st.state == "on") runCatching { api.graphDecorate().associateBy { it.personId } }.getOrDefault(decorations)
+            else emptyMap()
     }
 }
 
@@ -249,11 +263,13 @@ fun ColumnScope.TodayRailEntry(graph: GraphUiState, onOpen: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOpenConversation: (Long, String) -> Unit,
-    onSettings: () -> Unit, onPlaces: () -> Unit = {}) {
+    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}, onNearby: () -> Unit = {},
+    onCircles: () -> Unit = {}) {
     var feed by remember { mutableStateOf<GraphFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
     val scope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     suspend fun load() {
         try {
             val f = api.graphToday()
@@ -286,13 +302,19 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
     Scaffold(topBar = {
         TopAppBar(title = { Text("Today") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = {
-                TextButton(onClick = onPlaces) { Text("Places") }
-                TextButton(onClick = onSettings) { Text("Settings") }
-            })
+            actions = { TextButton(onClick = onSettings) { Text("Settings") } })
     }) { padding ->
         val f = feed
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            // Graph's other views (graph.md): Reconnect, Nearby and Places.
+            item(key = "views") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.AssistChip(onClick = onReconnect, label = { Text("Reconnect") })
+                    androidx.compose.material3.AssistChip(onClick = onNearby, label = { Text("Nearby") })
+                    androidx.compose.material3.AssistChip(onClick = onPlaces, label = { Text("Places") })
+                    androidx.compose.material3.AssistChip(onClick = onCircles, label = { Text("Circles") })
+                }
+            }
             error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             if (f == null) {
                 item { Text("Loading…", modifier = Modifier.padding(16.dp)) }
@@ -315,6 +337,7 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
                         TodayCard(api, c, onWhy = { why = c }, onAction = { a ->
                             when (a) {
                                 "message" -> c.person?.let { onOpenPerson(it.id) }
+                                "pointer" -> runCatching { uri.openUri(c.pointerUrl) }
                                 "open" -> if (c.threadKind == "person" && c.threadPersonId != 0L) onOpenPerson(c.threadPersonId)
                                     else if (c.conversationId != 0L) onOpenConversation(c.conversationId, c.title)
                                 else -> act(c, a)
@@ -335,6 +358,9 @@ private fun actionLabel(a: String): String = when (a) {
     "snooze" -> "Snooze a month"
     "fine" -> "Fine as it is"
     "hide_person" -> "Hide from Graph"
+    "pointer" -> "Open in app"
+    "confirm" -> "Confirm"
+    "reject" -> "Not right"
     else -> a
 }
 
@@ -360,13 +386,13 @@ private fun TodayCard(api: Api, c: GraphCard, onWhy: () -> Unit, onAction: (Stri
                     TextButton(onClick = { menu = true }) { Text("⋯") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; onWhy() })
-                        for (a in c.actions.filter { it == "hide_person" || it == "dismiss" }) {
+                        for (a in c.actions.filter { it == "hide_person" || it == "dismiss" || it == "reject" }) {
                             DropdownMenuItem(text = { Text(actionLabel(a)) }, onClick = { menu = false; onAction(a) })
                         }
                     }
                 }
             }
-            val main = c.actions.filter { it != "hide_person" && it != "dismiss" }
+            val main = c.actions.filter { it != "hide_person" && it != "dismiss" && it != "reject" }
             if (main.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (a in main) OutlinedButton(onClick = { onAction(a) }) { Text(actionLabel(a)) }
@@ -468,6 +494,17 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit) {
                     }
                 }
             }
+            HorizontalDivider()
+            GraphFeedsSection(api, enabled = s.state == "on")
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notify me of birthdays", style = MaterialTheme.typography.bodyLarge)
+                    Text("At 9:00, one notification per birthday of the day. Off by default.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = s.notifyBirthdays, enabled = s.state == "on", onCheckedChange = { on -> run { api.graphNotify(on) } })
+            }
             if (s.hidden.isNotEmpty()) {
                 HorizontalDivider()
                 Text("Hidden from Graph", style = MaterialTheme.typography.titleMedium)
@@ -543,13 +580,15 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     var result by remember { mutableStateOf<GraphPlaces?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphPlacePerson?>(null) }
+    var map by remember { mutableStateOf(false) }
     LaunchedEffect(query) {
         if (query.isNotEmpty()) kotlinx.coroutines.delay(250)
         result = runCatching { api.graphPlaces(query.trim()) }.getOrDefault(result)
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Places") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            actions = { TextButton(onClick = { map = !map }) { Text(if (map) "List" else "Map") } })
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
@@ -559,6 +598,7 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
             val r = result
             when {
                 r == null -> item { Text("Loading…", modifier = Modifier.padding(16.dp)) }
+                map && r.state == "on" -> item(key = "map") { PlacesMap(api, r.places, onOpenProfile) }
                 r.state != "on" -> item { Text("Graph is off.", modifier = Modifier.padding(16.dp)) }
                 r.places.isEmpty() -> item {
                     Text(if (query.isBlank()) "No addresses yet. Places come from the addresses on your phone contacts." else "No place matches.",
@@ -600,4 +640,41 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
         }
     }
     why?.let { pp -> WhyDialog(pp.person.name + ": " + pp.address, pp.why, onDismiss = { why = null }) }
+}
+
+/** Settings → Graph → Calendar feeds (graph.md "Events from email and calendar feeds"). */
+@Composable
+fun GraphFeedsSection(api: Api, enabled: Boolean) {
+    var feeds by remember { mutableStateOf<List<GraphIcsFeed>>(emptyList()) }
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(enabled) { if (enabled) feeds = runCatching { api.graphFeeds() }.getOrDefault(emptyList()) }
+    Text("Calendar feeds", style = MaterialTheme.typography.titleMedium)
+    Text("Paste an ICS link (a Luma calendar, a Meetup group). most fetches it hourly from that site only, and shows " +
+        "its events with the people you know who attend.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (f in feeds) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(f.host, style = MaterialTheme.typography.bodyLarge)
+                Text(when {
+                    f.error.isNotBlank() -> "Error: " + f.error
+                    f.lastFetch == 0L -> "Not fetched yet"
+                    else -> "${f.events} events · fetched " + friendlyTime(f.lastFetch)
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { scope.launch { feeds = runCatching { api.graphRemoveFeed(f.url) }.getOrDefault(feeds) } }) { Text("Remove") }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(value = link, onValueChange = { link = it }, singleLine = true, enabled = enabled,
+            placeholder = { Text("https://… or webcal://…") }, modifier = Modifier.weight(1f))
+        TextButton(enabled = enabled && link.isNotBlank(), onClick = {
+            scope.launch {
+                try { feeds = api.graphAddFeed(link.trim()); link = ""; error = null } catch (e: Exception) { error = e.message }
+            }
+        }) { Text("Add") }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }

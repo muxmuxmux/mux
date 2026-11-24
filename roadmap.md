@@ -37,8 +37,8 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
-| **P1** | Graph, opt-in and off by default: facts with sources, the source registry, on, paused and delete, card birthdays and anniversaries, events with people and Reconnect in the Today feed, Places by city and the profile's About, at the user's request ([graph.md](graph.md)) | feature |
-| P2 | Graph's later steps: moments in threads, Map, Connections, Nearby, text extraction, stories and posts ([plan/graph.md](plan/graph.md#12-rollout)) | feature |
+| **P1** | Graph, opt-in and off by default, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; card facts; the Today feed with events, Reconnect (starred and cadence), Recently; moments in threads, inbox lifts and the Moments filter; birthday notifications (opt-in); Places, the on-device gazetteer and the map; Nearby; connections, circles and bridges; opt-in facts from message and email text; network email pointers, WhatsApp status pointers, event emails and calendar feeds | feature |
+| P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
@@ -127,13 +127,15 @@ The user also asked for Bitchat. It is a native peer on the Bluetooth mesh (see
 cloud setup. It is opt-in and off by default; its battery cost in Always mode is measured on the
 test phone before that mode is recommended. Couriers, the Nostr fallback, files and voice are phase 2.
 
-The user also asked for Graph (see [graph.md](graph.md)). Its first steps are built now: the
-knowledge model in its own `graph.db`, the source registry, the on, paused and delete states, card
-facts from the phone's contacts, events with people from the phone calendar, Reconnect from
-conversation rhythm, the Today feed, Places (who lives where, from card addresses) and the
-profile's About. They are on-device and add no request to any network.
-Graph is off until the user turns it on. Its later steps stay in [plan/graph.md](plan/graph.md)
-until each is moved into the docs.
+The user also asked for Graph (see [graph.md](graph.md)), and for all of its green steps. They are
+built now: the knowledge model in its own `graph.db`, the source registry, on, paused and delete,
+card facts, Today, Reconnect, moments and lifts, birthday notifications, Places with an on-device
+GeoNames gazetteer and a map, Nearby, connections and circles, opt-in facts from text, and pointers
+from network emails, WhatsApp statuses, event emails and calendar feeds. Graph is off until the
+user turns it on; every source that reads text or mail is off until the user turns it on too. The
+only requests Graph adds are map tiles (as location messages already load them) and the calendar
+feeds the user adds. The steps that need the user's own developer app, an amber request or an
+unreachable connector API stay in [plan/graph.md](plan/graph.md).
 
 The user also asked for Connect, a LinkedIn-style QR screen that shows the user's code for one network
 while it scans any code (see [views.md](views.md#connect)). It runs on the device: CameraX with ML

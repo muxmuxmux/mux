@@ -18,3 +18,16 @@ only to show which network a message or chat is on.
 Brands whose owners had their marks removed from Simple Icons (LinkedIn, Slack), and networks that
 have no mark there (Bitchat), are shown with most's own neutral glyphs; their marks are not taken
 from any other source. The app icon is most's own bridge logo.
+
+Gazetteer
+---------
+Graph's on-device gazetteer (core/graph/geo/cities.tsv.gz and countries.tsv) is derived from
+GeoNames (https://www.geonames.org), cities15000, countryInfo and admin1CodesASCII, licensed under
+the Creative Commons Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). It
+was compacted (Latin-script alternate names, rounded coordinates) by
+deliverable/scripts/build-gazetteer.py. Data © GeoNames contributors.
+
+Map tiles
+---------
+Graph's map, like location messages, draws OpenStreetMap tiles: © OpenStreetMap contributors,
+data under the Open Database License (https://www.openstreetmap.org/copyright).

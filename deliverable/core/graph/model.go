@@ -262,6 +262,15 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 			}
 		}
 	}
+	// A scanning source reads its items again from the start next time it runs.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key = ? OR key LIKE ?`, "scan/"+source, "wish/"+source+"/%"); err != nil {
+		return err
+	}
+	if source == SourceNearby {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key = 'nearby/city'`); err != nil {
+			return err
+		}
+	}
 	if source == SourceHistory {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key LIKE 'reconnect/%'`); err != nil {
 			return err

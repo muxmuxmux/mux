@@ -789,7 +789,8 @@ group chat.
   [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **About.** While Graph is on, an About section lists the person's facts with their sources (see
-  [graph.md](graph.md#profile)). It is absent while Graph is off.
+  [graph.md](graph.md#profile)), Star and Keep in touch, and the person's **Connections** (see
+  [graph.md](graph.md#on-the-profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -1255,8 +1256,14 @@ all people** opens the People directory.
 - **Today** opens from the rail's Today entry while Graph is on. It is described in
   [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
   person, one line, its source, **Why do I see this?** and its actions.
-- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
-  in, with a search field.
+- **Reconnect** opens from the row of views at the top of Today (see [graph.md](graph.md#the-reconnect-screen)):
+  Fading, Waiting on you and Starred.
+- **Places** opens from the row of views at the top of Today (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field, and a Map view.
+- **Circles** opens from the row of views at the top of Today (see [graph.md](graph.md#circles)):
+  circles, bridges and Who do I know at….
+- **Nearby** opens from the row of views at the top of Today (see [graph.md](graph.md#nearby)): your city, who lives
+  there or near, and who is in town.
 - **Graph** in Settings (its own section) opens the Graph settings screen:
   - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
@@ -1264,7 +1271,12 @@ all people** opens the People directory.
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
   - the people hidden from Graph, each with **Show again**;
+  - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
+    **Remove**;
+  - **Notify me of birthdays**, off by default (see [graph.md](graph.md#birthday-notifications));
   - **Delete Graph's data**, which asks for confirmation.
+- While Graph is on, hub rows can be **lifted** by a moment and the filter chips gain **Moments**,
+  and the person view shows moments in its timeline (see [graph.md](graph.md#moments)).
 
 ## People directory
 
