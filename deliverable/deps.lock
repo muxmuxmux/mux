@@ -103,7 +103,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
-#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line xmpp
+#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
 #   owners' request), bitchat, kdeconnect, bonjour (most's own local-network chat glyph, not Apple's
 #   logo); outlook (no Microsoft marks in Simple Icons) keeps its own glyph in the

@@ -746,6 +746,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "line" -> BrandMarks.Line
     "github" -> BrandMarks.GitHub
     "gmail" -> BrandMarks.Gmail
+    "matrix" -> BrandMarks.Matrix
     "xmpp" -> BrandMarks.XMPP
     // Removed from Simple Icons at their owners' request, or not there: the app's own glyph.
     "linkedin" -> Glyphs.LinkedIn

@@ -409,6 +409,7 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	settings := c.settings
 	c.mu.Unlock()
+	settings.MatrixPickleKey = c.matrixPickleKey
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")

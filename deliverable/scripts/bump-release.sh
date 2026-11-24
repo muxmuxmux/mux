@@ -52,7 +52,7 @@ if [ "$WANT" != "$HAVE" ]; then
   exit 1
 fi
 "$ROOT/scripts/build-libsignal.sh" host
-go vet ./... && go test ./... && go build ./...
+go vet -tags goolm ./... && go test -tags goolm ./... && go build -tags goolm ./...
 
 lock="$ROOT/deps.lock"
 # Pins of native libraries (whisper.cpp) are not Go modules; carry them over unchanged.

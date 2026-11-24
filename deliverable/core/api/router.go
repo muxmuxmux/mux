@@ -383,6 +383,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleSpaces(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleMatrix(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}

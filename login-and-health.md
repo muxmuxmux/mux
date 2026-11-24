@@ -38,7 +38,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
   [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
-  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). XMPP offers one flow, "JID
+  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Matrix offers "Password" first, then
+  "Single sign-on", a homeserver step and a cookie step on the server's own sign-in page, each
+  followed by an optional recovery key step (see [matrix.md](matrix.md#login)). XMPP offers one flow, "JID
   and password", and Bonjour chat one setup step, a nickname and when it runs (see [xmpp.md](xmpp.md)). Signal offers only its linked-device QR login,
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
@@ -176,6 +178,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
 | Reddit | Browser | The only method; sign in on Reddit's own page |
+| Matrix | Password; Single sign-on is listed second | Works on most servers |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
@@ -204,6 +207,8 @@ Each network has a settings screen with:
   next time `most` starts:
   - Slack: **Mute channels by default** (on by default; DMs and mentions still notify).
   - LinkedIn: **Conversations to sync**, how many recent conversations a sync fetches.
+  - Matrix: **Private read receipts** (off) and **Mute large rooms by default** (on) (see
+    [matrix.md](matrix.md#network-settings)).
 - Telegram: how the connection is kept alive (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)) and the app keys setup.
 - **Background:** any failing [background check](#background-checks-android), inline as on Accounts;
@@ -227,6 +232,9 @@ Each account has a settings screen with:
   bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
   one on. A change takes effect when the account next connects; after any change the section offers
   **Reconnect now** once. While the account is not connected the section says so instead of a list.
+- **Encryption** (Matrix accounts only): the device ID and fingerprint, whether the device is
+  verified, the restored key backup, and the recovery key field with **Verify** (see
+  [matrix.md](matrix.md#verification-and-key-backup)).
 - **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
   **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
 - **KDE Connect** (the KDE Connect account only): its switch, mode, device name, devices with Pair,
@@ -262,6 +270,8 @@ Each account has a settings screen with:
 - A Reddit account is named by its username ("Reddit · u/name"). When Reddit no longer accepts the
   stored session cookies, it is red with "log in again" (see
   [chat-networks.md](chat-networks.md#session-renewal-and-health)).
+- A Matrix account is named by its Matrix ID ("Matrix · @name:example.org"). When the homeserver
+  signs the device out, it is red with "log in again" (see [matrix.md](matrix.md#login)).
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).

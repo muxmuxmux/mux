@@ -51,6 +51,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [requests.md](requests.md): message requests, friend requests and invitations per network, and
   the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
+- [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
+  encryption and verification by recovery key.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [xmpp.md](xmpp.md): XMPP (Jabber) accounts, and Bonjour chat with nearby clients on the same Wi-Fi.
 - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.

@@ -25,6 +25,7 @@ object NotificationIcons {
         "slack" -> R.drawable.ic_net_slack
         "github" -> R.drawable.ic_net_github
         "reddit" -> R.drawable.ic_net_reddit
+        "matrix" -> R.drawable.ic_net_matrix
         "instagram" -> R.drawable.ic_net_instagram
         "signal" -> R.drawable.ic_net_signal
         "discord" -> R.drawable.ic_net_discord

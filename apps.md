@@ -72,7 +72,9 @@ disclaimer.
 - The foreground service starts with the app, after the phone boots and after the app is updated.
 - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
   a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, and
-  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)). A short wake
+  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)); Matrix's check
+  interrupts its waiting long-poll so the next sync runs at once (see
+  [matrix.md](matrix.md#sync-and-battery)). A short wake
   lock keeps the phone awake while the check runs.
 - A keepalive that goes unanswered reconnects that connection only if it has been connected for at
   least 15 seconds. A connection that is connecting or has just reconnected, as after a network

@@ -5,7 +5,7 @@ Icons SVG files, and OfficialMarks.kt, the official multi-colour marks the colou
 deliverable/deps.lock; download them into empty folders first:
 
     V=16.38.1; D=$(mktemp -d); O=$(mktemp -d)
-    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line xmpp; do
+    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp; do
       curl -sf -o "$D/$s.svg" "https://cdn.jsdelivr.net/npm/simple-icons@$V/icons/$s.svg"
     done
     curl -sf -o "$D/simple-icons.json" "https://cdn.jsdelivr.net/npm/simple-icons@$V/data/simple-icons.json"
@@ -47,6 +47,7 @@ MARKS = {
     "github": "GitHub",
     "gmail": "Gmail",
     "line": "Line",
+    "matrix": "Matrix",
     "xmpp": "XMPP",
 }
 SVG = "{http://www.w3.org/2000/svg}"
