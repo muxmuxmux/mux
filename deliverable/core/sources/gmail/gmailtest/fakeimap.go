@@ -74,6 +74,8 @@ type fakeConn struct {
 	inDrafts bool
 	inSent   bool
 	lits     []string
+	// told is how many messages the client was last told the selected mailbox has (guarded by f.mu).
+	told int
 }
 
 // box is the selected mailbox's message list.
@@ -240,6 +242,9 @@ func (f *IMAP) Add(m *Msg) uint32 {
 	}
 	f.mu.Unlock()
 	for _, c := range idlers {
+		f.mu.Lock()
+		c.told = n
+		f.mu.Unlock()
 		c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
 	}
 	return m.UID
@@ -458,6 +463,7 @@ func (c *fakeConn) run() {
 			if c.inSent {
 				v = 5
 			}
+			c.told = n
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
@@ -553,8 +559,17 @@ func (c *fakeConn) run() {
 		case "IDLE":
 			c.f.mu.Lock()
 			c.idling = true
+			// A message that arrived while the client was not idling is reported now, as a real
+			// server reports new messages with its next response.
+			n, grew := len(*c.box()), false
+			if n > c.told {
+				c.told, grew = n, true
+			}
 			c.f.mu.Unlock()
 			c.write("+ idling\r\n")
+			if grew {
+				c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
+			}
 			select {
 			case c.f.Idling <- struct{}{}:
 			default:
