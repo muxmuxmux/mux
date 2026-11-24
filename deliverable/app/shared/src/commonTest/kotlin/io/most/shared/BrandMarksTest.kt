@@ -11,7 +11,7 @@ class BrandMarksTest {
         "whatsapp" to BrandMarks.WhatsApp, "telegram" to BrandMarks.Telegram, "messenger" to BrandMarks.Messenger,
         "instagram" to BrandMarks.Instagram, "gmessages" to BrandMarks.GoogleMessages, "signal" to BrandMarks.Signal,
         "discord" to BrandMarks.Discord, "reddit" to BrandMarks.Reddit, "x" to BrandMarks.X,
-        "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail, "localsend" to BrandMarks.LocalSend,
+        "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail, "line" to BrandMarks.Line, "localsend" to BrandMarks.LocalSend,
     )
 
     @Test
@@ -28,6 +28,7 @@ class BrandMarksTest {
         assertSame(Glyphs.LinkedIn, networkGlyph("linkedin"))
         assertSame(Glyphs.Slack, networkGlyph("slack"))
         assertSame(Glyphs.Bitchat, networkGlyph("bitchat"))
+        assertSame(Glyphs.Irc, networkGlyph("irc"))
         assertSame(Glyphs.Mail, networkGlyph("imap"))
     }
 }

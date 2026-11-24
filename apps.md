@@ -33,7 +33,8 @@ the brand's current official multi-colour mark from its owner's brand resources 
 official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google Messages (2022),
 Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
 from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
-app's own glyph in the one-colour icons. The trademarks belong to their owners; `most` is not
+app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
+official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
 icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
 disclaimer.
@@ -43,7 +44,8 @@ disclaimer.
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
   Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
-  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)). While KDE Connect runs, the
+  app holds a Wi-Fi multicast lock (see [kdeconnect.md](kdeconnect.md#android)).
 - The app asks for a battery-optimization exemption during onboarding and shows any failing
   background check inline on Accounts (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
@@ -61,6 +63,9 @@ disclaimer.
     icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
+  persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
+  a `NotificationListenerService` that ignores every other app's notifications.
 
 ### Background connection (Android)
 
@@ -88,7 +93,7 @@ disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).

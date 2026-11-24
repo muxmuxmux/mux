@@ -118,7 +118,8 @@ from the LocalSend app.
   was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload (sent). Text from
   the composer goes as one `text/plain` file with the text in `preview`.
 - **Android:** receiving multicast needs a `WifiManager.MulticastLock`; the app holds it only while
-  LocalSend runs. LocalSend needs `INTERNET`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`,
+  LocalSend runs. The lock is one the app shares with the other local-network sources (KDE Connect):
+  each holds it under its own name, and it is released only when none of them runs. LocalSend needs `INTERNET`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`,
   all granted at install, so turning it on asks for nothing.
 - **macOS (later):** the same Go code; the first listen triggers the system's Local Network privacy
   prompt.

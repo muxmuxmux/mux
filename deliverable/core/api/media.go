@@ -202,6 +202,10 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 		}
 		return items[0], nil
 	}
+	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && kdeconnectConversation(conv) {
+		// A file share, only on the user's Send (kdeconnect.md).
+		return c.sendKDEConnectMedia(conv, p)
+	}
 	conv, err := c.chatConversation(p.ConversationID)
 	if err != nil {
 		return nil, err

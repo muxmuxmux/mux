@@ -8,10 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.OpenableColumns
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -33,25 +31,15 @@ import java.util.UUID
  * the app is not on screen, and turns what the share sheet hands over into files the core can read.
  */
 object LocalSendAndroid {
-    private const val TAG = "most"
     private const val CHANNEL = "localsend"
     private const val OFFER_ID = 700_001
-    private var lock: WifiManager.MulticastLock? = null
-
-    /** A localsend.state event: receiving multicast needs the lock, held only while LocalSend runs. */
-    @Synchronized
+    /**
+     * A localsend.state event: receiving multicast needs the lock, held only while LocalSend runs.
+     * The lock is shared with the other local-network sources (MulticastLocks).
+     */
     fun onState(context: Context, evt: JsonObject) {
         val st = localsendStateOf(evt) ?: return
-        val held = lock?.isHeld == true
-        if (st.running && !held) {
-            runCatching {
-                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                lock = wifi.createMulticastLock("most-localsend").apply { setReferenceCounted(false); acquire() }
-            }.onFailure { Log.w(TAG, "LocalSend: no multicast lock", it) }
-        } else if (!st.running && held) {
-            runCatching { lock?.release() }
-            lock = null
-        }
+        MulticastLocks.hold(context, "localsend", st.running)
     }
 
     /** Reads LocalSend's state once, for a state event sent before the service listened. */

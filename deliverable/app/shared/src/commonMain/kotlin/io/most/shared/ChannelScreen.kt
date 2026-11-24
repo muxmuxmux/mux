@@ -277,6 +277,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
             // A calendar event has nothing to send to (calendar-meetings.md).
             if (conv?.kind == "event") return@Column
+            // Nor does a Quick Share device: most only watches arrivals (nearby-share.md).
+            if (conv?.network == ArrivalsNetwork) return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},

@@ -29,13 +29,18 @@ object NotificationIcons {
         "signal" -> R.drawable.ic_net_signal
         "discord" -> R.drawable.ic_net_discord
         "x" -> R.drawable.ic_net_x
+        "line" -> R.drawable.ic_net_line
         "bitchat" -> R.drawable.ic_net_bitchat
         "localsend" -> R.drawable.ic_net_localsend
+        "kdeconnect" -> R.drawable.ic_net_kdeconnect
+        "irc" -> R.drawable.ic_net_irc
         "gmail" -> R.drawable.ic_net_gmail
+        "outlook" -> R.drawable.ic_net_outlook
         "email", "imap" -> R.drawable.ic_net_mail
         "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
+        "quickshare" -> R.drawable.ic_net_quickshare
         else -> R.drawable.ic_net_generic
     }
 

@@ -54,6 +54,7 @@ class MostService : Service() {
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
         BitchatRadio.init(this)
+        KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -65,6 +66,7 @@ class MostService : Service() {
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
+                        "request.new" -> Notifications.onRequest(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
@@ -73,6 +75,8 @@ class MostService : Service() {
                         "localsend.state" -> LocalSendAndroid.onState(this@MostService, evt)
                         "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
                         "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
+                        "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
+                        "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }
                 }
             }
@@ -84,6 +88,14 @@ class MostService : Service() {
                 while (true) {
                     kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
                     CallHistory.periodic(this@MostService)
+                }
+            }
+            // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
+            Arrivals.start(this)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(Arrivals.PERIOD_MS)
+                    Arrivals.periodic(this@MostService)
                 }
             }
         }

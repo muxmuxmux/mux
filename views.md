@@ -212,13 +212,15 @@ list) is narrowed to the space beside it.
   6. **Archived**: opens the [Archived](#archive) view.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
-  8. **Requests**: a reserved place for message requests, not shown yet.
+  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
 
-  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed and Archived are
-  destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
+  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  one per Gmail account. The entries
+  **Quick Share** while Quick Share arrivals are in use (see
+  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -292,12 +294,19 @@ scrolling page.
 - **Search** in the overflow menu reveals the area with the field focused.
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
-- The search field searches chats, people (including people with no chat, and live results from
-  the networks) and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository,
-  unread only, muted only (the **Muted** chip), and thread kind (people, groups or standalone).
-  Marketplace chats have no filter of their own; they
-  show under Messenger.
+- The search field searches people (including people with no chat, people found by where they
+  live, where they work, their groups and circles, and live results from the networks), chats and
+  messages, in one ranked list (see [Search](#search)). The filters narrow the hub by source
+  network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository, unread only
+  and muted only (the **Muted** chip). Marketplace chats have no filter of their own; they show
+  under Messenger.
+- People and groups are always searched, so there is no people or groups chip. Instead, **type
+  chips** pick what kind of content to find: **Photos & videos**, **Files**, **Audio** (voice notes
+  and audio files, searched through their transcripts too), **Locations** (shared locations),
+  **Links**, **Events** (calendar events) and **Calls**. Choosing one or more types shows only
+  matching messages, newest and best matches first; with an empty query it lists the newest content
+  of those types. The type chips stay shown while a query is typed; the other chips show only while
+  the field is empty.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
   only the profile's accounts (see [Search](#search)). A **Search everywhere**
@@ -321,22 +330,26 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, GitHub, Gmail and LocalSend show their real marks, from
-  Simple Icons (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
+  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail and LocalSend show their real marks, from Simple Icons
+  (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
-  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
-  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
-  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  and Bitchat, KDE Connect and IRC, which have none there, keep the app's own simple glyph (KDE
+  Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash).
+  Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
+  envelope with an "O" tile) in both styles.
+  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
+  email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
   search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
-  green on black, LocalSend #008080, generic email #EA4335, phone and calls green #34A853,
-  calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
-  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, LINE #00C300, LinkedIn #0A66C2 (its white "in"), Outlook
+  #0078D4 (the app's Outlook glyph), Bitchat
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
+  brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
     glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
   - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
@@ -831,6 +844,8 @@ that places it. `most` never places a call itself and never dials on its own.
   state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
+- A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
+  bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -1416,10 +1431,83 @@ code where it can be used at once. The research and the options weighed are in
 
 ## Search
 
-Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
-identity names and handles.
+Full-text search uses the FTS5 index over item summaries, stripped bodies, voice-note transcripts
+(see [Voice notes and translation](#voice-notes-and-translation)), person names, and identity
+names and handles. A light in-memory rerank on top of it adds typo-tolerant name matching and the
+ranking below.
 
-Hub search and New conversation show their results in groups (see
+### Hub search
+
+Hub search shows **one list**, ranked by relevance, not separate sections. It mixes people, chats,
+messages, files, media, shared locations, links, events and calls, so a strong person match comes
+before a weak message match.
+
+- **People** are found by name, handle, email address or phone number, and, while Graph is on, by
+  what Graph knows (see [graph.md](graph.md#connections)): the city, region or country they live
+  in ("Bratislava", "Slovakia"), their employer ("Initech"), the title of a group chat they are in,
+  and the name of a circle they belong to. This answers "Who do I know at…" questions in the main
+  search.
+- Each person result says **why it matched** under the name: "Lives in Bratislava", "Works at
+  Initech", "In the group 'Climbing'", "In the circle 'Climbing'", a handle or email address that
+  matched, or, for a name match, how the person is known ("In your LinkedIn connections"). It
+  shows the glyphs of the networks the person can be reached on. Tapping one lists their channels
+  as in [New conversation](#new-conversation): **Open** an existing chat or **Message** on a network
+  with no conversation yet.
+- **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
+  the list is not listed again. Tapping one opens it.
+- **Messages** (and files, media, locations, links, events and calls) show the sender, the
+  conversation and the snippet with the match, and a small glyph for their type. Tapping one opens
+  its conversation.
+- **More on <network>**: live results from the networks follow the ranked list as they arrive, as
+  described below.
+- Results stay scoped to the active profile as described in
+  [Search and filters](#search-and-filters); **Search everywhere** widens them.
+- A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
+
+#### Ranking
+
+Every result gets one score. The weights are constants in one place in the core
+(`api/searchrank.go`):
+
+```
+score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency) × diversity
+```
+
+- **match**, how well the text matched, from best to worst:
+
+  | Match | Weight |
+  |---|---|
+  | exact (the whole name or field is the query) | 1.00 |
+  | prefix (the name starts with the query) | 0.85 |
+  | word prefix (a word starts with each query word) | 0.70 |
+  | typo (each query word of 4 or more letters within 1 edit, or 2 edits from 8 letters, of a word) | 0.45 |
+  | substring (inside a word) | 0.30 |
+
+  Messages match through the full-text index: a whole-word match counts 0.75, a word-prefix match
+  0.65.
+- **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
+  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
+- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
+  call 0.5.
+- **closeness**, for people, and for messages and chats through their conversation's person
+  (0 to 1, capped):
+  - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
+    friend or connection 0.15, another directory member 0.05, a search result 0; a group chat
+    starts at 0.3;
+  - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
+  - how recently: up to 0.2, fading over about three months since the last activity;
+  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
+- **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
+  With type chips and no query, messages are listed by time alone, newest first, with no
+  per-conversation limit.
+- **diversity**: within one conversation, each further message counts 0.6 times the one before
+  it, and at most 5 messages of one conversation are listed, so one long thread does not flood
+  the list. A person found several ways is listed once, with their best reason.
+- Ties go to the most recent, then the name. The list holds at most 60 results.
+
+### Search in other screens
+
+New conversation shows its results in groups (see
 [directory.md](directory.md#people-search)):
 
 1. **Chats**: threads whose title or person matches.
@@ -1530,9 +1618,10 @@ all people** opens the People directory.
 
 ## Graph settings
 
-- **Map** and **Connections** open from the rail's Graph section (see
-  [graph.md](graph.md#in-the-channel-rail)); everything else Graph shows is on the contact profile,
-  the person view and the hub (see [graph.md](graph.md#on-the-profile)).
+- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+  Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
+  else Graph shows is on the contact profile, the person view and the hub (see
+  [graph.md](graph.md#on-the-profile)).
 - **Graph** in Settings (its own section) opens the Graph settings screen:
   - the main switch with the state (On, Paused or Off) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete

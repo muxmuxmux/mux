@@ -37,16 +37,25 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
-- [email.md](email.md): Gmail, and later generic IMAP and POP3.
+- [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+- [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
+  needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
+- [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
+  as threads per sending device; AirDrop arrivals on the Mac later.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [requests.md](requests.md): message requests, friend requests and invitations per network, and
+  the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
+- [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
+- [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
+  battery cost of a live connection.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,

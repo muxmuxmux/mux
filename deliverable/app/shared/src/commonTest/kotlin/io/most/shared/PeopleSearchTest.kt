@@ -22,6 +22,21 @@ class PeopleSearchTest {
     }
 
     @Test
+    fun rankedResultsDecode() {
+        val json = """{"search_id":"s4","chats":[],"people":[],"messages":[],"live":[],"results":[
+            {"kind":"person","score":105.2,"reason":"Works at Initech","person":{"id":3,"display_name":"Eva Novak","reach":[]}},
+            {"kind":"message","score":40.1,"type":"file","conversation_title":"Nadja Bell",
+              "message":{"kind":"item","ref":12,"text":"File: plan.pdf","snippet":"File: [plan].pdf"}}]}"""
+        val r = MostJson.decodeFromJsonElement<SearchResponse>(Json.parseToJsonElement(json))
+        assertEquals("Works at Initech", r.results[0].reason)
+        assertEquals("Eva Novak", r.results[0].person?.displayName)
+        assertEquals("file", r.results[1].type)
+        assertEquals(12L, r.results[1].message?.ref)
+        assertEquals("Nadja Bell", r.results[1].conversationTitle)
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call"), SearchContentTypes.map { it.first })
+    }
+
+    @Test
     fun liveResultDecodes() {
         val json = """{"search_id":"s3","network":"linkedin","account_id":"linkedin:me","query":"nadja","state":"limited",
             "error":"Searching too fast","results":[{"identity_id":5,"person_id":6,"user_id":"ACoAA1","name":"Nadja Ford","network":"linkedin","account_id":"linkedin:me"}]}"""

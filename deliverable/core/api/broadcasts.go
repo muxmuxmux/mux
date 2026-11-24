@@ -149,11 +149,14 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 }
 
 // noBroadcastNetworks never get broadcasts, each with the reason shown (outbound.md "Ban safety"): Discord
-// treats bulk messages from a user account as self-bot use, and X suspends accounts for bulk or
-// automated DMs (safety.md).
+// treats bulk messages from a user account as self-bot use, X suspends accounts for bulk or
+// automated DMs, LINE's terms forbid operating the service with bots (safety.md), and on IRC
+// repeated text gets the user banned (irc.md "Safety").
 var noBroadcastNetworks = map[string]string{
 	"discord": "Discord chats never get broadcasts",
 	"x":       "X chats never get broadcasts",
+	"irc":     "IRC chats never get broadcasts",
+	"line":    "LINE chats never get broadcasts",
 }
 
 func networkOf(cv *store.Conversation) string {
@@ -341,7 +344,7 @@ type broadcastSender Core
 
 func (s *broadcastSender) Ready(ctx context.Context, conv *store.Conversation) error {
 	c := (*Core)(s)
-	if conv.Network == "gmail" {
+	if isEmailNetwork(conv.Network) {
 		if c.gmailAccount(conv) == nil {
 			return fmt.Errorf("gmail: %w", outbound.ErrOffline)
 		}

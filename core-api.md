@@ -32,7 +32,11 @@ The API answers at least these queries:
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as
   events per network and account (results, or limited, or error), and the UI cancels a search when
-  its query changes. A separate request runs the explicit "Search <network> for …" tap
+  its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
+  search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
+  each result has its kind (person, chat or message), its score, its content type (message, media,
+  file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
+  content types to keep only messages of those types, which works with an empty query too
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -44,6 +48,10 @@ It also offers the actions the hub, person view and merge screens need:
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
+- requests (see [requests.md](requests.md)): list the pending requests with their allowed actions
+  and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
+  notification switch. The core pushes `requests.changed` with the count when the set changes, and
+  `request.new` for each new request, with whether it notifies
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
@@ -111,6 +119,12 @@ It also offers the actions the hub, person view and merge screens need:
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
   its end, and each send's progress (waiting, PIN required, sending, sent, failed)
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
+  device ID, the devices with their pairing state and verification key), turning it on or off, the
+  mode, the device name and the addresses to announce to, forgetting the identity, and per device
+  **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
+  any of these or a device's reachability changes, and a pair-request event the app turns into the
+  pair dialog or a notification. Sending text and files uses the usual send requests
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked
@@ -129,7 +143,7 @@ It also offers the actions the hub, person view and merge screens need:
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
   cluster's people; the user's city (set from a name or a point); the circles with their bridges
-  and Who do I know at…; the ICS feeds (add, remove, list); hiding a person from Graph and showing
+  and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph

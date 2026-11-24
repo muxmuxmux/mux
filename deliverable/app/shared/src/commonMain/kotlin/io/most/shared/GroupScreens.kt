@@ -325,6 +325,7 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(network, 12)
                 Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
