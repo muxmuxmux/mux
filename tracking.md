@@ -53,7 +53,9 @@ Types read:
 | `EventReservation` | an event | `reservationNumber`, `reservationFor` (`name`, `startDate`, `endDate`, `location`), `reservedTicket` or `ticketToken` |
 | `FoodEstablishmentReservation` | a restaurant booking | `reservationNumber`, `reservationFor` (`name`, `address`), `startTime`, `partySize` |
 
-A reservation whose `reservationStatus` is `ReservationCancelled` marks its booking cancelled. Order
+A reservation whose `reservationStatus` is `ReservationCancelled` marks its booking cancelled.
+Markup with an empty `departureTime` (some airlines leave it blank) takes the flight's date and
+times from the email's text, matched by airline and flight number. Order
 statuses map to delivery stages: `OrderProcessing` and `OrderPaymentDue` → Ordered,
 `OrderInTransit` → In transit, `OrderPickupAvailable` → Ready for pickup, `OrderDelivered` →
 Delivered, `OrderProblem` and `OrderReturned` → Exception, `OrderCancelled` → Cancelled.
@@ -106,11 +108,26 @@ Emails and texts without markup are read by fixed rules, the same on every devic
   JetBlue, Southwest, British Airways, Virgin Atlantic, Lufthansa, Swiss, Austrian, Air France,
   KLM, Iberia, Aer Lingus, TAP, SAS, Finnair, LOT, Turkish Airlines, Ryanair, easyJet and Wizz Air,
   each by IATA code, name and sender domains.
+- **Booking sites:** Expedia, Booking.com, Kayak, Hopper, FlightHub, Priceline, Trip.com,
+  Skyscanner, Orbitz, Travelocity, eDreams, Kiwi.com, CheapOair, JustFly, Aeroplan, TripIt, Airbnb,
+  Hotels.com, Agoda and Google are read like airlines: their emails name other airlines' flights.
 - **Flights:** a known airline's code and a 1-to-4 digit number ("AC 856", "AC856", "Flight 856"
-  in that airline's own email), with the nearest date after it ("Fri 12 Dec 2026", "12 Dec",
-  "December 12, 2026", "2026-12-12"; a date without a year is the next one on or after the
-  message's date), departure and arrival times ("18:30", "6:30 PM"), and airports as IATA codes
-  ("YYZ → LHR", "Toronto (YYZ)").
+  in that airline's own email), or its name and a number ("WestJet 655", "Air Canada flight 856";
+  a year such as "Air Canada 2026" is not a flight). Its date is ("Fri 12 Dec 2026", "12 Dec",
+  "December 12, 2026", "2026-12-12", or day first "12.12.2026"; a date without a year is the next
+  one on or after the message's date):
+  - a date right after the number ("AC 856 Sat 12 Dec");
+  - else, in itineraries whose segments start with their date ("Departure • Sat 12 Dec … Toronto
+    YYZ … 18:30 06:40 … AC 856"), the date before the number when the times stand between them,
+    with the airport codes between the date and the number;
+  - else the nearest date after the number, or shortly before it;
+  - else a date in the subject ("Your flight is ready for check-in … on 12 Dec").
+  Departure and arrival times ("18:30", "6:30 PM"; an arrival earlier than the departure is the
+  next day) are local at each airport, whatever zone the email names. Airports are IATA codes
+  ("YYZ → LHR", "Toronto (YYZ)", or bare codes in a dated segment).
+- **Without a date:** a check-in reminder or change notice that names a flight but no date ("Check
+  in for your trip … Your flight AC856") links into that flight's chat when one departs from two
+  days before to three days after the message, and never creates one.
 - **Booking codes (PNR):** six letters and digits with at least one letter, after "booking
   reference", "booking code", "confirmation code", "confirmation number", "record locator",
   "reservation code" or "PNR".
@@ -370,7 +387,11 @@ the last **180 days** already on the device. It is on by default, because it is 
   - a delivery delivered more than **7 days** ago is not created;
   - a delivery whose newest finding is more than **21 days** old and not delivered is not created;
   - a flight whose arrival (or departure, when arrival is unknown) is more than 1 day past is not
-    created; other bookings that ended more than 1 day ago are not created.
+    created; a flight known only by its day counts until that day is over, however long ago it
+    was booked; other bookings that ended more than 1 day ago are not created.
+  These groups are the backfill's **skipped** count, by kind and reason (`flight:past`,
+  `delivery:stale`, …); a flight mention without a date, which can only link, counts as
+  `flight:stale`.
 - Then it applies the remaining findings in time order, silently.
 - It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
   adds nothing twice, and a chat it created is found again by its keys. **Scan again** in the

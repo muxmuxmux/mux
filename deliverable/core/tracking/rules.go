@@ -213,6 +213,13 @@ func flightRules(in *Input) []Finding {
 			}
 			hits = append(hits, hit{a.Code, num, m[0], m[1]})
 		}
+		// "WestJet 655", "Air Canada flight 856", as agencies write them.
+		for _, m := range airlineNameNumRes[a.Code].FindAllStringSubmatchIndex(text, -1) {
+			// "Air Canada 2026" in a footer is a year, not a flight.
+			if num := strings.TrimLeft(text[m[2]:m[3]], "0"); num != "" && !(len(num) == 4 && (num[:2] == "19" || num[:2] == "20")) {
+				hits = append(hits, hit{a.Code, num, m[0], m[1]})
+			}
+		}
 		if senderAirline != nil && senderAirline.Code == a.Code {
 			for _, m := range flightWordNumRe.FindAllStringSubmatchIndex(text, -1) {
 				hits = append(hits, hit{a.Code, strings.TrimLeft(text[m[2]:m[3]], "0"), m[0], m[1]})
@@ -237,25 +244,16 @@ func flightRules(in *Input) []Finding {
 		if a := AirlineByCode(h.code); a != nil {
 			f.AirlineName = a.Name
 		}
-		// The nearest date after the number (or just before it, on the same line).
-		var date *dateHit
-		for i := range dates {
-			if dates[i].pos >= h.end && dates[i].pos-h.end < 400 {
-				date = &dates[i]
-				break
-			}
-		}
+		date, headed := segmentDate(dates, clocks, nil, h.pos, h.end)
 		if date == nil {
-			for i := len(dates) - 1; i >= 0; i-- {
-				if dates[i].end <= h.pos && h.pos-dates[i].end < 200 {
-					date = &dates[i]
-					break
-				}
+			// A check-in or change notice often names the date only in its subject.
+			if sd := findDates(in.Subject, in.TS); len(sd) > 0 {
+				date = &dateHit{pos: -1, end: -1, date: sd[0].date}
 			}
 		}
-		// Airports: a route near the number, else codes in parentheses after it.
+		// Airports: a route near the number, else codes in parentheses after it, else, in a
+		// segment headed by its date, the airport codes between the date and the number.
 		seg := window(text, h.pos, h.end, 300)
-		segStart := max(0, h.pos-300)
 		if m := routeRe.FindStringSubmatch(seg); m != nil && knownAirport(m[1]) && knownAirport(m[2]) {
 			f.From.Code, f.To.Code = m[1], m[2]
 		} else {
@@ -263,6 +261,14 @@ func flightRules(in *Input) []Finding {
 			for _, m := range parenCodeRe.FindAllStringSubmatch(text[h.pos:min(len(text), h.end+400)], -1) {
 				if knownAirport(m[1]) {
 					codes = append(codes, m[1])
+				}
+			}
+			if len(codes) < 2 && headed {
+				codes = codes[:0]
+				for _, m := range bareCodeRe.FindAllString(text[date.end:h.pos], -1) {
+					if knownAirport(m) && (len(codes) == 0 || codes[len(codes)-1] != m) {
+						codes = append(codes, m)
+					}
 				}
 			}
 			if len(codes) >= 2 {
@@ -274,7 +280,7 @@ func flightRules(in *Input) []Finding {
 			// Times after the date: departure, then arrival.
 			var cs []clockHit
 			for _, c := range clocks {
-				if c.pos >= date.pos && c.pos-date.end < 200 {
+				if date.pos >= 0 && c.pos >= date.pos && c.pos-date.end < 200 && (!headed || c.pos < h.pos) {
 					cs = append(cs, c)
 				}
 			}
@@ -299,11 +305,7 @@ func flightRules(in *Input) []Finding {
 				f.Depart = Times{Local: f.Date}
 			}
 		}
-		_ = segStart
 		f.PNR = pnr
-		if f.Date == "" && f.PNR == "" {
-			continue
-		}
 		k := f.Airline + f.Number + f.Date
 		if seen[k] {
 			continue
@@ -342,6 +344,42 @@ func flightRules(in *Input) []Finding {
 		}
 	}
 	return out
+}
+
+var bareCodeRe = regexp.MustCompile(`\b[A-Z]{3}\b`)
+
+// segmentDate picks a flight number's date (tracking.md "Known senders without markup"): a date
+// right after the number ("AC 856 Fri 12 Dec"); else, in an itinerary whose segments start with
+// their date ("Departure · Fri 12 Dec … 18:30 … AC 856"), the date before the number when times
+// stand between them; else the nearest date after it, or shortly before it. headed reports a date
+// that heads its segment.
+func segmentDate(dates []dateHit, clocks []clockHit, _ []int, pos, end int) (date *dateHit, headed bool) {
+	var before, after *dateHit
+	for i := range dates {
+		if dates[i].end <= pos && pos-dates[i].end < 600 {
+			before = &dates[i]
+		}
+		if after == nil && dates[i].pos >= end && dates[i].pos-end < 400 {
+			after = &dates[i]
+		}
+	}
+	if after != nil && after.pos-end <= 40 {
+		return after, false
+	}
+	if before != nil {
+		for _, c := range clocks {
+			if c.pos > before.end && c.pos < pos {
+				return before, true
+			}
+		}
+	}
+	if after != nil {
+		return after, false
+	}
+	if before != nil && pos-before.end < 200 {
+		return before, false
+	}
+	return nil, false
 }
 
 // pnrOnly finds a booking-code-only finding in an airline's message that names no flight (a
