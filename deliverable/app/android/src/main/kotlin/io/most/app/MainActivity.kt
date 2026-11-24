@@ -103,19 +103,18 @@ class MainActivity : ComponentActivity() {
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         // Back from notification access or the files app: pick up device names and new files.
         if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
-        BitchatRadio.setAppVisible(this, true)
-        LocalNetwork.setAppVisible(this, true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
         tellAppVisible(false)
-        BitchatRadio.setAppVisible(this, false)
-        LocalNetwork.setAppVisible(this, false)
         super.onPause()
     }
 
-    /** Tells the core whether the app is on screen; GitHub polls every minute then (github.md). */
+    /**
+     * Tells the core whether the app is on screen; GitHub polls every minute then (github.md). Bitchat's
+     * radio and the multicast lock follow the core's nearby.visible, which adds the grace period.
+     */
     private fun tellAppVisible(visible: Boolean) {
         Thread {
             runCatching {

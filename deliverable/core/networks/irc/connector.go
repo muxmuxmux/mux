@@ -47,7 +47,9 @@ type IRCConnector struct {
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	// RootCAs, when set, replaces the system roots for TLS (tests).
 	RootCAs *x509.CertPool
-	// PauseAfter is how long after most leaves the screen a While most is open connection closes.
+	// PauseAfter is how long after the core reports most hidden a While most is open connection
+	// closes. The core already reports it after the shared nearby grace (battery.md "Nearby features
+	// after leaving the app"), so it is 0 outside tests.
 	PauseAfter time.Duration
 	// ReconnectEvery is the shortest time between two connection attempts of one network.
 	ReconnectEvery time.Duration
@@ -65,7 +67,7 @@ var _ bridgev2.NetworkConnector = (*IRCConnector)(nil)
 // New returns a connector with the default timings.
 func New() *IRCConnector {
 	return &IRCConnector{
-		PauseAfter:     time.Minute,
+		PauseAfter:     0,
 		ReconnectEvery: time.Minute,
 		Timeout:        30 * time.Second,
 		clients:        map[networkid.UserLoginID]*IRCClient{},
