@@ -3,6 +3,9 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawWithContent
@@ -129,7 +132,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var picked by remember { mutableStateOf<ForceNode?>(null) }
     var failed by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(NetworkFilters()) }
-    var filtersOpen by remember { mutableStateOf(false) }
+    val panel = remember { FilterPanelState() }
     var searchOpen by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -139,6 +142,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     LaunchedEffect(Unit) {
         if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
     }
+    PlatformBackHandler(enabled = panel.open && !searchOpen) { panel.close() }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchText = "" }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Graph") },
@@ -152,9 +156,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                 n.nodes.isEmpty() -> Text("No connections yet: people appear here once they share groups, emails or meetings.",
                     modifier = Modifier.padding(16.dp))
                 else -> {
-                    // The selection only narrows by hops; otherwise the picture keeps its people.
-                    val hopsFrom = if (filters.hops > 0) picked?.id else null
-                    val shown = remember(n, filters, hopsFrom) { applyNetworkFilters(n, filters, hopsFrom) }
+                    // Who is drawn depends on every filter but spacing, which only spreads the picture
+                    // (so moving Spacing keeps the same people and simulation).
+                    val people = filters.people
+                    val shown = remember(n, people) { applyNetworkFilters(n, people) }
                     val (nodes, links) = remember(shown) { forceDataOf(shown) }
                     // As the user types, only the people whose name matches stay prominent.
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
@@ -185,9 +190,16 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             }
                         }
                     }
-                    if (!shareState.framing) Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    // The floating controls and the card stay clear of the filter panel.
+                    val clearBottom = with(density) { panel.insetBottomPx.toDp() }
+                    val clearEnd = with(density) { panel.insetEndPx.toDp() }
+                    controller.insetBottom = panel.insetBottomPx
+                    controller.insetEnd = panel.insetEndPx
+                    if (!shareState.framing) Column(Modifier.align(Alignment.BottomEnd).padding(end = clearEnd, bottom = clearBottom).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MapControlButton("Find a person", enabled = true, onClick = { searchOpen = true }) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
-                        MapControlButton(if (filters.narrowing) "Filters (on)" else "Filters", enabled = true, onClick = { filtersOpen = true }) {
+                        MapControlButton(if (filters.narrowing) "Filters (on)" else "Filters", enabled = true, onClick = { panel.toggle() }) {
                             Icon(FilterGlyph, null, Modifier.size(22.dp),
                                 tint = if (filters.narrowing) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
                         }
@@ -196,7 +208,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     }
                     picked?.takeIf { !shareState.framing }?.let { p ->
                         val linked = remember(p, shown) { shown.links.count { it.a == p.id || it.b == p.id } }
-                        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 72.dp, bottom = 12.dp)
+                        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = clearEnd, bottom = clearBottom)
+                            .padding(start = 12.dp, end = 72.dp, bottom = 12.dp)
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(p.name, "", p.avatar, api, size = 40)
@@ -210,9 +223,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             IconButton(onClick = { picked = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
                         }
                     }
-                    if (filtersOpen) {
-                        NetworkFilterSheet(n, filters, hasSelection = picked != null, onChange = { filters = it }, onDismiss = { filtersOpen = false })
-                    }
+                    if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it })
                     ShareFraming(shareState, shareLayer, "most graph", onError = { error = it })
                 }
             }
@@ -221,18 +232,35 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     }
 }
 
-/** The Graph page's filter sheet (graph.md "Graph page"). */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The Graph page's filter panel (graph.md "The filter panel"): not modal, docked at the bottom on a
+ * phone (at most 40% of the height) or at the side on a wide window, scrolling inside itself; the
+ * picture stays live and interactive beside it.
+ */
 @Composable
-fun NetworkFilterSheet(net: GraphNetwork, f: NetworkFilters, hasSelection: Boolean, onChange: (NetworkFilters) -> Unit, onDismiss: () -> Unit) {
+fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNetwork, f: NetworkFilters, panel: FilterPanelState,
+    onChange: (NetworkFilters) -> Unit) {
     val choices = remember(net) { filterChoices(net) }
     val profiles = LocalProfiles.current?.profiles.orEmpty()
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
+        val place = filterPanelPlace(maxWidth.value, maxHeight.value)
+        val shape = when (place) {
+            is FilterPanelPlace.Bottom -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            is FilterPanelPlace.Side -> RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+        }
+        val box = when (place) {
+            is FilterPanelPlace.Bottom -> Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .heightIn(max = place.maxHeightDp.dp)
+            is FilterPanelPlace.Side -> Modifier.align(Alignment.CenterEnd).width(place.widthDp.dp).fillMaxHeight()
+        }
+        androidx.compose.material3.Surface(box.onSizeChanged { panel.measured(place, it.width.toFloat(), it.height.toFloat()) },
+            shape = shape, tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Filters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(enabled = f != NetworkFilters(), onClick = { onChange(NetworkFilters()) }) { Text("Reset") }
+                IconButton(onClick = { panel.close() }) { Icon(Glyphs.Close, contentDescription = "Close filters", modifier = Modifier.size(20.dp)) }
             }
             Text("Colours are circles: groups found from how people are linked, not networks.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -289,12 +317,8 @@ fun NetworkFilterSheet(net: GraphNetwork, f: NetworkFilters, hasSelection: Boole
                 onValueChange = { onChange(f.copy(minStrength = it.toDouble())) })
             Text("Spacing", style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Slider(value = f.spacing, valueRange = 0.5f..2.5f, onValueChange = { onChange(f.copy(spacing = it)) })
-            Text("Hops from the selected person: " + if (f.hops == 0) "off" else "${f.hops}", style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = f.hops.toFloat(), valueRange = 0f..3f, steps = 2, enabled = hasSelection,
-                onValueChange = { onChange(f.copy(hops = it.toInt())) })
-            if (!hasSelection) Text("Select a person to use hops.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+        }
         }
     }
 }

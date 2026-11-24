@@ -388,6 +388,11 @@ scrolling page.
   deselects Files), and tapping the selected type returns to All. A type shows only matching
   messages of that type, best matches first; with an empty query it lists the newest content of
   that type.
+- After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
+  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
+  restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
+  and they are in the same single-select row. With an empty query, a tracking chip lists its items
+  active first (the soonest upcoming or most recent first), then past ones, newest first.
 - While search shows results (a query is typed or a type is chosen), the chip row holds only the
   type chips: there are no network, account or label chips in search. The other filter chips show
   only while the hub list is shown.
@@ -1611,38 +1616,80 @@ code where it can be used at once. The research and the options weighed are in
 [plan/one-time-codes.md](plan/one-time-codes.md).
 
 - **Which messages:** an incoming message from someone else that notifies (or is held for a
-  profile's summary) and is less than 15 minutes old. History, the user's own messages and muted
-  chats never offer a code.
+  profile's summary) and is less than 10 minutes old when it arrives. History, backfill and
+  lookback mail, the user's own messages and muted chats never offer a code.
+- **What is read:** a chat message's whole text; an email's subject and the first 1,000 characters
+  of its text. A code lower in a long email is not offered.
 - **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
-  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be near a code word in
-  one of several languages: "code", "OTP", "PIN", "passcode", "kód", "Bestätigungscode", "código"
-  and others. Amounts, dates, times, phone numbers, card endings, links, and order, tracking,
-  reference and promo codes are not codes. Each code gets a confidence: high or medium.
+  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be within 40 characters of
+  a code word in one of several languages: "code", "verification code", "security code", "login
+  code", "one-time", "OTP", "passcode", "2FA", "kód", "overovací kód", "Bestätigungscode",
+  "código" and others. "PIN" and "TAN" count for less, because they also name things that are not
+  codes. Never a code:
+  - amounts and currencies, dates, times and years, phone numbers, card endings, links and
+    addresses;
+  - order, tracking, booking and reference numbers, including every order, parcel, booking and
+    flight number that [Tracking](tracking.md) finds in the same message;
+  - numbers longer than 8 digits.
+- **Calendar mail is never a code:** an email with a `text/calendar` part or an `.ics`
+  attachment, an invitation subject ("Invitation:", "Updated invitation", "Accepted:",
+  "Declined:", "Tentatively accepted:", "Canceled event" and their Slovak forms), or a Google
+  Calendar or Outlook invitation template.
+- **Meeting dial-ins are never codes:** a message that speaks of a Zoom, Google Meet, Teams or
+  Webex meeting (a meeting link, "Meeting ID", "Join by phone", "dial-in") offers no code, so a
+  meeting passcode or PIN is never offered.
+- **Score:** each candidate gets a score from its keyword's distance and strength, a typical
+  length (6 digits), the code alone on its line or in bold, a "do not share" or validity phrase, a
+  code-sending sender (an SMS short code or sender name, a no-reply or security address,
+  Telegram's service account), and a short message. Long messages, a weak keyword, several
+  candidates and an order or delivery message lower it. A code is offered only at score 4 or
+  more: high confidence at 6 or more, medium below.
+- **Never a code from…** (user rules): the user can turn off codes from a **sender address**, a
+  **sender domain**, a **subject** (its normalised start, such as "updated invitation") or a
+  **chat**. A message that matches a rule offers no code, notification, banner or automatic copy.
 - **The issuer** is the service the code is for ("Your Revolut code…", "G-" for Google, an SMS sender
   name, the email's sender), shown with the source: "Revolut · SMS".
 - **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
   minutes. After it, the code is no longer offered; the message stays.
 - **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
   in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
-  "Expires in 9 min", and a **Copy 123 456** button (see
+  "Expires in 9 min", and the actions **Copy 123 456**, **Why?** and **Not a code** (see
   [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
 - **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
   the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
-  **Copy** and **✕**. Tapping the text opens the chat. It goes away when the code is copied,
-  dismissed or expired, and the same code is never offered twice.
+  **Copy**, **Why?**, **Not a code** and **✕**. Tapping the text opens the chat. It goes away when
+  the code is copied, dismissed, ruled out or expired, and the same code is never offered twice.
+- **Why?** opens the code's source view. It has:
+  - a line saying why the code was found: the code word and how near it is, the sender, and the
+    score, as in "“verification code” right before it · from no-reply@example.com · score 8";
+  - the source message: an email's subject and text, shown full screen, or the chat message,
+    with the code highlighted;
+  - **Copy** while the code is still valid, **View message**, which opens the chat (an email's
+    thread), and **Not a code**.
+- **Not a code** offers what to rule out: **This sender** (the address or number), **This domain**
+  (emails only), **This subject** ("Emails starting “Updated invitation”", emails only) and **This
+  chat**. Choosing one stores the rule, withdraws the notification and banner, and says what was
+  ruled out.
 - **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
   suggestion show dots. Copying changes nothing else: the message is not marked read, no read
   receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
   later follows the receipt policy as always.
 - **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
-  only while the phone is unlocked and never Telegram's own login code. The banner and the
-  notification then say "Copied". `most` does not clear the clipboard afterwards: it cannot tell
-  from the background whether the user copied something since. Android clears it on its own.
+  only while the phone is unlocked and never Telegram's own login code. A code ruled out by a user
+  rule or below the threshold is never copied. The banner and the notification then say "Copied".
+  `most` does not clear the clipboard afterwards: it cannot tell from the background whether the
+  user copied something since. Android clears it on its own.
 - **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
-  any other message.
-- **Settings:** **One-time codes** (on) and **Copy codes automatically** (off), on Settings →
-  Notifications (see [Sections](#sections)). The channel's sound and lock-screen behaviour are
-  Android's own channel settings.
+  any other message. The recent detections keep only a masked code ("•••• 56").
+- **Settings → One-time codes** (see [Sections](#sections)) has:
+  - **One-time codes** (on) and **Copy codes automatically** (off);
+  - **Never a code from**: the user's rules, each with what it matches ("Sender
+    no-reply@example.com", "Domain example.com", "Subject “updated invitation”", "Chat Alice")
+    and a delete button;
+  - **Recent detections**: the last 20 codes offered, newest first, each with its sender, time,
+    masked code and why line. Tapping one opens its source view.
+
+  The channel's sound and lock-screen behaviour are Android's own channel settings.
 
 ## Search
 
@@ -1682,6 +1729,11 @@ before a weak message match.
   - **Files** show a file-type icon, the name and the size; tapping one opens it.
   - **Links** show the link preview card under the snippet.
   - Events and calls are rows with their snippet.
+  - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
+    result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
+    or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
+    in that line. Tapping one opens its tracking chat, and a trip opens its trip chat. Under the
+    rail's Tracking entry, search covers the tracking chats.
 - **Live network results** (people the networks return as the user types, see
   [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
   arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
@@ -1714,10 +1766,14 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
 
   Messages match through the full-text index: a whole-word match counts 0.75, a word-prefix match
   0.65.
-- **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
-  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
-- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
-  call 0.5.
+- **field**, where it matched: an exact tracking number, order number, booking code (PNR),
+  confirmation or flight number 1.3 (spacing, dashes and case ignored), name or chat title 1.0
+  (and a tracking item's store, item, airline, hotel, company or trip name), handle, email or
+  phone 0.8 (and a tracking item's carrier, airports, airport cities and address), a Graph fact
+  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5. A query of at
+  least 4 characters that starts a code matches it as a prefix, in the 0.8 field.
+- **type**: person 1.0, chat and tracking item 0.95, file 0.65, message, media, audio, location,
+  link and event 0.6, call 0.5. So an exact code ranks above everything else.
 - **closeness**, for people, and for messages and chats through their conversation's person
   (0 to 1, capped):
   - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
@@ -1725,7 +1781,9 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
     starts at 0.3;
   - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
   - how recently: up to 0.2, fading over about three months since the last activity;
-  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
+  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05;
+  - a tracking item still under way (not delivered, done or archived, and not over by more than
+    a day) 0.5, a past one 0.
 - **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
   With type chips and no query, messages are listed by time alone, newest first, with no
   per-conversation limit.
@@ -1784,8 +1842,9 @@ action. It is organised into sections.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
-  the event reminders (in the calendar account's settings). It also holds the
-  [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
+  the event reminders (in the calendar account's settings), and a link to **One-time codes**.
+- **One-time codes:** the [one-time code](#one-time-codes) switches (**One-time codes** and **Copy
+  codes automatically**), the **Never a code from** rules with delete, and **Recent detections**.
 - **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Broadcasts** (see
   [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).

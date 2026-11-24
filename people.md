@@ -28,6 +28,11 @@ and names the person.
 
 - Phones are normalized to E.164. A number written without a country code is read in the default
   region: the `default_region` in the core configuration, otherwise the device locale's country.
+  A contact card's number that is not a number there may still be read in a country the contact
+  hints (its address, or its person's other international numbers) when it is a valid number in
+  that country; it is then a key. Otherwise it is no key, and the card keeps it as written for
+  display only. No country is ever guessed without a hint (see
+  [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - Emails are lowercased. For Gmail addresses (`gmail.com`, `googlemail.com`) the matching form also
   drops dots and `+tags` in the local part, and other domains drop `+tags`; the stored address is
   never rewritten.

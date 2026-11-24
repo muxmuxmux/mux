@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 
 // One-time codes (views.md "One-time codes"): the core finds a code in a new message and sends it on
 // the message's item.added event as "otp". The app offers it in a notification with Copy and, while
@@ -55,6 +56,11 @@ data class OneTimeCode(
     val confidence: String,
     /** The user turned on automatic copying and the code is likely enough. */
     val autoCopy: Boolean,
+    /** Why it was found: "“code” right next to it · from no-reply@example.com · score 8". */
+    val why: String = "",
+    val score: Int = 0,
+    /** The Not a code rules the user may add for this message. */
+    val choices: List<OtpChoice> = emptyList(),
 ) {
     /** "Revolut · SMS", or the chat's title when the issuer is unknown. */
     val source: String get() = listOf(issuer.ifBlank { title }, if (network == "gmessages") "SMS" else networkLabel(network)).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -79,6 +85,9 @@ fun oneTimeCodeOf(evt: JsonObject): OneTimeCode? {
         expiresAt = str("expires_at").toLongOrNull() ?: 0,
         confidence = str("confidence"),
         autoCopy = str("auto_copy") == "true",
+        why = str("why"),
+        score = str("score").toIntOrNull() ?: 0,
+        choices = o["choices"]?.let { runCatching { MostJson.decodeFromJsonElement<List<OtpChoice>>(it) }.getOrNull() }.orEmpty(),
     )
 }
 
@@ -135,11 +144,11 @@ object OneTimeCodeClipboard {
 
 /**
  * The banner at the top of the app while a code is fresh (views.md "One-time codes"): the code in
- * large type, where it came from and when it expires, Copy and dismiss. Tapping the text opens the
- * chat. It goes away when copied, dismissed or expired.
+ * large type, where it came from and when it expires, Copy, Why?, Not a code and dismiss. Tapping
+ * the text opens the chat. It goes away when copied, dismissed, ruled out or expired.
  */
 @Composable
-fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) -> Unit) {
+fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) -> Unit, onWhy: (itemId: Long) -> Unit) {
     LaunchedEffect(api) {
         api.client.events.collect { evt ->
             // Only the platform knows whether it copied the code, so the banner starts with Copy.
@@ -164,7 +173,8 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, shadowElevation = 6.dp,
                 color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                Column {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 0.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f).clickable {
                         OneTimeCodeState.handled(c.itemId)
@@ -183,6 +193,12 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
                         }) { Text("Copy") }
                     }
                     CloseIconButton({ OneTimeCodeState.handled(c.itemId) }, description = "Dismiss")
+                }
+                // Why? and Not a code (views.md "One-time codes").
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onWhy(c.itemId) }) { Text("Why?") }
+                    NotACodeButton(api, c.itemId, c.choices) { }
+                }
                 }
             }
         }

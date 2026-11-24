@@ -160,13 +160,13 @@ class GraphPageTest {
         assertEquals(2, strong.links.size)
         assertEquals(setOf(1L, 2L, 3L, 4L), ids(strong))
         assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 1.8))))
-        // Hops from the selection.
-        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(hops = 1), selectedId = 1)))
-        assertEquals(setOf(1L, 2L, 3L), ids(applyNetworkFilters(net, NetworkFilters(hops = 2), selectedId = 1)))
         // Links only between people still shown.
         val work = applyNetworkFilters(net, NetworkFilters(profile = "work"))
         assertTrue(work.links.isEmpty())
         assertTrue(!NetworkFilters(spacing = 2f).narrowing)
+        // Spacing never changes who is drawn, so moving it keeps the same people and simulation.
+        assertEquals(NetworkFilters(), NetworkFilters(spacing = 2f).people)
+        assertEquals(NetworkFilters(chatOnly = true), NetworkFilters(chatOnly = true, spacing = 0.5f).people)
         assertTrue(NetworkFilters(chatOnly = true).narrowing)
         val choices = filterChoices(net)
         assertEquals(listOf("email", "telegram", "whatsapp"), choices.networks)
@@ -184,9 +184,15 @@ class GraphPageTest {
         assertEquals(setOf(2L, 1L, 3L), neighbourhood(links, 2))
         assertEquals(setOf(4L, 3L), neighbourhood(links, 4))
         assertTrue(neighbourhood(links, null).isEmpty())
-        // Everyone is drawn at least the old picked size; a picked person larger.
-        assertEquals(26f, forceRadius(0f, false))
-        assertTrue(forceRadius(1f, false) > 26f && forceRadius(0f, true) > forceRadius(1f, false))
+        // Faces: 32 by default, up to 42 for the most connected, 48 when picked.
+        assertEquals(32f, forceRadius(0f, false))
+        assertEquals(42f, forceRadius(1f, false))
+        assertEquals(48f, forceRadius(0f, true))
+        // Names show from a lower zoom for the more connected, everyone's by a zoom of 0.8.
+        assertTrue(nameScaleFor(1f) < nameScaleFor(0.5f) && nameScaleFor(0.5f) < nameScaleFor(0f))
+        assertTrue(nameShown(1f, 0.5f) && !nameShown(0f, 0.5f))
+        assertTrue(nameShown(0f, 0.8f) && nameShown(0.3f, 0.8f))
+        assertTrue(!nameShown(1f, 0.4f))
     }
 
     /** Typing highlights exactly the matching people, accents ignored; nothing typed, nothing highlighted. */
@@ -211,5 +217,79 @@ class GraphPageTest {
         assertEquals(ChipRowFade(start = false, end = true), chipRowFade(0, 300))
         assertEquals(ChipRowFade(start = true, end = true), chipRowFade(120, 300))
         assertEquals(ChipRowFade(start = true, end = false), chipRowFade(300, 300))
+    }
+    /** The filter panel: the Filters button toggles it, ✕ and Back close it; it sits at the bottom of a phone, at the side when wide. */
+    @Test
+    fun filterPanel() {
+        val p = FilterPanelState()
+        assertTrue(!p.open)
+        p.toggle(); assertTrue(p.open)
+        p.measured(FilterPanelPlace.Bottom(300f), 1080f, 640f)
+        assertEquals(640f, p.insetBottomPx); assertEquals(0f, p.insetEndPx)
+        p.toggle(); assertTrue(!p.open)
+        assertEquals(0f, p.insetBottomPx, "a closed panel takes no space")
+        p.toggle(); p.measured(FilterPanelPlace.Side(340f), 1020f, 1800f)
+        assertEquals(1020f, p.insetEndPx); assertEquals(0f, p.insetBottomPx)
+        p.close(); assertTrue(!p.open); assertEquals(0f, p.insetEndPx)
+        // A closed panel ignores a late measurement.
+        p.measured(FilterPanelPlace.Bottom(300f), 1080f, 640f)
+        assertEquals(0f, p.insetBottomPx)
+        assertEquals(FilterPanelPlace.Bottom(800f * 0.4f), filterPanelPlace(411f, 800f))
+        assertEquals(FilterPanelPlace.Side(340f), filterPanelPlace(840f, 600f))
+    }
+
+    /** Fit all keeps everyone in the part the panel leaves free. */
+    @Test
+    fun fitAboveThePanel() {
+        val nodes = (1L..30L).map { ForceNode(it, "P$it", group = it % 3) }
+        val s = ForceSim(nodes, emptyList())
+        val c = ForceGraphController()
+        c.sim = s
+        c.viewSize = androidx.compose.ui.geometry.Size(1000f, 2000f)
+        c.insetBottom = 800f
+        c.fitAll()
+        for (i in 0 until s.n) {
+            val sy = 1000f + c.pan.y + s.y[i] * c.scale
+            val sx = 500f + c.pan.x + s.x[i] * c.scale
+            assertTrue(sy in 0f..1200f, "person $i at y $sy, above the panel at 1200")
+            assertTrue(sx in 0f..1000f)
+        }
+    }
+
+    /** The Spacing value reaches the simulation: it is read by every step, wakes it, and spreads the picture. */
+    @Test
+    fun spacingReachesTheSimulation() {
+        val r = Random(9)
+        val nodes = (1L..40L).map { ForceNode(it, "P$it", group = it % 2) }
+        val links = (1..80).map { ForceLink(r.nextLong(1, 41), r.nextLong(1, 41)) }
+        fun extent(s: ForceSim): Float { val b = s.bounds(); return (b[2] - b[0]) + (b[3] - b[1]) }
+        val s = ForceSim(nodes, links)
+        s.settle()
+        assertTrue(!s.active)
+        val tight = extent(s)
+        assertTrue(s.applySpacing(2f), "a new value applies")
+        assertEquals(2f, s.spacing)
+        assertTrue(s.active, "the picture wakes")
+        assertTrue(!s.applySpacing(2f), "the same value changes nothing")
+        s.settle()
+        assertTrue(extent(s) > 1.3f * tight, "spread: ${extent(s)} vs $tight")
+        s.applySpacing(0.5f); s.settle()
+        assertTrue(extent(s) < tight, "tightened: ${extent(s)} vs $tight")
+    }
+
+    /** A filter change continues the picture: people who stay keep their places and it settles gently. */
+    @Test
+    fun filterChangeContinuesThePicture() {
+        val nodes = (1L..20L).map { ForceNode(it, "P$it") }
+        val links = (1L..19L).map { ForceLink(it, it + 1) }
+        val a = ForceSim(nodes, links)
+        a.settle()
+        val b = ForceSim(nodes.drop(5), links.drop(5), from = a)
+        assertTrue(b.warm)
+        assertTrue(b.alpha <= ForceSim.WarmAlpha)
+        val i = b.indexOf(10L); val j = a.indexOf(10L)
+        assertEquals(a.x[j], b.x[i]); assertEquals(a.y[j], b.y[i])
+        // Everyone is new: a fresh tangle.
+        assertTrue(!ForceSim(listOf(ForceNode(99, "Z")), emptyList(), from = a).warm)
     }
 }

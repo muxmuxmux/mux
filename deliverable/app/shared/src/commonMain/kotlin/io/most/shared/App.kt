@@ -55,6 +55,8 @@ sealed interface Screen {
     data class LicenceText(val component: Int) : Screen
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     data class Connect(val sharePersonId: Long? = null) : Screen
+    /** A one-time code's source view (views.md "One-time codes", Why?), with Not a code open when asked. */
+    data class CodeSource(val itemId: Long, val notACode: Boolean = false) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -218,11 +220,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
                 is Screen.LicenceText -> LicenceTextScreen(s.component, onBack = { pop() })
+                is Screen.CodeSource -> CodeSourceScreen(api, s.itemId, s.notACode, onBack = { pop() },
+                    onOpenChat = { id, title -> push(Screen.Channel(id, title)) })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
-                OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) },
+                    onWhy = { push(Screen.CodeSource(it)) })
                 // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }

@@ -141,7 +141,8 @@ those accounts.
   logged. The diagnostic log names only the item, the confidence and the code's length; the
   event field that carries the code (`otp`) is masked by the log redactor. Copying a code sends
   nothing: no read receipt, no `\Seen`, no message, in every receipt mode. `most` never sends,
-  forwards or shares a code; Telegram's own login code is never copied automatically.
+  forwards or shares a code; Telegram's own login code is never copied automatically. The recent
+  detections list stores only a masked code ("•••• 56"), never the code itself.
 - Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
   their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
   app's manifest or switched off in code.

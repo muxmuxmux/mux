@@ -94,7 +94,36 @@ data class RankedResult(
     val chat: Thread? = null,
     val message: SearchHit? = null,
     val conversationTitle: String = "",
+    /** A delivery, flight, booking or trip (tracking.md "In search"). */
+    val tracking: TrackingHit? = null,
 )
+
+/** A tracking item or trip in search: its chat and the status card's one line. */
+@Serializable
+data class TrackingHit(
+    val conversationId: Long = 0,
+    val kind: String = "",
+    val summary: String = "",
+    val status: String = "",
+    val tone: String = "",
+    val active: Boolean = false,
+    /** The code or field that matched, when the summary does not show it. */
+    val matched: String = "",
+)
+
+/** The tracking chips (views.md "Search and filters"), shown only for kinds the user has. */
+val TrackingSearchTypes = listOf(
+    "deliveries" to "Deliveries", "flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals",
+    "bookings" to "Bookings", "trips" to "Trips",
+)
+
+/** The single-select chip row: All, the content types, then the tracking types the user has items of. */
+fun searchChips(trackingAvailable: List<String>): List<Pair<String?, String>> =
+    listOf<Pair<String?, String>>(null to "All") + SearchContentTypes + TrackingSearchTypes.filter { it.first in trackingAvailable }
+
+/** The tracking chips the user has items for. */
+suspend fun Api.searchTypes(): List<String> =
+    (client.request<JsonObject>("search.types")["tracking"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
 
 @Serializable
 data class SearchResponse(
