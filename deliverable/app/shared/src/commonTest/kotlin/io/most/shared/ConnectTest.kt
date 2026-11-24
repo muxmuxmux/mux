@@ -111,8 +111,11 @@ class ConnectTest {
         val codes = selfQrCodes(self).associateBy { it.network }
         assertNull(codeCaption(codes.getValue("whatsapp"), own = true))
         assertNull(codeCaption(codes.getValue("telegram"), own = true), "a username link opens the chat")
-        assertEquals("Opens your profile, not a chat", codeCaption(codes.getValue("linkedin"), own = true))
-        assertEquals("Opens their profile, not a chat", codeCaption(codes.getValue("instagram"), own = false))
+        for (n in listOf("linkedin", "instagram", "x", "discord", "github", "reddit")) {
+            assertNull(codeCaption(codes.getValue(n), own = true), "a profile link carries no caption: $n")
+            assertNull(codeCaption(codes.getValue(n), own = false), "a profile link carries no caption: $n")
+        }
+        assertEquals("Scan with Bitchat to verify", codeCaption(codes.getValue("bitchat"), own = true))
         val tgPhone = selfQrCodes(SelfCodes(accounts = listOf(SelfAccount("telegram", "t:1", nativeId = "1", phone = "+15145550100")))).first()
         assertEquals("Works if they can find you by phone number", codeCaption(tgPhone, own = true))
     }
@@ -129,6 +132,21 @@ class ConnectTest {
         assertEquals("Share", shareLabel(codes.getValue("whatsapp"), "Alice Example", own = true))
         assertEquals("Share Alice's WhatsApp", shareLabel(codes.getValue("whatsapp"), "Alice Example", own = false))
         assertEquals("Copy number", copyLabel(codes.getValue("phone")))
+    }
+
+    @Test
+    fun chipsZigZagInRowsOfAtMostThree() {
+        // 15 chips, 100 wide, on a wide window: five rows of three.
+        assertEquals(List(5) { r -> listOf(3 * r, 3 * r + 1, 3 * r + 2) }, waveRows(List(15) { 100 }, 2000, 8, 3))
+        // A narrow phone: only two fit a row.
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3), listOf(4)), waveRows(List(5) { 100 }, 210, 8, 3))
+        // A chip wider than the row still gets a row of its own.
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2)), waveRows(listOf(50, 400, 50), 300, 8, 3))
+        assertEquals(listOf(listOf(0)), waveRows(listOf(100), 300, 8, 3))
+        assertEquals(emptyList(), waveRows(emptyList(), 300, 8, 3))
+        // Left, centre, right, centre, left; a single row is centred.
+        assertEquals(listOf(0f, 0.5f, 1f, 0.5f, 0f), List(5) { waveBias(it, 5) })
+        assertEquals(0.5f, waveBias(0, 1))
     }
 
     private fun scan(s: String) = parseScan(s)

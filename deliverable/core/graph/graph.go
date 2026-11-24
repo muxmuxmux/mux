@@ -69,6 +69,10 @@ type Graph struct {
 	// mapMu guards the map's cache (mapview.go).
 	mapMu sync.Mutex
 	mapC  *mapCache
+
+	// noticeMu guards which days have a notification to announce (moments.go).
+	noticeMu sync.Mutex
+	notices  *noticeCache
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file

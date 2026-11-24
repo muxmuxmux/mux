@@ -58,6 +58,9 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 		return map[string]any{"checked": 0, "reset": 0}
 	}
 	c.markKeepalive()
+	// GitHub polls once when the device wakes (github.md "Sync"). Keepalive passes, about once a
+	// minute, check connections only: GitHub keeps its own cadence.
+	c.wakeGitHub()
 	checked, reset := c.wakeConnections(p.Reason)
 	return map[string]any{"checked": checked, "reset": reset}
 }
@@ -86,8 +89,6 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	// GitHub polls once when the device wakes (github.md "Sync").
-	c.wakeGitHub()
 	// Native sources hold their own connections (email.md, Waking).
 	wg.Add(1)
 	go func() {

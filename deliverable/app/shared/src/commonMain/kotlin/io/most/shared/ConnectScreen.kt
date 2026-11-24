@@ -1,5 +1,9 @@
 package io.most.shared
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -243,24 +247,7 @@ fun ConnectScreen(
                                 },
                                 onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
                             if (scan == null) {
-                                FlowRow(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.55f))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                ) {
-                                    for (c in list) {
-                                        FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
-                                            leadingIcon = { ChipIcon(c.network, 16) },
-                                            label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                labelColor = Color.White,
-                                                iconColor = Color.White,
-                                                selectedContainerColor = Color.White,
-                                                selectedLabelColor = Color.Black,
-                                                selectedLeadingIconColor = Color.Black,
-                                            ))
-                                    }
-                                }
+                                NetworkChipWave(list, code.key, onPick = { pick(it) })
                             }
                         }
                     }
@@ -310,6 +297,54 @@ fun ConnectScreen(
                     close()
                     onOpenPerson(saved)
                 } catch (e: Exception) { e.rethrowCancellation(); notice = e.message }
+            }
+        }
+    }
+}
+
+/**
+ * The network chips in a zig-zag wave (views.md "Connect"): rows of up to three aligned left,
+ * centre, right, centre, left down the screen. Each chip rises and fades in just after the one
+ * before it, so they arrive along the wave, unless the system's animations are off.
+ */
+@Composable
+private fun NetworkChipWave(list: List<QrCode>, picked: String, onPick: (String) -> Unit) {
+    val reduced = rememberReducedMotion()
+    ZigZagRows(Modifier.fillMaxWidth().padding(vertical = 4.dp), maxPerRow = 3, gap = 8.dp, rowGap = 6.dp) {
+        list.forEachIndexed { i, c ->
+            key(c.key) {
+                val shown = remember { Animatable(if (reduced) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (!reduced) {
+                        delay(40L * i)
+                        shown.animateTo(1f, tween(durationMillis = 320))
+                    }
+                }
+                val selected = c.key == picked
+                FilterChip(
+                    selected = selected,
+                    onClick = { onPick(c.key) },
+                    leadingIcon = { ChipIcon(c.network, 18) },
+                    label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.heightIn(min = 40.dp).graphicsLayer {
+                        val t = shown.value
+                        alpha = t
+                        translationY = (1f - t) * 14.dp.toPx()
+                        val s = 0.9f + 0.1f * t
+                        scaleX = s; scaleY = s
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected,
+                        borderColor = Color.White.copy(alpha = 0.35f), selectedBorderColor = Color.White, selectedBorderWidth = 2.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Black.copy(alpha = 0.6f),
+                        labelColor = Color.White,
+                        iconColor = Color.White,
+                        selectedContainerColor = Color.White,
+                        selectedLabelColor = Color.Black,
+                        selectedLeadingIconColor = Color.Black,
+                    ),
+                )
             }
         }
     }

@@ -105,6 +105,13 @@ The hub list is the first screen.
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
   muted profile. A pinned row stays with the pinned rows even when muted.
+- Until the first hub list arrives after the app starts, a slim progress bar sits at the top of
+  the list, with no words.
+- An empty list says what is empty: "No drafts", "Nothing snoozed", "Nothing archived" or "No muted
+  chats" under those rail filters, "No chats on <name>" under a network, account or label, "No
+  results" for a search, and "Nothing matches these filters." under the filter chips. With no filter,
+  "Waiting for chats to sync…" shows only while an account is still connecting or syncing its
+  history; otherwise "No chats yet". With no account at all, the hub offers to add one.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
@@ -121,7 +128,7 @@ The hub list is the first screen.
   accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
-- Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
+- Rows have no divider lines between them, in the hub and search results; spacing
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
@@ -131,11 +138,31 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
-- Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
+- Archived rows are hidden from the hub and listed under the rail's [Archived](#archive) filter. A row whose
   snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
 - Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
   rest of the row opens it.
+
+### Opening the app
+
+Everything the hub shows is stored on the device, so opening the app never waits for a network.
+
+- The hub draws the list it last showed at once, in its first frame, and replaces it with the
+  core's answer when that arrives. The app keeps that last list in memory while its process lives
+  and in one file in its private storage for a cold start. It keeps only the first screen (40
+  rows) of the unfiltered hub (the remembered channel and profile apply, the filter chips do not),
+  and replaces it as the hub refreshes, writing the file at most every few seconds.
+- The first request after opening asks for that first screen only; the full list follows at once.
+  The app decodes the hub's rows off the main thread.
+- The core answers the hub from the store as soon as the store is open, without waiting for any
+  network to start, connect or catch up (see
+  [architecture.md](architecture.md#the-uis-reads)).
+- The first answer is scoped to the remembered profile, so an unscoped list never flashes before
+  it.
+- The log records, with counts only, when the hub first showed rows and whether they came from the
+  snapshot or the core, and how long after the core's start the core first answered the hub list
+  itself (not the Archived or Snoozed lists or the rail's counts of them).
 
 ### Top bar
 
@@ -152,7 +179,6 @@ The hub list is the first screen.
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
   - **Incognito**, a toggle (below);
-  - **Archived** (see [Archive](#archive));
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
   - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
@@ -207,16 +233,25 @@ list) is narrowed to the space beside it.
      map. It is absent while Graph is off or paused.
   4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  5. **Snoozed**, while any snooze is pending, with their number: opens the Snoozed list (see
-     [Reminders and snooze](#reminders-and-snooze)).
-  6. **Archived**: opens the [Archived](#archive) view.
+  5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+     a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
+  6. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+     unread badge.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
-     [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
+     [Hub list](#hub-list)). It has no unread badge.
   8. **Requests**, while there is something in Requests, with a count badge of pending requests:
-     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
+     filters the hub to the pending requests, shown in place of the hub's rows with the rail still
+     open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
-  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
-  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts, Snoozed, Archived, Muted and Requests are filters, like the channels below: tapping one
+  narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
+  name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
+  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
+  Requests the rows are the pending requests with their own actions. Search under any of them is
+  the full search (people, chats, messages and content) scoped to that filter's threads (see
+  [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
+  opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
+  lists scheduled messages, not threads.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
   **Quick Share** while Quick Share arrivals are in use (see
@@ -291,9 +326,11 @@ scrolling page.
   otherwise it springs back. Pulling down never opens the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
-- **Search** in the overflow menu reveals the area with the field focused.
+- **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.
+  It always does this, also while search is already open (with the keyboard hidden, the field
+  unfocused, or the area pushed away).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
-  it. A **Clear** chip in the filter row clears every filter.
+  it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
   live, where they work, their groups and circles, and live results from the networks), chats and
   messages, in one ranked list (see [Search](#search)). The filters narrow the hub by source
@@ -301,26 +338,52 @@ scrolling page.
   and muted only (the **Muted** chip). Marketplace chats have no filter of their own; they show
   under Messenger.
 - People and groups are always searched, so there is no people or groups chip. Instead, **type
-  chips** pick what kind of content to find: **Photos & videos**, **Files**, **Audio** (voice notes
-  and audio files, searched through their transcripts too), **Locations** (shared locations),
-  **Links**, **Events** (calendar events) and **Calls**. Choosing one or more types shows only
-  matching messages, newest and best matches first; with an empty query it lists the newest content
-  of those types. The type chips stay shown while a query is typed; the other chips show only while
-  the field is empty.
+  chips** pick what kind of content to find: **All**, **Photos & videos**, **Files**, **Audio**
+  (voice notes and audio files, searched through their transcripts too), **Locations** (shared
+  locations), **Links**, **Events** (calendar events) and **Calls**. They are single-select: **All**
+  is selected at first, choosing a type selects only it (choosing Audio while Files is selected
+  deselects Files), and tapping the selected type returns to All. A type shows only matching
+  messages of that type, best matches first; with an empty query it lists the newest content of
+  that type.
+- While search shows results (a query is typed or a type is chosen), the chip row holds only the
+  type chips: there are no network, account or label chips in search. The other filter chips show
+  only while the hub list is shown.
+- The rail stays usable while searching. Tapping a channel or filter keeps search open and
+  re-scopes the results to it; tapping a destination (Map, Send later, Requests, **+**) or opening
+  Settings leaves search and goes there.
+- Search follows the **channel rail**: while the rail is filtered to a network (Phone included), an
+  account, a label, a GitHub organization or repository, a Discord guild, Drafts, Snoozed, Archived
+  or Muted, search covers only that channel, with the full ranked search. Local results are only its conversations and the people in them (for a
+  network or account, also everyone with an identity on it); live network results ask only that
+  network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
   only the profile's accounts (see [Search](#search)). A **Search everywhere**
   chip under the field widens the search to every conversation.
-- While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
-  the query and hides the area unless a filter keeps it shown.
+- **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
+  search mode:
+  - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
+    start and an **✕** at its end; outside search mode the start shows a search glyph and there is
+    no ✕.
+  - The back arrow exits search: it clears the query and the type, hides the keyboard and shows
+    the hub list again, as it was.
+  - The ✕ clears the text; when the text is already empty, it exits search.
+  - The search bar and the type chips stay pinned at the top while the results scroll, so the
+    back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
+  - Before anything is typed, the results area says what search finds ("Search people, chats and
+    messages") instead of the hub list; a search that finds nothing says **No results for
+    "<query>"** with a hint to try another type or **Search everywhere**.
+  - Entering and leaving search fade the hub list and the results into each other.
+- **System Back** (gesture or button) in search mode first hides the keyboard when it is shown;
+  the next Back exits search. Back never closes the app while search mode is on.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first closes search (clearing the query, or hiding the area), then closes the rail on a narrow
-  screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
+  a narrow screen.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -387,7 +450,7 @@ Long-pressing a hub row opens its menu:
   group. Standalone and Marketplace rows have no Edit action.
 - **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
   snooze is pending or **Clear** once it has come due.
-- **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
+- **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
@@ -525,12 +588,13 @@ Archive hides a chat from the hub without leaving or deleting it.
   WhatsApp, Telegram or Gmail.
 - A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
   activity. Messages older than the archive (history arriving later) do not.
-- The **Archived** view, from the hub's overflow menu, lists the archived threads newest first,
-  each with **Unarchive** on its long-press menu. Opening one works as from the hub.
+- The channel rail's **Archived** filter (see [Channel rail](#channel-rail)) lists the archived
+  threads in the hub list itself, sorted as the hub, each with **Unarchive** on its long-press menu.
+  Opening one works as from the hub.
 - Archived threads are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
-  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
-  Archived view.
+  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed under the
+  Archived filter.
 
 ### Labels
 
@@ -573,12 +637,12 @@ only reminder action; there is no separate "Remind me".
   change. A minus button is disabled when its step would put the time in the past.
 - Tapping a preset selects it; **Snooze** confirms the selected time. Long-pressing a preset
   snoozes to it at once.
-- The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
-  Archived view with its "Snoozed until …" mark.
-- The **Snoozed** list, from the channel rail's **Snoozed** entry (see
-  [Channel rail](#channel-rail)), lists every chat with a pending snooze, the soonest first, each
-  with its "Snoozed until …" mark and **Unsnooze** on its long-press menu. Opening one works as from
-  the hub. A chat leaves the list when its snooze comes due or is cancelled.
+- The chat is hidden from the hub until the time comes, like an archived chat, and listed under the
+  Archived filter with its "Snoozed until …" mark.
+- The channel rail's **Snoozed** filter (see [Channel rail](#channel-rail)) lists every chat with a
+  pending snooze in the hub list itself, whether it is hidden or came back early, each with its
+  "Snoozed until …" mark and **Unsnooze** on its long-press menu. Opening one works as from the hub.
+  A chat leaves it when its snooze comes due or is cancelled.
 - A new message brings the chat back early, like any archived chat, still marked "Snoozed until
   …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
   notification still comes at the set time.
@@ -693,7 +757,7 @@ Membership is decided per conversation:
 | | In a profile |
 |---|---|
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
-| Archived view | The profile's archived threads |
+| Archived and Snoozed filters | The profile's archived or snoozed threads |
 | Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
@@ -907,7 +971,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
-  The tap on Send is the explicit action; nothing is started earlier.
+  The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
+  file, location or voice note: the 1:1 starts when the user taps Send in its preview or dialog.
 - After a send, the channel used is the default for the next message.
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
@@ -927,7 +992,11 @@ The same composer serves the channel view, the person view and the merged group 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
   microphone. The icons are plain, on the screen's background, with no container or tint behind
-  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows, and the
+  toolbar follows the channel chosen in the Send dropdown. A "new chat" channel shows what the
+  network takes in a 1:1. While a chat's list is still loading, or when the core knows none,
+  the toolbar shows camera, gallery and file rather than emoji alone; an email or GitHub thread
+  shows no attachment actions. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
@@ -1456,11 +1525,25 @@ before a weak message match.
   with no conversation yet.
 - **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
   the list is not listed again. Tapping one opens it.
-- **Messages** (and files, media, locations, links, events and calls) show the sender, the
-  conversation and the snippet with the match, and a small glyph for their type. Tapping one opens
-  its conversation.
-- **More on <network>**: live results from the networks follow the ranked list as they arrive, as
-  described below.
+- **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens
+  its conversation. Other content shows as itself, with the existing bubble components:
+  - **Photos and videos** are thumbnails. With **All**, the matching photos and videos sit together
+    in one compact horizontal strip of thumbnails, at the place of the best of them in the list;
+    with **Photos & videos**, they fill a thumbnail grid. Tapping one opens the media viewer, which
+    swipes through the search's photos and videos.
+  - **Audio** rows have a play button, the length and the matching transcript snippet.
+  - **Locations** are a small map with the pin, on the OpenStreetMap tiles location messages use,
+    and the place's name.
+  - **Files** show a file-type icon, the name and the size; tapping one opens it.
+  - **Links** show the link preview card under the snippet.
+  - Events and calls are rows with their snippet.
+- **Live network results** (people the networks return as the user types, see
+  [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
+  arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
+  They are ranked with the same match and closeness weights (a contact or friend on that network
+  above a stranger), but a live result never ranks above a decent local person or group match: see
+  [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
+  "<query>"**) and one backing off each have a one-line note under the list.
 - Results stay scoped to the active profile as described in
   [Search and filters](#search-and-filters); **Search everywhere** widens them.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
@@ -1505,6 +1588,11 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
   it, and at most 5 messages of one conversation are listed, so one long thread does not flood
   the list. A person found several ways is listed once, with their best reason.
 - Ties go to the most recent, then the name. The list holds at most 60 results.
+- **Live results** score half of what the same match would score locally (`0.5 × score`, with
+  closeness from how the person is known on that network), and never more than **45**. A local
+  person or group whose name matches at least at the start of a word scores 66 or more, so local
+  friends and groups always come first; a live result can rank above weak local matches such as
+  messages, a substring or a typo.
 
 ### Search in other screens
 
@@ -1602,7 +1690,7 @@ A search field filters the list by name or licence.
 |---|---|
 | Search | Overflow menu |
 | Incognito | Overflow menu, and Settings → Privacy |
-| Archived | Overflow menu, and the channel rail |
+| Archived | The channel rail's Archived filter |
 | Scheduled | Overflow menu and the channel rail's **Send later** while non-empty, and Settings → Messaging |
 | People | Settings → People |
 | Suggestions | Settings → People (the People page) |
@@ -1650,6 +1738,9 @@ Settings → **People** opens the **People** page, which is about merging, not f
   [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
   under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
   directory list or search field under them.
+- Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
+  Search everyone, or opening a search result, never makes a suggestion. A group card only pairs
+  groups whose member lists are complete (see [people.md](people.md#group-merging)).
 - With no open suggestions, the page says "No suggested merges right now." under the Search everyone
   row.
 - The standalone Suggestions route (the same cards on their own) still opens from links.
@@ -1709,9 +1800,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
   and the handle it encodes under it. The user's own codes show the self person's picture and name.
   Under the card the network chips, in the [network icon](#network-branding) style, pick which
-  network's code the other person should scan. They wrap onto as many lines as they need, so every
-  option is visible without scrolling, and sit on a translucent dark backdrop so they stay readable
-  over the camera. The first chip is picked by default; the last picked one is remembered.
+  network's code the other person should scan. Every option is visible without scrolling: the chips
+  flow in a zig-zag wave, a few to a row, the rows aligned left, centre, right, centre, left and so
+  on down the screen. A row holds at most three chips, fewer when they don't fit, so a narrow
+  phone gets more, shorter rows and a wide window still zig-zags. Each chip keeps the full chip
+  height as its tap target and sits on its own translucent dark backdrop so it stays readable over
+  the camera; the picked chip is solid white with dark text. When the screen opens the chips drift
+  in one after another along the wave; with the system's animations turned off they simply appear.
+  The first chip is picked by default; the last picked one is remembered.
 - **Camera.** The camera permission is asked when the screen opens. Until it is granted the
   background is dark, the code card and chips show as usual, and under them a line says scanning
   needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
@@ -1746,12 +1842,11 @@ in the hub's top bar, beside the "…" menu (one tap).
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
-- **Captions.** A code that only works in some conditions, or opens a profile rather than a chat,
-  has one line under the handle on the card: "Works if they can find you by phone number" (a
-  Telegram phone link), "Works if your number is findable on Signal" (a Signal phone link), "Opens
-  your profile, not a chat" (LinkedIn, Instagram, X, GitHub, Reddit), "Opens your profile, not a
-  chat; some details only show to friends" (Discord) and "Scan with Bitchat to verify". A
-  contact's codes say "their" instead of "your".
+- **Captions.** A code that only works when the other person can do something about it has one
+  line under the handle on the card: "Works if they can find you by phone number" (a Telegram phone
+  link), "Works if your number is findable on Signal" (a Signal phone link) and "Scan with Bitchat
+  to verify" (a phone camera can't use it). A contact's codes say "their" instead of "your".
+  Profile links carry no caption.
 - **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
   **Copy address** or **Copy code** for a phone, email or Bitchat code).
   - **Share** opens the system share sheet with a picture and a text. The picture is the code

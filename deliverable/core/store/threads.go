@@ -58,6 +58,9 @@ type HubFilter struct {
 	IncludeArchived bool `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
+	// SnoozedOnly lists only the threads with a snooze not yet due, archived or not (views.md
+	// "Reminders and snooze").
+	SnoozedOnly bool `json:"snoozed_only,omitempty"`
 	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
 	LabelIDs []int64 `json:"label_ids,omitempty"`
 	// ProfileID keeps only the profile's conversations (views.md "Profiles"); empty or
@@ -76,6 +79,13 @@ type HubFilter struct {
 	MutedAccounts map[string]bool `json:"-"`
 	MutedConvs    map[int64]bool  `json:"-"`
 	MutedPersons  map[int64]bool  `json:"-"`
+}
+
+// IsHubList reports whether f asks for the hub list itself, narrowed or not by the rail's channel
+// or the filter chips, rather than for the Archived or Snoozed lists and the rail's counts of
+// them, which also use hub.threads.
+func (f HubFilter) IsHubList() bool {
+	return !f.ArchivedOnly && !f.SnoozedOnly && !f.IncludeArchived
 }
 
 // ThreadSpace is a Discord guild a thread's conversation belongs to.
@@ -268,7 +278,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 	out := make([]*Thread, 0, len(order))
 	for _, t := range order {
-		if f.ArchivedOnly && !t.Archived || !f.ArchivedOnly && !f.IncludeArchived && t.Archived {
+		if f.SnoozedOnly {
+			// A snoozed chat is listed whether it is hidden until its time or came back early.
+			if t.Reminder == nil || t.Reminder.DueTS == 0 || t.Reminder.FiredTS != 0 {
+				continue
+			}
+		} else if f.ArchivedOnly && !t.Archived || !f.ArchivedOnly && !f.IncludeArchived && t.Archived {
 			continue
 		}
 		if len(f.Kinds) > 0 && !containsStr(f.Kinds, t.Kind) {

@@ -46,8 +46,13 @@ type AccountView struct {
 func accountPrefsKey(id string) string { return "account_prefs:" + id }
 
 func (c *Core) accountPrefs(ctx context.Context, id string) AccountPrefs {
+	return accountPrefsIn(ctx, c.Store, id)
+}
+
+// accountPrefsIn reads one account's settings from st, the shared store or the read pool's.
+func accountPrefsIn(ctx context.Context, st *store.Store, id string) AccountPrefs {
 	var p AccountPrefs
-	if raw, err := c.Store.Meta(ctx, accountPrefsKey(id)); err == nil && raw != "" {
+	if raw, err := st.Meta(ctx, accountPrefsKey(id)); err == nil && raw != "" {
 		_ = json.Unmarshal([]byte(raw), &p)
 	}
 	return p
@@ -59,9 +64,13 @@ func (c *Core) accountMuted(ctx context.Context, id string) bool {
 }
 
 func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
-	v := &AccountView{Account: a, Prefs: c.accountPrefs(ctx, a.ID)}
+	return accountViewIn(ctx, c.Store, a)
+}
+
+func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *AccountView {
+	v := &AccountView{Account: a, Prefs: accountPrefsIn(ctx, from, a.ID)}
 	if a.Kind == "chat" {
-		if st, err := directory.LoadState(ctx, c.Store, a.ID, a.Network); err == nil {
+		if st, err := directory.LoadState(ctx, from, a.ID, a.Network); err == nil {
 			v.Prefs.ContactsSync = st.Mode
 		}
 	}
@@ -74,14 +83,15 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	return v
 }
 
+// listAccountViews answers accounts.list from the read pool (architecture.md "The UI's reads").
 func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
-	accounts, err := c.Store.ListAccounts(ctx)
+	accounts, err := c.reads.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*AccountView, 0, len(accounts))
 	for _, a := range accounts {
-		out = append(out, c.accountView(ctx, a))
+		out = append(out, accountViewIn(ctx, c.reads, a))
 	}
 	return out, nil
 }

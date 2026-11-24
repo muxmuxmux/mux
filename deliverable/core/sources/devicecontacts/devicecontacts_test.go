@@ -60,6 +60,8 @@ func TestSync(t *testing.T) {
 	_ = s.AddIdentityKey(ctx, sms, "phone", "+16135550401")
 	fb, _, _ := s.EnsureIdentity(ctx, "messenger", "100", "")
 	_ = s.SetIdentityName(ctx, fb, "Sofia")
+	// Someone the user chats with: only people the user knows are suggested (people.md "Suggestions").
+	_ = s.AddIdentitySource(ctx, fb, "messenger:1", store.OriginChat, "", 0)
 	fbJoe, _, _ := s.EnsureIdentity(ctx, "messenger", "101", "")
 	_ = s.SetIdentityName(ctx, fbJoe, "Joe Rivers")
 	mail, _, _ := s.EnsureIdentity(ctx, "gmail", "joe@example.com", "")

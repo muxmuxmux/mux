@@ -37,8 +37,8 @@ those accounts.
   [matrix.md](matrix.md#safety)).
 - Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
   only the session cookies and the chat token the connector keeps, never a password. It never
-  creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
-  never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
+  creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
+  user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
@@ -89,16 +89,20 @@ those accounts.
   signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
   is a tap or a send later the user scheduled, broadcasts keep the Meta cap (see
   [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
-  never accepts message requests, follows, blocks or reports anyone, never touches posts or
+  accepts or deletes a message request only on the user's tap in Requests, never follows, blocks
+  or reports anyone, never touches posts or
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
 - Requests (see [requests.md](requests.md)) are accepted, declined or deleted only by the user's
-  tap on that one request, never automatically and never in bulk. Each uses the connector's own
-  call, the one the network's own client makes: Signal's message-request response, Discord's
-  message-request accept and friend-request accept or ignore, X's accept, and GitHub's invitation
-  calls. Messenger, Instagram, LinkedIn and Reddit requests are listed only, with **Open in app**.
-  Reading a message request in `most` sends no read receipt and no typing.
+  tap on that one request, never automatically and never in bulk. The user chose Accept wherever
+  the network's own client can accept. Each action is the call the network's own client makes when
+  its user taps the same button, sent through the connector's existing session with its headers:
+  Messenger's Lightspeed accept and delete-thread tasks, Instagram's web accept and delete-thread
+  mutations, LinkedIn's conversation-state update and delete, Signal's message-request response,
+  Discord's message-request accept and friend-request accept or ignore, X's accept and delete,
+  Reddit's join or leave of the invited room, and GitHub's invitation calls. Reading a message
+  request in `most` sends no read receipt and no typing.
 - LINE is logged in only by the user: with the QR code scanned in LINE on the phone, or with the
   email and password, each confirmed by a PIN the user types into the LINE app (see
   [chat-networks.md](chat-networks.md#line-p1)). `most` is an unofficial client, presented to LINE

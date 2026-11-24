@@ -73,7 +73,7 @@ fun profileRailChannels(all: List<RailChannel>, threads: List<Thread>, profileId
 
 /** Whether an account behind [c] belongs to the profile: a member of it, or for Global, of no custom profile. */
 private fun ownsChannel(profileId: String, c: RailChannel, accounts: List<Account>, custom: List<Profile>?): Boolean {
-    if (custom == null || c.labelId != null || c.repo != null || c.drafts || c.kind != null) return false
+    if (custom == null || c.labelId != null || c.repo != null || c.filter != null || c.kind != null) return false
     val ids = c.accountId?.let { listOf(it) } ?: accounts.filter { it.network == c.network }.map { it.id }
     if (ids.isEmpty()) return false
     val claimed = custom.flatMap { it.accountIds }.toSet()
