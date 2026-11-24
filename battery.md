@@ -127,12 +127,19 @@ Always on time: "Snoozes, send later, reminders and calendar always wake on time
 - A connection check of 5 minutes or more is not time-critical: the core asks for an inexact alarm
   (`setAndAllowWhileIdle`), which Android may batch with other apps' wake-ups. Android may deliver an
   inexact alarm up to 75 % of its delay late, so the core requests it at 4/7 of the interval after the
-  last check; it then lands no later than the interval. **[unverified on One UI]** that Samsung keeps
+  last check; it then lands no later than the interval. Counting from the last check keeps the time the same
+  however often the alarm is re-armed. **[unverified on One UI]** that Samsung keeps
   this window.
 - When an exact schedule falls before the inexact alarm's latest delivery, the core sets the exact
   alarm for it instead.
 - Any wake-up in the last half of the check interval runs the connection check early, so the phone
   wakes once rather than twice.
+- The core announces its next wake-up after every change, so several announcements come at once
+  around a start. The app sets the alarm only when the time or exactness differs from the alarm it
+  holds (or after it fired), so the phone holds one alarm.
+- The core logs the policy's outcome at info ("Wake policy": level, interval, exactness, poll mode,
+  active signals, muted account count and the reasons) each time it changes, and "Device state"
+  carries every signal above, the muted channels only as a count.
 - `timers.next` and the `timers.next` event carry `exact` (true or false) with `due_ts`.
 - Doze limits allow-while-idle alarms: a battery-exempt app may fire them about once a minute, others
   once per 9 minutes **[unverified on One UI]**. Stretched intervals stay well within both.
