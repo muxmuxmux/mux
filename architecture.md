@@ -19,7 +19,7 @@ user actions.
 │  dedup/      activity keys (iCalUID, zoom id+start, meet code)    │
 │  localmx/    MatrixConnector+MatrixAPI → store                    │
 │  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
-│                       discord · linkedin · slack · …              │
+│                       discord · instagram · linkedin · slack · …  │
 │  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom ·      │
 │              github                                               │
 └───────────────────────────────────────────────────────────────────┘

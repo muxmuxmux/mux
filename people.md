@@ -40,9 +40,14 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
+  - Instagram: none, because the connector reports only the username (`instagram:<username>`), which
+    is the identity's handle for search but not a key. An Instagram identity joins a person by a
+    name suggestion or a manual merge.
   - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
     profile email. A Slack identity joins a person by a name suggestion or a manual merge.
-  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost.
+  - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
+    identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
+    key; it becomes the identity's handle, which search matches.
 
 ## Merge rules
 

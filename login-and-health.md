@@ -40,7 +40,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
   then "Token (advanced)", and hides its email-and-password flow (see
-  [chat-networks.md](chat-networks.md#discord-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#discord-p1)). Instagram offers one flow, "Browser", a cookie
+  step on instagram.com, and hides its two username-and-password flows (see
+  [chat-networks.md](chat-networks.md#instagram-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
@@ -63,7 +65,7 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A QR step whose code is a link the network's app on this same device can open offers a button
   to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
   link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:` or `discord:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -156,11 +158,13 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Reddit | Browser | The only method; sign in on Reddit's own page |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
+| Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
 | Google Contacts | Sign in with Google | The only method |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
-The sheet repeats the network's warnings and notes (the Meta pacing rule, the Google Messages
+The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
+Instagram, the Google Messages
 pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
 linked devices)
 and, when the network already has an account, that logging in the same account again replaces this

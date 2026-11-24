@@ -72,7 +72,7 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Google Messages, Signal, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).

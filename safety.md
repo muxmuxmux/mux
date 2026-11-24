@@ -7,8 +7,9 @@ those accounts.
 
 - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
-- New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new
-  session raises checkpoint risk.
+- New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
+  each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
+  added alone, days after the last of them, and left alone for days before the next Meta session.
 - 2FA stays on for Meta accounts, and usage stays human-like.
 - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
   user's VocalCord notifications.
@@ -53,6 +54,18 @@ those accounts.
     deletes in bulk. The starting mute of guild channels stays on the device;
   - the email-and-password flow, the likeliest to be challenged, is not offered, and `most` never
     logs the session out or touches the account's other sessions.
+- Instagram is logged in only by the user, in the webview on instagram.com's own sign-in page
+  (see [chat-networks.md](chat-networks.md#instagram-p1)). `most` stores only the session cookies the
+  connector keeps, never a password. The connector's username-and-password flows are not offered:
+  one signs in as an emulated Instagram Android app, which Instagram sees as a new phone, and the
+  other posts the password from outside a browser; both are likelier to meet a checkpoint than
+  signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
+  is a tap or a send later the user scheduled, blasts keep the Meta cap (see
+  [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
+  never accepts message requests, follows, blocks or reports anyone, never touches posts or
+  stories, and never logs the session out or touches the account's other sessions. When Instagram
+  asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
+  its own.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
