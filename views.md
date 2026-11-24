@@ -1730,6 +1730,9 @@ Settings → **People** opens the **People** page, which is about merging, not f
   [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
   under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
   directory list or search field under them.
+- Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
+  Search everyone, or opening a search result, never makes a suggestion. A group card only pairs
+  groups whose member lists are complete (see [people.md](people.md#group-merging)).
 - With no open suggestions, the page says "No suggested merges right now." under the Search everyone
   row.
 - The standalone Suggestions route (the same cards on their own) still opens from links.
