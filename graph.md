@@ -435,8 +435,8 @@ A world map of where people live.
   their city (spread in a small circle when several share it). The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
 - **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
-  pictures in a ring around that point: every picture for up to 8 people, else 7 pictures (the
-  people with the most-recent activity first, in the core's order) and a "+N" circle for the rest. A
+  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
+  name and a "+N" circle for the rest. A
   cluster of one is that person's picture alone. A person with no photo shows the usual initials
   picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
   screen are drawn, and pictures are loaded once and kept while the map is open.
