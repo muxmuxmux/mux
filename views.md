@@ -71,7 +71,7 @@ are about a listing, not about a person, so they are a thread kind of their own:
 ## Times
 
 Every time the app shows is in one friendly format, the same everywhere: hub rows, the swipe-left
-reveal, email bubbles, All activity, call items, search results, send-later and blast status,
+reveal, email bubbles, All activity, call items, search results, send-later and broadcast status,
 reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
 
 - Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
@@ -199,14 +199,27 @@ list) is narrowed to the space beside it.
   the next profile: the hub follows the finger left up to a short distance, uncovering an indicator on
   the right that fills as the pull nears the switch point. Released there (or flicked left), the hub
   switches profile; either way it springs back into place.
-- The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
-  filter.
-- Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
-  to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-- After Archived and Muted, a **Requests** entry with a count badge of pending requests opens the
-  Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)). It is a destination, not
-  a filter, and is shown only while there is something in Requests.
-- Then one entry per chat network the user has an account on, and one per Gmail account. The entries
+- The rail's top section holds the hub's own views, in this order:
+  1. **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel filter.
+  2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
+     draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)): opens the world
+     map. It is absent while Graph is off or paused.
+  4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
+     Scheduled screen (see [outbound.md](outbound.md#send-later)).
+  5. **Snoozed**, while any snooze is pending, with their number: opens the Snoozed list (see
+     [Reminders and snooze](#reminders-and-snooze)).
+  6. **Archived**: opens the [Archived](#archive) view.
+  7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
+     [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
+  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
+
+  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
+  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
+- Under a divider, the channels: one entry per chat network the user has an account on, then
+  **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
+  one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -251,9 +264,6 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- While Graph is on, a small **Graph** section follows the labels under its own divider: **Map**
-  and **Connections** (see [graph.md](graph.md#in-the-channel-rail)). They are destinations, not
-  filters: tapping one opens its screen. The section is absent while Graph is off or paused.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -434,7 +444,8 @@ does it.
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
 - Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
-  list. Long-pressing a contact, or tapping the checkbox next to it, also switches straight into
+  list. Right below it, a **New broadcast** row, with a megaphone icon, opens the new
+  [broadcast](outbound.md#broadcasts) composer. Long-pressing a contact, or tapping the checkbox next to it, also switches straight into
   selection with that contact selected.
   - Selected contacts show as removable chips at the top.
   - **Next** leads to the second step: the network and an optional name.
@@ -523,7 +534,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
-- A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
+- A label can be a broadcast's recipient list (see [outbound.md](outbound.md#broadcasts)).
 - Labels are local to `most`; they never reach the networks, and a Gmail label is not a user label.
   They are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
@@ -551,6 +562,10 @@ only reminder action; there is no separate "Remind me".
   snoozes to it at once.
 - The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
   Archived view with its "Snoozed until …" mark.
+- The **Snoozed** list, from the channel rail's **Snoozed** entry (see
+  [Channel rail](#channel-rail)), lists every chat with a pending snooze, the soonest first, each
+  with its "Snoozed until …" mark and **Unsnooze** on its long-press menu. Opening one works as from
+  the hub. A chat leaves the list when its snooze comes due or is cancelled.
 - A new message brings the chat back early, like any archived chat, still marked "Snoozed until
   …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
   notification still comes at the set time.
@@ -668,7 +683,7 @@ Membership is decided per conversation:
 | Archived view | The profile's archived threads |
 | Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
-| New conversation, Blasts | Not scoped |
+| New conversation, Broadcasts | Not scoped |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
 
 ### Profile editor
@@ -1022,9 +1037,9 @@ conversations. It replaces separate merge and split flows.
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
   was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
   conversation goes back to being a group of its own.
-- Suggestions keep their one-tap **Merge**. Several candidates for one person (or group) show as
-  one matching card with the candidates to pick from (see [people.md](people.md#suggestions-1)).
-  Each candidate shows its picture, networks, how it is known and the reason.
+- Suggestions are not edited here. Everything that looks like the same person (or group) shows as
+  one suggestion card on the [People page](#people-page), where the user ticks the members to merge
+  (see [people.md](people.md#suggestions-1)).
 
 ## Channel view
 
@@ -1439,9 +1454,10 @@ action. It is organised into sections.
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
   among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
-- **People:** the [People directory](#people-directory), with the merge suggestions (see
-  [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
-  splitting people.
+- **People:** the [People page](#people-page): the merge suggestions (see
+  [people.md](people.md#suggestions)), with **Search everyone** opening the
+  [People directory](#people-directory). This is the one place for finding, merging and splitting
+  people.
 - **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
   networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
@@ -1449,8 +1465,8 @@ action. It is organised into sections.
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
   the event reminders (in the calendar account's settings). It also holds the
   [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
-- **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
-  [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
+- **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Broadcasts** (see
+  [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
@@ -1498,13 +1514,13 @@ A search field filters the list by name or licence.
 |---|---|
 | Search | Overflow menu |
 | Incognito | Overflow menu, and Settings → Privacy |
-| Archived | Overflow menu |
-| Scheduled | Overflow menu while non-empty, and Settings → Messaging |
+| Archived | Overflow menu, and the channel rail |
+| Scheduled | Overflow menu and the channel rail's **Send later** while non-empty, and Settings → Messaging |
 | People | Settings → People |
-| Suggestions | Settings → People, at the top of the People directory |
-| Merge contacts | Settings → People: select people in the directory and tap **Merge**, or start from a suggestion's **Edit** or a person's Edit screen |
+| Suggestions | Settings → People (the People page) |
+| Merge contacts | Settings → People → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
 | Labels | Settings → Labels |
-| Blasts | Settings → Messaging |
+| Broadcasts | Settings → Messaging, and New conversation → **New broadcast** |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
 | Voice and translation | Settings → Language |
 | Logs | Settings → Storage and diagnostics |
@@ -1535,16 +1551,25 @@ all people** opens the People directory.
   chips gain **Moments**, and the person view shows moments in its timeline and a story ring on its
   header picture (see [graph.md](graph.md#moments)).
 
+## People page
+
+Settings → **People** opens the **People** page, which is about merging, not finding:
+
+- At the top, a **Search everyone** row ("Find anyone across your networks and contacts") opens the
+  [People directory](#people-directory) on its own page. A search icon in the top bar does the same.
+- Below it, the open merge suggestions as suggestion cards (see
+  [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
+  under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
+  directory list or search field under them.
+- With no open suggestions, the page says "No suggested merges right now." under the Search everyone
+  row.
+- The standalone Suggestions route (the same cards on their own) still opens from links.
+
 ## People directory
 
-The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
-from Settings → People and from New conversation's **Browse all people**.
-
-- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
-  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
-  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
-  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
-  still opens from links.
+The **Search everyone** page (the People directory) lists everyone `most` knows, across every
+network, chat or no chat. It opens from the People page's **Search everyone** and from New
+conversation's **Browse all people**. It shows no suggestion cards.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.

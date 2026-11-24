@@ -4,7 +4,7 @@
 people (birthdays, anniversaries, where they live, where they work, their stories and statuses,
 their life events), the source of every fact, and how people are connected. It shows all of it where
 the person already is: on their contact profile, in their thread and on their hub row, plus a
-birthday notification on the day, a world map and a connections view in the channel rail. Graph is P1 at the user's
+birthday notification on the day, a world map in the channel rail and a connections view. Graph is P1 at the user's
 request (see [roadmap.md](roadmap.md)). The research and later steps are in
 [plan/graph.md](plan/graph.md).
 
@@ -414,10 +414,9 @@ main store.
 
 ## In the channel rail
 
-While Graph is on, the channel rail (see [views.md](views.md#channel-rail)) has a small **Graph**
-section of its own, under a divider after the channels and labels and before **+**: **Map** and
-**Connections**. Both are destinations, not filters: tapping one opens its screen. With Graph off
-or paused the section is absent.
+While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
+**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
+Graph off or paused the entry is absent. The Connections view has no rail entry.
 
 ## Map
 
@@ -498,7 +497,7 @@ is sent anywhere.
 
 ### The Connections view
 
-**Connections** in the rail shows the user's whole network as circles:
+The **Connections** view shows the user's whole network as circles:
 
 - **Circles** are clusters of linked people, found by greedy modularity merging over the weighted
   edges, run in a fixed order so the result is the same every time for the same data. Circles of

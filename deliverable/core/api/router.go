@@ -397,8 +397,8 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
 		}
-		if strings.HasPrefix(method, "blast.") {
-			if result, ok, err := c.handleBlasts(method, params); ok {
+		if strings.HasPrefix(method, "broadcast.") {
+			if result, ok, err := c.handleBroadcasts(method, params); ok {
 				return result, err
 			}
 		}
@@ -456,7 +456,7 @@ func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error)
 }
 
 // sendMessage sends text; clearDraft deletes the conversation's draft (a composer's send, not a
-// blast's).
+// broadcast's).
 func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) (*store.Item, error) {
 	if text == "" {
 		return nil, errors.New("empty message")

@@ -11,8 +11,8 @@ import (
 	"most/core/store"
 )
 
-// blastPerson makes a person with one WhatsApp 1:1; with messages, the 1:1 already holds one.
-func blastPerson(t *testing.T, c *Core, name, native string, messages bool) int64 {
+// broadcastPerson makes a person with one WhatsApp 1:1; with messages, the 1:1 already holds one.
+func broadcastPerson(t *testing.T, c *Core, name, native string, messages bool) int64 {
 	t.Helper()
 	ctx := context.Background()
 	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
@@ -45,10 +45,10 @@ func callErr(c *Core, method string, params any) string {
 	return resp.Error
 }
 
-func TestBlastPreviewConfirmAndOfflineQueue(t *testing.T) {
+func TestBroadcastPreviewConfirmAndOfflineQueue(t *testing.T) {
 	c, _ := newBareCore(t)
-	nadja := blastPerson(t, c, "Nadja Bell", "1", true)
-	fresh := blastPerson(t, c, "Fresh Contact", "2", false)
+	nadja := broadcastPerson(t, c, "Nadja Bell", "1", true)
+	fresh := broadcastPerson(t, c, "Fresh Contact", "2", false)
 	group := groupConversation(t, c, "!fords:most.local", "Fords")
 	gtid := fmt.Sprintf("c:%d", group)
 
@@ -58,14 +58,14 @@ func TestBlastPreviewConfirmAndOfflineQueue(t *testing.T) {
 	call(t, c, "thread.set_labels", map[string]any{"thread_id": fmt.Sprintf("p:%d", nadja), "label_ids": []int64{label.ID}})
 	call(t, c, "thread.set_labels", map[string]any{"thread_id": gtid, "label_ids": []int64{label.ID}})
 
-	var pv blastPreview
-	_ = json.Unmarshal(call(t, c, "blast.preview", map[string]any{
+	var pv broadcastPreview
+	_ = json.Unmarshal(call(t, c, "broadcast.preview", map[string]any{
 		"person_ids": []int64{nadja, fresh}, "label_ids": []int64{label.ID}, "body": "Hi {first_name}, party on Friday?",
 	}), &pv)
 	if len(pv.Recipients) != 3 || pv.Eligible != 2 {
 		t.Fatalf("preview = %+v", pv)
 	}
-	byName := map[string]*blastPreviewRecipient{}
+	byName := map[string]*broadcastPreviewRecipient{}
 	for _, r := range pv.Recipients {
 		byName[r.Name] = r
 	}
@@ -86,33 +86,33 @@ func TestBlastPreviewConfirmAndOfflineQueue(t *testing.T) {
 	}
 	body := "Hi {first_name}, party on Friday?"
 	// Nothing is created without the review's confirmation.
-	if e := callErr(c, "blast.create", map[string]any{"body": body, "recipients": recipients}); !strings.Contains(e, "confirmed") {
-		t.Fatalf("unconfirmed blast: %q", e)
+	if e := callErr(c, "broadcast.create", map[string]any{"body": body, "recipients": recipients}); !strings.Contains(e, "confirmed") {
+		t.Fatalf("unconfirmed broadcast: %q", e)
 	}
-	// A recipient with no prior conversation refuses the whole blast.
+	// A recipient with no prior conversation refuses the whole broadcast.
 	bad := append([]map[string]any{{"thread_id": byName["Fresh Contact"].ThreadID, "conversation_id": byName["Fresh Contact"].Channels[0].ConversationID}}, recipients...)
-	if e := callErr(c, "blast.create", map[string]any{"body": body, "recipients": bad, "confirmed": true}); !strings.Contains(e, "cannot get this blast") {
+	if e := callErr(c, "broadcast.create", map[string]any{"body": body, "recipients": bad, "confirmed": true}); !strings.Contains(e, "cannot get this broadcast") {
 		t.Fatalf("ineligible recipient accepted: %q", e)
 	}
-	var blasts []store.Blast
-	_ = json.Unmarshal(call(t, c, "blast.list", nil), &blasts)
-	if len(blasts) != 0 {
-		t.Fatal("a refused blast was stored")
+	var broadcasts []store.Broadcast
+	_ = json.Unmarshal(call(t, c, "broadcast.list", nil), &broadcasts)
+	if len(broadcasts) != 0 {
+		t.Fatal("a refused broadcast was stored")
 	}
 
-	var b store.Blast
-	_ = json.Unmarshal(call(t, c, "blast.create", map[string]any{"body": body, "recipients": recipients, "confirmed": true}), &b)
+	var b store.Broadcast
+	_ = json.Unmarshal(call(t, c, "broadcast.create", map[string]any{"body": body, "recipients": recipients, "confirmed": true}), &b)
 	if b.Total != 2 || b.Queued != 2 || b.Recipients[0].Text != "Hi Nadja, party on Friday?" {
-		t.Fatalf("blast = %+v", b)
+		t.Fatalf("broadcast = %+v", b)
 	}
 	// No network runs in this core, so the queue waits instead of failing.
 	time.Sleep(300 * time.Millisecond)
-	_ = json.Unmarshal(call(t, c, "blast.get", map[string]any{"blast_id": b.ID}), &b)
+	_ = json.Unmarshal(call(t, c, "broadcast.get", map[string]any{"broadcast_id": b.ID}), &b)
 	if b.Queued != 2 || b.Failed != 0 {
-		t.Fatalf("offline blast = %+v", b)
+		t.Fatalf("offline broadcast = %+v", b)
 	}
-	_ = json.Unmarshal(call(t, c, "blast.stop", map[string]any{"blast_id": b.ID}), &b)
+	_ = json.Unmarshal(call(t, c, "broadcast.stop", map[string]any{"broadcast_id": b.ID}), &b)
 	if b.Cancelled != 2 || b.Queued != 0 {
-		t.Fatalf("stopped blast = %+v", b)
+		t.Fatalf("stopped broadcast = %+v", b)
 	}
 }

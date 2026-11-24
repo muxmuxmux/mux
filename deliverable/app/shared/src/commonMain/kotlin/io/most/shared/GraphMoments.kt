@@ -233,13 +233,3 @@ fun GraphKeepRow(api: Api, personId: Long) {
         }
     }
 }
-
-
-/** The rail's Graph section (graph.md "In the channel rail"): Map and Connections, while Graph is on. */
-@Composable
-fun androidx.compose.foundation.layout.ColumnScope.GraphRailSection(graph: GraphUiState, onMap: () -> Unit, onConnections: () -> Unit) {
-    if (graph.state != "on") return
-    Box(Modifier.padding(vertical = 4.dp).width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-    RailEntry("Map", null, false, 0, icon = MapGlyph, onClick = onMap)
-    RailEntry("Connections", null, false, 0, icon = ConnectionsGlyph, onClick = onConnections)
-}

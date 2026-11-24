@@ -146,9 +146,9 @@ type Core struct {
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
 	graphTG graphTelegram
 
-	// Blasts (blasts.go): the throttled sender of confirmed blasts.
-	blasts    *outbound.Runner
-	blastWake chan struct{}
+	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
+	broadcasts    *outbound.Runner
+	broadcastWake chan struct{}
 }
 
 // New opens the store and starts every configured network in the background.
@@ -172,8 +172,8 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		reminderWake: make(chan struct{}, 1),
-		blastWake:    make(chan struct{}, 1)}
+		reminderWake:  make(chan struct{}, 1),
+		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
 	if err := c.openLog(); err != nil {
 		return nil, err
@@ -379,9 +379,9 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
-	c.blasts = outbound.NewRunner(c.Store, (*blastSender)(c))
+	c.broadcasts = outbound.NewRunner(c.Store, (*broadcastSender)(c))
 	c.peopleWG.Add(1)
-	go c.blastLoop()
+	go c.broadcastLoop()
 	c.publishNextTimer()
 	c.peopleWG.Add(1)
 	go func() {
