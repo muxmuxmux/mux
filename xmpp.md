@@ -116,7 +116,7 @@ third-party clients take that instead. Nothing is created on the server.
   Apple's Bonjour service on Windows), and Adium's last release (1.5.10.4) still has one
   **[unverified on current macOS]**. Few people run either now.
 - **Verdict:** almost nobody is reachable this way, which `most` says on the setup step. It is built
-  anyway because it is cheap on top of the XMPP stack: about a thousand lines, no new module, and no
+  anyway because it is cheap on top of the XMPP stack: under two thousand lines, no new module, and no
   account, server or cloud setup.
 - **Android:** feasible. Multicast needs a `WifiManager.MulticastLock` and the
   `CHANGE_WIFI_MULTICAST_STATE` permission (a normal permission, granted at install). Go's

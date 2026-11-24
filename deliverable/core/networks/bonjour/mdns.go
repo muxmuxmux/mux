@@ -114,6 +114,9 @@ type mdnsNode struct {
 	peers map[string]*Peer // by lowercased instance name
 	// hosts maps a lowercased host FQDN to its addresses, which may arrive before the SRV record.
 	hosts map[string][]net.IP
+	// lastAsk is when the node last asked for a peer's missing records; it asks at most once a
+	// second, however many packets arrive.
+	lastAsk time.Time
 }
 
 func newMDNSNode(conn PacketConn, self Service, log zerolog.Logger, onChange func()) *mdnsNode {
@@ -411,7 +414,11 @@ func (n *mdnsNode) learn(msg *dnsmessage.Message) {
 			}
 		}
 	}
+	asking := now.Sub(n.lastAsk) >= time.Second
 	for key, p := range n.peers {
+		if !asking {
+			break
+		}
 		inst := mustName(key)
 		if p.Port == 0 {
 			ask = append(ask, dnsmessage.Question{Name: inst, Type: dnsmessage.TypeSRV, Class: dnsmessage.ClassINET},
@@ -419,6 +426,9 @@ func (n *mdnsNode) learn(msg *dnsmessage.Message) {
 		} else if len(p.Addrs) == 0 && p.Host != "" {
 			ask = append(ask, dnsmessage.Question{Name: mustName(p.Host), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET})
 		}
+	}
+	if len(ask) > 0 {
+		n.lastAsk = now
 	}
 	n.mu.Unlock()
 	if len(ask) > 0 {
