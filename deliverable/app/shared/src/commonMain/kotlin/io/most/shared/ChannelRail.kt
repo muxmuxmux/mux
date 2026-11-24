@@ -72,14 +72,13 @@ data class RailChannel(val key: String, val label: String, val network: String, 
  * A filter of the rail's top section (views.md "Channel rail"). Selecting one narrows the hub list in
  * place, like a network: the rail stays open, the top bar shows [label], and the list shows [emptyText]
  * when nothing matches. [key] is what the selected channel is remembered by (data-model.md
- * "Preferences"), so it never changes. A filter with [scopesSearch] keeps the search inside it: a
- * query narrows its own rows instead of searching everything. A new filter (such as Requests) adds an
- * entry here and its [RailView].
+ * "Preferences"), so it never changes. Search under a filter is the full search, scoped to it
+ * (views.md "Search and filters"). A new filter (such as Requests) adds an entry here and its [RailView].
  */
-enum class RailFilter(val key: String, val label: String, val emptyText: String, val scopesSearch: Boolean = false) {
+enum class RailFilter(val key: String, val label: String, val emptyText: String) {
     Drafts("drafts", "Drafts", "No drafts"),
-    Snoozed("snoozed", "Snoozed", "Nothing snoozed", scopesSearch = true),
-    Archived("archived", "Archived", "Nothing archived", scopesSearch = true),
+    Snoozed("snoozed", "Snoozed", "Nothing snoozed"),
+    Archived("archived", "Archived", "Nothing archived"),
     Muted("muted", "Muted", "No muted chats");
 
     /** The hub filter it applies on top of the user's other filters. */
@@ -168,12 +167,6 @@ fun RailView.channel(): RailChannel? = filter?.channel
 
 /** A snooze that has not come due yet (views.md "Reminders and snooze"). */
 fun snoozePending(t: Thread): Boolean = t.reminder?.let { it.dueTs > 0 && it.firedTs == 0L } == true
-
-/** Whether a row matches a query typed while a search-scoping filter is selected: its name or last message. */
-fun rowMatchesQuery(t: Thread, query: String): Boolean {
-    val q = query.trim()
-    return q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.preview.contains(q, ignoreCase = true)
-}
 
 /**
  * What the hub says when its list is empty (views.md "Hub list"): each filter its own words, "No
