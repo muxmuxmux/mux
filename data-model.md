@@ -406,6 +406,9 @@ The store has at least these indexes:
   `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
   are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
   `github/oauth_client_id`.
+- KDE Connect's device identity (its device ID, private key and certificate) is kept under
+  `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
+  secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

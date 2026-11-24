@@ -161,7 +161,8 @@ func (c *Core) wakeGitHub() {
 	}
 }
 
-// setAppVisible switches GitHub between the on-screen and background cadence.
+// setAppVisible switches GitHub between the on-screen and background cadence, and runs KDE Connect
+// in Only while open mode.
 func (c *Core) setAppVisible(on bool) {
 	c.github.mu.Lock()
 	c.github.foreground = on
@@ -170,6 +171,7 @@ func (c *Core) setAppVisible(on bool) {
 		a.SetForeground(on)
 	}
 	c.publishNextTimer()
+	c.kdeconnectSetVisible(on)
 }
 
 // ---- network list and login ----

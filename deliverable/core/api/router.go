@@ -433,6 +433,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "kdeconnect.") {
+			if result, ok, err := c.handleKDEConnect(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "connect.") {
 			if result, ok, err := c.handleConnect(method, params); ok {
 				return result, err
@@ -482,6 +487,14 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	if bitchatConversation(conv) {
 		// Bitchat sends only on the user's Send (bitchat.md).
 		it, err := c.sendBitchat(conv, text)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if kdeconnectConversation(conv) {
+		// KDE Connect shares only on the user's Send (kdeconnect.md).
+		it, err := c.sendKDEConnect(conv, text)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}

@@ -211,6 +211,12 @@ fun AccountSettingsScreen(
                 BitchatSettingsSection(api)
             }
 
+            if (acc.network == "kdeconnect") {
+                // KDE Connect's own settings live on its one account (kdeconnect.md "What the user sees").
+                Section("KDE Connect")
+                KdeConnectSettingsSection(api)
+            }
+
             if (acc.network == "discord") {
                 // The guilds the connector bridges (login-and-health.md "Account settings").
                 Section("Servers")

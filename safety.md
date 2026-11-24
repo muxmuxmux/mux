@@ -125,6 +125,13 @@ those accounts.
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
 
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)) is off until the user turns it on. It creates
+  its own device identity and never reads or changes the official KDE Connect app's data or
+  pairings. It pairs only on the user's tap, after showing the verification key, and sends only
+  what the user typed, attached or pinged; it never sends a URL share, which would open a browser
+  on the computer. It never sends the phone's notifications, SMS or calls. Tests use in-process
+  devices over loopback only.
+
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
   every 7 hours) on the Telegram connection the account already has, stopping at the first
@@ -149,6 +156,7 @@ those accounts.
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
+| KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
