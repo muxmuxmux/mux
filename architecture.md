@@ -20,7 +20,7 @@ user actions.
 │  localmx/    MatrixConnector+MatrixAPI → store                    │
 │  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
 │                       discord · linkedin · slack · …              │
-│  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom ·      │
+│  sources/    gmail · imap · pop3 · gcal · zoom ·                  │
 │              github                                               │
 └───────────────────────────────────────────────────────────────────┘
  macOS Swift helper → ingest: iMessage, Contacts.framework
@@ -53,7 +53,7 @@ The core consists of these packages:
 - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
   [chat-networks.md](chat-networks.md).
 - The bridgev2 network connectors provide the chat networks.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` and `github` (see
+- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
@@ -103,7 +103,7 @@ The deliverable lives under `deliverable/`:
 ```
 deliverable/
   core/       Go module: api/, store/, people/, dedup/, localmx/,
-              sources/{gmail,imap,pop3,gcontacts,gcal,zoom,github}/, cmd/mostd
+              sources/{gmail,imap,pop3,gcal,zoom,github}/, cmd/mostd
   app/        Compose Multiplatform: shared/, android/, desktop/
   mac/        Swift helper: iMessage ingest, Contacts, menu bar, login item
   deps.lock   the pinned mautrix release set

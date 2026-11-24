@@ -29,13 +29,12 @@ An account is one login.
 
 - Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcontacts`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
+  `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
   `imessage` or `github`.
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
-  share one OAuth grant.
+- Gmail accounts log in with app passwords; there is no Google OAuth grant.
 
 ## Identity
 
@@ -62,7 +61,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 
 ### Contact cards
 
-A contact card is an identity on a contacts network: `gcontacts` (P1), `androidcontacts` or
+A contact card is an identity on a contacts network: `androidcontacts` (P1) or
 `maccontacts` (P2).
 
 - Its `native_id` is `<account_id>/<card id>`, for example the People API `resourceName`.
@@ -347,7 +346,7 @@ The store has at least these indexes:
 
 - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
   Keystore or the macOS Keychain.
-- Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
+- Native sources keep their credentials (email app passwords, GitHub tokens) in a secret store
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
   `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
   are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under

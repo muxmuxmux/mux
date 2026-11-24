@@ -129,15 +129,16 @@ The Mac app reads the macOS Calendar store through EventKit as the `maccalendar`
 way and with the same behaviour as the Android source. This gives the Mac every account the Mac's
 Calendar app syncs, without Google sign-in.
 
-## Google Calendar API (P2)
+## Google Calendar API (deferred)
 
-The `gcal` source is deferred. The phone's calendar provider already holds every Google account the
+The `gcal` source is deferred indefinitely: Gmail has no Google OAuth grant to reuse, so it would
+need the user's own Google Cloud project and OAuth client, which is not worth its setup. The phone's calendar provider already holds every Google account the
 phone syncs, without a new OAuth scope, a change to the user's consent screen, or polling over the
 network. `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
 or for RSVP from `most`. When it is built:
 
 - `most` supports several Google Calendar accounts.
-- The `gcal` source reuses the Gmail Google Cloud project and the same Google account's grant.
+- The `gcal` source needs its own Google Cloud project and OAuth client.
 - It uses the `calendar.readonly` scope, and later `calendar.events` for RSVP. Both are sensitive,
   not restricted, scopes. The user adds them to their own consent screen; `most` shows the steps.
 - It syncs with `events.list` plus a `syncToken`, polling every few minutes. It does not use

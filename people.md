@@ -9,9 +9,9 @@ Contact sources are essential. A WhatsApp identity carries only a phone number a
 only an address, so linking one person's WhatsApp to the same person's Gmail needs something that
 knows both: an address book. [contacts.md](contacts.md) describes the sources:
 
-- Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
-  phones and emails together.
-- The Android phone's own address book (P1) needs no sign-in; the macOS address book is P2.
+- The Android phone's own address book (P1) is the primary seed, because one contact card holds
+  phones and emails together, and it carries the Google contacts the phone syncs. It needs no
+  sign-in; the macOS address book is P2.
 - Contact names that networks provide (WhatsApp push names, Telegram contacts) are a weak signal,
   used only for suggestions.
 - Each chat account's **directory** (its address book, contacts, friends, connections or workspace
@@ -19,7 +19,7 @@ knows both: an address book. [contacts.md](contacts.md) describes the sources:
   Directory identities group like any other identity: Telegram contacts and WhatsApp address-book
   entries bring phone keys, so they auto-merge by phone.
 
-A contact card is stored as an identity on its contacts network (`gcontacts`, `androidcontacts`, and at P2
+A contact card is stored as an identity on its contacts network (`androidcontacts`, and at P2
 `maccontacts`), with the card's phones and emails as its identity keys (see
 [data-model.md](data-model.md)). A card never takes part in a conversation; it only glues identities
 and names the person.

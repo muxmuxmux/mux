@@ -709,7 +709,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "bitchat" -> Glyphs.Bitchat
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
-    "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcontacts", "maccontacts" -> Glyphs.Contact
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
