@@ -73,6 +73,20 @@ private fun chipGlyph(network: String): ImageVector = when (network) {
     else -> networkGlyph(network)
 }
 
+/** The network ID whose colours a Connect chip takes: a phone number is a call, a contact a contact. */
+fun chipColourNetwork(network: String): String = when (network) {
+    "phone" -> "androidcalllog"
+    "contact" -> "androidcontacts"
+    else -> network
+}
+
+/** A Connect chip's icon: the colour network icon while those are on, else the plain glyph. */
+@Composable
+private fun ChipIcon(network: String, size: Int) {
+    if (NetworkLogos.colour) NetworkTile(chipColourNetwork(network), size.dp, contentDescription = null)
+    else Icon(chipGlyph(network), contentDescription = null, modifier = Modifier.size(size.dp))
+}
+
 /** Draws a QR code with its quiet zone, dark on white whatever the theme. */
 @Composable
 fun QrImage(content: String, modifier: Modifier = Modifier) {
@@ -224,7 +238,7 @@ fun ConnectScreen(
                                 ) {
                                     for (c in list) {
                                         FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
-                                            leadingIcon = { Icon(chipGlyph(c.network), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            leadingIcon = { ChipIcon(c.network, 16) },
                                             label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 labelColor = Color.White,
@@ -343,7 +357,7 @@ private fun ScanCard(
     Card(modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(chipGlyph(s.network.ifBlank { if (s.kind == ScanKind.Contact) "contact" else "" }), contentDescription = null, modifier = Modifier.size(22.dp))
+                ChipIcon(s.network.ifBlank { if (s.kind == ScanKind.Contact) "contact" else "" }, 22)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.networkName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -39,8 +39,9 @@ this disclaimer.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
   Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
   `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
-- The app asks for a battery-optimization exemption during onboarding and offers the connection
-  doctor (see [login-and-health.md](login-and-health.md)).
+- The app asks for a battery-optimization exemption during onboarding and shows any failing
+  background check inline on Accounts (see
+  [login-and-health.md](login-and-health.md#background-checks-android)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
@@ -141,6 +142,25 @@ this disclaimer.
 - The core decides which messages notify, the same way for every delivery path (see
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.
+- **One-time codes** (see [views.md](views.md#one-time-codes)):
+  - A message with a code posts on the "One-time codes" channel (high importance, vibration)
+    instead of its conversation's notification. The title is the grouped code, the text is the
+    issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
+    expiry.
+  - Its one action is **Copy 123 456**. The action starts `CopyCodeActivity`, a translucent
+    activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
+    the notification and finishes. Starting an activity collapses the shade, so the user is back
+    in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
+    One UI]** that the shade collapses.
+  - Android 13 and later confirm the copy themselves, so `most` adds no toast there. Android 10–12
+    get a short "Code copied" toast.
+  - On a secure lock screen the public version reads "Verification code" and the issuer, with no
+    code. Copy from the lock screen asks to unlock first.
+  - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
+    code.
+  - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
+    if the keyguard is not locked. Writing the clipboard from the background is allowed on Android
+    10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
 
 ### Reminders and alarms (Android)
 
@@ -186,7 +206,8 @@ this disclaimer.
   only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
   user turns it off **[unverified on One UI]**. The app checks
   `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
-  notification instead, and the connection doctor links to the "Full-screen notifications" setting.
+  notification instead, and Accounts shows a warning row linking to the "Full-screen notifications" setting (see
+  [login-and-health.md](login-and-health.md#background-checks-android)).
 ## On-device language tools
 
 Voice-note transcription and translation (see
