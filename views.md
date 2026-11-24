@@ -1135,7 +1135,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
-- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo).
+- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo). A sender logo from a
+  Verified Mark Certificate carries a small "verified" tick at the picture's foot (see
+  [sender-logos.md](sender-logos.md#bimi)).
 - **Default send channel.** The profile shows the person's default send channel (or "last used")
   with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
   This is the only place it is set (see [Reply channel](#reply-channel)).
@@ -1172,7 +1174,20 @@ and from the picture on a group's profile for that group.
 - A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
   Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
   current choice marked. For a group, the candidates are its conversations' pictures.
-- **Automatic** at the top restores the default, the best available network picture.
+- **Automatic** at the top restores the default: the best available network picture, then a sender
+  logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials. A person's grid
+  also offers, besides the network pictures:
+  - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
+    "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
+    shared domain too, where it is never shown without this pin;
+  - **Website icon from <domain>**, when the person has exactly one email domain, it is used by no
+    other person and it has an authenticated sender. The icon is fetched when the screen opens, even
+    while Settings' website icons are off (within the daily cache of
+    [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
+    or "No icon" when the site has none. A risk note sits under the grid: "Any website can use
+    another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this
+    if you're comfortable with that.";
+  - **Initials**, which keeps the person's initials whatever pictures appear later.
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
@@ -1742,7 +1757,10 @@ action. It is organised into sections.
   try a message, the current suggestions, every tracked phrase, pinned replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
+  [email.md](email.md#rendering)). Its **Sender logos** section (see
+  [sender-logos.md](sender-logos.md#settings)) has **Brand logos (BIMI)**, on by default; **Use
+  website icons for senders**, off by default, with its risk note; and a line saying logos are looked
+  up only for senders Gmail authenticated, at most once a day per domain. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.

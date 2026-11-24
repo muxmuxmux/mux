@@ -29,3 +29,57 @@ func TestAuthResults(t *testing.T) {
 		t.Error("no header")
 	}
 }
+
+func rawWith(headers string) []byte {
+	return []byte(headers + "From: Bank <alerts@bank.example>\r\nSubject: Hi\r\n\r\nAuthentication-Results: mx.google.com; dmarc=pass header.from=evil.example\r\n")
+}
+
+// TestTopAuthResultOnly (sender-logos.md "Authenticated senders"): only the topmost header, and
+// only Gmail's, counts; a forged header lower down is ignored.
+func TestTopAuthResultOnly(t *testing.T) {
+	raw := rawWith("Authentication-Results: mx.google.com;\r\n" +
+		"       dkim=pass header.i=@bank.example header.s=s1 header.b=AbC;\r\n" +
+		"       spf=pass (google.com: domain of bounce@mail.bank.example designates 192.0.2.1 as permitted sender) smtp.mailfrom=bounce@mail.bank.example;\r\n" +
+		"       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=bank.example\r\n" +
+		"Authentication-Results: forged.example; dmarc=fail header.from=bank.example\r\n")
+	a := TopAuthResult(raw)
+	if !a.Authenticated("gmail", "alerts@bank.example") || a.Outcome("gmail", "alerts@bank.example") != "pass" {
+		t.Fatalf("verdict = %+v, want an aligned pass", a)
+	}
+
+	// A sender-written header on top (Gmail's below it) is not Gmail's: no verdict at all.
+	raw = rawWith("Authentication-Results: mx.google.com.evil.example; dmarc=pass header.from=bank.example\r\n" +
+		"Authentication-Results: mx.google.com; dmarc=fail header.from=bank.example\r\n")
+	if a = TopAuthResult(raw); a.Outcome("gmail", "alerts@bank.example") != "" || a.Authenticated("gmail", "alerts@bank.example") {
+		t.Fatalf("verdict = %+v from a non-Gmail topmost header", a)
+	}
+
+	// No Authentication-Results in the header block: the one in the body is not a header.
+	if a = TopAuthResult(rawWith("")); a.DMARC != "" {
+		t.Fatalf("verdict = %+v from the body", a)
+	}
+}
+
+// TestAuthOutcomes: a pass for another domain is not a pass, failures are kept, a public suffix or a
+// subdomain header.from is not aligned.
+func TestAuthOutcomes(t *testing.T) {
+	out := func(header, from string) string {
+		return TopAuthResult(rawWith("Authentication-Results: "+header+"\r\n")).Outcome("gmail", from)
+	}
+	for _, c := range []struct{ header, from, want string }{
+		{"mx.google.com; dkim=pass header.i=@relay.example;\r\n dmarc=pass (p=NONE) header.from=relay.example", "alerts@bank.example", "unaligned"},
+		{"mx.google.com; spf=softfail smtp.mailfrom=x@bank.example; dmarc=fail (p=REJECT sp=REJECT dis=REJECT) header.from=bank.example", "alerts@bank.example", "fail"},
+		{"mx.google.com; spf=pass smtp.mailfrom=x@bank.example", "alerts@bank.example", ""},
+		{"mx.google.com; dmarc=pass header.from=bank.example", "news@mail.bank.example", "pass"},
+		{"mx.google.com; dmarc=pass header.from=co.uk", "news@bank.co.uk", "unaligned"},
+		{"mx.google.com; dmarc=pass header.from=mail.bank.example", "news@bank.example", "unaligned"},
+		{"MX.Google.com; DMARC=Pass header.from=Bank.Example.", "Alerts@BANK.example", "pass"},
+		{`mx.google.com 1; dkim=pass (2048-bit key) reason="good sig" header.d=bank.example; dmarc = pass header.from="bank.example"`, "a@bank.example", "pass"},
+		// A comment never counts as a result.
+		{"mx.google.com; spf=pass (dmarc=pass header.from=bank.example) smtp.mailfrom=x@bank.example", "a@bank.example", ""},
+	} {
+		if got := out(c.header, c.from); got != c.want {
+			t.Errorf("%q for %s = %q, want %q", c.header, c.from, got, c.want)
+		}
+	}
+}

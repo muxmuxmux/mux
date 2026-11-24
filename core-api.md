@@ -50,6 +50,11 @@ It also offers the actions the hub, person view and merge screens need:
   cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
   split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
+  (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker
+  (`person.logos`, which with `fetch` looks the person's website icon up on demand). A person's
+  answer says whether its picture is a verified BIMI logo; `person.set_photo` takes `logo`
+  (`bimi`, `favicon` or `initials`) to pin one
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list

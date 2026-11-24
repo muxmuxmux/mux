@@ -780,6 +780,12 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	if !inserted {
 		return convID, a.applyKnown(ctx, []*meta{m}, validity, map[int64]bool{})
 	}
+	if gm && !fromMe {
+		// Gmail's DMARC verdict on the sender (sender-logos.md "Authenticated senders").
+		if err = RecordSenderAuth(ctx, st, raw, from.Addr, it.TS); err != nil {
+			a.log.Warn().Err(err).Msg("Failed to keep the sender's authentication result")
+		}
+	}
 	for role, list := range map[string][]Address{"to": parsed.To, "cc": parsed.Cc} {
 		for _, addr := range list {
 			id, err := a.identity(ctx, ids, addr)

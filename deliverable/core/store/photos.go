@@ -22,6 +22,8 @@ type PhotoChoice struct {
 	Conversation string `json:"conversation,omitempty"`
 	// Blob is the mxc URI of the user's own photo in the local blob store.
 	Blob string `json:"blob,omitempty"`
+	// Logo pins a person's sender logo or initials: "bimi", "favicon" or "initials" (sender-logos.md).
+	Logo string `json:"logo,omitempty"`
 }
 
 // PhotoPref is a stored choice with the time it was made.
@@ -31,7 +33,7 @@ type PhotoPref struct {
 }
 
 func (c *PhotoChoice) empty() bool {
-	return c == nil || c.Identity == "" && c.Conversation == "" && c.Blob == ""
+	return c == nil || c.Identity == "" && c.Conversation == "" && c.Blob == "" && c.Logo == ""
 }
 
 // PhotoChoices returns every stored photo choice by scope.
@@ -164,7 +166,7 @@ func (s *Store) SetGroupPhoto(ctx context.Context, natives []string, ch *PhotoCh
 		}
 	}
 	if ch != nil {
-		ch.Identity = ""
+		ch.Identity, ch.Logo = "", ""
 	}
 	return s.setPhoto(ctx, groupScopes(natives), ch)
 }

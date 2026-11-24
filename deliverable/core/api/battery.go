@@ -356,7 +356,7 @@ type BatteryFeature struct {
 	Cadence string `json:"cadence"`
 	LastTS  int64  `json:"last_ts,omitempty"`
 	NextTS  int64  `json:"next_ts,omitempty"`
-	// Link names where its settings are: "accounts", "graph", "language", "contacts", "".
+	// Link names where its settings are: "accounts", "graph", "language", "contacts", "privacy", "".
 	Link string `json:"link,omitempty"`
 }
 
@@ -597,6 +597,21 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 	{
 		f := BatteryFeature{ID: "directory", Title: "Contact directory", On: true, NextTS: c.nextDirectoryDue(), Link: "contacts",
 			State: "Each account's contact list", Cadence: "Scheduled steps; " + pollNote}
+		out = append(out, f)
+	}
+	{
+		// Sender logos (sender-logos.md "Lookups and caching").
+		set, _ := c.Store.LogoSettings(c.ctx)
+		f := BatteryFeature{ID: "logos", Title: "Sender logos", On: set.BIMI || set.Favicon, NextTS: c.nextLogosDue(), Link: "privacy",
+			State: "Authenticated email senders' brand logos", Cadence: "Every " + wakepolicy.FormatDuration(logosEvery) + ", each domain at most daily; " + pollNote}
+		if !f.On {
+			f.State, f.Cadence, f.NextTS = "Off", "Never", 0
+		}
+		c.logos.mu.Lock()
+		if !c.logos.last.IsZero() {
+			f.LastTS = c.logos.last.UnixMilli()
+		}
+		c.logos.mu.Unlock()
 		out = append(out, f)
 	}
 	// Tracking (tracking.md): reading new mail and texts as they arrive, its service polls and reminders.
