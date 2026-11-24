@@ -92,6 +92,10 @@ type Network struct {
 	// account next connects.
 	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
 	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+	// OwnHandle, when set, reads the account's own public handle that the connector's remote
+	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
+	// slug, Signal's username link.
+	OwnHandle func(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error)
 	// BenignErrors are error lines the connector logs that are expected in most, each given as the
 	// texts the line must all contain; the core logs them at debug level instead.
 	BenignErrors [][]string
@@ -106,6 +110,13 @@ func BenignErrors() [][]string {
 		}
 	}
 	return out
+}
+
+// OwnHandle is an account's own public handle: the username others look it up by, and the
+// network's own link to the account when it can't be built from the username.
+type OwnHandle struct {
+	Username string
+	Link     string
 }
 
 // Space is one space of an account (a Discord guild), and whether most bridges it.
