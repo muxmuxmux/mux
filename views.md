@@ -155,6 +155,10 @@ The Incognito page is part of Settings' Privacy section. It sets the receipt pol
   **Manual**, with a note on what that network reveals anyway ("WhatsApp marks the chat read when you
   send").
 - **Show the receipts banner in chats:** on by default.
+- **Fetch link previews:** off by default. When on, links without a preview from their network get
+  one fetched from the site, never in Incognito, Manual or Bitchat chats (see
+  [chat-networks.md](chat-networks.md#link-previews)). The switch says what it reveals: "The site
+  sees your IP address and that you got the link."
 
 ### Channel rail
 
@@ -912,6 +916,12 @@ user taps an action.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
+- **Mark unread** (labelled "Mark unread (this device)" where the network has no unread mark)
+  marks the conversation unread from that message: the "New messages" divider moves to it, and the
+  unread count becomes the number of messages from others from it to the end (at least one). In
+  the person view and merged groups it applies to that message's conversation. The chat stays
+  unread while it is open; opening it later shows the divider there, and **Mark as read** (or, in
+  Normal mode, reopening the chat) clears it.
 - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
   and the network and account it is on. It is the only place that shows an exact time.
 
@@ -946,8 +956,52 @@ view's reply composer.
 - The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
   emoji the network allows.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
-  video or a file opens it in the system's viewer. A received GIF shows its first frame until
-  tapped.
+  video opens it in the system's player. A received GIF shows its first frame until tapped.
+- Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
+  person view and merged groups, and from an email's image attachment.
+- Files show a preview by type, in chat bubbles and as email attachments:
+  - **PDF:** the first page as a thumbnail, with the name, the page count and the size. Tapping it
+    opens the **PDF viewer**: its pages in a scrolling list, zoomable, with **Share**, **Save** (to
+    Downloads) and **Open with**.
+  - **Video:** its first frame with a play mark and its length.
+  - **Audio file:** the voice note player, inline.
+  - **Text and code** (`.txt`, `.md`, `.json`, `.csv`, `.log` and the like, up to 256 KB): the first
+    lines inline; tapping shows the whole text, in a monospace font for code and data.
+  - **Word, Excel and PowerPoint:** a card in the application's style (a "W", "X" or "P" mark), with
+    the name and size; tapping opens it in the phone's app. No document is rendered in the app.
+  - Contact cards and calendar events keep their cards; other files show a plain file card.
+- A message with a link shows a **link preview card** under its text: the picture, the title, two
+  lines of description and the site's domain (see
+  [chat-networks.md](chat-networks.md#link-previews)). The network's own preview is used when it sent
+  one; otherwise the card appears only when **Fetch link previews** is on. A YouTube link shows the
+  video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
+  does, then opens it.
+
+### Albums
+
+Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)) show as one bubble:
+
+- The bubble shows a stack of up to three of the pictures, each slightly turned and offset, with
+  "+N" for the rest and a video mark when the album has videos. A caption shows under the stack.
+- Tapping the stack opens the album: a grid of its pictures and videos, two columns (three on wide
+  screens), videos with their length, and the sender and time at the top. Tapping one opens the
+  media viewer at it, swiping through the album only; videos play there.
+- The bubble's long-press menu, reactions and replies apply to the album's first item. The bubble
+  shows the reactions of all its items together.
+
+### Media viewer
+
+- A black screen with the picture fitted to it. Pinch zooms up to 5×; while zoomed, dragging pans,
+  and a double tap zooms in or back out.
+- It shows the picture already in the bubble at once, then the full-resolution file when it has
+  loaded.
+- GIFs and stickers move, as they do in the network's app.
+- Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
+  an album, through the album's photos and videos.
+- Swiping down (when not zoomed) or Back closes it.
+- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
+  phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
+  forward picker; an email attachment has no Forward).
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add

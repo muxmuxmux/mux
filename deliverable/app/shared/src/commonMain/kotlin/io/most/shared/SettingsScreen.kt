@@ -186,14 +186,14 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.Privacy -> {
                     IncognitoSync(api)
                     val scope = rememberCoroutineScope()
+                    // The Incognito page (views.md "Incognito"): receipt mode, typing, per network.
                     IncognitoSettingsDialog(api)
-                    PageRow("Incognito", "No read receipts or typing. WhatsApp still marks read when you send.", trailing = {
+                    PageRow("Incognito", if (IncognitoState.privacy.chosenMode == "manual") "Manual read: chats stay unread until Mark as read"
+                        else "No read receipts or typing. WhatsApp still marks read when you send.", onClick = { IncognitoState.pageOpen = true }, trailing = {
                         Switch(checked = IncognitoState.on, onCheckedChange = { want ->
                             scope.launch { try { IncognitoState.privacy = api.setPrivacy(incognito = want) } catch (e: Exception) { e.rethrowCancellation() } }
                         })
                     })
-                    PageRow("Incognito settings", "Read receipts, typing, per-network modes and the receipts banner",
-                        onClick = { IncognitoState.pageOpen = true })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
                     PageRow("Bitchat", "Its nickname and identity are on its card in Accounts", onClick = { nav.open(Screen.Accounts) })
                 }

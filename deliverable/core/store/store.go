@@ -767,6 +767,15 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 	return len(fixes), nil
 }
 
+// IncomingFrom counts the messages from others in a conversation from the item (ts, id) on, that item
+// included (Mark unread from a message).
+func (s *Store) IncomingFrom(ctx context.Context, convID, ts, id int64) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND relation_type = ''
+		AND from_me = 0 AND (ts > ? OR (ts = ? AND id >= ?))`, convID, ts, ts, id).Scan(&n)
+	return n, err
+}
+
 // OldestItemTS is the time of a conversation's oldest message, or 0 when it has none.
 func (s *Store) OldestItemTS(ctx context.Context, convID int64) (int64, error) {
 	var ts sql.NullInt64

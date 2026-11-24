@@ -68,6 +68,9 @@ connector supports them; otherwise they stay on this device, and the UI says so.
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
+- Mark unread from a message keeps that message as the conversation's unread start and counts the
+  messages from others from it. It reaches the network where mark unread does (as the whole chat
+  marked unread; no network takes a start message), and stays on this device otherwise.
 - Delete chat deletes the conversation on the network, then removes it and its history from this
   device. In a group, the network also makes the user leave it (WhatsApp, Messenger, Telegram basic
   groups); the confirmation says so. If the network rejects it, nothing is removed and the UI shows
@@ -134,6 +137,37 @@ Locations use OpenStreetMap, with no account, key or cost:
   (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same
   `User-Agent`, and only when the user searches or stops moving the map.
 - The Google Maps SDK would need an API key and a cloud project, so it is not used.
+
+### Albums
+
+Photos and videos sent together show as one album. What the pinned connectors pass on:
+
+- **WhatsApp** sends an album as a notice ("Sent an album with 3 images:") followed by the photos and
+  videos as separate messages; the link from each to the album is not bridged. The notice marks the
+  start of an album and is shown as part of it.
+- **Signal** and **Messenger** send several attachments in one message; the connector bridges each
+  as its own event with the same time.
+- **Telegram** does not bridge its media-group id.
+
+So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
+sender, each within 60 seconds of the one before, with no other message between them. A caption on
+the first or the last does not break an album, and nor does a WhatsApp album notice just before it.
+Stickers and GIFs never join an album.
+
+### Link previews
+
+- When the network sends a preview with a message, the connector bridges it as
+  `com.beeper.linkpreviews` (MSC4095): the link, its title, description, site name and picture,
+  which the connector uploads into the blob store. `most` shows these previews as they are; they
+  cost nothing extra, as the network made them.
+- For a link without one, `most` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
+  `og:image`, `og:site_name`) on the device. This is **off by default**: fetching tells the site
+  this phone's IP address and that someone received the link. A Privacy setting turns it on.
+- Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
+  Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+  most the first 256 KB, and each result is cached on the device for a week.
+- YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
+  (`i.ytimg.com`) only when fetching is on.
 
 ### GIF search
 

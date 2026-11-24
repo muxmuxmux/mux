@@ -38,6 +38,9 @@ type Settings struct {
 	TypingOff           bool              `json:"typing_off,omitempty"`
 	NetworkReceiptModes map[string]string `json:"network_receipt_modes,omitempty"`
 	HideReceiptBanner   bool              `json:"hide_receipt_banner,omitempty"`
+	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
+	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
+	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
 }
 
 // Network is one linked chat network.

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -104,6 +105,60 @@ func (c *Core) deleteChat(convID int64) error {
 	return nil
 }
 
+// unreadFromScope keeps a conversation's unread start in most_pref (data-model.md).
+const unreadFromScope = "unread_from"
+
+// markUnreadFrom marks the conversation unread from one of its messages (views.md "Message actions"):
+// the unread count becomes the messages from others from it on, at least one, and the message is the
+// unread start. The network gets the whole chat marked unread where it takes that.
+func (c *Core) markUnreadFrom(convID int64, nativeID string) (map[string]any, error) {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil {
+		return nil, err
+	} else if conv == nil {
+		return nil, errors.New("no such conversation")
+	}
+	it, err := c.Store.ItemByNativeID(c.ctx, nativeID)
+	if err != nil {
+		return nil, err
+	} else if it == nil || it.ConversationID != convID || it.RelationType != "" {
+		return nil, errors.New("no such message in this conversation")
+	}
+	n, err := c.Store.IncomingFrom(c.ctx, convID, it.TS, it.ID)
+	if err != nil {
+		return nil, err
+	}
+	if n < 1 {
+		n = 1
+	}
+	network := false
+	if _, err := c.chatConversation(convID); err == nil {
+		if f, err := c.features(convID); err == nil && f.NetworkMarkUnread {
+			if err = c.queueToNetwork(convID, true, func(room id.RoomID) *event.Event { return localmx.MarkedUnreadEvent(room, true) }); err != nil {
+				return nil, err
+			}
+			network = true
+		}
+	}
+	if err = c.Store.SetConversationUnreadCount(c.ctx, convID, n); err != nil {
+		return nil, err
+	}
+	if err = c.Store.SetPref(c.ctx, unreadFromScope, strconv.FormatInt(convID, 10), nativeID); err != nil {
+		return nil, err
+	}
+	(*sink)(c).ConversationChanged(c.ctx, convID)
+	return map[string]any{"unread_count": n, "network": network}, nil
+}
+
+// unreadFrom is the conversation's unread start, or "" (cleared by marking it read).
+func (c *Core) unreadFrom(convID int64) string {
+	prefs, err := c.Store.Prefs(c.ctx, unreadFromScope)
+	if err != nil {
+		return ""
+	}
+	return prefs[strconv.FormatInt(convID, 10)]
+}
+
 // deleteForMe removes one message from this device only.
 func (c *Core) deleteForMe(convID int64, nativeID string) error {
 	it, err := c.Store.ItemByNativeID(c.ctx, nativeID)
@@ -185,6 +240,9 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		return nil, true, c.markChatUnread(p.ConversationID)
 	case "chat.delete":
 		return nil, true, c.deleteChat(p.ConversationID)
+	case "channel.mark_unread_from":
+		res, err := c.markUnreadFrom(p.ConversationID, p.NativeID)
+		return res, true, err
 	case "channel.delete_for_me":
 		return nil, true, c.deleteForMe(p.ConversationID, p.NativeID)
 	case "channel.forward":
