@@ -75,6 +75,9 @@ The logo is shown only when every step passes.
 BIMI logos are SVG Tiny Portable/Secure (SVG Tiny PS): no scripts, no external references, no
 animation. The core checks and rasterises them itself, so the app only ever sees a PNG:
 
+- An SVG declared `ISO-8859-1` (Latin-1) or `windows-1252` is transcoded to UTF-8 first; UTF-8 and
+  ASCII are read as they are, and any other declared encoding is refused. The certificate's hash
+  is still checked against the bytes as fetched.
 - The SVG is parsed as XML first and rejected if it has a DOCTYPE or entity declarations, a
   `script`, `foreignObject`, `image`, animation or interactive element, an event attribute
   (`on…`), or any reference (`href`, `xlink:href`, `url(…)`) that does not point inside the document
