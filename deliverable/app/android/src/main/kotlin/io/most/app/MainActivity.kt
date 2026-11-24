@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.core.content.ContextCompat
 import io.most.shared.App
 import io.most.shared.AppNavigation
+import io.most.shared.CallHistoryHook
 import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
@@ -27,6 +28,14 @@ class MainActivity : ComponentActivity() {
         bitchatResult?.invoke(granted)
         bitchatResult = null
         BitchatRadio.setAppVisible(this, true)
+    }
+    // Asked only after a "Use phone call history" tap (phone.md). A refusal that comes back at once,
+    // without the dialog, means Android blocked it (restricted settings, or "don't ask again").
+    private var callLogAskedAt = 0L
+    private val callLogPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val instant = android.os.SystemClock.elapsedRealtime() - callLogAskedAt < 600
+        val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
+        CallHistory.start(this, blocked = blocked)
     }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
@@ -45,6 +54,17 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             PhoneContacts.start(this)
+            io.most.shared.CallHistoryHook.request = {
+                callLogAskedAt = android.os.SystemClock.elapsedRealtime()
+                callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
+            }
+            io.most.shared.CallHistoryHook.openAppSettings = {
+                runCatching {
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+            }
+            CallHistory.start(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
             io.most.shared.BitchatHook.requestPermissions = { onResult ->
@@ -66,6 +86,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Notifications.appResumed = true
         tellAppVisible(true)
+        // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
+        if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         BitchatRadio.setAppVisible(this, true)
     }
 

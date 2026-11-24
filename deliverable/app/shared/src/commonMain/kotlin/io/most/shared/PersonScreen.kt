@@ -337,6 +337,8 @@ fun PersonScreen(
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
+                        } else if (item.kind == "call") {
+                            CallRow(item, e.network)
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
                     }

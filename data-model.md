@@ -131,7 +131,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
 | `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
-| `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
+| `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
 | `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.

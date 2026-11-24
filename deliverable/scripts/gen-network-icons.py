@@ -35,6 +35,7 @@ NETWORKS = {
     "mail": "mail",
     "generic": "generic",
     "contacts": "contact",
+    "phone": "phone",
     "marketplace": "tag",
 }
 

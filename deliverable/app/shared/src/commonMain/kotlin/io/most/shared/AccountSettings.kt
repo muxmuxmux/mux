@@ -175,6 +175,21 @@ fun AccountSettingsScreen(
                 Section("Contacts sync")
                 AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
             }
+            if (acc.network == "androidcalllog") {
+                var notifyMissed by remember { mutableStateOf<Boolean?>(null) }
+                LaunchedEffect(acc.id) { notifyMissed = runCatching { api.callHistoryNotifyMissed() }.getOrNull() }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Notify missed calls")
+                        Text("Off by default: the phone's dialer already notifies.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = notifyMissed == true, enabled = notifyMissed != null, onCheckedChange = { on ->
+                        notifyMissed = on
+                        act { api.setCallHistoryNotifyMissed(on) }
+                    })
+                }
+            }
+
             if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",

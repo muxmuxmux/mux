@@ -639,6 +639,10 @@ the name or picture opens the [contact profile](#contact-profile).
   as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
+- A call (a chat network's or the phone's) is a compact row, not a bubble: its direction and
+  state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
+  phone call offers **Call back**, which opens the dialer and never places the call itself (see
+  [phone.md](phone.md)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply

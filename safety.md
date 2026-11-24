@@ -5,6 +5,8 @@ those accounts.
 
 ## Rules
 
+- `most` never places a phone call. Its phone call history is read on the phone only and never
+  leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
