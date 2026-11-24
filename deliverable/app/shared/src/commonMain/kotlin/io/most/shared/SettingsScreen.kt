@@ -49,6 +49,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
     Messaging("Messaging", "Scheduled messages, blasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
+    Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
     Storage("Storage and diagnostics", "Logs and the debug level"),
@@ -169,6 +170,22 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         onClick = { nav.open(Screen.Profiles) })
                     PageRow("Event reminders", "In the calendar account's settings, on the Accounts page",
                         onClick = { nav.open(Screen.Accounts) })
+                    // One-time codes (views.md "One-time codes").
+                    IncognitoSync(api)
+                    val scope = rememberCoroutineScope()
+                    val p = IncognitoState.privacy
+                    fun setCodes(codes: Boolean? = null, autoCopy: Boolean? = null) {
+                        scope.launch {
+                            try { IncognitoState.privacy = api.setPrivacy(otpCodes = codes, otpAutoCopy = autoCopy) } catch (e: Exception) { e.rethrowCancellation() }
+                        }
+                    }
+                    PageRow("One-time codes", "Verification codes from texts, emails and chats, with a Copy button", trailing = {
+                        Switch(checked = p.otpCodes, onCheckedChange = { setCodes(codes = it) })
+                    })
+                    PageRow("Copy codes automatically", if (p.otpCodes) "Only while the phone is unlocked; the copy is marked sensitive"
+                        else "Turn on One-time codes first", trailing = {
+                        Switch(checked = p.otpAutoCopy && p.otpCodes, enabled = p.otpCodes, onCheckedChange = { setCodes(autoCopy = it) })
+                    })
                 }
                 SettingsSection.Contacts -> {
                     // views.md "Contact settings": phone contacts, live search and each account's directory.
@@ -190,6 +207,14 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         1 -> "1 thread has a draft"
                         else -> "$drafts threads have a draft"
                     }, onClick = if ((drafts ?: 0) > 0) nav.openDrafts else null)
+                }
+                SettingsSection.Appearance -> {
+                    val scope = rememberCoroutineScope()
+                    // One switch between the colour and one-colour network icons (views.md "Network branding").
+                    PageRow("Colour network icons", if (NetworkLogos.colour) "Each network's mark in white on its brand colour"
+                        else "Each network's mark in the text colour", trailing = {
+                        Switch(checked = NetworkLogos.colour, onCheckedChange = { want -> scope.launch { NetworkLogos.set(api, want) } })
+                    })
                 }
                 SettingsSection.Privacy -> {
                     IncognitoSync(api)

@@ -253,6 +253,8 @@ data class HubFilter(
     val repos: List<String> = emptyList(),
     /** Discord guilds, space:<account>/<guild> (views.md "Channel rail"). */
     val spaces: List<String> = emptyList(),
+    /** Only threads whose person has a Graph moment today; applied in the app (graph.md "Moments"). */
+    val momentsOnly: Boolean = false,
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })

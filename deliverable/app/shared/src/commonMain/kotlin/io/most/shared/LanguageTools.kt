@@ -158,6 +158,7 @@ private val languageNames = mapOf(
 /** The English name of a language code, "Auto" for "auto". */
 fun languageName(code: String): String = when (code) {
     "auto" -> "Auto"
+    MongolianLatin.LEGACY_CODE -> "Mongolian"
     "" -> "an unknown language"
     else -> languageNames[code.substringBefore('-').lowercase()] ?: platformLanguageName(code)
 }

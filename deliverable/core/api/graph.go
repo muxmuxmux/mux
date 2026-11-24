@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
+	"time"
 
 	"most/core/graph"
 )
@@ -65,14 +67,17 @@ func (c *Core) graphCards(network string, params json.RawMessage) {
 
 // graphStatus is Graph's settings screen.
 type graphStatus struct {
-	State   string               `json:"state"`
-	HasData bool                 `json:"has_data"`
-	Sources []graph.Source       `json:"sources"`
-	Hidden  []graph.HiddenPerson `json:"hidden"`
+	State   string `json:"state"`
+	HasData bool   `json:"has_data"`
+	// NotifyBirthdays is Notify me of birthdays (graph.md "Birthday notifications").
+	NotifyBirthdays bool                 `json:"notify_birthdays"`
+	Sources         []graph.Source       `json:"sources"`
+	Hidden          []graph.HiddenPerson `json:"hidden"`
 }
 
 func (c *Core) graphStatus() (*graphStatus, error) {
-	st := &graphStatus{State: c.graph.State(), HasData: c.graph.HasData(), Sources: c.graph.SourceList(c.ctx)}
+	st := &graphStatus{State: c.graph.State(), HasData: c.graph.HasData(), Sources: c.graph.SourceList(c.ctx),
+		NotifyBirthdays: c.graph.NotifyBirthdays(c.ctx)}
 	hidden, err := c.graph.HiddenPeople(c.ctx)
 	if err != nil {
 		return nil, err
@@ -115,6 +120,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
 		}
 		c.graphChanged()
+		c.publishNextTimer()
 		st, err := c.graphStatus()
 		return st, ok, err
 
@@ -220,6 +226,139 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		places, err := c.graph.Places(ctx, p.Query)
 		return places, ok, err
 
+	case "graph.nearby":
+		n, err := c.graph.Nearby(ctx)
+		return n, ok, err
+
+	case "graph.nearby.set":
+		// Coordinates from one on-demand location read are matched to a city and then dropped
+		// (graph.md "Nearby"); they are never stored or logged.
+		p, err := parse[struct {
+			Name string   `json:"name"`
+			Lat  *float64 `json:"lat"`
+			Lon  *float64 `json:"lon"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if _, err = c.graph.SetMyCity(ctx, p.Name, p.Lat, p.Lon); err != nil {
+			return nil, ok, err
+		}
+		c.graphChanged()
+		n, err := c.graph.Nearby(ctx)
+		return n, ok, err
+
+	case "graph.connections":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		cs, err := c.graph.Connections(ctx, p.PersonID)
+		return cs, ok, err
+
+	case "graph.circles":
+		cs, err := c.graph.Circles(ctx)
+		return cs, ok, err
+
+	case "graph.who":
+		p, err := parse[struct {
+			Query string `json:"query"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ws, err := c.graph.WhoAt(ctx, p.Query)
+		return ws, ok, err
+
+	case "graph.ics.list":
+		return c.graph.Feeds(ctx), ok, nil
+
+	case "graph.ics.add", "graph.ics.remove":
+		p, err := parse[struct {
+			URL string `json:"url"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.ics.add" {
+			err = c.graph.AddFeed(ctx, p.URL)
+		} else {
+			err = c.graph.RemoveFeed(ctx, p.URL)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.ics.add" {
+			c.fetchGraphFeeds()
+		}
+		c.graphChanged()
+		return c.graph.Feeds(ctx), ok, nil
+
+	case "graph.moments":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ms, err := c.graph.PersonMoments(ctx, p.PersonID)
+		return ms, ok, err
+
+	case "graph.decorate":
+		d, err := c.graph.Decorate(ctx)
+		return d, ok, err
+
+	case "graph.reconnect":
+		r, err := c.graph.Reconnect(ctx)
+		return r, ok, err
+
+	case "graph.keep":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		return k, ok, err
+
+	case "graph.star", "graph.cadence":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			On       bool  `json:"on"`
+			Days     int   `json:"days"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.star" {
+			err = c.graph.SetStar(ctx, p.PersonID, p.On)
+		} else {
+			err = c.graph.SetCadence(ctx, p.PersonID, p.Days)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.graphChanged()
+		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		return k, ok, err
+
+	case "graph.notify.set":
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetNotifyBirthdays(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		c.publishNextTimer()
+		st, err := c.graphStatus()
+		return st, ok, err
+
 	case "graph.facts":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
@@ -231,4 +370,63 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		return facts, ok, err
 	}
 	return nil, false, nil
+}
+
+// fireGraph announces today's birthdays once their time comes (graph.md "Birthday notifications").
+func (c *Core) fireGraph() {
+	if c.graph == nil {
+		return
+	}
+	notices, err := c.graph.DueBirthdays(c.ctx)
+	if err != nil {
+		c.log.Err(err).Msg("Graph failed to read today's birthdays")
+		return
+	}
+	for _, n := range notices {
+		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
+			"avatar": n.Avatar})
+	}
+	c.fetchGraphFeeds()
+	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
+	// pass at a time, off the timer's goroutine.
+	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {
+		c.sourcesWG.Add(1)
+		go func() {
+			defer c.sourcesWG.Done()
+			defer c.graphScanning.Store(false)
+			learned, err := c.graph.ScanPass(c.ctx)
+			if err != nil {
+				c.log.Err(err).Msg("Graph failed to read stored items")
+			} else if learned {
+				c.graphChanged()
+			}
+		}()
+	}
+}
+
+// nextGraphDue is when the birthday notification is next due, 0 for never.
+func (c *Core) nextGraphDue() int64 {
+	if c.graph == nil {
+		return 0
+	}
+	return c.graph.NextNotifyDue(c.ctx)
+}
+
+// fetchGraphFeeds fetches the calendar feeds that are due, off the caller's goroutine, one run at a
+// time. Each feed contacts only its own host (graph.md "Events from email and calendar feeds").
+func (c *Core) fetchGraphFeeds() {
+	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graphFetching.CompareAndSwap(false, true) {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.graphFetching.Store(false)
+		changed, err := c.graph.FetchFeeds(c.ctx, &http.Client{Timeout: 30 * time.Second})
+		if err != nil {
+			c.log.Err(err).Msg("Graph failed to store a calendar feed")
+		} else if changed {
+			c.graphChanged()
+		}
+	}()
 }

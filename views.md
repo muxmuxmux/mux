@@ -97,9 +97,14 @@ The hub list is the first screen.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
-- Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
-  time come only from that network's or account's conversations.
+- Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
+  item with the unread count. There is no line listing the row's networks or accounts. While the hub
+  is filtered to a network or account, a row's preview, unread count and time come only from that
+  network's or account's conversations.
+- The avatar's badge says where the row lives. A row on one channel shows that network's icon. A row
+  that spans more than one channel or network (several conversations) shows one **several channels**
+  badge instead: a stack-of-layers glyph in a neutral circle, described as "N channels" for
+  accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
@@ -119,7 +124,8 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
+  [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
   pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
   opens or closes the channel rail.
 - While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
@@ -128,7 +134,6 @@ The hub list is the first screen.
 - The overflow menu is short and holds only quick, frequent actions, in this order:
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
-  - **Connect**, the QR screen (see [Connect](#connect));
   - **Incognito**, a toggle (below);
   - **Archived** (see [Archive](#archive));
   - **Scheduled**, only while messages are scheduled (see
@@ -257,8 +262,6 @@ scrolling page.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused.
-- While the search area is shown, a small QR button floats at the bottom left of the list, across
-  from New conversation. It opens [Connect](#connect).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
@@ -286,27 +289,45 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown quietly:
+Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
-  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
-  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
-  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
-  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
-  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
-  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
-  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
-  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
+  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks removed
+  from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph. Things that
+  are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email,
+  and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the
+  Send dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters
+  and search results all use it.
+- **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
+  mark in white on a shape filled with the network's brand colour: a circle for avatar badges and
+  inline icons, a rounded square for the rail's tiles. The brand colours are Simple Icons' official
+  colours ("hex") for the marks that come from there: WhatsApp #25D366, Telegram #26A5E4, Messenger
+  #0866FF, Instagram #FF0069 (drawn as its yellow-to-purple gradient), Google Messages #1A73E8,
+  Signal #3B45FD, Discord #5865F2, Reddit #FF4500, X black, GitHub #181717 and Gmail #EA4335. The
+  others: LinkedIn #0A66C2, Slack #4A154B, Bitchat green on black, generic email #EA4335, phone and
+  calls green #34A853, calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF.
+  The generic glyph has no brand and stays in a neutral circle.
+  - Telegram, Google Messages and GitHub, whose marks are already a filled disc, show the disc in
+    the brand colour on white inside a circle, which is the brand's own logo.
+  - On a dark theme, near-black brands (X, GitHub, Slack, Bitchat) are lightened slightly, so the
+    shape stays visible on the dark surface.
+  - An avatar's badge has a thin ring in the surface colour around it, separating it from the
+    picture.
+  - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
+- **One-colour network icons** (colour icons off): each icon is the mark alone, in one colour, drawn
+  in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
+  reads the same in light and dark themes.
 - Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
 - Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
   holding a heart, never Instagram's camera logo.
-- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
-  surface, such as the Send button, it sits in the same neutral circle.
+- With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
+  on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
-  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
-  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
+  view's header, the Send dropdown's entries and the channel rail, which then has one
   entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
@@ -434,7 +455,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
   labels.
-- A labelled row shows its labels as small coloured dots after its network glyphs.
+- A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
 - A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
@@ -514,7 +535,7 @@ Membership is decided per conversation:
   when both accounts see them. A repository member and an account member that point at different
   profiles make the thread ambiguous, like a person member on another profile's account.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
-  row's preview, unread count, time and network glyphs come only from its conversations in that
+  row's preview, unread count, time and avatar badge come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
   work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
 - A person member covers the person through merges and splits (see
@@ -641,6 +662,10 @@ the name or picture opens the [contact profile](#contact-profile).
   as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
+- A call (a chat network's or the phone's) is a compact row, not a bubble: its direction and
+  state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
+  phone call offers **Call back**, which opens the dialer and never places the call itself (see
+  [phone.md](phone.md)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -787,7 +812,8 @@ group chat.
   [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **About.** While Graph is on, an About section lists the person's facts with their sources (see
-  [graph.md](graph.md#profile)). It is absent while Graph is off.
+  [graph.md](graph.md#profile)), Star and Keep in touch, and the person's **Connections** (see
+  [graph.md](graph.md#on-the-profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -887,6 +913,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
+- A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
+  view-once message, shows as a small centred line of muted text without a bubble, sender or
+  actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
@@ -897,7 +926,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
   the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
   and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
-  receipt for this chat now; **Mark as read** also clears the chat's unread count.
+  receipt for this chat now; **Mark as read** also clears the chat's unread count. While the receipt
+  goes out the button reads "Sending…"; then the banner says "Read receipt sent" and the button
+  reads "Sent" for a few seconds, or it shows "Read receipt not sent: <reason>" in the error color.
 
 ### Message actions
 
@@ -909,8 +940,13 @@ user taps an action.
   already the user's reaction.
 - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
   button. The next message sent is a reply to it.
-- **Edit** (own text messages, within the network's time limit) puts the text into the composer
-  with an "Editing" bar; sending saves the edit.
+- **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
+  saves the edit. Where the network takes no edits, or the message is past the network's time limit
+  or edit count, Edit stays in the menu, greyed out, with the reason under it ("WhatsApp allows
+  edits for 15 minutes", "Messenger allows 5 edits", "Google Messages does not support editing",
+  "Not connected to Signal"). In the person view and merged groups it applies to that message's
+  conversation. The menu follows the network's connection: what the chat supports is read again
+  when an account connects or disconnects.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
   then deletes the message on the network.
 - **Copy** copies the message text.
@@ -1066,22 +1102,56 @@ channel view. Email bubbles are not transcribed or translated.
 ### Translating what the user receives
 
 - A long-press on a message bubble with text opens a small menu with **Translate**.
-- Translate detects the message's language on the device and translates it into the **translation
-  language**, a setting that defaults to the device's language when it can be translated into, and
-  English otherwise.
+- Translate translates the message into the conversation's incoming target language (see
+  [Per-conversation translation settings](#per-conversation-translation-settings)), which defaults to
+  the **translation language**, a setting that defaults to the device's language when it can be
+  translated into, and English otherwise. The source language is the conversation's incoming source
+  when one is set; otherwise it is detected on the device. A set source is never overridden by
+  detection.
 - The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
   Show original". Tapping it switches between the original and the translation.
-- When the message is already in the translation language, or its language cannot be recognized
-  or translated on the device, the bubble says so and keeps the original.
+- When the message is already in the target language, or it cannot be translated on the device, the
+  bubble says so and keeps the original.
+- When its language cannot be recognized, the bubble offers **Translate as Mongolian** and
+  **Choose language…** instead, and translates the message from the language picked.
 - A translation made by OPUS-MT, the engine used for Mongolian (see
   [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
   translation (OPUS-MT)" in the line under it, so it is never mistaken for a reliable one.
 - The message's **Info** names the engine that translated it (Gemini Nano, ML Kit or OPUS-MT) and,
-  for a voice note, the speech model that transcribed it.
+  for a voice note, the speech model that transcribed it. For Mongolian written in Latin letters it
+  also shows the Cyrillic text the translation was made from.
 - The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
   every incoming message with text in that conversation is shown translated, with the same toggle
   back to the original. The user's own messages are left as they are.
 - Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Mongolian in Latin letters
+
+Mongolian is often written in Latin letters in chats, with abbreviations and slang ("oor gazar ymar
+unetei bga bol"). Language detection does not recognize it, and the Mongolian engine expects
+Cyrillic. Mongolian is one language choice, whatever the script: when the source is Mongolian,
+every word written in Latin letters is transliterated to Cyrillic on the device, words already in
+Cyrillic are left as they are, and then the message is translated ("өөр газар ямар үнэтэй байгаа
+бол"). There is no separate "Mongolian (Latin)" choice.
+
+- The transliteration is rule-based: digraphs (kh, ch, sh, ts, zh, ya, yo, yu, ye), vowel pairs,
+  "i" after a vowel as "й", ö and ü, and Mongolian vowel harmony for o/ө and u/ү (front-vowel words
+  take ө and ү). Word-initial "y" before a consonant is read as ү.
+- A small dictionary covers common chat abbreviations and slang first, such as bga → байгаа,
+  bn → байна, ym → юм, bol → бол, uu → уу, sn → сайн, bh → байх and bhgu → байхгүй.
+- The Cyrillic intermediate is stored with the translation and shown in the message's Info, so the
+  user can judge it. The result keeps the "Low-quality translation (OPUS-MT)" label.
+
+#### Per-conversation translation settings
+
+The contact profile and the group profile have a **Translation** section with the conversation's
+settings, the same ones the composer's translate mode and the bubble menu use, so they always agree:
+
+- **Incoming**: the source language (**Detect** or a language), the target language, and **Always
+  translate incoming**.
+- **Outgoing**: the send pair (from and to), and **Always translate when sending**.
+
+A contact profile's settings apply to all of the person's 1:1 conversations.
 
 #### Translation models
 
@@ -1133,6 +1203,47 @@ The **Voice and translation** screen, in Settings → Language, holds:
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 
+## One-time codes
+
+`most` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
+from every source: SMS and RCS, email, WhatsApp, Telegram, Signal and the other chats. It offers each
+code where it can be used at once. The research and the options weighed are in
+[plan/one-time-codes.md](plan/one-time-codes.md).
+
+- **Which messages:** an incoming message from someone else that notifies (or is held for a
+  profile's summary) and is less than 15 minutes old. History, the user's own messages and muted
+  chats never offer a code.
+- **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
+  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be near a code word in
+  one of several languages: "code", "OTP", "PIN", "passcode", "kód", "Bestätigungscode", "código"
+  and others. Amounts, dates, times, phone numbers, card endings, links, and order, tracking,
+  reference and promo codes are not codes. Each code gets a confidence: high or medium.
+- **The issuer** is the service the code is for ("Your Revolut code…", "G-" for Google, an SMS sender
+  name, the email's sender), shown with the source: "Revolut · SMS".
+- **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
+  minutes. After it, the code is no longer offered; the message stays.
+- **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
+  in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
+  "Expires in 9 min", and a **Copy 123 456** button (see
+  [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
+- **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
+  the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
+  **Copy** and **✕**. Tapping the text opens the chat. It goes away when the code is copied,
+  dismissed or expired, and the same code is never offered twice.
+- **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
+  suggestion show dots. Copying changes nothing else: the message is not marked read, no read
+  receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
+  later follows the receipt policy as always.
+- **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
+  only while the phone is unlocked and never Telegram's own login code. The banner and the
+  notification then say "Copied". `most` does not clear the clipboard afterwards: it cannot tell
+  from the background whether the user copied something since. Android clears it on its own.
+- **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
+  any other message.
+- **Settings:** **One-time codes** (on) and **Copy codes automatically** (off), on Settings →
+  Notifications (see [Sections](#sections)). The channel's sound and lock-screen behaviour are
+  Android's own channel settings.
+
 ## Search
 
 Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
@@ -1170,7 +1281,7 @@ action. It is organised into sections.
 ### Sections
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
-  among them), any inline issues, and the phone calendar source.
+  among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People directory](#people-directory), with the merge suggestions (see
   [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
@@ -1180,7 +1291,8 @@ action. It is organised into sections.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
-  the event reminders (in the calendar account's settings).
+  the event reminders (in the calendar account's settings). It also holds the
+  [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
 - **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
   [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
@@ -1188,6 +1300,9 @@ action. It is organised into sections.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+- **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
+  icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
+  across restarts.
 - **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is.
@@ -1218,8 +1333,14 @@ all people** opens the People directory.
 - **Today** opens from the rail's Today entry while Graph is on. It is described in
   [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
   person, one line, its source, **Why do I see this?** and its actions.
-- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
-  in, with a search field.
+- **Reconnect** opens from the row of views at the top of Today (see [graph.md](graph.md#the-reconnect-screen)):
+  Fading, Waiting on you and Starred.
+- **Places** opens from the row of views at the top of Today (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field, and a Map view.
+- **Circles** opens from the row of views at the top of Today (see [graph.md](graph.md#circles)):
+  circles, bridges and Who do I know at….
+- **Nearby** opens from the row of views at the top of Today (see [graph.md](graph.md#nearby)): your city, who lives
+  there or near, and who is in town.
 - **Graph** in Settings (its own section) opens the Graph settings screen:
   - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
@@ -1227,7 +1348,12 @@ all people** opens the People directory.
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
   - the people hidden from Graph, each with **Show again**;
+  - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
+    **Remove**;
+  - **Notify me of birthdays**, off by default (see [graph.md](graph.md#birthday-notifications));
   - **Delete Graph's data**, which asks for confirmation.
+- While Graph is on, hub rows can be **lifted** by a moment and the filter chips gain **Moments**,
+  and the person view shows moments in its timeline (see [graph.md](graph.md#moments)).
 
 ## People directory
 
@@ -1279,20 +1405,24 @@ Settings → **Contacts** holds what concerns contacts across accounts:
 ## Connect
 
 Connect trades contact details in person by QR code, like LinkedIn's connect: the screen shows one
-of the user's codes and at the same time scans the other person's. It opens from the QR button that
-floats at the bottom left while the hub's search area is shown (pull down, then one tap) and from
-**Connect** in the hub's overflow menu (two taps).
+of the user's codes and at the same time scans the other person's. It opens from the **Connect** button
+in the hub's top bar, beside the "…" menu (one tap).
 
-- **Layout.** The top half is the live preview of the back camera, scanning continuously. The bottom
-  half shows whose codes they are, the person's picture (their chosen photo when they have one, see
-  [people.md](people.md#person-name-and-picture)) and name, above one large QR code, with the
-  network and the handle it encodes under it. The user's own codes show the self person's picture
-  and name. Below the code
-  a horizontal row of network chips, in the [network icon](#network-branding) style, picks which
-  network's code the other person should scan. The last picked network is remembered.
-- **Camera.** The camera permission is asked when the screen opens. When it is denied or the device
-  has no camera, the screen shows only the code, with a line saying scanning needs the camera.
-  Frames are decoded on the device and never stored or sent (see
+- **Layout.** The live preview of the back camera fills the whole screen, edge to edge behind the
+  top bar, and scans continuously. The code card floats over it near the top, with a margin of
+  about 24 dp on each side: a solid white card that keeps the code scannable whatever the camera
+  shows. It has whose codes they are, the person's picture (their chosen photo when they have one,
+  see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
+  and the handle it encodes under it. The user's own codes show the self person's picture and name.
+  Under the card the network chips, in the [network icon](#network-branding) style, pick which
+  network's code the other person should scan. They wrap onto as many lines as they need, so every
+  option is visible without scrolling, and sit on a translucent dark backdrop so they stay readable
+  over the camera. The first chip is picked by default; the last picked one is remembered.
+- **Camera.** The camera permission is asked when the screen opens. Until it is granted the
+  background is dark, the code card and chips show as usual, and under them a line says scanning
+  needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
+  settings when the system no longer asks. When the device has no camera, the line says so and
+  there is no button. Frames are decoded on the device and never stored or sent (see
   [safety.md](safety.md#rules)).
 - **The user's codes** come from their logged-in accounts and own identities (see
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
@@ -1309,16 +1439,18 @@ floats at the bottom left while the hub's search area is shown (pull down, then 
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
     key, so a Bitchat app can verify the peer (see [bitchat.md](bitchat.md)). It shows only while
-    Bitchat has an identity;
-  - **All**: a vCard 3.0 with the name, every phone, every email and every profile URL above. It is
-    the first chip.
+    Bitchat has an identity.
+  There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs). Share mode does not scan: the screen is
-  held out for someone else to scan a friend's details, so the code gets the whole screen, and a
-  scan there would leave it unclear whose details it belongs to.
-- **Scanning.** Any QR code is read. A recognised code opens a card at the bottom over the code:
+  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  Share mode does not scan, so its background is dark instead of the camera: the screen is held out
+  for someone else to scan a friend's details, and a scan there would leave it unclear whose details
+  it belongs to.
+- **Scanning.** Any QR code is read, also while the user's own code is shown. A recognised code
+  opens a card at the bottom of the screen; while it is open the code card shrinks and the chips
+  hide, so the two never overlap and the user's code stays scannable above it:
   - `wa.me/<number>` and `api.whatsapp.com/send?phone=`: WhatsApp, the number;
   - `t.me/<username>`, `t.me/+<number>`, `tg://resolve?domain=` and `tg://resolve?phone=`:
     Telegram;

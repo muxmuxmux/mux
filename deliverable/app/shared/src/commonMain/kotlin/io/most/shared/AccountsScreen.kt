@@ -130,6 +130,7 @@ fun AccountsScreen(
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
                     fixFor = { fixFor(it, null) })
             }
+            CallHistoryCard()
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
@@ -363,6 +364,7 @@ fun healthOf(state: String): Health = when (state) {
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")
     "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
     "CONTACTS_OFF" -> Health(HealthLevel.Bad, "Contacts access off")
+    "ACCESS_OFF" -> Health(HealthLevel.Bad, "Access off")
     else -> Health(HealthLevel.Unknown, state.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
 }
 

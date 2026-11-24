@@ -119,7 +119,12 @@ It also offers the actions the hub, person view and merge screens need:
   source registry with each source's switch, turning it on, pausing it or turning it off with its
   data deleted, switching a source and forgetting what a source gave; the Today feed (its day
   sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
-  fine as it is); the places people live, filtered by a query; hiding a person from Graph and showing them again; and a person's facts with
+  fine as it is); the places people live, filtered by a query, with coordinates from the on-device gazetteer;
+  Nearby (setting the user's city from a name or a point, who is there, in town and trips); facts
+  from text and pointers with confirm and reject; the ICS feeds (add, remove, list); a
+  person's connections with their evidence, the circles with their bridges, and Who do I know at…; the Reconnect screen; the moments of one person, and
+  the hub's lifts and moment lines; starring a person and setting their cadence; the birthday
+  notification switch, with a `graph.notify` event per birthday announced; hiding a person from Graph and showing them again; and a person's facts with
   their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
   changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
   Every Graph request answers "off" (or empty) while Graph is off
@@ -134,8 +139,10 @@ never starts them on its own.
 
 Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 
-- the features of a conversation: whether it supports reply, reactions (and how many per person),
-  edit and delete for everyone (with their maximum age), read receipts and typing;
+- the features of a conversation: its network's name, whether it supports reply, reactions (and how
+  many per person), edit (with its maximum age and number of edits) and delete for everyone (with
+  its maximum age), read receipts and typing; each message carries how many times the user edited
+  it;
 - send a text message, optionally as a reply to one of the conversation's items;
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;

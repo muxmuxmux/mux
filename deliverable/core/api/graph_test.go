@@ -86,6 +86,18 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "graph.act", map[string]any{"key": key, "action": "dismiss"})
 	call(t, c, "graph.places", map[string]any{"query": ""})
 	call(t, c, "graph.facts", map[string]any{"person_id": 1})
+	call(t, c, "graph.decorate", nil)
+	call(t, c, "graph.reconnect", nil)
+	call(t, c, "graph.moments", map[string]any{"person_id": 1})
+	call(t, c, "graph.notify.set", map[string]any{"on": true})
+	call(t, c, "timers.tick", nil)
+	call(t, c, "graph.nearby.set", map[string]any{"name": "Bratislava"})
+	call(t, c, "graph.nearby", nil)
+	call(t, c, "graph.circles", nil)
+	call(t, c, "graph.connections", map[string]any{"person_id": 1})
+	call(t, c, "graph.who", map[string]any{"query": "Stripe"})
+	call(t, c, "graph.source.set", map[string]any{"id": "text.messages", "on": true})
+	call(t, c, "timers.tick", nil)
 
 	if err := os.Remove(dbPath); err != nil {
 		t.Fatal(err)

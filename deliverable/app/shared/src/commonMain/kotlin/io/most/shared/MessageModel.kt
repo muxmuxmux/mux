@@ -28,12 +28,15 @@ data class ChatFeatures(
     val allowedReactions: List<String> = emptyList(),
     val edit: Boolean = false,
     val editMaxAgeMs: Long = 0,
+    val editMaxCount: Int = 0,
     val delete: Boolean = false,
     val deleteMaxAgeMs: Long = 0,
     val readReceipts: Boolean = false,
     val typing: Boolean = false,
     val incognito: Boolean = false,
     val unavailableReason: String = "",
+    /** The network's name, for the reason of an action shown greyed out. */
+    val networkName: String = "",
     /** The chat in the network's own app, for cards whose buttons work only there. */
     val openUrl: String = "",
     val networkMute: Boolean = false,
@@ -113,6 +116,18 @@ suspend fun Api.setIncognito(on: Boolean): Boolean =
 /** The Matrix msgtype of a message item ("m.text", "m.image", …), or "" for other items. */
 fun Item.msgType(): String = (payload as? JsonObject)?.get("msgtype")?.let { (it as? JsonPrimitive)?.content } ?: ""
 
+/**
+ * The text of a network system line shown without a bubble (views.md): a WhatsApp message still
+ * waiting to be decrypted, or a view-once message (chat-networks.md "WhatsApp messages waiting for
+ * decryption"). Null for every other item.
+ */
+fun Item.systemLine(): String? {
+    if (redacted) return null
+    if (kind == "pending") return summary
+    val marker = (payload as? JsonObject)?.get("fi.mau.whatsapp.undecryptable") as? JsonPrimitive
+    return if (kind == "message" && marker?.content == "true") summary else null
+}
+
 /** Whether the item is media that renders as a picture (images and stickers). */
 fun Item.isPicture(): Boolean = eventType == "m.sticker" || msgType() == "m.image"
 
@@ -160,6 +175,36 @@ val QuickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 /** Whether [ts] is still within a network's time limit ([maxAgeMs] 0 = no limit). */
 fun withinAge(ts: Long, maxAgeMs: Long, now: Long): Boolean = maxAgeMs <= 0 || now - ts <= maxAgeMs
+
+/** A network's time limit in words: "15 minutes", "24 hours", "2 days". */
+fun humanAge(ms: Long): String {
+    val minutes = ms / 60_000
+    fun plural(n: Long, unit: String) = if (n == 1L) "1 $unit" else "$n ${unit}s"
+    return when {
+        minutes >= 48 * 60 -> plural(minutes / (24 * 60), "day")
+        minutes >= 2 * 60 -> plural(minutes / 60, "hour")
+        else -> plural(minutes, "minute")
+    }
+}
+
+/** Edit in the long-press menu: offered, or shown greyed out with [reason] (views.md "Message actions"). */
+data class EditOption(val enabled: Boolean, val reason: String = "")
+
+/**
+ * Whether the long-press menu shows Edit for [item] in a chat with features [f] at [now]. Null hides
+ * it: not the user's sent text message, or not a chat (or its features are still loading).
+ */
+fun editOption(item: Item, f: ChatFeatures, now: Long): EditOption? {
+    val sent = item.kind == "message" && item.sendStatus != "pending" && item.sendStatus != "failed"
+    if (!item.fromMe || !sent || item.redacted || item.editableText() == null || !f.chat) return null
+    val network = f.networkName.ifBlank { "This network" }
+    return when {
+        !f.edit -> EditOption(false, f.unavailableReason.ifBlank { "$network does not support editing" })
+        !withinAge(item.ts, f.editMaxAgeMs, now) -> EditOption(false, "$network allows edits for ${humanAge(f.editMaxAgeMs)}")
+        f.editMaxCount > 0 && item.editCount >= f.editMaxCount -> EditOption(false, "$network allows ${f.editMaxCount} edits")
+        else -> EditOption(true)
+    }
+}
 
 /** Whether the message is a Meta card (Marketplace offer, shipping update; chat-networks.md). */
 fun Item.isCard(): Boolean {

@@ -14,6 +14,9 @@ sealed interface NavRequest {
 
     /** Go back to the hub, in a profile. */
     data class Hub(val profileId: String) : NavRequest
+
+    /** Open Graph's Today (a birthday notification's tap, graph.md "Birthday notifications"). */
+    data object Today : NavRequest
 }
 
 object AppNavigation {
@@ -52,5 +55,6 @@ fun applyNavRequest(stack: MutableList<Screen>, r: NavRequest) {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             if (stack.isEmpty()) stack.add(Screen.Hub)
         }
+        NavRequest.Today -> if (stack.lastOrNull() != Screen.Today) stack.add(Screen.Today)
     }
 }

@@ -90,6 +90,10 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     val needModels = mutableStateMapOf<Long, List<String>>()
     /** item ID → true while the bubble shows the original instead of the translation. */
     val showOriginal = mutableStateMapOf<Long, Boolean>()
+    /** item ID → true when its language wasn't recognized; the bubble offers a choice. */
+    val undetected = mutableStateMapOf<Long, Boolean>()
+    /** item ID → the source the user picked, for retrying after a model download. */
+    val retryFrom = mutableMapOf<Long, String>()
     /** item ID → true while it is being translated. */
     val translating = mutableStateMapOf<Long, Boolean>()
     /** item ID → why it was not translated ("Already in English"). */
@@ -132,7 +136,15 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     fun loadConversation(conversationId: Long) {
         if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return
         conversationPrefs[conversationId] = emptyMap()
-        scope.launch { try { conversationPrefs[conversationId] = api.prefs(conversationId) } catch (_: Exception) {} }
+        scope.launch {
+            try {
+                val prefs = api.prefs(conversationId)
+                // The old separate "Mongolian (Latin)" source is plain Mongolian now; rewrite it once.
+                val legacy = prefs.filterValues { it == MongolianLatin.LEGACY_CODE }.keys
+                conversationPrefs[conversationId] = prefs.mapValues { MongolianLatin.normalize(it.value) ?: it.value }
+                for (k in legacy) api.setPref(conversationId, k, "mn")
+            } catch (_: Exception) {}
+        }
     }
 
     fun setGlobal(key: String, value: String) {

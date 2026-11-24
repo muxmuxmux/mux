@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -42,6 +43,9 @@ sealed interface Screen {
     data object Today : Screen
     data object GraphSettings : Screen
     data object Places : Screen
+    data object Reconnect : Screen
+    data object Nearby : Screen
+    data object Circles : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -72,6 +76,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
     val graph = rememberGraphState(api)
+    // The colour or one-colour network icons, as last chosen (views.md "Network branding").
+    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->
@@ -81,7 +87,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             AppNavigation.consumed(r)
         }
     }
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -132,6 +138,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
+                    onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -190,7 +197,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenPerson = { push(Screen.Person(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onSettings = { push(Screen.GraphSettings) },
-                    onPlaces = { push(Screen.Places) })
+                    onPlaces = { push(Screen.Places) },
+                    onReconnect = { push(Screen.Reconnect) },
+                    onNearby = { push(Screen.Nearby) },
+                    onCircles = { push(Screen.Circles) })
+                Screen.Circles -> CirclesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
+                Screen.Nearby -> NearbyScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenProfile = { push(Screen.Profile(it)) })
+                Screen.Reconnect -> ReconnectScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) })
                 Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -202,7 +216,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
             } }
-            androidx.compose.runtime.key(stack.size, current) { render(current) }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                androidx.compose.runtime.key(stack.size, current) { render(current) }
+                // A fresh one-time code shows above every screen (views.md "One-time codes").
+                OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+            }
         }
     } }
 }

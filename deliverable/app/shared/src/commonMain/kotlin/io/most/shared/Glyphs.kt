@@ -188,6 +188,24 @@ object Glyphs {
     }
 
     /** Contacts: a person's head and shoulders. */
+    /** Phone calls: a telephone handset. */
+    val Phone: ImageVector = glyph("phone") {
+        stroked(1.9f) {
+            moveTo(6.6f, 3.5f)
+            lineTo(9.2f, 3.5f)
+            lineTo(10.6f, 7.6f)
+            lineTo(8.7f, 9.1f)
+            curveTo(9.7f, 11.6f, 12.4f, 14.3f, 14.9f, 15.3f)
+            lineTo(16.4f, 13.4f)
+            lineTo(20.5f, 14.8f)
+            lineTo(20.5f, 17.4f)
+            curveTo(20.5f, 19.1f, 19.1f, 20.5f, 17.4f, 20.5f)
+            curveTo(10.2f, 20.0f, 4.0f, 13.8f, 3.5f, 6.6f)
+            curveTo(3.5f, 4.9f, 4.9f, 3.5f, 6.6f, 3.5f)
+            close()
+        }
+    }
+
     val Contact: ImageVector = glyph("contact") {
         stroked(1.9f) {
             moveTo(12f, 4f)
@@ -201,6 +219,21 @@ object Glyphs {
     }
 
     // ---- UI icons ----
+
+    /** Connect: a person with a plus. */
+    val PersonAdd: ImageVector = glyph("person-add") {
+        stroked(1.9f) {
+            moveTo(10f, 4f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 11.2f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 4f)
+            close()
+            moveTo(2.8f, 20f)
+            curveTo(3.4f, 16.4f, 6.3f, 14.2f, 10f, 14.2f)
+            curveTo(12.2f, 14.2f, 14.1f, 15f, 15.4f, 16.3f)
+            moveTo(19f, 8f); lineTo(19f, 14f)
+            moveTo(16f, 11f); lineTo(22f, 11f)
+        }
+    }
 
     val Search: ImageVector = glyph("search") {
         stroked(2.2f) {
@@ -436,6 +469,17 @@ object Glyphs {
         }
     }
 
+    /** Several channels: a stack of layers, the avatar badge of a row on more than one channel. */
+    val Layers: ImageVector = glyph("layers") {
+        filled {
+            moveTo(12f, 2.5f); lineTo(22f, 8f); lineTo(12f, 13.5f); lineTo(2f, 8f); close()
+        }
+        stroked(2.2f) {
+            moveTo(3f, 12.5f); lineTo(12f, 17.5f); lineTo(21f, 12.5f)
+            moveTo(3f, 16.5f); lineTo(12f, 21.5f); lineTo(21f, 16.5f)
+        }
+    }
+
     val ArrowDown: ImageVector = glyph("arrow_down") {
         filled {
             moveTo(7f, 9.5f); lineTo(17f, 9.5f); lineTo(12f, 15f); close()
@@ -516,26 +560,36 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     // Not brands.
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
+    "androidcalllog" -> Glyphs.Phone
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }
 
 /**
- * A network's icon, the one style used everywhere (views.md "Network branding"): the app's glyph in
- * the theme's main text colour, as in the channel rail, never a brand colour.
+ * A network's icon, the one style used everywhere (views.md "Network branding"). With the colour
+ * icons on ([NetworkLogos]) it is the white mark on a circle of the brand colour; otherwise the mark
+ * alone in the theme's main text colour, as it was in the channel rail.
  */
 @Composable
 fun NetworkIcon(network: String, size: Int = 14) {
-    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(size.dp))
+    if (NetworkLogos.colour) {
+        NetworkTile(network, size.dp)
+    } else {
+        Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(size.dp))
+    }
 }
 
-/** [NetworkIcon] in a small neutral circle, for avatar badges and icons on coloured surfaces. */
+/** [NetworkIcon] as a small circle, for icons on coloured surfaces such as the Send button. */
 @Composable
 fun NetworkIconChip(network: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+    if (NetworkLogos.colour) {
+        NetworkTile(network, size.dp)
+    } else {
+        Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+        }
     }
 }
 

@@ -61,6 +61,8 @@ data class Item(
     val sendStatus: String = "",
     val sendError: String = "",
     val edited: Boolean = false,
+    /** How many times the user edited the message, for networks that limit edits. */
+    val editCount: Int = 0,
     val redacted: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
     val reply: ReplyPreview? = null,
@@ -197,6 +199,7 @@ fun networkLabel(network: String): String = when (network) {
     "x" -> "X"
     "bitchat" -> "Bitchat"
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
+    "androidcalllog" -> "Phone"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
     "github" -> "GitHub"

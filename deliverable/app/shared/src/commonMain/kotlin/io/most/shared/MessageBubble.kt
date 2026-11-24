@@ -352,8 +352,18 @@ private fun MessageMenu(
             HorizontalDivider()
         }
         if (f.reply && sent && !item.redacted) DropdownMenuItem(text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
-        if (item.fromMe && f.edit && sent && !item.redacted && item.editableText() != null && withinAge(item.ts, f.editMaxAgeMs, now)) {
-            DropdownMenuItem(text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
+        editOption(item, f, now)?.let { edit ->
+            if (edit.enabled) {
+                DropdownMenuItem(text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
+            } else {
+                // Greyed out with the network's reason (views.md "Message actions").
+                DropdownMenuItem(enabled = false, onClick = {}, text = {
+                    Column {
+                        Text("Edit")
+                        Text(edit.reason, style = MaterialTheme.typography.bodySmall)
+                    }
+                })
+            }
         }
         if (!item.redacted && item.summary.isNotBlank()) {
             DropdownMenuItem(text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
@@ -389,6 +399,14 @@ fun UnreadDivider(count: Int) {
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp))
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
     }
+}
+
+/** A network system line: small centred muted text, without a bubble, sender or actions (views.md). */
+@Composable
+fun SystemLine(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp))
 }
 
 /** "Replying to Nadja" or "Editing" above the composer, with a close button. */
