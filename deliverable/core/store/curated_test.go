@@ -224,9 +224,18 @@ func TestRemindersDueFireAndSort(t *testing.T) {
 	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder == nil {
 		t.Fatal("snooze not shown")
 	}
+	_ = s.ArchiveThread(ctx, pid) // snoozing hides the chat
+	if th := f.thread(t, HubFilter{SnoozedOnly: true}, pid); th == nil || !th.Archived {
+		t.Fatalf("snoozed_only misses the pending snooze: %+v", th)
+	}
 	f.message(t, f.dm, "reply", time.Now().Add(time.Second).UnixMilli())
 	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder == nil || th.Reminder.FiredTS != 0 {
 		t.Fatalf("snooze after a new message = %+v", th.Reminder)
+	}
+	// The Snoozed filter keeps the pending snooze, back early or not, and drops the fired one.
+	snoozed, err := s.ListThreads(ctx, HubFilter{SnoozedOnly: true})
+	if err != nil || len(snoozed) != 1 || snoozed[0].ID != pid {
+		t.Fatalf("snoozed_only = %+v, %v", snoozed, err)
 	}
 	if r, _ := s.ReminderOfConversation(ctx, f.dm); r == nil || r.ThreadID != pid {
 		t.Fatalf("snooze of the dm = %+v", r)

@@ -88,6 +88,15 @@ func TestHubSearchFollowsRail(t *testing.T) {
 	if sc, _ := c.railScopeOf(store.HubFilter{LabelIDs: []int64{label.ID}}, ""); sc.accounts != nil {
 		t.Fatalf("a label asks networks: %+v", sc.accounts)
 	}
+	// Archived: the full search, scoped to the archived threads (views.md "Channel rail").
+	call(t, c, "thread.archive", map[string]any{"thread_id": fmt.Sprintf("p:%d", tg)})
+	rs = hubSearch(t, c, map[string]any{"query": "lunch", "rail": map[string]any{"archived_only": true}})
+	if len(rs) != 1 || rs[0].Message == nil || rs[0].Message.Item.AccountID != "telegram:1" {
+		t.Fatalf("archived rail:\n%s", describe(rs))
+	}
+	if p := personIDs(hubSearch(t, c, map[string]any{"query": "mirka", "rail": map[string]any{"archived_only": true}})); len(p) != 1 || p[0] != tg {
+		t.Fatalf("archived people: %v", p)
+	}
 	// Type chips follow the rail too.
 	_, waConv := netPerson(t, c, "whatsapp", "Link Sender", "ls", "see https://example.com")
 	if rs := hubSearch(t, c, map[string]any{"query": "", "types": []string{"link"}}); len(rs) != 1 || rs[0].Message.Item.ConversationID != waConv {

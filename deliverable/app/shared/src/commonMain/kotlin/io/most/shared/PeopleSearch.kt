@@ -159,6 +159,8 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.kinds.isNotEmpty()) put("kinds", strs(f.kinds))
     if (f.hasDraft) put("has_draft", true)
     if (f.mutedOnly) put("muted_only", true)
+    if (f.archivedOnly) put("archived_only", true)
+    if (f.snoozedOnly) put("snoozed_only", true)
 }
 
 suspend fun Api.searchCancel(searchId: String) {

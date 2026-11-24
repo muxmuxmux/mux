@@ -59,15 +59,86 @@ class ChannelRailTest {
     }
 
     @Test
-    fun draftsAndMutedAreFiltersTheRestAreDestinations() {
+    fun draftsSnoozedArchivedAndMutedAreFiltersTheRestAreDestinations() {
         assertEquals(DraftsChannel, RailView.Drafts.channel())
+        assertEquals(SnoozedChannel, RailView.Snoozed.channel())
+        assertEquals(ArchivedChannel, RailView.Archived.channel())
         assertEquals(MutedChannel, RailView.Muted.channel())
-        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Requests)) {
+        // Send later lists scheduled messages, not threads, so it stays a page; Map and Requests too.
+        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater, RailView.Requests)) {
             assertNull(v.channel(), v.name)
         }
         assertTrue(MutedChannel.apply(HubFilter()).mutedOnly)
         assertTrue(MutedChannel.matches(Thread("m", muted = true)))
         assertFalse(MutedChannel.matches(Thread("n")))
+    }
+
+    @Test
+    fun eachRailFilterAppliesItsOwnHubFilterAndKeepsTheOthers() {
+        val base = HubFilter(unreadOnly = true, profileId = "p1")
+        assertEquals(base.copy(hasDraft = true), RailFilter.Drafts.apply(base))
+        assertEquals(base.copy(snoozedOnly = true), RailFilter.Snoozed.apply(base))
+        assertEquals(base.copy(archivedOnly = true), RailFilter.Archived.apply(base))
+        assertEquals(base.copy(mutedOnly = true), RailFilter.Muted.apply(base))
+        // The channel applies its filter.
+        assertEquals(base.copy(archivedOnly = true), ArchivedChannel.apply(base))
+    }
+
+    @Test
+    fun railFiltersMatchTheirThreads() {
+        val archived = Thread("a", archived = true)
+        val snoozed = Thread("s", archived = true, reminder = ReminderInfo(dueTs = 2_000))
+        val fired = Thread("f", reminder = ReminderInfo(dueTs = 500, firedTs = 600))
+        val drafted = Thread("d", draft = "hello")
+        val plain = Thread("p")
+        val all = listOf(archived, snoozed, fired, drafted, plain)
+        assertEquals(listOf("a", "s"), all.filter(ArchivedChannel::matches).map { it.id })
+        assertEquals(listOf("s"), all.filter(SnoozedChannel::matches).map { it.id })
+        assertEquals(listOf("d"), all.filter(DraftsChannel::matches).map { it.id })
+        assertFalse(snoozePending(fired))
+    }
+
+    @Test
+    fun railFiltersKeepTheirRememberedKeysLabelsAndEmptyTexts() {
+        // The keys are stored as hub.channel, so Drafts and Muted keep theirs.
+        assertEquals(listOf("drafts", "snoozed", "archived", "muted"), railFilterChannels.map { it.key })
+        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted"), railFilterChannels.map { it.label })
+        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats"), RailFilter.entries.map { it.emptyText })
+        assertTrue(DraftsChannel.drafts)
+        assertFalse(ArchivedChannel.drafts)
+        // Every filter is reachable from its rail entry.
+        assertEquals(RailFilter.entries.toSet(), RailView.entries.mapNotNull { it.filter }.toSet())
+    }
+
+    @Test
+    fun everyRailFilterScopesTheFullSearch() {
+        // Search under a rail filter is the full ranked search, scoped to it (views.md "Search and filters").
+        assertEquals(true, railSearchFilter(ArchivedChannel)?.archivedOnly)
+        assertEquals(true, railSearchFilter(SnoozedChannel)?.snoozedOnly)
+        assertEquals(true, railSearchFilter(DraftsChannel)?.hasDraft)
+        assertEquals(true, railSearchFilter(MutedChannel)?.mutedOnly)
+        assertEquals("true", railJson(railSearchFilter(ArchivedChannel)!!)["archived_only"].toString())
+        assertEquals("true", railJson(railSearchFilter(SnoozedChannel)!!)["snoozed_only"].toString())
+    }
+
+    @Test
+    fun theEmptyHubSaysWhatIsEmpty() {
+        val syncing = Account("whatsapp:1", "chat", "whatsapp", state = "BACKFILLING")
+        val connected = Account("whatsapp:1", "chat", "whatsapp", state = "CONNECTED")
+        val label = RailChannel("label:1", "Family", network = "", labelId = 1)
+        val none = HubFilter()
+        // Each filter has its own words, even while an account is still syncing.
+        assertEquals("No drafts", hubEmptyText(DraftsChannel, none, "", hubEmpty = true, accounts = listOf(syncing)))
+        assertEquals("Nothing archived", hubEmptyText(ArchivedChannel, none, "", hubEmpty = false, accounts = listOf(connected)))
+        assertEquals("No muted chats", hubEmptyText(MutedChannel, none, "", hubEmpty = false, accounts = listOf(connected)))
+        assertEquals("Nothing snoozed", hubEmptyText(SnoozedChannel, none, "", hubEmpty = false, accounts = listOf(connected)))
+        assertEquals("No chats on Signal", hubEmptyText(RailChannel("net:signal", "Signal", "signal"), none, "", false, listOf(connected)))
+        assertEquals("No chats on Family", hubEmptyText(label, none, "", false, listOf(connected)))
+        assertEquals("No results", hubEmptyText(ArchivedChannel, none, "alice", false, listOf(connected)))
+        // The sync wait only while the whole hub is empty and an account is on its first sync.
+        assertEquals("Waiting for chats to sync…", hubEmptyText(null, none, "", hubEmpty = true, accounts = listOf(syncing)))
+        assertEquals("No chats yet", hubEmptyText(null, none, "", hubEmpty = true, accounts = listOf(connected)))
+        assertNull(hubEmptyText(null, none, "", hubEmpty = true, accounts = emptyList()))
     }
 
     @Test
@@ -94,15 +165,5 @@ class ChannelRailTest {
         val f = PhoneChannel.apply(HubFilter(accountIds = listOf("whatsapp:1")))
         assertEquals(listOf("androidcalllog"), f.networks)
         assertEquals(emptyList<String>(), f.accountIds)
-    }
-
-    @Test
-    fun theSnoozedListHasPendingSnoozesSoonestFirst() {
-        val later = Thread("a", archived = true, reminder = ReminderInfo(dueTs = 2_000))
-        val sooner = Thread("b", archived = true, reminder = ReminderInfo(dueTs = 1_000))
-        val fired = Thread("c", reminder = ReminderInfo(dueTs = 500, firedTs = 600))
-        val none = Thread("d")
-        assertEquals(listOf("b", "a"), snoozedThreads(listOf(later, fired, none, sooner)).map { it.id })
-        assertFalse(snoozePending(fired))
     }
 }
