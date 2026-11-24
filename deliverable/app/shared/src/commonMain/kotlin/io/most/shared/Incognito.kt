@@ -294,7 +294,7 @@ fun IncognitoSettingsScreen(api: Api, networks: List<String>, onBack: () -> Unit
         }
     }
     val current = if (!p.incognito) "normal" else p.chosenMode
-    Scaffold(topBar = { TopAppBar(title = { Text("Incognito") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Incognito") }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text("Read receipts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
             for ((mode, name, what) in listOf(

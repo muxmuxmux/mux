@@ -268,7 +268,7 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
 | P3 | LINE | beeper/line | Single session |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
-| P3 | Google Chat | — | The bridge is stale Python |
+| P3 | Google Chat | — (not built) | No maintained connector; the account risk is too high. See below |
 | P3 | Teams | beeper/teams | Personal accounts only |
 
 ## Starting chats and groups
@@ -952,6 +952,75 @@ terms (see [safety.md](safety.md)).
   has no wake check. When X ends the session, the account turns red with "log in again".
 - Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
   and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
+
+## Google Chat (P3, not built)
+
+`most` has no Google Chat connector. A Google Chat login would hand a little-known connector the
+session of the user's main Google account, which also holds Gmail, Drive and everything else, and
+there is no maintained connector to justify that. This section records the options, checked on
+2026-11-24, and what would change the decision.
+
+### Options
+
+| Option | State | Login | Embeddable? | Verdict |
+|---|---|---|---|---|
+| mautrix/googlechat `master` | Python (hangups-style client of the internal web API); last release v0.5.2 (2024-07), last commit 2025-07. A Beeper fix branch to the Python code was pushed 2026-04 | Cookies | No: Python | Not usable |
+| mautrix/googlechat `megabridge` | Go bridgev2 port, unreleased, stale since 2025-04-30. Its licence exceptions cover only Beeper and Element | Cookies | Would build, but abandoned | Not usable |
+| Deniel9204/mautrix-googlechat | Go bridgev2, AGPL-3.0, one main author (215 of 245 commits), started 2026-07-14, release v0.2609.2, last push 2026-10-28, self-described "pre-alpha". Not a mautrix or Beeper project | Five cookies from `chat.google.com` (`COMPASS`, `SSID`, `SID`, `OSID`, `HSID`) through bridgev2's cookie step, plus the browser's User-Agent | Yes: its packages build unchanged on `most`'s mautrix-go v0.33.0 and go.mau.fi/util v0.11.1 with `-tags goolm` (one test file does not compile against v0.33.0) | Technically possible; rejected for account risk and maintenance, below |
+| Google Chat API (official) | Supported REST API | OAuth client in the user's own Google Cloud project; per Google's documentation it serves Google Workspace (Business or Enterprise) accounts, not consumer Gmail **[unverified for consumer accounts]**; live events need the Workspace Events API with Pub/Sub, or polling | n/a | Rejected: `most` has no Google OAuth (see [email.md](email.md)), it needs a cloud project the user creates, and it likely cannot see a consumer account at all |
+| Gmail notification emails | Google Chat can email unread messages to the account's Gmail, which `most` already syncs | None beyond Gmail | n/a | The only zero-risk path; see below |
+
+### Why the community connector is not embedded
+
+- **Blast radius.** `SID`, `HSID`, `SSID` and `OSID` are `.google.com` session cookies: whoever
+  holds them can act as the whole Google account, not just Chat. The connector would keep them in
+  its login metadata, and 65,000 lines of young, single-author code would run with them. A bad
+  release, a bug that logs them, or a compromise of the author's repository would expose the user's
+  main account. Pinning a commit limits sudden changes but not that exposure, and reviewing the
+  code is a large job.
+- **Ban and lock risk.** The connector talks to Google's private web API from Go's HTTP stack, with
+  Go's TLS fingerprint, under a Chrome User-Agent, from cookies minted in a different client (the
+  webview). Google watches for session cookies replayed from another client and may sign the
+  session out, ask for re-verification or lock the account **[unverified how strictly for Chat
+  traffic]**. Losing or locking this account would cost far more than Chat is worth. The connector's
+  own guide warns that Google can invalidate cookie logins early and that a browser session still
+  in use rotates the cookies and logs the bridge out.
+- **The webview login is doubtful.** Google blocks sign-in in some embedded browsers ("This browser
+  or app may not be secure"); the connector's own code notes that forcing a desktop User-Agent onto
+  a webview trips that block. Whether `accounts.google.com` signs in inside the phone's webview, as
+  the Meta and LinkedIn cookie steps do, is **[unverified]**, and the test would need a real login to
+  the main account.
+- **Maintenance.** The upstream mautrix port is abandoned; Beeper runs Google Chat only in its
+  cloud (see [plan/beeper-chesly-features.md](plan/beeper-chesly-features.md)). The community port
+  is three months old, pre-alpha and depends on one person. Every other connector in `most` comes
+  from mautrix's monthly release set or a pinned mautrix branch commit.
+- `most` does not reverse-engineer Google's private protocol itself.
+
+### Recommendation
+
+- Do not build a Google Chat connector now.
+- If Google Chat matters to the user, the next step is the read-only Gmail path below, which needs
+  no new login and touches no Google API beyond the Gmail IMAP `most` already uses.
+- Revisit a connector only if mautrix or Beeper publishes a maintained Go bridgev2 Google Chat
+  connector (for example a released `megabridge`), and then only with a separate Google account the
+  user can afford to lose, never the main one, after the user approves a first login test.
+
+### Read-only path through Gmail (proposed, not built)
+
+Google Chat sends email notifications for messages left unread for a while, when the account's
+Chat notification settings allow it **[unverified: sender, subject, delay and body format]**. These
+arrive in a Gmail account `most` already syncs. `most` could show them as Google Chat
+conversations, pointer-only:
+
+- a notification email from Google Chat's sender becomes an item in a Google Chat conversation keyed
+  by the space or person it names, not an email thread;
+- the item shows the sender and the text the email carries, and an **Open in Google Chat** action
+  that opens the link in the email (the Google Chat app or `chat.google.com`);
+- there is no reply, reaction or read sync: replying needs Google Chat itself.
+
+Before any code depends on it, the user forwards or exports one such notification email (with the
+content removed) so its sender, headers, link format and body structure can be checked; the parser
+is then tested with fakes built from that structure, never with real messages.
 
 ## NotificationListener fallback (P3, Android)
 

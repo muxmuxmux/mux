@@ -31,7 +31,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Chat snooze: hide a chat until a time, then notify | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
-| **P1** | Message blasts, throttled, with review and confirm | feature |
+| **P1** | Broadcasts, throttled, with review and confirm | feature |
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |

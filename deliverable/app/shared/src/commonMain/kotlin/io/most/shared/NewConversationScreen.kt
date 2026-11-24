@@ -79,6 +79,8 @@ fun NewConversationScreen(
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onBrowsePeople: () -> Unit = {},
+    /** Opens the new broadcast composer; null hides the row. */
+    onNewBroadcast: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
@@ -177,6 +179,20 @@ fun NewConversationScreen(
                             }
                             Spacer(Modifier.width(12.dp))
                             Text("New group", fontWeight = FontWeight.Medium)
+                        }
+                        HorizontalDivider(thickness = 0.5.dp)
+                    }
+                    // A broadcast sends one message to many people, each in their own chat (outbound.md "Broadcasts").
+                    if (onNewBroadcast != null) item(key = "new-broadcast") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(onClick = onNewBroadcast).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                                Icon(Glyphs.Megaphone, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text("New broadcast", fontWeight = FontWeight.Medium)
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }

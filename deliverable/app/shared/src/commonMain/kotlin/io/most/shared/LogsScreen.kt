@@ -143,7 +143,7 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Logs") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            navigationIcon = { BackIconButton(onBack) },
             actions = {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(entries.joinToString("\n") { it.asLine() }))

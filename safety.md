@@ -7,7 +7,7 @@ those accounts.
 
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
-- `most` never automates sends. Every message is sent by a human action, except throttled blasts and
+- `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
@@ -50,7 +50,7 @@ those accounts.
   suspicious. So `most` keeps Discord human-paced and quiet (see
   [chat-networks.md](chat-networks.md#discord-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and blasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
+    scheduled, and broadcasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's requests present the same
     desktop Chrome browser, and the connector keeps Discord's web client properties and TLS
     fingerprint;
@@ -67,7 +67,7 @@ those accounts.
   or bulk DMs; X suspends or locks accounts it finds automated or spammy. `most` is an unofficial
   client, so it keeps X human-paced and quiet (see [chat-networks.md](chat-networks.md#x-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and blasts never send on X (see [outbound.md](outbound.md#ban-safety));
+    scheduled, and broadcasts never send on X (see [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's later requests present the
     same desktop Chrome browser;
   - a small footprint: the connector's default sync of 20 chats, the shared backfill limits, no
@@ -86,7 +86,7 @@ those accounts.
   one signs in as an emulated Instagram Android app, which Instagram sees as a new phone, and the
   other posts the password from outside a browser; both are likelier to meet a checkpoint than
   signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
-  is a tap or a send later the user scheduled, blasts keep the Meta cap (see
+  is a tap or a send later the user scheduled, broadcasts keep the Meta cap (see
   [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
   never accepts message requests, follows, blocks or reports anyone, never touches posts or
   stories, and never logs the session out or touches the account's other sessions. When Instagram
@@ -185,15 +185,15 @@ Beeper keeps running in parallel until the user decides to switch.
 | LinkedIn restricts the account | Messaging or the whole account locked until identity is verified | LinkedIn's User Agreement forbids third-party software that automates activity or scrapes; it watches for unusual request patterns. No automated sends, the connector's default sync of 10 conversations, logins only by the user (a password login is a non-browser client and likelier to be challenged; the webview login sends desktop browser headers the connector reuses), and the session left alone after login |
 | Slack workspace policy | The session is ended or noticed by the workspace's admins | Slack's terms let a workspace's owner set how members may access it. Paid workspaces show admins access logs with each session's IP address and user agent, and Enterprise Grid workspaces can require single sign-on, managed devices or approved clients, or end sessions after a set time. A `most` session looks like one more desktop Chrome browser on the phone's IP address. The user logs in only to workspaces whose policy allows it; work workspaces may forbid unofficial clients **[unverified]** |
 | Slack ends the session | The account turns red with "log in again" | Slack can invalidate a browser session it finds unusual. No automated sends, chat sync limited to the web client's own boot list, one consistent browser user agent, and the session left alone after login |
-| Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Blasts reach only existing Reddit chats, with the shared throttle and caps |
+| Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Broadcasts reach only existing Reddit chats, with the shared throttle and caps |
 | Reddit changes its chat login | Login or renewal breaks until `most` adapts | The `com.reddit.token` login and the `<rs-app>` token are undocumented; the connector reports the failure on the login screen and the account turns red with "log in again" |
 | Discord bans or locks the account | Losing the Discord account, or a forced password reset and phone verification | Discord's terms forbid self-bots and modified clients; the connector's docs warn that Discord may ban users who are too suspicious. No automation, one consistent client fingerprint, a conservative backfill, guilds bridged only on request, DMs only to friends, no mass actions, and no email-and-password login. The user accepts the remaining risk for this account |
 | The Discord connector is unreleased | A bump or a Discord change breaks Discord in `most` | The `megadiscord` commit is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests |
-| X suspends or locks the account | Losing the X account or its DMs, or a forced verification | X's terms forbid unpublished access and its automation rules forbid automated or bulk DMs. No automation, no blasts, one consistent desktop browser, the default sync of 20 chats, no account actions, logins only by the user, and no password login. The user accepts the remaining risk for this account |
+| X suspends or locks the account | Losing the X account or its DMs, or a forced verification | X's terms forbid unpublished access and its automation rules forbid automated or bulk DMs. No automation, no broadcasts, one consistent desktop browser, the default sync of 20 chats, no account actions, logins only by the user, and no password login. The user accepts the remaining risk for this account |
 | X rate limits | Sends, history or lookups fail for a while | X caps DMs per account per day (lower for unverified accounts; the exact numbers are **[unverified]**) and rate-limits its web APIs, sometimes through Cloudflare. The connector reports X's rate-limit answers and stops instead of retrying in a loop; `most` sends only what the user sends and looks users up only on request |
 | X Chat locks after wrong passcodes | Older encrypted X Chat history lost after a reset | The passcode is tried only on the user's submit, never automatically; the step shows the guesses left |
 | The X connector's pin is a `main` commit | A bump or an X change breaks X in `most` | The pinned commit builds unmodified on the release set and is rebuilt with every bump; moving it is a deliberate step with its own build and tests |
-| Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
+| Broadcasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large broadcasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
 | libsignal moves with every Signal release | A monthly bump needs a new Rust build | Build `libsignal-ffi` from source at the exact version mautrix-signal pins, with its pinned toolchain; the bump script stops when the pin moves |

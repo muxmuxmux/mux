@@ -95,11 +95,8 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Rail destinations below Inbox and Drafts. */
-    railTopContent: @Composable ColumnScope.() -> Unit = {},
-    /** Graph's rail section: Map and Connections (graph.md "In the channel rail"). */
-    railGraphContent: @Composable ColumnScope.() -> Unit = {},
-    /** Settings → Graph (graph.md). */
+    /** Opens a destination of the rail's top section: Map, Send later, Snoozed, Archived (views.md "Channel rail"). */
+    onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -131,7 +128,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel, MutedChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -146,7 +143,7 @@ fun HubScreen(
                 allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
-                suggestionCount = api.suggestions().size + api.groupSuggestions().size
+                suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
@@ -168,7 +165,7 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
         if (query.isNotBlank()) emptyList()
-        else if (filter.mutedOnly) l
+        else if (filter.mutedOnly || channel?.muted == true) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
     val shownIds = shownRows.map { it.id }
@@ -222,6 +219,8 @@ fun HubScreen(
     LaunchedEffect(draftCount, channel, draftsLoaded) {
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
+    // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
+    val railCounts by rememberRailCounts(api, profileId)
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
@@ -236,9 +235,9 @@ fun HubScreen(
             onAddAccount = onAccounts,
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
-            draftCount = draftCount,
-            topContent = railTopContent,
-            graphContent = railGraphContent,
+            views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
+                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed),
+            onOpenView = onRailView,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -362,7 +361,7 @@ fun HubScreen(
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
                     // except under the Muted filter (views.md "Hub list").
-                    val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
+                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.muted == true) emptyList<Thread>() to list
                         else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }

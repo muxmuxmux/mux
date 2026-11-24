@@ -413,6 +413,30 @@ object Glyphs {
         }
     }
 
+    /** Snoozed: an alarm clock, a clock with two bells on top. */
+    val Snooze: ImageVector = glyph("snooze") {
+        stroked(1.9f) {
+            moveTo(12f, 6f)
+            arcTo(7.25f, 7.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(7.25f, 7.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 6f)
+            close()
+            moveTo(12f, 9.5f); lineTo(12f, 13.25f); lineTo(14.5f, 15f)
+            moveTo(3.5f, 6.5f); lineTo(6.5f, 3.5f)
+            moveTo(20.5f, 6.5f); lineTo(17.5f, 3.5f)
+        }
+    }
+
+    /** A broadcast: a megaphone. */
+    val Megaphone: ImageVector = glyph("megaphone") {
+        stroked(1.8f) {
+            moveTo(3.5f, 9.5f); lineTo(3.5f, 14.5f); lineTo(7.5f, 14.5f); lineTo(15.5f, 19f)
+            lineTo(15.5f, 5f); lineTo(7.5f, 9.5f); close()
+            moveTo(7.5f, 9.5f); lineTo(7.5f, 14.5f)
+            moveTo(7.5f, 14.5f); lineTo(9f, 20f)
+            moveTo(18.5f, 9f); curveTo(19.8f, 10.6f, 19.8f, 13.4f, 18.5f, 15f)
+        }
+    }
+
     val Translate: ImageVector = glyph("translate") {
         stroked(1.7f) {
             moveTo(3.5f, 6f); lineTo(12.5f, 6f)

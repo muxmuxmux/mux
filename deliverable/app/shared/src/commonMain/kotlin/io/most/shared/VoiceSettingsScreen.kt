@@ -38,7 +38,7 @@ fun VoiceSettingsScreen(api: Api, onBack: () -> Unit) {
     val st = api.itemTextState
     LaunchedEffect(Unit) { st.loadGlobal() }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Voice and translation") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Voice and translation") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {

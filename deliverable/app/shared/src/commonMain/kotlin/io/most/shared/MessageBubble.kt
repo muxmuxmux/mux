@@ -419,7 +419,7 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onClick = onClose) { Text("✕") }
+        CloseIconButton(onClose, description = "Cancel")
     }
 }
 
