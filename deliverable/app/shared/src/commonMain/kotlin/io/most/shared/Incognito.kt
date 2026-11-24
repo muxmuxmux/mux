@@ -143,11 +143,9 @@ fun IncognitoMenuItem(api: Api, onDone: () -> Unit) {
             scope.launch { try { IncognitoState.privacy = api.setPrivacy(incognito = want) } catch (e: Exception) { e.rethrowCancellation() } }
         },
     )
-    // The page itself, until Settings' Privacy section links it.
-    DropdownMenuItem(text = { Text("Incognito settings…") }, onClick = { onDone(); IncognitoState.pageOpen = true })
 }
 
-/** The Incognito page as a full-screen dialog, opened from the hub's menu. */
+/** The Incognito page as a full-screen dialog, opened from Settings' Privacy section. */
 @Composable
 fun IncognitoSettingsDialog(api: Api) {
     if (!IncognitoState.pageOpen) return
@@ -166,7 +164,6 @@ fun IncognitoSettingsDialog(api: Api) {
 @Composable
 fun IncognitoBadge(api: Api) {
     IncognitoSync(api)
-    IncognitoSettingsDialog(api)
     val p = IncognitoState.privacy
     if (!p.incognito) return
     Text(if (p.chosenMode == "manual") "Manual" else "Incognito", style = MaterialTheme.typography.labelSmall,
