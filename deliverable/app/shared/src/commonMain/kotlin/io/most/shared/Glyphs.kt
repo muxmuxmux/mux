@@ -111,6 +111,30 @@ object Glyphs {
     }
 
 
+    /**
+     * Bonjour chat: most's own mark for chat on the local network, a speech bubble with two radio
+     * arcs above its right corner. It is not Apple's Bonjour logo.
+     */
+    val Bonjour: ImageVector = glyph("bonjour") {
+        stroked(1.8f) {
+            moveTo(5f, 9f)
+            lineTo(12f, 9f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 14f, 11f)
+            lineTo(14f, 16f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 18f)
+            lineTo(8f, 18f)
+            lineTo(5f, 20.5f)
+            lineTo(5f, 18f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3f, 16f)
+            lineTo(3f, 11f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5f, 9f)
+            close()
+            moveTo(16.5f, 4.5f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.5f, 7.5f)
+            moveTo(16.5f, 1.8f)
+            arcTo(5.7f, 5.7f, 0f, isMoreThanHalf = false, isPositiveArc = true, 22.2f, 7.5f)
+        }
+    }
 
     /**
      * IRC: most's own mark, a speech bubble with a channel hash in it. IRC has no logo of its own.
@@ -723,6 +747,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "github" -> BrandMarks.GitHub
     "gmail" -> BrandMarks.Gmail
     "matrix" -> BrandMarks.Matrix
+    "xmpp" -> BrandMarks.XMPP
     "localsend" -> BrandMarks.LocalSend
     // Removed from Simple Icons at their owners' request, or not there: the app's own glyph.
     "linkedin" -> Glyphs.LinkedIn
@@ -731,6 +756,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "bitchat" -> Glyphs.Bitchat
     "kdeconnect" -> Glyphs.KdeConnect
     "irc" -> Glyphs.Irc
+    "bonjour" -> Glyphs.Bonjour
     // Not brands.
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact

@@ -209,6 +209,8 @@ fun networkLabel(network: String): String = when (network) {
     "localsend" -> "LocalSend"
     "kdeconnect" -> "KDE Connect"
     "irc" -> "IRC"
+    "xmpp" -> "XMPP"
+    "bonjour" -> "Bonjour"
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     "androidcalllog" -> "Phone"
     "quickshare" -> "Quick Share"

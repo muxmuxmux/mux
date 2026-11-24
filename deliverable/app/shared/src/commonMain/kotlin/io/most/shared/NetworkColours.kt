@@ -91,7 +91,7 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "github", "gmail", "matrix", "localsend" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "github", "gmail", "matrix", "xmpp", "localsend" -> network
     else -> null
 }
 
@@ -127,6 +127,8 @@ fun networkColours(network: String): NetworkColours? {
         "kdeconnect" -> NetworkColours(Color(0xFF1D99F3))
         // IRC has no brand: most's own teal.
         "irc" -> NetworkColours(Color(0xFF00897B))
+        // Bonjour chat has no brand of its own in most: a purple for the local network.
+        "bonjour" -> NetworkColours(Color(0xFF8E24AA))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))

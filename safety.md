@@ -183,6 +183,16 @@ those accounts.
   what the user typed, attached or pinged; it never sends a URL share, which would open a browser
   on the computer. It never sends the phone's notifications, SMS or calls. Tests use in-process
   devices over loopback only.
+- XMPP (see [xmpp.md](xmpp.md)) is logged in only by the user, with the account's JID and password.
+  The password is kept in the login's metadata in the core's database, sent only to the server
+  during SASL over verified TLS, and never logged. `most` never registers accounts, never changes the
+  roster, answers no subscription requests, joins only the group chats the user's bookmarks mark
+  autojoin, and never removes anything from the server when the account is removed.
+- Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)) is off until the user sets it up, and runs only
+  while `most` is open on Wi-Fi unless the user picks Always. It creates no account and sends only
+  what the user typed, plus the delivery receipts peers ask for. The setup step states its privacy
+  cost first: the name and the phone's presence are visible to everyone on the Wi-Fi, and messages
+  are unencrypted on the local network.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
@@ -218,6 +228,8 @@ those accounts.
 | LocalSend | No account; one local certificate per device, kept when the account is removed |
 | KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
 | IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
+| XMPP | No session limit; each `most` login is one more resource (`most.<random>`) of the account, beside the user's other clients |
+| Bonjour chat | No account; one local instance name per device |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Matrix | No session limit; each `most` login is one more device in the account's session list, named "most". Logging the same account in again reuses it. Signing it out in another client ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
@@ -268,4 +280,6 @@ Beeper keeps running in parallel until the user decides to switch.
 | IRC battery use on a direct connection | A busy channel wakes the phone often | Direct connections stay open only while `most` is open by default; a bouncer is recommended and keeps history (see [irc.md](irc.md#battery-and-connection)) |
 | IRC network bans (K-lines) | The user's address or nick is banned from the network | No automation, no broadcasts, no CTCP replies, channels joined only by the user, and a reconnect no faster than once a minute |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
+| The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
+| XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

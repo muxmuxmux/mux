@@ -34,8 +34,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-    <!-- KDE Connect and LocalSend hold a multicast lock while they run, so broadcasts and multicast
-         announcements arrive (kdeconnect.md, localsend.md). -->
+    <!-- KDE Connect, LocalSend and Bonjour chat hold the multicast lock while they run, so broadcasts,
+         multicast announcements and mDNS arrive (kdeconnect.md, localsend.md, xmpp.md "Bonjour chat"). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Connect scans QR codes with the back camera, asked for when the screen opens (views.md). -->

@@ -462,6 +462,9 @@ Details:
 
 ### XMPP / Jabber
 
+Now intended behaviour: [xmpp.md](../xmpp.md) (mautrix-xmpp v0.2.1, and Bonjour chat on the same
+stack). The research below is kept as the evidence.
+
 Two paths:
 
 - **keplersj/mautrix-xmpp** (community bv2, MIT) **[unverified maturity and OMEMO support]**.
@@ -856,6 +859,8 @@ carries no ban risk.
 - **Risk:** none; pairing is explicit on both sides.
 
 ### Bonjour / XEP-0174 LAN chat
+
+Now intended behaviour: [xmpp.md](../xmpp.md#bonjour-chat).
 
 - **What it is:** serverless "link-local" XMPP. Each client advertises `_presence._tcp` over mDNS, with
   TXT records for nick and status, and peers open direct XMPP streams over TCP to each other. It is

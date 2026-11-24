@@ -104,12 +104,14 @@ class MainActivity : ComponentActivity() {
         // Back from notification access or the files app: pick up device names and new files.
         if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
         BitchatRadio.setAppVisible(this, true)
+        LocalNetwork.setAppVisible(this, true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
         tellAppVisible(false)
         BitchatRadio.setAppVisible(this, false)
+        LocalNetwork.setAppVisible(this, false)
         super.onPause()
     }
 

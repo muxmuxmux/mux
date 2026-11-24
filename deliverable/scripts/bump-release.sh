@@ -102,6 +102,10 @@ info() {
   echo "# branch_pin: github.com/beeper/line main"
   info github.com/beeper/line
   echo
+  echo "# Community connector, outside the release set (xmpp.md \"XMPP\"): keplersj/mautrix-xmpp, kept at its"
+  echo "# go.mod version; moving it is a deliberate step with its own build and tests. Its XMPP stack:"
+  for m in github.com/keplersj/mautrix-xmpp mellium.im/xmpp mellium.im/sasl mellium.im/xmlstream; do info "$m"; done
+  echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
   if [ -n "$native" ]; then echo; echo "$native"; fi
 } > "$lock"

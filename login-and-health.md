@@ -40,7 +40,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
   Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Matrix offers "Password" first, then
   "Single sign-on", a homeserver step and a cookie step on the server's own sign-in page, each
-  followed by an optional recovery key step (see [matrix.md](matrix.md#login)). Signal offers only its linked-device QR login,
+  followed by an optional recovery key step (see [matrix.md](matrix.md#login)). XMPP offers one flow, "JID
+  and password", and Bonjour chat one setup step, a nickname and when it runs (see [xmpp.md](xmpp.md)). Signal offers only its linked-device QR login,
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
   then "Token (advanced)", and hides its email-and-password flow (see
@@ -186,6 +187,8 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Gmail | App password, the only method | No Google Cloud project needed |
 | IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
 | Outlook | Sign in with Microsoft, the only method, after the client ID of the user's own app registration ([outlook-setup.md](outlook-setup.md)) | Microsoft no longer accepts app passwords for IMAP |
+| XMPP | JID and password, the only method | The only method; your JID and password |
+| Bonjour | Set up (a nickname and when it runs), the only method | No account: pick the name people on your Wi-Fi see |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
 The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
