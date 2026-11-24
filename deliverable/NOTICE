@@ -123,7 +123,7 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (107)
+Go modules in the core (108)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
