@@ -341,7 +341,10 @@ Graph table, and deleting `graph.db` is a complete "off". It names identities by
 key into it.
 
 - `g_meta(key, value)`: Graph's own schema version, its state (`on` or `paused`), each source's
-  switch (`source/<id>` = `on` or `off`) and the day's Reconnect picks.
+  switch (`source/<id>` = `on` or `off`), the notification switches, the user's city, the ICS feeds,
+  each scanning source's cursor and the Telegram poll times.
+- `graph.disabled`, a marker file beside `graph.db`, means Graph was turned off; without it and
+  without `graph.db`, Graph starts on.
 - `g_entity(id, type, key, label, attrs)`: one row per entity, unique by type and key (see
   [graph.md](graph.md#entities)).
 - `g_observation(id, source, account_id, source_ref, pointer_url, handling, observed_ts, extractor,
