@@ -26,12 +26,17 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 ## Network marks
 
 The app shows each network's mark to say which network a message or chat is on, the way unified
-inboxes do. The marks come from Simple Icons (simpleicons.org), pinned in `deliverable/deps.lock`,
-whose SVG files are released under CC0 1.0. The trademarks belong to their owners; `most` is not
-affiliated with or endorsed by them, and uses the marks only to identify the networks. A brand that
-asked Simple Icons to remove its mark is never taken from another source; it keeps the app's own
-glyph. The app icon is `most`'s own bridge logo. `deliverable/NOTICE` records the source, licence and
-this disclaimer.
+inboxes do. The one-colour marks come from Simple Icons (simpleicons.org), pinned in
+`deliverable/deps.lock`, whose SVG files are released under CC0 1.0. Simple Icons only has
+one-colour marks, so the colour network icons (see [views.md](views.md#network-branding)) take
+the brand's current official multi-colour mark from its owner's brand resources or from the
+official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google Messages (2022),
+Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
+from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
+app's own glyph in the one-colour icons. The trademarks belong to their owners; `most` is not
+affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
+icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
+disclaimer.
 
 ## Android app
 

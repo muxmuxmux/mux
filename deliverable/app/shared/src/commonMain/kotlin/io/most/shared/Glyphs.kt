@@ -568,8 +568,8 @@ fun networkGlyph(network: String): ImageVector = when (network) {
 
 /**
  * A network's icon, the one style used everywhere (views.md "Network branding"). With the colour
- * icons on ([NetworkLogos]) it is the white mark on a circle of the brand colour; otherwise the mark
- * alone in the theme's main text colour, as it was in the channel rail.
+ * icons on ([NetworkLogos]) it is the brand's own logo in a circle ([NetworkTile]); otherwise the
+ * one-colour mark alone in the theme's main text colour, as it was in the channel rail.
  */
 @Composable
 fun NetworkIcon(network: String, size: Int = 14) {

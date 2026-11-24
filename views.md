@@ -294,34 +294,39 @@ Network identity is shown by each network's icon:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
   Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
-  (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks removed
-  from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph. Things that
-  are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email,
-  and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the
-  Send dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters
-  and search results all use it.
+  (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
+  Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
+  With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
+  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
+  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
+  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
+  search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
-  mark in white on a shape filled with the network's brand colour: a circle for avatar badges and
-  inline icons, a rounded square for the rail's tiles. The brand colours are Simple Icons' official
-  colours ("hex") for the marks that come from there: WhatsApp #25D366, Telegram #26A5E4, Messenger
-  #0866FF, Instagram #FF0069 (drawn as its yellow-to-purple gradient), Google Messages #1A73E8,
-  Signal #3B45FD, Discord #5865F2, Reddit #FF4500, X black, GitHub #181717 and Gmail #EA4335. The
-  others: LinkedIn #0A66C2, Slack #4A154B, Bitchat green on black, generic email #EA4335, phone and
-  calls green #34A853, calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF.
-  The generic glyph has no brand and stays in a neutral circle.
-  - Telegram, Google Messages and GitHub, whose marks are already a filled disc, show the disc in
-    the brand colour on white inside a circle, which is the brand's own logo.
-  - On a dark theme, near-black brands (X, GitHub, Slack, Bitchat) are lightened slightly, so the
-    shape stays visible on the dark surface.
+  brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
+  rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
+  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
+  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
+    glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
+  - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
+    at the bottom.
+  - Multi-colour marks sit on white, as the brands show them: Gmail's red, blue, green and yellow
+    "M" envelope (the 2020 logo), Slack's four-colour hash (the 2019 logo), Google Messages' three
+    blue bubbles (the 2022 icon) and Messenger's bubble filled with its blue-to-purple-to-coral
+    gradient and a white lightning bolt (the 2020 logo).
+  - Reddit's mark (the round bubble with the Snoo cut out) and GitHub's (the round Octocat disc) are
+    drawn in the brand colour, Reddit #FF4500 and GitHub #181717, on white.
+  - On a dark theme, near-black brands (X, GitHub, Bitchat) are lightened slightly, so the shape
+    stays visible on the dark surface.
   - An avatar's badge has a thin ring in the surface colour around it, separating it from the
     picture.
   - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
-- **One-colour network icons** (colour icons off): each icon is the mark alone, in one colour, drawn
+- **One-colour network icons** (colour icons off): each icon is the single-colour mark alone, drawn
   in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
   reads the same in light and dark themes.
-- Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
-- Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
-  holding a heart, never Instagram's camera logo.
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
