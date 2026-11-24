@@ -80,9 +80,6 @@ type meta struct {
 	size      uint32
 	date      time.Time
 	messageID string
-	// refs are the Message-IDs it refers to (References, then In-Reply-To), read only without
-	// Gmail's thread IDs.
-	refs []string
 	// sentCopy marks a message read from Outlook's Sent Items: stored without a UID, as only the
 	// Inbox's UIDs are acted on (email.md, Outlook).
 	sentCopy bool
@@ -98,15 +95,10 @@ var metaItems = []imap.FetchItem{
 	"X-GM-THRID", "X-GM-MSGID", "X-GM-LABELS", msgIDSection.FetchItem(),
 }
 
-// threadSection is what a server without Gmail's thread IDs needs to thread a message (email.md,
-// Outlook, Threads).
-var threadSection = &imap.BodySectionName{
-	BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier, Fields: []string{"MESSAGE-ID", "IN-REPLY-TO", "REFERENCES"}},
-	Peek:         true,
-}
-
+// plainMetaItems are the first pass without Gmail's extensions: threads come from the parsed
+// message's own headers when it is stored (email.md, Outlook, Threads).
 var plainMetaItems = []imap.FetchItem{
-	imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size, threadSection.FetchItem(),
+	imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size, msgIDSection.FetchItem(),
 }
 
 // metaFetch is the first fetch pass of an account's service, and what its messages are labelled
@@ -157,31 +149,17 @@ func rawList(v interface{}) []string {
 
 func toMeta(m *imap.Message, mf metaFetch) *meta {
 	out := &meta{uid: m.Uid, seq: m.SeqNum, flags: m.Flags, size: m.Size, date: m.InternalDate}
-	if !mf.gmail {
-		// No thread IDs or labels: thread by the headers, label by the mailbox.
-		if body := m.GetBody(threadSection); body != nil {
-			if h, err := textproto.ReadHeader(bufio.NewReader(body)); err == nil {
-				mh := mail.Header{Header: message.Header{Header: h}}
-				out.messageID, _ = mh.MessageID()
-				refs, _ := mh.MsgIDList("References")
-				inReplyTo, _ := mh.MsgIDList("In-Reply-To")
-				reply := ""
-				if len(inReplyTo) > 0 {
-					reply = inReplyTo[0]
-				}
-				out.refs = append(append([]string(nil), refs...), inReplyTo...)
-				out.thrid = threadKey(refs, reply, out.messageID)
-			}
-		}
+	if mf.gmail {
+		out.thrid = rawString(m.Items["X-GM-THRID"])
+		out.msgid = rawString(m.Items["X-GM-MSGID"])
+		out.labels = rawList(m.Items["X-GM-LABELS"])
+	} else {
+		// No thread IDs or labels: label by the mailbox it was read from.
 		out.msgid = "uid" + strconv.FormatUint(uint64(m.Uid), 10)
 		if mf.label != "" {
 			out.labels = []string{mf.label}
 		}
-		return out
 	}
-	out.thrid = rawString(m.Items["X-GM-THRID"])
-	out.msgid = rawString(m.Items["X-GM-MSGID"])
-	out.labels = rawList(m.Items["X-GM-LABELS"])
 	if body := m.GetBody(msgIDSection); body != nil {
 		if h, err := textproto.ReadHeader(bufio.NewReader(body)); err == nil {
 			mh := mail.Header{Header: message.Header{Header: h}}

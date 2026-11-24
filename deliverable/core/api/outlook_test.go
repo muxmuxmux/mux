@@ -25,6 +25,9 @@ import (
 func TestOutlookOAuthLogin(t *testing.T) {
 	const addr, clientID = "alice.test@outlook.com", "11111111-2222-3333-4444-555555555555"
 	const code, refresh1, refresh2 = "auth-code-123", "refresh-token-AAA", "refresh-token-BBB"
+	// The core points TMPDIR and HOME into its data directory; restore them for later tests.
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
 	f := gmailtest.NewOutlook(t, addr, "access-1")
 	f.Add(&gmailtest.Msg{Raw: []byte("From: Bob <bob@example.com>\r\nTo: " + addr +
 		"\r\nSubject: Board games\r\nMessage-ID: <g1@example.com>\r\nDate: Mon, 16 Nov 2026 10:00:00 +0000\r\n\r\nFriday at 7?\r\n")})

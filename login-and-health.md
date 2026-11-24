@@ -15,7 +15,8 @@ Every account logs in through one generic, step-based login UI.
   App), then a code step showing the user code with **Open github.com/login/device** (see
   [github.md](github.md#accounts-and-login)). Outlook's login is a user input step (the address and
   the client ID of the user's own Entra app), then a cookies step on Microsoft's sign-in page whose
-  only field is the authorization code read from the redirect's address (see
+  fields, the authorization code and its state or Microsoft's error, are read from the redirect's
+  address by the step's script (see
   [email.md](email.md#outlook-p1-at-the-users-request)).
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
