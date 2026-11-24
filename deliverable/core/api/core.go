@@ -129,6 +129,7 @@ type Core struct {
 
 	device    deviceTracker
 	keepalive keepaliveState
+	battery   batteryState
 	keeper    *loginKeeper
 	calls     callTracker
 	sched     scheduler

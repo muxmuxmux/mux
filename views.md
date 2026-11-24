@@ -1659,6 +1659,9 @@ action. It is organised into sections.
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
+- **Battery:** the [Settings → Battery](battery.md#settings--battery) page: the wake policy right
+  now with its active effects, the Wake-ups slider, Longest interval and Night, every background
+  feature with how often it runs, the in-memory wake history, and the background checks.
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
