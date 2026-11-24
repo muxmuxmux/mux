@@ -118,7 +118,7 @@ The hub list is the first screen.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
-  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
 
 ### Top bar
@@ -343,8 +343,8 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
-- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
-  reminder** while one is set or has come due.
+- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
+  snooze is pending or **Clear** once it has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
@@ -470,28 +470,45 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 
 ### Reminders and snooze
 
-**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
-set time, or until a new message arrives.
+**Snooze…** hides a chat until a set time, then brings it back with a notification. It is the
+only reminder action; there is no separate "Remind me".
 
-- Both are on a hub row's long-press menu and in the header of the person view, the channel view
-  and a merged group, and apply to the whole thread.
-- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
-  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
-- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
-  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
-- At the due time:
-  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
-  - a snoozed chat returns to the hub without a notification;
-  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
-    user opens it or taps **Clear reminder**.
-- A hidden thread also comes back early when a new message arrives, like any archived thread. That
-  ends a snooze; a reminder still fires at its time.
-- A thread has at most one reminder or snooze; setting a new one replaces it.
+- It is on a hub row's long-press menu and in the "…" menu of the person view, the channel view and
+  a merged group, and applies to the whole thread.
+- Snooze… opens a sheet. At its top, in large text, is the selected time (for example "Tomorrow
+  10:00"); it starts at the first preset. Below it are the presets, each showing the time it
+  resolves to, computed in local time:
+  - **In 1 hour** and **In 3 hours**, from now, to the minute;
+  - **This evening** (18:00 today), offered only before 17:00;
+  - **Tomorrow morning** (10:00 tomorrow);
+  - **This weekend** (Saturday 10:00), offered Monday to Thursday;
+  - **Next week** (Monday 10:00 of the following week);
+  - **Custom…**, which picks a date and then a time, starting from the selected time.
+- Under the presets is a row that nudges the selected time: **−1 h** and **+1 h**, **−1 d** and
+  **+1 d**, **−1 w** and **+1 w**. Days and weeks keep the wall-clock time across a daylight saving
+  change. A minus button is disabled when its step would put the time in the past.
+- Tapping a preset selects it; **Snooze** confirms the selected time. Long-pressing a preset
+  snoozes to it at once.
+- The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
+  Archived view with its "Snoozed until …" mark.
+- A new message brings the chat back early, like any archived chat, still marked "Snoozed until
+  …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
+  notification still comes at the set time.
+- At the due time the core posts a local notification naming the chat, and the row moves to the
+  top of the unpinned rows with a "Snoozed" mark until the user opens the chat or taps **Clear**.
+- While a snooze is pending the menu offers **Unsnooze**, which cancels it and brings the chat back
+  to the hub; once it has come due, the entry is **Clear**, which removes the mark.
+- A thread has at most one snooze; snoozing again replaces it.
 - Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
   the due time, even in Doze. Anything that came due while the device was off fires when the core
   next starts.
-- Reminders are user-curated state, stored by a stable thread key (see
+- Snoozes are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
+- Earlier versions had two actions, Remind me (optionally archiving) and a notification-less
+  Snooze, which could also wait "until a new message". On upgrade, every timed snooze becomes a
+  snooze that notifies at its time, and a reminder that did not archive keeps firing at its time
+  without hiding the chat. An "until a new message" snooze was a plain archive, so it stays hidden
+  until a new message arrives; it can no longer be created.
 
 ## Profiles
 
@@ -653,7 +670,7 @@ into one chat.
 ### Header
 
 The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
-[Pinning](#pinning)), Remind me…, Snooze… and Archive (see
+[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 

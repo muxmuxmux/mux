@@ -27,7 +27,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
 | **P1** | Drafts in every composer, kept on the device | feature |
-| **P1** | Chat reminders ("Remind me") and snooze | feature |
+| **P1** | Chat snooze: hide a chat until a time, then notify | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
 | **P1** | Message blasts, throttled, with review and confirm | feature |
