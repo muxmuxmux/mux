@@ -41,9 +41,10 @@ import kotlinx.coroutines.launch
  * the others are a page of rows built here.
  */
 enum class SettingsSection(val title: String, val summary: String, val screen: Screen? = null) {
-    Accounts("Accounts", "Networks, connection doctor, calendars and phone sources", Screen.Accounts),
+    Accounts("Accounts", "Networks and their accounts, and anything that needs fixing", Screen.Accounts),
     Profiles("Profiles", "Work, Personal and other slices of the hub", Screen.Profiles),
     People("People", "Everyone you know, merge suggestions and merging", Screen.People),
+    Contacts("Contacts", "Phone contacts, each account's contact list and live search"),
     Labels("Labels", "Create, rename and recolour labels", Screen.Labels),
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
     Messaging("Messaging", "Scheduled messages, blasts and drafts"),
@@ -186,6 +187,13 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         Switch(checked = p.otpAutoCopy && p.otpCodes, enabled = p.otpCodes, onCheckedChange = { setCodes(autoCopy = it) })
                     })
                 }
+                SettingsSection.Contacts -> {
+                    // views.md "Contact settings": phone contacts, live search and each account's directory.
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        PhoneContactsCard()
+                        Box(Modifier.padding(horizontal = 12.dp)) { ContactDirectoriesCard(api) }
+                    }
+                }
                 SettingsSection.Messaging -> {
                     var drafts by remember { mutableStateOf<Int?>(null) }
                     LaunchedEffect(api) {
@@ -220,7 +228,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         })
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
-                    PageRow("Bitchat", "Its nickname and identity are on its card in Accounts", onClick = { nav.open(Screen.Accounts) })
+                    PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })

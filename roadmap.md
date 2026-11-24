@@ -91,7 +91,7 @@ helper (see [apps.md](apps.md)).
 ## Phase 3: Android app (3 weeks)
 
 The same Compose UI with the core in the foreground service, MessagingStyle notifications,
-battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+battery onboarding, the background checks, and Google Messages on the phone where it runs there.
 
 ## Pulled forward
 

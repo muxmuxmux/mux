@@ -39,8 +39,9 @@ this disclaimer.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
   Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
   `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
-- The app asks for a battery-optimization exemption during onboarding and offers the connection
-  doctor (see [login-and-health.md](login-and-health.md)).
+- The app asks for a battery-optimization exemption during onboarding and shows any failing
+  background check inline on Accounts (see
+  [login-and-health.md](login-and-health.md#background-checks-android)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
@@ -205,7 +206,8 @@ this disclaimer.
   only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
   user turns it off **[unverified on One UI]**. The app checks
   `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
-  notification instead, and the connection doctor links to the "Full-screen notifications" setting.
+  notification instead, and Accounts shows a warning row linking to the "Full-screen notifications" setting (see
+  [login-and-health.md](login-and-health.md#background-checks-android)).
 ## On-device language tools
 
 Voice-note transcription and translation (see

@@ -205,6 +205,12 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.network == "bitchat") {
+                // Bitchat's own settings live on its one account (bitchat.md "What the user sees").
+                Section("Bitchat")
+                BitchatSettingsSection(api)
+            }
+
             if (acc.network == "discord") {
                 // The guilds the connector bridges (login-and-health.md "Account settings").
                 Section("Servers")
@@ -290,7 +296,7 @@ fun AccountSettingsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit, onDoctor: () -> Unit) {
+fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit) {
     var settings by remember { mutableStateOf<NetworkSettings?>(null) }
     var syncDraft by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -353,10 +359,8 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
                 }
             }
 
-            Section("Background")
-            Text("The connection doctor checks the phone settings every network needs to stay connected.",
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDoctor) { Text("Open the connection doctor") }
+            // The phone settings every network needs to stay connected, only those that fail.
+            BackgroundIssues(title = "Background")
         }
     }
 }
