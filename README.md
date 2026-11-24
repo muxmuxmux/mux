@@ -22,7 +22,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 - No hosted backend and no relay in v1.
 - `most` never becomes Android's default SMS app.
-- No automated or bulk sending outside the throttled, user-initiated blast feature.
+- No automated or bulk sending outside the throttled, user-initiated broadcast feature.
 
 ## Documents
 
@@ -42,18 +42,28 @@ fetches from every source itself, the way Beeper's on-device mode does.
   needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
+- [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
+  as threads per sending device; AirDrop arrivals on the Mac later.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [requests.md](requests.md): message requests, friend requests and invitations per network, and
+  the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
+- [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
+  encryption and verification by recovery key.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
+- [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
+- [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
+- [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
+  battery cost of a live connection.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.
-- [outbound.md](outbound.md): message blasts, incognito mode and send later.
+- [outbound.md](outbound.md): broadcasts, incognito mode and send later.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.

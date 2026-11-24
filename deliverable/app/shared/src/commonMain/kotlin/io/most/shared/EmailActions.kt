@@ -112,14 +112,14 @@ fun EmailActionsMenu(
     }
 
     Box {
-        TextButton(onClick = {
+        MoreIconButton({
             open = true
             scope.launch {
                 val got = runCatching { api.emailLabels(conversationId) }.getOrNull()
                 labels = got?.labels.orEmpty()
                 offered = got?.actions.orEmpty()
             }
-        }) { Text("⋯") }
+        })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
             if (onReply != null) {

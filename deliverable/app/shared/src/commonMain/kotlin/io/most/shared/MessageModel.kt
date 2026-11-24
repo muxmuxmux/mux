@@ -52,7 +52,10 @@ data class ChatFeatures(
     /** The message the chat was marked unread from, while it is unread. */
     val unreadFrom: String = "",
     val media: MediaFeatures? = null,
-)
+) {
+    /** Whether the composer offers attachments: a chat, or a thread that takes files (LocalSend). */
+    val attachable: Boolean get() = chat || media != null
+}
 
 /** One kind of file the network takes (chat-networks.md "Sending media"). */
 @Serializable

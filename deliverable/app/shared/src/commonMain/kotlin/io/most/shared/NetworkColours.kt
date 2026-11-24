@@ -91,7 +91,7 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "github", "gmail" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "github", "gmail", "matrix", "localsend" -> network
     else -> null
 }
 
@@ -123,8 +123,13 @@ fun networkColours(network: String): NetworkColours? {
         "outlook" -> NetworkColours(Color(0xFF0078D4))
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
+        // KDE Connect: the app's own glyph on KDE blue.
+        "kdeconnect" -> NetworkColours(Color(0xFF1D99F3))
+        // IRC has no brand: most's own teal.
+        "irc" -> NetworkColours(Color(0xFF00897B))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
+        "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))
         "androidcontacts", "maccontacts", "qrcontacts" -> NetworkColours(Color(0xFF546E7A))
         "marketplace" -> NetworkColours(Color(0xFF0866FF))

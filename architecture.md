@@ -35,8 +35,9 @@ user actions.
 - Build tags can drop individual connectors from the binary to reduce its size.
 - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
   monthly release set of the bridges, and a bump script rebuilds every connector together against it.
-- A connector with no release that suits the set, such as Discord's bridgev2 port or X's
-  mautrix-twitter (whose last release lags its X Chat fixes), is pinned to one
+- A connector with no release that suits the set, such as Discord's bridgev2 port, X's
+  mautrix-twitter (whose last release lags its X Chat fixes) or Beeper's LINE connector (which has
+  no Go module tags), is pinned to one
   commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
   build unmodified against the release set's shared libraries. The bump script keeps that commit, or
   moves it only when given a new one, and rebuilds and tests it with the rest.
@@ -62,7 +63,12 @@ The core consists of these packages:
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
-  only carries its frames.
+  only carries its frames. `localsend` is the LocalSend peer on the local network (see
+  [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the
+  platform only holds Android's multicast lock while it runs.
+  `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
+  discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
+  multicast lock while it runs.
 
 ## Two ingestion paths into one store
 

@@ -27,10 +27,11 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls` or
+  `files`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
   `outlook`, `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
-  `imessage` or `github`.
+  `imessage`, `github`, `androidcalllog` or `quickshare`.
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
@@ -122,6 +123,17 @@ chat the network removed); the user's archive in `most` is stored separately (se
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
 connector calls `CreateRoom`.
 
+`request_chat(conversation_id)` lists the chat conversations that are pending message requests
+(see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each
+portal's `m.bridge` state, which bridgev2 updates whenever the connector reports a change; the v11
+upgrade fills it from the stored `m.bridge` state.
+
+`request(id, account_id, kind, native_id, name, handle, avatar, context, url, ts, notified)` holds
+the requests that are not chats, as last read from their network: `kind` is `friend` (Discord),
+`chat` (Reddit), `repo_invite` or `org_invite` (GitHub). `native_id` is the network's key (user ID,
+room ID, invitation ID or organization), unique per account and kind; a read replaces the account's
+rows of that kind. `notified` is set once the request was announced (or seeded on the first read).
+
 ## Item
 
 An item is one thing that happened. Items are polymorphic by `kind`:
@@ -145,6 +157,9 @@ An item is one thing that happened. Items are polymorphic by `kind`:
   `delivered` or `read`.
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
+- `blob_ref` names a file in the blob store, except for Quick Share arrivals (see
+  [nearby-share.md](nearby-share.md)), whose `blob_ref` is the file's Android content URI
+  (`content://…`): the file stays where Quick Share saved it and is never copied.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
   into the timeline where they happen. An event conversation's `last_activity_ts` is the surface
   time of its latest surfaced instance, or 0 while none has surfaced (see
@@ -321,10 +336,12 @@ they can later sync between devices (see [sync.md](sync.md)).
   position, thread_key, person_id, conversation_id, network, name, text, status, error,
   item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
   text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
-  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item.
+  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item. These
+  are the [broadcasts](outbound.md#broadcasts)' tables; they keep the feature's earlier name,
+  "blast", so existing databases need no migration.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
-  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
+  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A broadcast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
@@ -372,9 +389,11 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+  - mautrix-go's `crypto_*` and `mx_*` tables of the Matrix network's end-to-end encryption, with
+    their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
   - the `most_*` tables for the model above
-  - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
-    handles
+  - an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows
+    of kind `transcript`), person names, and identity names and handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
     account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
@@ -406,8 +425,12 @@ The store has at least these indexes:
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
   `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
   are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
-  `github/oauth_client_id`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
+  `github/oauth_client_id`. The key that encrypts the Matrix crypto store at rest is kept under
+  `matrix/pickle_key`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
   client ID of the user's own Entra app registration under `outlook/oauth_client_id`.
+- KDE Connect's device identity (its device ID, private key and certificate) is kept under
+  `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
+  secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

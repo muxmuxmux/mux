@@ -188,7 +188,9 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
             if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
-            if (item.hasFileChip()) DocumentCard(api, item)
+            // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
+            if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                 if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
@@ -419,7 +421,7 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onClick = onClose) { Text("✕") }
+        CloseIconButton(onClose, description = "Cancel")
     }
 }
 

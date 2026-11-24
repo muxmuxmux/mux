@@ -68,7 +68,12 @@ suspend fun Api.removeAccount(accountId: String) {
 }
 
 @Serializable
-data class NetworkSettings(val slackUnmuteChannels: Boolean = false, val linkedinSyncConversations: Int = 0)
+data class NetworkSettings(
+    val slackUnmuteChannels: Boolean = false,
+    val linkedinSyncConversations: Int = 0,
+    val matrixPrivateReceipts: Boolean = false,
+    val matrixUnmuteLargeRooms: Boolean = false,
+)
 
 suspend fun Api.networkSettings(): NetworkSettings = client.request("network.settings")
 
@@ -133,7 +138,7 @@ fun AccountSettingsScreen(
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+            navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -155,8 +160,10 @@ fun AccountSettingsScreen(
 
             // A phone calendar account: its calendars and event reminders (calendar-meetings.md).
             if (acc.kind == "calendar") CalendarAccountSection(api, acc.id)
-            if (acc.kind != "calendar") Section("Notifications")
-            if (acc.kind != "calendar") Row(verticalAlignment = Alignment.CenterVertically) {
+            // Quick Share arrivals never notify: Quick Share posts its own (nearby-share.md).
+            val notifies = acc.kind != "calendar" && acc.kind != "files"
+            if (notifies) Section("Notifications")
+            if (notifies) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
                     Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
@@ -164,7 +171,7 @@ fun AccountSettingsScreen(
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
             }
-            if (acc.kind != "contacts" && acc.kind != "calendar") {
+            if (notifies && acc.kind != "contacts") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
                     Text("Sound and importance…")
                 }
@@ -205,16 +212,39 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.network == ArrivalsNetwork) {
+                Section("Quick Share")
+                ArrivalsSettingsSection(api, acc.id, onRemoved = onBack)
+            }
+
             if (acc.network == "bitchat") {
                 // Bitchat's own settings live on its one account (bitchat.md "What the user sees").
                 Section("Bitchat")
                 BitchatSettingsSection(api)
             }
 
+            if (acc.network == "localsend") {
+                // LocalSend's own settings live on its one account (localsend.md "What the user sees").
+                Section("LocalSend")
+                LocalSendSettingsSection(api)
+            }
+
+            if (acc.network == "kdeconnect") {
+                // KDE Connect's own settings live on its one account (kdeconnect.md "What the user sees").
+                Section("KDE Connect")
+                KdeConnectSettingsSection(api)
+            }
+
             if (acc.network == "discord") {
                 // The guilds the connector bridges (login-and-health.md "Account settings").
                 Section("Servers")
                 DiscordServersSection(api, acc.id)
+            }
+
+            if (acc.network == "matrix") {
+                // The device, its verification and the key backup (matrix.md "Verification and key backup").
+                Section("Encryption")
+                MatrixEncryptionSection(api, acc.id)
             }
 
             Section("Info")
@@ -312,7 +342,7 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -347,6 +377,28 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
                     if (syncDraft != null) Button(onClick = {
                         set(buildJsonObject { put("linkedin_sync_conversations", syncDraft?.toIntOrNull() ?: 0) }); syncDraft = null
                     }) { Text("Save") }
+                }
+                "matrix" -> if (s != null) {
+                    Section("Read receipts")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Private read receipts")
+                            Text("Marking a chat read tells only your own devices, not the other people.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = s.matrixPrivateReceipts, onCheckedChange = { on ->
+                            set(buildJsonObject { put("matrix_private_receipts", on) })
+                        })
+                    }
+                    Section("Rooms")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mute large rooms by default")
+                            Text("New groups with more than 20 members start muted.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = !s.matrixUnmuteLargeRooms, onCheckedChange = { on ->
+                            set(buildJsonObject { put("matrix_unmute_large_rooms", !on) })
+                        })
+                    }
                 }
                 "telegram" -> {
                     Section("Connection")

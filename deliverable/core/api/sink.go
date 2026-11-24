@@ -29,6 +29,14 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID),
 	}
+	// A pending message request does not notify as a message; its first message announces the
+	// request instead (requests.md "Notifications").
+	if conv.Request {
+		if evt["notify"] == true && !it.FromMe {
+			c.noteMessageRequestItem(conv)
+		}
+		evt["notify"] = false
+	}
 	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
 	// notifications"): loud, silent, held for a summary, or not at all.
 	if evt["notify"] == true && !it.FromMe {

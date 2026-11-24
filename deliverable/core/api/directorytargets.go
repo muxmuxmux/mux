@@ -44,7 +44,14 @@ func (t *bridgeTarget) CanList() bool {
 	return ok
 }
 
+// noSearch lists networks whose connector search most never calls (directory.md "Directory
+// sources"): LINE's looks every query up as a LINE ID and reloads the whole friends list.
+var noSearch = map[string]bool{"line": true}
+
 func (t *bridgeTarget) CanSearch() bool {
+	if noSearch[t.network] {
+		return false
+	}
 	_, ok := t.login.Client.(bridgev2.UserSearchingNetworkAPI)
 	return ok
 }

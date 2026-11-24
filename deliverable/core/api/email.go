@@ -180,6 +180,8 @@ func (c *Core) startSources() {
 	c.startOutlookAccounts()
 	c.startGitHubAccounts()
 	c.startBitchat()
+	c.startLocalSend()
+	c.startKDEConnect()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {

@@ -194,7 +194,7 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
                 Text(status ?: formatSize(info.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box {
-                TextButton(onClick = { menu = true }) { Text("⋯") }
+                MoreIconButton({ menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Save to Downloads") }, onClick = {
                         menu = false

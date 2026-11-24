@@ -10,6 +10,7 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
 actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? {
+    if (isContentUri(path)) return loadContentThumbnail(path, maxSize, video = false)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

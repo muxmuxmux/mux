@@ -1,0 +1,196 @@
+# Matrix
+
+`most` adds the user's own Matrix accounts, on any homeserver (matrix.org, a self-hosted Synapse or
+Conduit, an employer's), at the user's request. It is P1.
+
+This is a real Matrix account on a real homeserver. It has nothing to do with `localmx`, the fake
+homeserver inside the core that the bridges write into (see [chat-networks.md](chat-networks.md#localmx)):
+`localmx` stands in for a homeserver, while the Matrix network is a client of one. Their rooms,
+users and stores never mix.
+
+## How it runs
+
+- `most`'s own bridgev2 connector, `matrix` (`core/networks/matrix`), is a Matrix client built on
+  mautrix-go (MPL-2.0, the version pinned in `deps.lock`), the same library and connector shape as
+  the Reddit connector (see [chat-networks.md](chat-networks.md#reddit-p1)). `localmx` maps its rooms
+  to conversations like any other connector's.
+- End-to-end encryption uses mautrix-go's `crypto` package with its pure-Go Olm/Megolm (`goolm`, the
+  build tag every bridge already uses), so no libolm is linked. It works the same on Android and
+  macOS.
+- No `most` server, no push gateway and no cloud project are involved: the phone talks only to the
+  user's homeserver.
+
+## Login
+
+Two flows. The Accounts sheet lists **Password** first, marked Recommended ("Works on most
+servers"), then **Single sign-on**.
+
+**Which server.** Both flows ask for the homeserver, pre-filled with `matrix.org`.
+
+- A full Matrix ID typed as the username (`@name:example.org`) names its server, and the
+  homeserver field is then not needed.
+- A server name is resolved through `https://<name>/.well-known/matrix/client` (its
+  `m.homeserver.base_url`), falling back to `https://<name>`. A full `https://` address is used as
+  typed.
+- The login checks the server answers `/_matrix/client/versions` and offers the chosen login type
+  (`GET /_matrix/client/v3/login`), and says so plainly when it doesn't: "This server doesn't offer
+  password sign-in; use Single sign-on".
+
+**Password.** One step: homeserver, username or Matrix ID, password. The password goes to the
+homeserver once (`m.login.password`) and is never stored or logged.
+
+**Single sign-on.** The homeserver step, then a cookie step in the embedded webview (see
+[login-and-health.md](login-and-health.md#login-flows)):
+
+- The webview opens the server's `/_matrix/client/v3/login/sso/redirect`, whose `redirectUrl` is the
+  server's own `/_matrix/client/versions` address with a marker, so the redirect lands on a page of
+  the same server.
+- The user signs in on the server's (or its identity provider's) pages. Google refuses sign-in in
+  an embedded browser; the existing hint on the step says so.
+- The step's script reads the `loginToken` the server adds to the redirect, and the connector logs
+  in with it (`m.login.token`).
+- Servers that moved to the Matrix Authentication Service (MAS, OAuth 2.0; matrix.org did in 2025)
+  still accept `m.login.password` and `m.login.sso` through MAS's compatibility layer when the server
+  has them on **[unverified for matrix.org]**. Native OAuth 2.0 login (MSC2964 and MSC3861, with
+  dynamic client registration) is P2.
+
+**After either flow:**
+
+- The login is keyed by the Matrix ID. The account is named by it ("Matrix · @name:example.org"),
+  and its profile is the user's display name and avatar.
+- The device is named "most" (with the device name from settings, when set). Logging in to the
+  same account again reuses this device's ID, so its encryption keys and its place in the account's
+  session list stay the same. Single sign-on names the account only after signing in, so it reuses
+  the device only when this phone has exactly one Matrix account on that server.
+- The access token and device ID are kept in the login's data in the core's store, like every
+  other connector's session. The access token from a password or SSO login does not expire unless
+  the server uses refresh tokens **[unverified per server]**; when the server answers
+  `M_UNKNOWN_TOKEN` (the session was signed out elsewhere), the account turns red with "log in
+  again".
+- When the account has secure backup (secret storage set up by another client, such as Element),
+  a last, optional step asks for the **recovery key or security phrase** (see
+  [Verification](#verification-and-key-backup)). Leaving it empty finishes the login; the same
+  entry is on the account's settings.
+
+## Sync and battery
+
+- A long-poll `/sync` runs in the foreground service, like the Reddit connector's: each request
+  waits up to 30 seconds for news, so an idle account costs one small request every 30 seconds and
+  messages arrive at once.
+- The filter asks for the last 20 events of each room on the first sync, lazy-loaded members, no
+  presence, and only the `m.direct` account data.
+- After a gap (the phone was offline long enough that the server skips events, a "limited"
+  timeline), the chat catches up from the homeserver within the shared human-like backfill limits.
+- **Wake check** (see [apps.md](apps.md#background-connection-android)): when the phone's network
+  changes, it leaves Doze or the screen turns on, the core interrupts the waiting long-poll, so the
+  next sync starts at once on the new network and catches up; the check reports whether that sync
+  was answered. No extra timer or alarm is needed.
+- Errors back off from 2 seconds to 5 minutes with the account amber; a rejected access token turns
+  it red.
+
+## Conversations
+
+- Every joined room is a conversation, except spaces (`m.space` rooms), which are not chats.
+- A room listed in the account's `m.direct` data, or a room with one other member and no name, is a
+  `dm` conversation with that person. Any other room is a group, named by its room name, else its
+  canonical alias, else its members' names.
+- **Large rooms start muted:** a group with more than 20 members starts muted on this device, so
+  public rooms don't notify; the user can unmute it. The network setting **Mute large rooms by
+  default** (on) turns this off.
+- **Invites** stay on the server: `most` neither accepts nor declines them. An invite accepted in
+  another client appears like any other room.
+- **Identities** are Matrix users keyed by their Matrix ID, named by their display name, with their
+  avatar. They carry no phone or email keys, so they join persons only by a name suggestion or a
+  manual merge (see [people.md](people.md#merge-rules)). `most` never queries an identity server.
+- Threads (`m.thread`) read as replies to their root in the room's timeline, as Slack threads do.
+
+## Messages
+
+| Feature | Receiving | Sending (only on the user's tap) |
+|---|---|---|
+| Text, with formatting | yes | yes |
+| Replies | yes | yes |
+| Reactions (any emoji) | yes | yes, and removing them |
+| Edits | yes | yes, the user's own messages |
+| Deletes (redactions) | yes | yes, the user's own messages |
+| Images, video, audio, files, stickers | yes, encrypted or not | yes; encrypted in encrypted rooms |
+| Typing | yes | yes, unless Typing is off or Incognito |
+| Read receipts | others' receipts mark messages read | see below |
+
+- Media is downloaded through the authenticated media API (client-server v1.11), falling back to
+  the legacy media API on older servers. Encrypted attachments are decrypted on the phone. Files are
+  capped at 100 MB each way.
+- **Read receipts** follow the core's receipt policy (see [chat-networks.md](chat-networks.md#incognito)).
+  Marking a chat read sends a public `m.read` receipt and the `m.fully_read` marker. The network
+  setting **Private read receipts** (off) sends `m.read.private` instead, so others don't see it.
+  Matrix reveals reads only through receipts, so the Incognito modes cover it fully.
+- `most` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
+  those actions for Matrix.
+
+## End-to-end encryption
+
+- Encrypted rooms (`m.room.encryption`) are decrypted and sent encrypted (Megolm) transparently.
+  Room keys are shared with every device of the room's members, verified or not, as Element does by
+  default.
+- The encryption state (the Olm account, sessions, device lists, cross-signing public keys) lives in
+  the core's database, in mautrix-go's own `crypto_` tables and its `mx_` room-state tables, each
+  with its own version table; it is not part of `most`'s own schema. Each login has its own crypto
+  account, keyed by Matrix ID and device ID.
+- The pickle key that encrypts those secrets at rest is 32 random bytes made on first use and kept
+  in the core's secret store (see [data-model.md](data-model.md)). If the secret store is lost,
+  encryption can't start and the account stays amber; removing the account and adding it again makes
+  a new device.
+
+**Messages waiting for their key.** A message that can't be decrypted yet (its room key hasn't
+arrived) is stored as a pending placeholder, "Waiting for this message's key", with exactly the
+rules of WhatsApp's pending messages (see
+[chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)): silent, not unread,
+not the preview. The connector waits for the key, asks the user's other devices and the sender for
+it, and looks in the key backup when it has the backup key. When the key arrives, the placeholder is
+replaced in place by the real message, which then counts as a new message. A key that never comes
+leaves the placeholder.
+
+### Verification and key backup
+
+A new device is unverified: other users' clients may warn about it, and older encrypted history
+can't be read. `most` verifies with the **recovery key** (Element's "Security Key") or the
+**security phrase** of the account's secret storage:
+
+- The user enters it on the login's last step or on the account's settings ("Encryption"). It is
+  used once and never stored.
+- With it, `most` reads the cross-signing keys from secret storage, signs its own device (so it shows
+  as verified to the user's other devices and to others) and signs the master key.
+- It also reads the key backup key from secret storage and restores every room key in the
+  server-side backup (`m.megolm_backup.v1.curve25519-aes-sha2`), so older encrypted history becomes
+  readable. Pending placeholders are retried. The backup key is kept in the crypto store, so later
+  missing keys are looked up in the backup too.
+- `most` only reads the backup; it does not upload keys to it. The user's other devices still get
+  the keys of messages `most` sends, because they are shared with all of the user's devices.
+- A wrong key is refused ("that recovery key doesn't match this account") and nothing changes.
+- An account without secret storage can't be verified this way. `most` does not set up cross-signing
+  or secret storage itself; the device stays unverified and still decrypts new messages.
+- Emoji (SAS) and QR verification with another device are P2.
+
+The account's settings show, under **Encryption**: the device ID and its fingerprint, whether this
+device is verified, whether a key backup was restored and how many keys it held, and the recovery
+key field with **Verify**.
+
+## Network settings
+
+The Matrix network settings screen (see [login-and-health.md](login-and-health.md#network-settings))
+has, besides Notifications and Background:
+
+- **Private read receipts** (off): mark read privately (`m.read.private`).
+- **Mute large rooms by default** (on): new groups with more than 20 members start muted.
+
+Both take effect the next time `most` starts.
+
+## Safety
+
+- The user logs in; `most` never stores the password or the recovery key.
+- Removing the account only stops the client. `most` never logs out its device or any other session
+  (the device stays in the account's session list until the user removes it in another client),
+  never deletes devices, and never changes the account's cross-signing or backup.
+- No automated sends; no invites accepted; no rooms joined or left.
+- Rooms on a homeserver with its own bridges (Beeper's, for example) can mirror chats `most` already
+  has through its own connectors; they are separate conversations, merged only as any other.

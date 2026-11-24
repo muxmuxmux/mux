@@ -24,8 +24,14 @@ func (c *Core) hasKeepaliveTargets() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, h := range c.bridges {
-		if h.running && h.net != nil && h.net.Wake != nil && len(h.br.GetAllCachedUserLogins()) > 0 {
-			return true
+		if !h.running || h.net == nil || h.net.Wake == nil {
+			continue
+		}
+		for _, login := range h.br.GetAllCachedUserLogins() {
+			// An IRC login closed while the app is not open needs no keepalive (irc.md).
+			if h.net.KeepaliveWanted == nil || h.net.KeepaliveWanted(login) {
+				return true
+			}
 		}
 	}
 	return false

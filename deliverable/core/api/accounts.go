@@ -13,7 +13,10 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
+	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
+	"most/core/sources/kdeconnect"
+	"most/core/sources/localsend"
 	"most/core/store"
 )
 
@@ -188,6 +191,12 @@ func (c *Core) removeAccount(id string) error {
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:
 		c.bitchatRemoveAccount()
+	case acc.Network == localsend.Network:
+		c.localsendRemoveAccount()
+	case acc.Network == arrivals.Network:
+		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
+	case acc.Network == kdeconnect.Network:
+		c.kdeconnectRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}
@@ -239,6 +248,8 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 		p, err := parse[struct {
 			UnmuteSlackChannels       *bool `json:"slack_unmute_channels"`
 			LinkedInSyncConversations *int  `json:"linkedin_sync_conversations"`
+			MatrixPrivateReceipts     *bool `json:"matrix_private_receipts"`
+			MatrixUnmuteLargeRooms    *bool `json:"matrix_unmute_large_rooms"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -254,6 +265,12 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 			}
 			c.settings.LinkedIn.SyncConversations = *n
 		}
+		if p.MatrixPrivateReceipts != nil {
+			c.settings.Matrix.PrivateReceipts = *p.MatrixPrivateReceipts
+		}
+		if p.MatrixUnmuteLargeRooms != nil {
+			c.settings.Matrix.UnmuteLargeRooms = *p.MatrixUnmuteLargeRooms
+		}
 		err = c.saveSettings()
 		s := c.settings
 		c.mu.Unlock()
@@ -266,6 +283,8 @@ func networkSettingsView(s *networks.Settings) map[string]any {
 	return map[string]any{
 		"slack_unmute_channels":       s.Slack.UnmuteChannels,
 		"linkedin_sync_conversations": s.LinkedIn.SyncConversations,
+		"matrix_private_receipts":     s.Matrix.PrivateReceipts,
+		"matrix_unmute_large_rooms":   s.Matrix.UnmuteLargeRooms,
 		"applies":                     "next_start",
 	}
 }

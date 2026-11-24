@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
@@ -79,6 +81,21 @@ data class PeopleRow(
 @Serializable
 data class LiveSearching(val network: String, val accountId: String = "", val name: String = "")
 
+/** One entry of hub search's ranked list (views.md "Hub search"): a person, a chat or a message. */
+@Serializable
+data class RankedResult(
+    val kind: String = "",
+    val score: Double = 0.0,
+    /** A message's content type: message, media, file, audio, location, link, event or call. */
+    val type: String = "",
+    /** Why a person matched ("Lives in Bratislava", "Works at Initech"). */
+    val reason: String = "",
+    val person: PeopleRow? = null,
+    val chat: Thread? = null,
+    val message: SearchHit? = null,
+    val conversationTitle: String = "",
+)
+
 @Serializable
 data class SearchResponse(
     val searchId: String = "",
@@ -86,6 +103,14 @@ data class SearchResponse(
     val people: List<PeopleRow> = emptyList(),
     val messages: List<SearchHit> = emptyList(),
     val live: List<LiveSearching> = emptyList(),
+    /** Hub search's one ranked list. */
+    val results: List<RankedResult> = emptyList(),
+)
+
+/** The hub's type chips (views.md "Search and filters"): core type to label. */
+val SearchContentTypes = listOf(
+    "media" to "Photos & videos", "file" to "Files", "audio" to "Audio", "location" to "Locations",
+    "link" to "Links", "event" to "Events", "call" to "Calls",
 )
 
 /** One person a network returned, already stored as an identity. */
@@ -112,10 +137,12 @@ data class LiveResult(
     val results: List<LiveHit> = emptyList(),
 )
 
-suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null): SearchResponse =
+suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
+    types: List<String> = emptyList()): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
+        if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
     })
 
 suspend fun Api.searchCancel(searchId: String) {
@@ -154,7 +181,8 @@ class LiveSearchState {
  * Returns the local response (null while the first one loads) and the live state.
  */
 @Composable
-fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null): Pair<SearchResponse?, LiveSearchState> {
+fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
+    types: List<String> = emptyList()): Pair<SearchResponse?, LiveSearchState> {
     var response by remember { mutableStateOf<SearchResponse?>(null) }
     val live = remember { LiveSearchState() }
     LaunchedEffect(api) {
@@ -167,12 +195,14 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             }
         }
     }
-    LaunchedEffect(query, profileId) {
+    LaunchedEffect(query, profileId, types) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
-        if (q.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
+        if (q.isEmpty() && types.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
         delay(200)
-        val res = try { api.searchQuery(q, scope, profileId = profileId) } catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
+        // Type chips find messages only, so no network is asked.
+        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types) }
+            catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId, q, res.live)
         response = res
     }
@@ -180,8 +210,9 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
 }
 
 /**
- * Hub search results (views.md "Search"): Chats, People (with people who have no chat yet), More on
- * <network> as each network answers, then Messages.
+ * Hub search results (views.md "Hub search"): one ranked list of people (each with why they
+ * matched), chats and messages, then More on <network> as each network answers. With type chips
+ * ([types]), only messages of those types.
  */
 @Composable
 fun UnifiedSearchResults(
@@ -189,50 +220,81 @@ fun UnifiedSearchResults(
     query: String,
     /** The active profile, or null to search everywhere (views.md "Search and filters"). */
     profileId: String? = null,
+    types: List<String> = emptyList(),
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     onAddTo: (Long) -> Unit,
 ) {
-    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId)
+    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, types)
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize()) {
         if (res == null) {
             item { Text("Searching…", modifier = Modifier.padding(16.dp)) }
             return@LazyColumn
         }
-        if (res.chats.isNotEmpty()) {
-            item { SectionLabel("Chats") }
-            items(res.chats, key = { "chat-${it.id}" }) { t ->
-                Row(Modifier.fillMaxWidth().clickable { onOpenThread(t) }.padding(horizontal = 12.dp, vertical = 8.dp),
+        items(res.results, key = { r -> rankedKey(r) }) { r ->
+            val person = r.person
+            val chat = r.chat
+            when {
+                person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
+                chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(t.title, t.networks.firstOrNull() ?: "", t.avatar, api, size = 40)
+                    Avatar(chat.title, chat.networks.firstOrNull() ?: "", chat.avatar, api, size = 40)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(t.title.ifBlank { "Unnamed" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        NetworkBadges(t.networks)
+                        Text(chat.title.ifBlank { "Unnamed" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NetworkBadges(chat.networks)
                     }
                 }
+                r.message != null -> MessageResultRow(r, onOpen = { item ->
+                    scope.launch { api.conversation(item.conversationId)?.let(onOpenConversation) }
+                })
             }
         }
-        peopleSection(api, res.people, onOpenPerson, onOpenChannel)
-        liveSections(api, live, res.people, onOpenChannel, onOpenPerson, onAddTo)
-        if (res.messages.isNotEmpty()) {
-            item { SectionLabel("Messages") }
-            items(res.messages, key = { "msg-${it.ref}" }) { hit ->
-                val item = hit.item
-                Column(Modifier.fillMaxWidth().clickable(enabled = item != null) {
-                    item?.let { scope.launch { api.conversation(it.conversationId)?.let(onOpenConversation) } }
-                }.padding(12.dp)) {
-                    Text(item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else "", fontWeight = FontWeight.SemiBold)
-                    Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        if (res.chats.isEmpty() && res.people.isEmpty() && res.messages.isEmpty() && live.pending.isEmpty() && live.results.values.all { it.results.isEmpty() }) {
+        if (types.isEmpty()) liveSections(api, live, res.results.mapNotNull { it.person }, onOpenChannel, onOpenPerson, onAddTo)
+        if (res.results.isEmpty() && live.pending.isEmpty() && live.results.values.all { it.results.isEmpty() }) {
             item { Text("Nothing found.", modifier = Modifier.padding(16.dp)) }
         }
+    }
+}
+
+private fun rankedKey(r: RankedResult): String = when {
+    r.person != null -> "person-${r.person.id}"
+    r.chat != null -> "chat-${r.chat.id}"
+    else -> "msg-${r.message?.ref}"
+}
+
+/** The label of a message result's content type, or null for plain text. */
+private fun typeLabel(type: String): String? = when (type) {
+    "media" -> "Photo or video"
+    "file" -> "File"
+    "audio" -> "Audio"
+    "location" -> "Location"
+    "link" -> "Link"
+    "event" -> "Event"
+    "call" -> "Call"
+    else -> null
+}
+
+/** A message, file, media, location, link, event or call result: sender, conversation and snippet. */
+@Composable
+private fun MessageResultRow(r: RankedResult, onOpen: (Item) -> Unit) {
+    val hit = r.message ?: return
+    val item = hit.item
+    Column(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let(onOpen) }.padding(12.dp)) {
+        val sender = item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else ""
+        val head = listOf(sender, r.conversationTitle).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(head, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            typeLabel(r.type)?.let {
+                Spacer(Modifier.width(6.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

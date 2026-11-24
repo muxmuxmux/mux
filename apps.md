@@ -44,7 +44,8 @@ disclaimer.
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
   Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
-  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)). While KDE Connect runs, the
+  app holds a Wi-Fi multicast lock (see [kdeconnect.md](kdeconnect.md#android)).
 - The app asks for a battery-optimization exemption during onboarding and shows any failing
   background check inline on Accounts (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
@@ -62,13 +63,18 @@ disclaimer.
     icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
+  persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
+  a `NotificationListenerService` that ignores every other app's notifications.
 
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.
 - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
   a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, and
-  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)). A short wake
+  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)); Matrix's check
+  interrupts its waiting long-poll so the next sync runs at once (see
+  [matrix.md](matrix.md#sync-and-battery)). A short wake
   lock keeps the phone awake while the check runs.
 - A keepalive that goes unanswered reconnects that connection only if it has been connected for at
   least 15 seconds. A connection that is connecting or has just reconnected, as after a network
@@ -89,7 +95,7 @@ disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).

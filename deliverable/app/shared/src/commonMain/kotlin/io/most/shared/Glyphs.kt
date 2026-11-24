@@ -90,7 +90,54 @@ object Glyphs {
         }
     }
 
+    /**
+     * KDE Connect: most's own mark, a monitor on its stand beside a phone. It is not KDE's logo.
+     */
+    val KdeConnect: ImageVector = glyph("kdeconnect") {
+        stroked(1.8f) {
+            // The monitor and its stand.
+            moveTo(2.5f, 4.5f); lineTo(14.5f, 4.5f); lineTo(14.5f, 13.5f); lineTo(2.5f, 13.5f); close()
+            moveTo(8.5f, 13.5f); lineTo(8.5f, 17.5f)
+            moveTo(5.5f, 17.5f); lineTo(11.5f, 17.5f)
+            // The phone.
+            moveTo(16.5f, 8.5f); lineTo(21.5f, 8.5f); lineTo(21.5f, 19.5f); lineTo(16.5f, 19.5f); close()
+        }
+        filled {
+            moveTo(18.2f, 17.2f)
+            arcTo(0.8f, 0.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 19.8f, 17.2f)
+            arcTo(0.8f, 0.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 18.2f, 17.2f)
+            close()
+        }
+    }
 
+
+
+    /**
+     * IRC: most's own mark, a speech bubble with a channel hash in it. IRC has no logo of its own.
+     */
+    val Irc: ImageVector = glyph("irc") {
+        stroked(1.8f) {
+            moveTo(6f, 4f)
+            lineTo(18f, 4f)
+            curveTo(19.7f, 4f, 21f, 5.3f, 21f, 7f)
+            lineTo(21f, 14f)
+            curveTo(21f, 15.7f, 19.7f, 17f, 18f, 17f)
+            lineTo(10.5f, 17f)
+            lineTo(6.5f, 20.5f)
+            lineTo(6.5f, 17f)
+            lineTo(6f, 17f)
+            curveTo(4.3f, 17f, 3f, 15.7f, 3f, 14f)
+            lineTo(3f, 7f)
+            curveTo(3f, 5.3f, 4.3f, 4f, 6f, 4f)
+            close()
+        }
+        stroked(1.6f) {
+            moveTo(10.6f, 7.2f); lineTo(9.6f, 13.8f)
+            moveTo(14.6f, 7.2f); lineTo(13.6f, 13.8f)
+            moveTo(8.3f, 9.3f); lineTo(16.1f, 9.3f)
+            moveTo(7.9f, 11.7f); lineTo(15.7f, 11.7f)
+        }
+    }
 
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
@@ -419,6 +466,19 @@ object Glyphs {
         }
     }
 
+    /** Quick Share arrivals: an arrow coming down into a tray (nearby-share.md). */
+    val Arrival: ImageVector = glyph("arrival") {
+        stroked(1.9f) {
+            moveTo(12f, 3.5f); lineTo(12f, 13.5f)
+            moveTo(7.8f, 9.6f); lineTo(12f, 13.8f); lineTo(16.2f, 9.6f)
+            moveTo(4f, 13.5f); lineTo(4f, 18.5f)
+            curveTo(4f, 19.6f, 4.9f, 20.5f, 6f, 20.5f)
+            lineTo(18f, 20.5f)
+            curveTo(19.1f, 20.5f, 20f, 19.6f, 20f, 18.5f)
+            lineTo(20f, 13.5f)
+        }
+    }
+
     /** Muted: a bell with a slash. */
     val BellOff: ImageVector = glyph("bell_off") {
         stroked(1.8f) {
@@ -446,6 +506,30 @@ object Glyphs {
             arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 3.5f)
             close()
             moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15f, 14f)
+        }
+    }
+
+    /** Snoozed: an alarm clock, a clock with two bells on top. */
+    val Snooze: ImageVector = glyph("snooze") {
+        stroked(1.9f) {
+            moveTo(12f, 6f)
+            arcTo(7.25f, 7.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 20.5f)
+            arcTo(7.25f, 7.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 6f)
+            close()
+            moveTo(12f, 9.5f); lineTo(12f, 13.25f); lineTo(14.5f, 15f)
+            moveTo(3.5f, 6.5f); lineTo(6.5f, 3.5f)
+            moveTo(20.5f, 6.5f); lineTo(17.5f, 3.5f)
+        }
+    }
+
+    /** A broadcast: a megaphone. */
+    val Megaphone: ImageVector = glyph("megaphone") {
+        stroked(1.8f) {
+            moveTo(3.5f, 9.5f); lineTo(3.5f, 14.5f); lineTo(7.5f, 14.5f); lineTo(15.5f, 19f)
+            lineTo(15.5f, 5f); lineTo(7.5f, 9.5f); close()
+            moveTo(7.5f, 9.5f); lineTo(7.5f, 14.5f)
+            moveTo(7.5f, 14.5f); lineTo(9f, 20f)
+            moveTo(18.5f, 9f); curveTo(19.8f, 10.6f, 19.8f, 13.4f, 18.5f, 15f)
         }
     }
 
@@ -635,17 +719,23 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "signal" -> BrandMarks.Signal
     "discord" -> BrandMarks.Discord
     "x" -> BrandMarks.X
+    "line" -> BrandMarks.Line
     "github" -> BrandMarks.GitHub
     "gmail" -> BrandMarks.Gmail
+    "matrix" -> BrandMarks.Matrix
+    "localsend" -> BrandMarks.LocalSend
     // Removed from Simple Icons at their owners' request, or not there: the app's own glyph.
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
     "outlook" -> Glyphs.Outlook
     "bitchat" -> Glyphs.Bitchat
+    "kdeconnect" -> Glyphs.KdeConnect
+    "irc" -> Glyphs.Irc
     // Not brands.
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
+    "quickshare" -> Glyphs.Arrival
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

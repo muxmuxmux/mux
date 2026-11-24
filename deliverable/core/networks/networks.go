@@ -31,6 +31,16 @@ type Settings struct {
 		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
 		SyncConversations int `json:"sync_conversations,omitempty"`
 	} `json:"linkedin,omitzero"`
+	// Matrix options (matrix.md "Network settings").
+	Matrix struct {
+		// PrivateReceipts marks chats read with private receipts.
+		PrivateReceipts bool `json:"private_receipts,omitempty"`
+		// UnmuteLargeRooms turns off "Mute large rooms by default".
+		UnmuteLargeRooms bool `json:"unmute_large_rooms,omitempty"`
+	} `json:"matrix,omitzero"`
+	// MatrixPickleKey reads the key of Matrix's encryption store from the core's secret store. The
+	// core sets it; it is never saved with the settings.
+	MatrixPickleKey func() ([]byte, error) `json:"-"`
 	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
 	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
 	Incognito           bool              `json:"incognito,omitempty"`
@@ -92,6 +102,12 @@ type Network struct {
 	// account next connects.
 	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
 	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+	// Requests, when set, lists the account's pending requests that are not chats (requests.md):
+	// Discord friend requests, Reddit chat requests. It reads what the connector already holds and
+	// makes no request to the network.
+	Requests func(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error)
+	// AnswerRequest, when set, accepts or declines one of them, only on the user's tap.
+	AnswerRequest func(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error
 	// OwnHandle, when set, reads the account's own public handle that the connector's remote
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.
@@ -99,6 +115,12 @@ type Network struct {
 	// BenignErrors are error lines the connector logs that are expected in most, each given as the
 	// texts the line must all contain; the core logs them at debug level instead.
 	BenignErrors [][]string
+	// KeepaliveWanted, when set, reports whether a login needs the shared keepalive now, such as
+	// an IRC login whose connection is open; nil means every login with a Wake does.
+	KeepaliveWanted func(login *bridgev2.UserLogin) bool
+	// AppVisible, when set, tells the network's connector whether the app is on screen
+	// (core-api.md "app.visible"), for connections kept only while the app is open (irc.md).
+	AppVisible func(br *bridgev2.Bridge, visible bool)
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.
@@ -117,6 +139,18 @@ func BenignErrors() [][]string {
 type OwnHandle struct {
 	Username string
 	Link     string
+}
+
+// PolledRequest is one pending request that is not a chat (requests.md).
+type PolledRequest struct {
+	Kind     string // store.RequestFriend, store.RequestChat
+	NativeID string
+	Name     string
+	Handle   string
+	Avatar   string
+	Context  string
+	URL      string
+	TS       int64 // ms; 0 when the network gives no time
 }
 
 // Space is one space of an account (a Discord guild), and whether most bridges it.
