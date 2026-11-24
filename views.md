@@ -39,7 +39,8 @@ WhatsApp and Messenger. He merges them into one thread himself; `most` never mer
 own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
-  conversations by `ts`. Each bubble carries its source badge and its sender's name.
+  conversations by `ts`. Each bubble carries its sender's name; its network shows in the swipe-left
+  reveal and, where it changes, in an "on WhatsApp" divider (see [Bubbles](#bubbles)).
   Chat messages use the channel view's bubbles, sender names and long-press menu, as in the
   [person view](#bubbles).
 - Its composer is the same Send button with a channel dropdown as the person view's (see
@@ -54,7 +55,8 @@ own.
 - Only group chats take part. 1:1 chats, email threads, events and Marketplace threads are never
   merged into a group.
 - A merged group's pin belongs to its anchor conversation, the member with the lowest local row ID.
-- A member conversation still opens on its own in the channel view, from a source badge.
+- A member conversation still opens on its own in the channel view, from its "on …" network
+  divider or the group profile.
 
 ### Marketplace threads
 
@@ -71,9 +73,11 @@ are about a listing, not about a person, so they are a thread kind of their own:
 
 ## Times
 
-Every time the app shows is in one friendly format, the same everywhere: hub rows, the swipe-left
-reveal, email bubbles, All activity, call items, search results, send-later and broadcast status,
-reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
+Every time the app shows is in one friendly format, the same everywhere: hub rows, email bubbles,
+All activity, call items, search results, send-later and broadcast status, reminders and snoozes,
+and notification text. The timeline's swipe-left reveal shows the clock time instead ("14:05", with
+the date above it when it isn't today: "Mon 23 Nov", plus the year in another year; see
+[Message bubbles](#message-bubbles)). Only a message's **Info** shows the exact time to the second.
 
 - Past: "now" (under a minute), "5 min ago", "2h ago" (under a day), "Yesterday", "3 days ago"
   (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
@@ -455,7 +459,7 @@ Network identity is shown by each network's icon:
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
   envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
-  email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, the timeline's swipe-left reveal, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
   search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
@@ -980,8 +984,16 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
-  the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
+- Bubbles carry no network badge. A message's network shows in three places instead: the
+  swipe-left reveal next to its time (see [Message bubbles](#message-bubbles)), the long-press
+  **Info**, and a network divider.
+- **Network divider.** Where the network changes between two consecutive chat messages, a small,
+  centred, muted line reads "on WhatsApp" (with the account, "on WhatsApp · +1 613…", when the user
+  has several accounts on that network) above the first message of the new run. Tapping it opens
+  that conversation's channel view. To keep it quiet it shows only while the view spans more than
+  one network and account (not under a single-network filter), never above the oldest loaded
+  message, and only at a change: a long run on one network gets one divider. Emails, events and
+  calls neither get one nor break a run, since they look distinct already.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content and as wide as the timeline, fitted to that width with no sideways
   scrolling and at most 60% of the screen (480 dp) tall with **Show more** beyond, a plain-text email
@@ -995,8 +1007,8 @@ that places it. `most` never places a call itself and never dials on its own.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
-  [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
-  badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
+  [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), and the same
+  swipe-left reveal with each message's network. Each message offers the actions of its own conversation's network. Reply
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
@@ -1251,7 +1263,7 @@ conversations. It replaces separate merge and split flows.
 ## Channel view
 
 The channel view shows a single conversation (one network chat, one email thread or one event),
-exactly like a normal chat app. It opens from a source badge, a group row or a standalone row.
+exactly like a normal chat app. It opens from a network divider in a person or group view, a group row or a standalone row.
 
 - The header shows the conversation's title and its network as a glyph and plain label.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
@@ -1280,9 +1292,14 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
   sender show the name once.
-- Bubbles show no time or date. Swiping the message list to the left reveals each message's
-  friendly time on the right ("3 min ago", see [Times](#times)), like iMessage. The list springs back
-  on release.
+- Bubbles show no time, date or network. Swiping the message list to the left, like iMessage,
+  slides every bubble over together and reveals a gutter on the right with, next to each message,
+  its clock time ("14:05", with the date above it when it isn't today) and its network's icon, with
+  the account's short name when the user has several accounts on that network. The reveal follows
+  the finger and springs back on release; with reduced motion it snaps back without the spring.
+  It is a horizontal drag on the whole list, decided by the first movement, so it never fights
+  vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.
+  This holds in the channel view, the person view and the merged group view.
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
   where they start. The chat opens scrolled so the divider is at the top of the screen with the
   first unread message right below it, or as far up as the messages allow; with nothing unread it
