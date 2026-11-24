@@ -71,6 +71,9 @@ type Connector struct {
 	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts
 	// muted on this device (chat-networks.md "Discord"). It never reaches the network.
 	StartMuted func(info *event.BridgeEventContent) bool
+	// RequestChanged, when set, is told when a conversation becomes or stops being a pending message
+	// request (requests.md). ConversationChanged follows as usual.
+	RequestChanged func(ctx context.Context, conversationID int64, request bool)
 
 	bot *Intent
 }
@@ -496,6 +499,21 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 		}
 		_ = json.Unmarshal(raw, &v)
 		changed, err = c.applyMember(ctx, convID, id.UserID(stateKey), v.Membership, v.Displayname)
+	case event.StateBridge.Type:
+		// The portal's message-request flag (requests.md): bridgev2 resends m.bridge whenever the
+		// connector reports a change, so the conversation follows it.
+		if stateKey == "" {
+			var v struct {
+				Channel struct {
+					MessageRequest bool `json:"com.beeper.message_request"`
+				} `json:"channel"`
+			}
+			_ = json.Unmarshal(raw, &v)
+			changed, err = c.Store.SetConversationRequest(ctx, convID, v.Channel.MessageRequest)
+			if err == nil && changed && c.RequestChanged != nil {
+				c.RequestChanged(ctx, convID, v.Channel.MessageRequest)
+			}
+		}
 	}
 	if err == nil && changed {
 		c.Sink.ConversationChanged(ctx, convID)

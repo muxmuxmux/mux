@@ -106,6 +106,17 @@ type UserLoginMetadata struct {
 	DeviceID     id.DeviceID `json:"device_id"`
 	Username     string      `json:"username"`
 	NextBatch    string      `json:"next_batch,omitempty"`
+	// Invites are the pending chat requests (requests.md), by room: they arrive once in the chat
+	// sync, so they are kept here until the room is joined or left (on Reddit).
+	Invites map[id.RoomID]*ChatRequest `json:"invites,omitempty"`
+}
+
+// ChatRequest is one pending Reddit chat request, from its invite's stripped state.
+type ChatRequest struct {
+	Inviter     id.UserID `json:"inviter"`
+	InviterName string    `json:"inviter_name,omitempty"`
+	RoomName    string    `json:"room_name,omitempty"`
+	TS          int64     `json:"ts,omitempty"`
 }
 
 // ReactionMetadata remembers the Reddit event of a reaction, so removing it can redact it and a

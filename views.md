@@ -212,10 +212,11 @@ list) is narrowed to the space beside it.
   6. **Archived**: opens the [Archived](#archive) view.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
-  8. **Requests**: a reserved place for message requests, not shown yet.
+  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
 
-  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed and Archived are
-  destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
+  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
   **Quick Share** while Quick Share arrivals are in use (see

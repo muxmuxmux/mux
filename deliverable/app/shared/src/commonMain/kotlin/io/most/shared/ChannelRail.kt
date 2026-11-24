@@ -91,7 +91,7 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
 enum class RailView(val label: String) {
     Inbox("Inbox"), Drafts("Drafts"), Map("Map"), SendLater("Send later"), Snoozed("Snoozed"),
     Archived("Archived"), Muted("Muted"),
-    /** Message requests: the place is kept for them; the entry shows once they have a screen. */
+    /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests"),
 }
 
@@ -103,8 +103,10 @@ data class RailViewState(
     val scheduled: Int = 0,
     /** Snoozes still pending. */
     val snoozed: Int = 0,
-    /** Whether message requests have a screen to open. */
+    /** Whether Requests has anything to show (requests.md "In the hub and the rail"). */
     val requests: Boolean = false,
+    /** Pending requests, the Requests entry's badge. */
+    val requestCount: Int = 0,
 )
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
@@ -237,6 +239,7 @@ fun ChannelRail(
                     RailView.Drafts -> views.drafts
                     RailView.SendLater -> views.scheduled
                     RailView.Snoozed -> views.snoozed
+                    RailView.Requests -> views.requestCount
                     else -> 0 // muted threads never badge the rail
                 }
                 RailEntry(v.label, null, isSelected, badge, icon = railViewIcon(v)) {

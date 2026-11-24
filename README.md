@@ -46,6 +46,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [requests.md](requests.md): message requests, friend requests and invitations per network, and
+  the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
