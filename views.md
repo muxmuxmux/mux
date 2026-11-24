@@ -1110,6 +1110,11 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
+- **Suggested replies.** In the channel view, when learned suggestions are on for chats and the
+  last message is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). Tapping a
+  chip puts its text in the field; long-pressing it sends it at once. The row hides while the field
+  has text, while replying to or editing a message, and in email and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 
@@ -1726,6 +1731,9 @@ action. It is organised into sections.
   [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
+- **Suggested replies:** the [Suggested replies](suggested-replies.md#settings--suggested-replies)
+  page: system suggestions in notifications, learned suggestions with their options, a field to
+  try a message, the current suggestions, every tracked phrase, pinned replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.

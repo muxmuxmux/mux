@@ -161,6 +161,12 @@ It also offers the actions the hub, person view and merge screens need:
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
   request answers "off" (or empty) while Graph is off
 
+- suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
+  settings; the reply bank's status and Rebuild progress; list the candidates or every tracked
+  group; the suggestions for a conversation's latest message or a typed one; pin, unpin, edit a
+  pin, delete and restore a group; rebuild and clear. Each notifying message's event carries its
+  notification's reply suggestions
+
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
   preferences: get the global or a conversation's settings, set one and clear one. The engines run
