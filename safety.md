@@ -236,6 +236,12 @@ those accounts.
   carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
   own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
   codes, names or text.
+- Links (see [links.md](links.md)) are checked on the device with no request: the suspicious-link
+  checks and redirect unwrapping never fetch the link or its target. `most` never opens a link by
+  itself; only the user's tap does. The optional Safe Browsing check, off by default, sends only
+  4-byte prefixes of SHA-256 hashes of the link's host and path expressions to
+  `safebrowsing.googleapis.com` with the user's own key; `most` never creates the key. Logs never
+  carry link addresses.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or

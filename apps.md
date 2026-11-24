@@ -114,9 +114,11 @@ disclaimer.
 - Each notification has two actions:
   - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
     sent automatically. The sent reply then shows in the notification, or why it failed.
-    - Its choices are the learned suggestions, when they are on for notifications, and the system
-      may add its own smart replies and contextual actions unless **System suggestions in
-      notifications** is off (see [suggested-replies.md](suggested-replies.md)). A choice is sent
+    - Its choices are the learned suggestions that clear the confidence threshold, at most 5. When
+      there are none, it has no choices, so the system's own smart replies can show instead (System
+      UI shows an app's choices in place of generated ones, not both); contextual actions may show
+      either way. **System suggestions in notifications** turns the system's off (see
+      [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
       only when the user taps it, like typed text.
     - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
       receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and

@@ -162,7 +162,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	c, _ := newBareCore(t)
 	// On by default, and the backfill ran at start, in the background (on an empty store here).
 	waitReplies(t, c)
-	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 3 ||
+	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 5 ||
 		s.HalfLifeDays != 60 || s.MinConfidence != 40 || s.ModelVersion != replyModelVersion {
 		t.Fatalf("defaults: %+v", s)
 	}
@@ -225,6 +225,26 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	got := suggestTexts(t, c, map[string]any{"conversation_id": alice})
 	if !contains(got, "Yes!") || !contains(got, "No") || contains(got, "Áno") {
 		t.Fatalf("yes/no question in an English chat: %v", got)
+	}
+	// Settings' live examples: Alice's chat (her message is the latest), not Bob's (his is the
+	// user's), with every candidate and its confidence, unthresholded.
+	var ex []struct {
+		ConversationID int64  `json:"conversation_id"`
+		Text           string `json:"text"`
+		Candidates     []struct {
+			Text       string  `json:"text"`
+			Confidence float64 `json:"confidence"`
+			Supported  bool    `json:"supported"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal(call(t, c, "replies.examples", map[string]any{"limit": 10}), &ex); err != nil {
+		t.Fatal(err)
+	}
+	if len(ex) != 1 || ex[0].ConversationID != alice || ex[0].Text != "Will you be there?" || len(ex[0].Candidates) < 2 {
+		t.Fatalf("examples: %+v", ex)
+	}
+	if top := ex[0].Candidates[0]; top.Confidence <= 0 || top.Confidence > 1 || !top.Supported {
+		t.Fatalf("top candidate: %+v", top)
 	}
 	// The notification carries them, the system flag and no note in Normal mode.
 	conv, _ := c.Store.GetConversation(ctx, alice)

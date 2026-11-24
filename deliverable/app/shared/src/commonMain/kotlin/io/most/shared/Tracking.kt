@@ -400,7 +400,6 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
 @Composable
 fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember(card.conversationId) { mutableStateOf(true) }
-    var link by remember { mutableStateOf<String?>(null) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -415,7 +414,7 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
-                if (card.links.isNotEmpty()) TrackingLinks(card.links) { link = it }
+                if (card.links.isNotEmpty()) TrackingLinks(card.links) { Links.tap(it) }
                 card.barcode?.takeIf { it.data.isNotBlank() && barcodeKind(it.format) != null }?.let {
                     BarcodeView(it.format, it.data, Modifier.padding(vertical = 8.dp))
                 }
@@ -431,7 +430,6 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
             }
         }
     }
-    LinkConfirmDialog(link) { link = null }
 }
 
 /** A delivery's stage bar: Ordered → Shipped → In transit → Out for delivery → Delivered. */

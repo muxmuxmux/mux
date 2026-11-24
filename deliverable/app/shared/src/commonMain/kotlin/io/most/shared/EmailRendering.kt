@@ -1,21 +1,7 @@
 package io.most.shared
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -74,7 +60,8 @@ expect fun sanitizeEmailHtml(html: String): String
  * One email in the platform web view. [inline] views fit their content to their width (scaling it by
  * [zoom], and reporting a better fit through [onZoom]), are as tall as their content (reported through
  * [onHeight] in pixels), take no gestures but taps, and call [onPinch] on a two-finger pinch; the
- * full-screen view scrolls and pinch-zooms. Links are never followed in the view: they go to [onLink].
+ * full-screen view scrolls and pinch-zooms. Links are never followed in the view: a tap goes to [onLink]
+ * and a long-press on a link to [onLinkLongPress].
  */
 @Composable
 expect fun EmailWebView(
@@ -88,6 +75,7 @@ expect fun EmailWebView(
     zoom: Float = 1f,
     onZoom: (Float) -> Unit = {},
     onPinch: () -> Unit = {},
+    onLinkLongPress: (String) -> Unit = {},
 )
 
 /**
@@ -187,34 +175,6 @@ fun findLinks(text: String): List<Pair<IntRange, String>> = urlPattern.findAll(t
     val raw = m.value
     m.range to if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
 }.toList()
-
-/** Plain text with its URLs as links that report to [onLink] instead of opening directly. */
-fun linkify(text: String, onLink: (String) -> Unit): AnnotatedString = buildAnnotatedString {
-    var at = 0
-    val style = TextLinkStyles(SpanStyle(color = Color(0xFF1A73E8), textDecoration = TextDecoration.Underline))
-    for ((range, url) in findLinks(text)) {
-        append(text.substring(at, range.first))
-        withLink(LinkAnnotation.Clickable(url, style) { onLink(url) }) { append(text.substring(range)) }
-        at = range.last + 1
-    }
-    append(text.substring(at))
-}
-
-/** Shows a link's real address before opening it in the system browser (email.md, Rendering). */
-@Composable
-fun LinkConfirmDialog(url: String?, onDismiss: () -> Unit) {
-    if (url == null) return
-    val uriHandler = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Open link?") },
-        text = { Column { Text(url, style = MaterialTheme.typography.bodyMedium) } },
-        confirmButton = {
-            TextButton(onClick = { onDismiss(); runCatching { uriHandler.openUri(url) } }) { Text("Open") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
 
 /** The version of the email height measurement; heights stored by an older one are measured again. */
 const val VIEW_HEIGHT_VERSION = "v2"

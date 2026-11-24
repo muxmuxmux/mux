@@ -70,10 +70,10 @@ class SuggestedRepliesTest {
         assertTrue(defaults.system, "system suggestions on by default")
         assertTrue(defaults.learned, "learned suggestions on by default")
         assertEquals(40, defaults.minConfidence, "a strict default threshold")
-        assertEquals(listOf(true, true, 20, 3, 60), listOf(defaults.chats, defaults.notifications, defaults.candidates, defaults.show, defaults.halfLifeDays))
+        assertEquals(listOf(true, true, 20, 60), listOf(defaults.chats, defaults.notifications, defaults.candidates, defaults.halfLifeDays))
         val s = MostJson.decodeFromString(ReplySettings.serializer(),
             """{"system":false,"learned":true,"chats":true,"notifications":false,"candidates":30,"show":2,"half_life_days":90,"min_confidence":25,"built_ts":5}""")
-        assertEquals(ReplySettings(false, true, true, false, 30, 2, 90, 25, 5), s)
+        assertEquals(ReplySettings(false, true, true, false, 30, 90, 25, 5), s)
     }
 
     private class Recorder : CoreClient {
@@ -127,6 +127,24 @@ class SuggestedRepliesTest {
         val r = MostJson.decodeFromString(ReplySuggestions.serializer(),
             """{"suggestions":[{"text":"Yes","confidence":0.62},{"text":"No","confidence":0.12,"hidden":true}],"lang":"en"}""")
         assertEquals(listOf(false, true), r.suggestions.map { it.hidden })
+    }
+
+    @Test
+    fun liveExamplesFollowTheSlider() {
+        val ex = MostJson.decodeFromString(ReplyExample.serializer(), """{"conversation_id":4,"network":"telegram","title":"Bob",
+            "text":"Are you coming?","candidates":[{"text":"Yes","confidence":0.62,"supported":true},
+            {"text":"ok","confidence":0.3,"supported":false},{"text":"No","confidence":0.21,"supported":true}]}""")
+        fun shown(pct: Int) = exampleChips(ex.candidates, pct).filter { it.second }.map { it.first.text }
+        assertEquals(listOf("Yes"), shown(40))
+        assertEquals(listOf("Yes", "No"), shown(20), "a lower threshold shows more")
+        assertEquals(emptyList(), shown(80))
+        // A reply the message does not support never shows, however low the threshold.
+        assertFalse("ok" in shown(5))
+        // Hidden candidates stay listed, so the page can grey them out with their confidence.
+        assertEquals(3, exampleChips(ex.candidates, 80).size)
+        // Never more than five chips.
+        val many = (1..8).map { ReplySuggestion("r$it", confidence = 0.5, supported = true) }
+        assertEquals(MaxReplyChips, exampleChips(many, 10).count { it.second })
     }
 
     @Test
