@@ -445,12 +445,12 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                 IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(20.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     when {
-                        m.assigned -> DropdownMenuItem(text = { Text("Undo assignment") }, onClick = { menu = false; act { api.assignThread(m.threadId, "") } })
-                        m.excluded -> DropdownMenuItem(text = { Text("Include again") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, false) } })
+                        m.assigned -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Undo), text = { Text("Undo assignment") }, onClick = { menu = false; act { api.assignThread(m.threadId, "") } })
+                        m.excluded -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Add), text = { Text("Include again") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, false) } })
                         else -> {
-                            if (!p.builtin) DropdownMenuItem(text = { Text("Keep in ${p.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, p.id) } })
-                            DropdownMenuItem(text = { Text("Move to ${state.global.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, GlobalProfileId) } })
-                            if (!p.builtin) DropdownMenuItem(text = { Text("Exclude") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, true) } })
+                            if (!p.builtin) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("Keep in ${p.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, p.id) } })
+                            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Folder), text = { Text("Move to ${state.global.name}") }, onClick = { menu = false; act { api.assignThread(m.threadId, GlobalProfileId) } })
+                            if (!p.builtin) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Block), colors = destructiveMenuColors(), text = { Text("Exclude") }, onClick = { menu = false; act { api.excludeThread(m.threadId, p.id, true) } })
                         }
                     }
                 }

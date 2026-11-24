@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"most/core/store"
+	"most/core/wakepolicy"
 )
 
 // User-curated thread state (views.md "Drafts", "Archive", "Reminders and snooze"): composer
@@ -324,22 +325,20 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		ready := c.ready
 		c.mu.Unlock()
 		if ready { // before that, the loop fires them once the UI listens
-			c.fireDueReminders()
-			c.runScheduled("alarm")
-			c.runKeepaliveIfDue("alarm")
-			c.runDirectory("alarm")
-			c.runGitHub("alarm")
-			c.fireProfileSummaries()
-			c.fireCalendar()
-			c.fireGraph()
-			c.pollRequests()
+			started := time.Now()
+			ran := c.runDue("alarm")
+			trigger := wakepolicy.TriggerAlarm
+			if len(ran) == 1 && ran[0] == "keepalive" {
+				trigger = wakepolicy.TriggerKeepalive
+			}
+			c.recordWake(trigger, ran, started)
 		}
-		next, err := c.nextTimerDue()
-		return map[string]int64{"due_ts": next}, ok, err
+		next, exact, err := c.nextWake()
+		return map[string]any{"due_ts": next, "exact": exact}, ok, err
 
 	case "timers.next":
-		next, err := c.nextTimerDue()
-		return map[string]int64{"due_ts": next}, ok, err
+		next, exact, err := c.nextWake()
+		return map[string]any{"due_ts": next, "exact": exact}, ok, err
 	}
 	return nil, false, nil
 }
@@ -420,25 +419,130 @@ func (c *Core) nextTimerDue() (int64, error) {
 	return next, nil
 }
 
+// nextWake is the alarm the platform should hold: its time and whether it must be exact
+// (battery.md "Alarms on Android"). Exact schedules and a connection check under 5 minutes are
+// exact. A longer check is not: it is requested at 4/7 of the time left, because Android may deliver
+// an inexact alarm up to 75 % of its delay late, so it still lands by the check's due time. An exact
+// schedule before that latest delivery takes the alarm instead; its wake-up runs the check early.
+func (c *Core) nextWake() (int64, bool, error) {
+	dues, err := c.timerDues()
+	if err != nil {
+		return 0, false, err
+	}
+	keepaliveExact := true
+	for _, d := range dues {
+		if d.owner == "keepalive" && d.due > 0 {
+			keepaliveExact = c.wakeDecision().Exact
+		}
+	}
+	due, exact, owner := chooseWake(time.Now().UnixMilli(), dues, keepaliveExact)
+	if due > 0 {
+		c.log.Debug().Str("owner", owner).Bool("exact", exact).Time("due", time.UnixMilli(due)).Msg("Next wake-up")
+	}
+	return due, exact, nil
+}
+
+// chooseWake picks the alarm from the schedules at now: the earliest exact schedule, or, for a
+// keepalive that may be inexact, an inexact alarm at 4/7 of its time left unless an exact schedule
+// falls before the keepalive's due time.
+func chooseWake(now int64, dues []timerDue, keepaliveExact bool) (int64, bool, string) {
+	var others []timerDue
+	var keepalive int64
+	for _, d := range dues {
+		if d.owner == "keepalive" {
+			keepalive = d.due
+		} else {
+			others = append(others, d)
+		}
+	}
+	if keepalive > 0 && !keepaliveExact {
+		exactNext, owner := earliestDue(others, true)
+		if exactNext == 0 || exactNext > keepalive {
+			trigger := now
+			if keepalive > now {
+				trigger = now + (keepalive-now)*4/7
+			}
+			return trigger, false, "keepalive"
+		}
+		return exactNext, true, owner
+	}
+	due, owner := earliestDue(dues, true)
+	return due, true, owner
+}
+
 // nextLoopDue is when the core's own timer loop next runs something, polls included. Its Go timer
-// only runs while the CPU is awake, so a poll never wakes a sleeping phone.
+// only runs while the CPU is awake, so a poll never wakes a sleeping phone. Polls the wake policy
+// holds count from when they may run (battery.md "Polls").
 func (c *Core) nextLoopDue() (int64, error) {
 	dues, err := c.timerDues()
 	if err != nil {
 		return 0, err
 	}
+	if held := c.pollsHeldUntil(); held != 0 {
+		kept := make([]timerDue, 0, len(dues))
+		for _, d := range dues {
+			if !d.exact {
+				if held < 0 {
+					continue
+				}
+				d.due = max(d.due, held)
+			}
+			kept = append(kept, d)
+		}
+		dues = kept
+	}
 	next, _ := earliestDue(dues, false)
 	return next, nil
 }
 
-// publishNextTimer tells the platform when to wake the core next, so Android can set an exact
-// alarm (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
+// publishNextTimer tells the platform when to wake the core next, so Android can set its alarm
+// (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
 func (c *Core) publishNextTimer() {
-	next, err := c.nextTimerDue()
+	next, exact, err := c.nextWake()
 	if err != nil {
 		return
 	}
-	c.publish(map[string]any{"type": "timers.next", "due_ts": next})
+	c.publish(map[string]any{"type": "timers.next", "due_ts": next, "exact": exact})
+}
+
+// runDue runs every schedule that is due and reports what ran, for the wake history. Polls run only
+// when the wake policy allows a poll pass (battery.md "Polls").
+func (c *Core) runDue(reason string) []string {
+	var ran []string
+	allowed := c.pollsAllowed()
+	soon := time.Now().Add(5 * time.Second).UnixMilli()
+	pollDue := false
+	if dues, err := c.timerDues(); err == nil {
+		for _, d := range dues {
+			if d.owner == "keepalive" || d.due <= 0 || d.due > soon {
+				continue
+			}
+			if !d.exact {
+				pollDue = true
+				if !allowed {
+					continue
+				}
+			}
+			ran = append(ran, d.owner)
+		}
+	}
+	c.fireDueReminders()
+	c.runScheduled(reason)
+	if c.runKeepaliveIfDue(reason) {
+		ran = append([]string{"keepalive"}, ran...)
+	}
+	if allowed {
+		if pollDue {
+			c.markPollPass()
+		}
+		c.runDirectory(reason)
+		c.runGitHub(reason)
+		c.pollRequests()
+	}
+	c.fireProfileSummaries()
+	c.fireCalendar()
+	c.fireGraph()
+	return ran
 }
 
 // reminderLoop fires reminders at their time. Monotonic timers stop while a phone sleeps, so it
@@ -459,15 +563,10 @@ func (c *Core) reminderLoop() {
 		case <-c.reminderWake:
 			timer.Stop()
 		case <-timer.C:
-			c.fireDueReminders()
-			c.runScheduled("timer")
-			c.runKeepaliveIfDue("timer")
-			c.runDirectory("timer")
-			c.runGitHub("timer")
-			c.fireProfileSummaries()
-			c.fireCalendar()
-			c.fireGraph()
-			c.pollRequests()
+			started := time.Now()
+			if ran := c.runDue("timer"); len(ran) > 0 {
+				c.recordWake(wakepolicy.TriggerTimer, ran, started)
+			}
 		}
 	}
 }

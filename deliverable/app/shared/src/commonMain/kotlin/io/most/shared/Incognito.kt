@@ -139,6 +139,7 @@ fun IncognitoMenuItem(api: Api, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val p = IncognitoState.privacy
     DropdownMenuItem(
+        leadingIcon = menuCheck(p.incognito),
         text = {
             Column {
                 Text(if (p.chosenMode == "manual") "Incognito: Manual read" else "Incognito")
@@ -147,7 +148,6 @@ fun IncognitoMenuItem(api: Api, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        trailingIcon = { if (p.incognito) Text("✓") },
         onClick = {
             onDone()
             val want = !p.incognito
@@ -256,10 +256,10 @@ fun ChatReceiptsMenuItem(api: Api, conversationId: Long, features: ChatFeatures,
         "never" -> "Never send"
         else -> "Follow settings"
     }
-    DropdownMenuItem(text = { Text("Read receipts here: $label") }, onClick = { open = true })
+    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkRead), text = { Text("Read receipts here: $label") }, onClick = { open = true })
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         for ((value, name) in listOf("" to "Follow settings", "always" to "Always send receipts here", "never" to "Never send receipts here")) {
-            DropdownMenuItem(text = { Text(name) }, trailingIcon = { if (features.receiptOverride == value) Text("✓") }, onClick = {
+            DropdownMenuItem(leadingIcon = menuCheck(features.receiptOverride == value), text = { Text(name) }, onClick = {
                 open = false
                 dismiss()
                 scope.launch { onError(runAction { api.setChatReceipts(conversationId, value) }) }
@@ -355,7 +355,7 @@ fun IncognitoSettingsScreen(api: Api, networks: List<String>, onBack: () -> Unit
                         TextButton(onClick = { menu = true }) { Text(if (m.isBlank()) "Follow" else modeName(m)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             for ((value, name) in listOf("" to "Follow the setting", "normal" to "Normal", "never" to "Incognito", "manual" to "Manual")) {
-                                DropdownMenuItem(text = { Text(name) }, trailingIcon = { if (m == value) Text("✓") }, onClick = {
+                                DropdownMenuItem(leadingIcon = menuCheck(m == value), text = { Text(name) }, onClick = {
                                     menu = false
                                     save { api.setPrivacy(networkModes = mapOf(net to value)) }
                                 })

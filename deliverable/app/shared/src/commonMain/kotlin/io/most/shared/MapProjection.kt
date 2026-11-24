@@ -67,3 +67,57 @@ class MapProjection(camera: MapCamera, val tilePx: Double, val width: Double, va
 
 /** A camera with its zoom capped to the map's range (every camera change goes through it). */
 fun MapCamera.capped(minZoom: Int = WorldMinZoom): MapCamera = copy(zoom = zoom.coerceIn(minZoom, MaxZoom))
+
+/** What tapping a cluster does (graph.md "Tapping a cluster zooms into it"). */
+sealed interface ClusterTap {
+    /** Move the map to [camera], at least one level closer. */
+    data class Zoom(val camera: MapCamera) : ClusterTap
+    /** A single person: open their profile. */
+    data class Person(val personId: Long) : ClusterTap
+    /** Already at the closest zoom: list the cluster's people. */
+    data object Sheet : ClusterTap
+}
+
+/** The zoom a ring of people at one place opens to: where each person is their own picture. */
+const val PersonZoom = 11
+
+/**
+ * Decides a cluster tap: a single person opens; at the closest zoom the ring lists its people;
+ * otherwise the map fits the members' places ([points], lat and lng) on a [width] by [height] map,
+ * at least one level closer than [camera], never past [MaxZoom].
+ */
+fun clusterTap(personIds: List<Long>, points: List<Pair<Double, Double>>, camera: MapCamera, tilePx: Double, width: Double,
+    height: Double): ClusterTap {
+    if (personIds.size == 1) return ClusterTap.Person(personIds[0])
+    val zoom = camera.zoom.coerceIn(WorldMinZoom, MaxZoom)
+    if (zoom >= MaxZoom || points.isEmpty()) return if (zoom >= MaxZoom) ClusterTap.Sheet else ClusterTap.Zoom(camera.copy(zoom = zoom + 1))
+    val xs = points.map { MapProjection.worldX(it.second) }
+    val ys = points.map { MapProjection.worldY(it.first) }
+    val spanX = xs.max() - xs.min()
+    val spanY = ys.max() - ys.min()
+    // The closest zoom at which the members fit in 80% of the map; one place fits at person zoom.
+    var fit = if (spanX < 1e-9 && spanY < 1e-9) PersonZoom else WorldMinZoom
+    if (fit == WorldMinZoom) {
+        while (fit < MaxZoom && spanX * (1 shl (fit + 1)) * tilePx <= width * 0.8 && spanY * (1 shl (fit + 1)) * tilePx <= height * 0.8) fit++
+    }
+    val target = maxOf(zoom + 1, fit).coerceAtMost(MaxZoom)
+    val cx = (xs.max() + xs.min()) / 2
+    val cy = (ys.max() + ys.min()) / 2
+    return ClusterTap.Zoom(MapCamera(MapProjection.latOf(cy), MapProjection.lngOf(cx), target))
+}
+
+/** The floating zoom buttons' states: + off at the closest zoom, − off at the widest. */
+data class ZoomControls(val canZoomIn: Boolean, val canZoomOut: Boolean)
+
+fun zoomControls(zoom: Int): ZoomControls = ZoomControls(canZoomIn = zoom < MaxZoom, canZoomOut = zoom > WorldMinZoom)
+
+/** The cameras an animated move steps through, one per zoom level; just [to] when [reducedMotion]. */
+fun zoomSteps(from: MapCamera, to: MapCamera, reducedMotion: Boolean): List<MapCamera> {
+    val levels = kotlin.math.abs(to.zoom - from.zoom)
+    if (reducedMotion || levels <= 1) return listOf(to)
+    return (1..levels).map { i ->
+        if (i == levels) return@map to
+        val f = i.toDouble() / levels
+        MapCamera(from.lat + (to.lat - from.lat) * f, from.lng + (to.lng - from.lng) * f, from.zoom + (to.zoom - from.zoom) * i / levels)
+    }
+}

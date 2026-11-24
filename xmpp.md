@@ -140,6 +140,11 @@ third-party clients take that instead. Nothing is created on the server.
 - New conversation finds peers nearby now by name or instance name; a peer that is not nearby
   cannot be written to, and the send fails with "not nearby".
 - Bonjour has no Connect code: its instance names are local and change with the device.
+- **Icon:** with colour icons on, Bonjour shows Apple's Bonjour mark, a bitmap the project owner
+  supplied, bundled unaltered on white (Wikipedia lists the file as non-free; its source and checksum
+  are in `deliverable/deps.lock` and NOTICE). The one-colour icons and the notification icon keep
+  `most`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
+  of Reddit's orange.
 
 ### Protocol
 

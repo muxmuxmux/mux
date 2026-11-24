@@ -29,16 +29,16 @@ import androidx.compose.ui.unit.dp
 // in BrandMarks.kt. All use a 24×24 viewport and are
 // tinted by the caller.
 
-private fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+internal fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .apply(block).build()
 
-private val Fill = SolidColor(Color.Black)
+internal val Fill = SolidColor(Color.Black)
 
-private fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = null, stroke = Fill, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
 
-private fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = Fill, pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero, pathBuilder = block)
 
 object Glyphs {

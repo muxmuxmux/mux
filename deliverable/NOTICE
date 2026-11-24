@@ -80,12 +80,20 @@ https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files w
 from; the marks are not licensed to most by their owners. They are reproduced unaltered, only
 redrawn as vector paths.
 
+Bonjour chat's colour icon is Apple's Bonjour mark, the bitmap
+app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, bundled unaltered:
+  supplied by the project owner, from
+  https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
+  sha256 6e9f4d45aa72a4d3fc77bcfb3cd6b9a29a120428958a1c989493959f03796e09
+Wikipedia lists the file as non-free (fair use); it is not licensed to most. Bonjour and the
+Bonjour logo are trademarks of Apple Inc.; the mark is used only to identify the network.
+
 The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta
 Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal
 Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub
 Inc.), LINE (LY Corporation), Matrix (The Matrix.org Foundation C.I.C.), Slack (Slack Technologies,
-LLC, a Salesforce company), LinkedIn (LinkedIn Corporation), LocalSend (the LocalSend project) and
-the XMPP logo (XMPP Standards Foundation). most
+LLC, a Salesforce company), LinkedIn (LinkedIn Corporation), LocalSend (the LocalSend project),
+the XMPP logo (XMPP Standards Foundation) and Bonjour (Apple Inc.). most
 is not affiliated with, sponsored or endorsed by any of them. The marks are used only to show which
 network a message or chat is on.
 
@@ -96,7 +104,8 @@ are trademarks of KDE e.V., used only to name the protocol most speaks.
 Outlook is shown with most's own glyph in both the one-colour and the colour icons; Microsoft's
 Outlook logo is not included. Outlook and Microsoft are trademarks of Microsoft Corporation, which
 does not affiliate with, sponsor or endorse most.
-Bonjour chat's is a speech bubble with two radio arcs, not Apple's Bonjour logo.
+Bonjour chat's one-colour icon and notification icon are a speech bubble with two radio arcs, most's
+own glyph, not Apple's Bonjour logo.
 The app icon is most's own bridge logo.
 
 KDE Connect protocol
@@ -753,7 +762,8 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (6)
+Data, models and artwork (7)
+- Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
 - ML Kit models and Gemini Nano, Google Play services, ML Kit Terms of Service, https://developers.google.com/ml-kit/terms
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright

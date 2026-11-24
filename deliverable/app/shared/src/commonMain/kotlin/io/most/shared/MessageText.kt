@@ -93,7 +93,7 @@ fun LanguageMenuItems(api: Api, item: Item, close: () -> Unit) {
         Text("Transcribe again as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         for (lang in transcriptionLanguages) {
-            DropdownMenuItem(text = { Text(languageName(lang)) }, onClick = { close(); st.requestTranscription(item, lang) })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(languageName(lang)) }, onClick = { close(); st.requestTranscription(item, lang) })
         }
     }
     TranslateMenuItems(st, item, close)

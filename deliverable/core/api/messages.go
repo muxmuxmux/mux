@@ -52,8 +52,8 @@ type Features struct {
 	NetworkMute       bool `json:"network_mute"`
 	NetworkMarkUnread bool `json:"network_mark_unread"`
 	NetworkDeleteChat bool `json:"network_delete_chat"`
-	// OpenURL opens the chat in the network's own app, for cards whose buttons only work there
-	// (chat-networks.md "Facebook Marketplace").
+	// OpenURL opens the chat in the network's own app: Open in app in the header menu (views.md
+	// "Open in app") and cards whose buttons only work there (chat-networks.md "Facebook Marketplace").
 	OpenURL string `json:"open_url,omitempty"`
 	// Chat is false for email threads and other conversations without chat actions.
 	Chat bool `json:"chat"`
@@ -118,6 +118,9 @@ func (c *Core) features(convID int64) (*Features, error) {
 	if conv.UnreadCount > 0 {
 		f.UnreadFrom = c.unreadFrom(convID)
 	}
+	// The chat in the network's own app, for Open in app and for cards whose buttons only work
+	// there (views.md "Open in app").
+	f.OpenURL = c.chatLink(conv)
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
 		return f, nil
@@ -151,7 +154,6 @@ func (c *Core) features(convID int64) (*Features, error) {
 	}
 	f.Chat = true
 	f.NetworkName = r.h.net.DisplayName
-	f.OpenURL = openURL(r.roomID)
 	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
 		// The network's 1:1 media still show, so the composer is not left with emoji alone.
@@ -492,12 +494,3 @@ func (c *Core) handleMessages(method string, params json.RawMessage) (result any
 	return nil, false, nil
 }
 
-// openURL is the chat's address in the network's own app, or "" when there is none. Messenger's
-// portal ID is the thread key, and the Messenger app opens messenger.com thread links.
-func openURL(roomID id.RoomID) string {
-	bridgeID, key, ok := localmx.ParseRoomID(roomID)
-	if !ok || bridgeID != "messenger" || key.ID == "" || strings.ContainsAny(string(key.ID), "/?#") {
-		return ""
-	}
-	return "https://www.messenger.com/t/" + string(key.ID) + "/"
-}
