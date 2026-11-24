@@ -1069,21 +1069,31 @@ The same composer serves the channel view, the person view and the merged group 
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
 - **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
-  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
-  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
-  features' entries. A chat with one channel still has the dropdown when it offers those.
-- **One pill.** The field and the Send button join into one connected pill: the field's outer
-  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
-  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
-  field grows, the Send button stays anchored at the bottom.
+  text. It carries a compact channel control: just the chosen channel's network icon, with no
+  chevron, which opens the dropdown on tap. Its content description names the channel ("Send via
+  WhatsApp, change"). The dropdown starts with **Send later…** and **Translate…**, then a divider,
+  then the channels, then the other features' entries. A chat with one channel still has the
+  dropdown when it offers those.
+- **Matching corners.** The field and the Send button share one shape: every corner of both,
+  outer and inner, has the same radius (half the one-line height), with a small gap between them,
+  so nothing looks nested. A multi-line field keeps the same corner radius as it grows, and the
+  Send button stays anchored at the bottom. This holds in the light and the dark theme.
+- **Mode badges.** The send icon stays a paper plane in every mode. Translate mode adds a small
+  translate badge ("文A") at its top corner; send-later mode adds a small clock badge at its bottom
+  corner; with both on, both badges show. The content description says what Send does: "Send",
+  "Send translation", "Schedule" or "Schedule translation".
 - **Space above the composer.** The timeline keeps about 10 dp of space between the last message
   and the composer, in the channel, person and group views.
-- **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
-  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
-  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
-  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
-  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Send later mode.** Send later… turns the mode on at once with a default time that is never in
+  the past: the next 9:00, which is today when it is before 8:00 and otherwise tomorrow (weekends
+  included). A bar above the field shows two chips, the date ("Mon 24 Nov ▾") and the time
+  ("9:00 ▾"), and the relative hint ("in 18 h"). Tapping the date chip opens only the date picker;
+  tapping the time chip opens only the time picker. Preset chips, resolved in local time like the
+  Snooze sheet's, set both at once: **In 1 hour**, **This evening** (18:00, before 17:00 only),
+  **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time). A
+  time in the past, from a chip or Custom…, is refused with "Pick a time in the future." and the
+  previous time stays. Its × leaves the mode. While it is on, pressing Send schedules the message
+  instead of sending it.
 - **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
   "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
   or **Detect**; the right chip picks the target. An explicit source is never overridden by
@@ -1091,6 +1101,9 @@ The same composer serves the channel view, the person view and the merged group 
   mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
+- **Translate and send later together.** The two modes combine: with both bars showing, Send
+  schedules the translation (only a ready preview, as in translate mode) for the chosen time, and
+  never the original. Turning one mode on leaves the other as it is.
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
   later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
