@@ -105,7 +105,7 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (101)
+Go modules in the core (112)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
@@ -114,6 +114,7 @@ Go modules in the core (101)
 - github.com/armfazh/tozan-ecc, v0.1.3, BSD-3-Clause, https://github.com/armfazh/tozan-ecc
 - github.com/beeper/argo-go, v1.1.2, MIT, https://github.com/beeper/argo-go
 - github.com/beeper/poly1305, v0.0.0-20250815183548-d4eede7bbf3c, BSD-3-Clause, https://github.com/beeper/poly1305
+- github.com/beorn7/perks, v1.0.1, MIT, https://github.com/beorn7/perks
 - github.com/bwesterb/go-ristretto, v1.2.4, MIT, https://github.com/bwesterb/go-ristretto
 - github.com/bwmarrin/discordgo (github.com/beeper/discordgo), v0.0.0-20261112155533-db8398b15663, BSD-3-Clause, https://github.com/beeper/discordgo
 - github.com/bytemare/cryptotools, v0.0.0-20210309005813-f9985b05742f, MIT, https://github.com/bytemare/cryptotools
@@ -144,15 +145,21 @@ Go modules in the core (101)
 - github.com/gtank/ristretto255, v0.2.0, BSD-3-Clause, https://github.com/gtank/ristretto255
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
+- github.com/keplersj/mautrix-xmpp, v0.2.1, MIT, https://github.com/keplersj/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
-- github.com/mattn/go-isatty, v0.0.21, MIT, https://github.com/mattn/go-isatty
+- github.com/mattn/go-isatty, v0.0.24, MIT, https://github.com/mattn/go-isatty
 - github.com/mattn/go-pointer, v0.0.1, MIT, https://github.com/mattn/go-pointer
 - github.com/mattn/go-sqlite3, v1.14.53, MIT, https://github.com/mattn/go-sqlite3
+- github.com/munnerz/goautoneg, v0.0.0-20191010083416-a7dc8b61c822, BSD-3-Clause, https://github.com/munnerz/goautoneg
 - github.com/nyaruka/phonenumbers, v1.8.1, MIT, https://github.com/nyaruka/phonenumbers
 - github.com/openziti/secretstream, v0.1.53, MIT, https://github.com/openziti/secretstream
 - github.com/petermattis/goid, v0.0.0-20261109124353-7cfa343ad0ab, Apache-2.0, https://github.com/petermattis/goid
+- github.com/prometheus/client_golang, v1.25.0, Apache-2.0, https://github.com/prometheus/client_golang
+- github.com/prometheus/client_model, v0.6.3, Apache-2.0, https://github.com/prometheus/client_model
+- github.com/prometheus/common, v0.72.0, Apache-2.0, https://github.com/prometheus/common
+- github.com/prometheus/procfs, v0.22.0, Apache-2.0, https://github.com/prometheus/procfs
 - github.com/PuerkitoBio/goquery, v1.13.0, BSD-3-Clause, https://github.com/PuerkitoBio/goquery
 - github.com/quic-go/qpack, v0.6.0, MIT, https://github.com/quic-go/qpack
 - github.com/quic-go/quic-go, v0.64.1, MIT, https://github.com/quic-go/quic-go
@@ -206,6 +213,10 @@ Go modules in the core (101)
 - gopkg.in/natefinch/lumberjack.v2, v2.2.1, MIT, https://pkg.go.dev/gopkg.in/natefinch/lumberjack.v2
 - gopkg.in/yaml.v3, v3.0.1, Apache-2.0 AND MIT, https://pkg.go.dev/gopkg.in/yaml.v3
 - maunium.net/go/mautrix, v0.33.0, MPL-2.0, https://github.com/mautrix/go
+- mellium.im/reader, v0.1.0, BSD-2-Clause, https://pkg.go.dev/mellium.im/reader
+- mellium.im/sasl, v0.3.2, BSD-2-Clause, https://codeberg.org/mellium/sasl
+- mellium.im/xmlstream, v0.15.4, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmlstream
+- mellium.im/xmpp, v0.23.0, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmpp
 - rsc.io/qr, v0.2.0, BSD-3-Clause, https://pkg.go.dev/rsc.io/qr
 
 Android and Kotlin libraries (145)
