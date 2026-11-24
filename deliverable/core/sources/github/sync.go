@@ -49,6 +49,9 @@ type Options struct {
 	API string
 	// Polled is called after each poll, so the core can re-arm its shared timer.
 	Polled func()
+	// Hold, when it reports true, holds a timed poll until the next Kick: the core's wake policy
+	// allows polls only at its poll passes while the phone is unused (battery.md "Polls").
+	Hold func() bool
 	Now    func() time.Time
 }
 
@@ -196,6 +199,13 @@ func (a *Account) Run(ctx context.Context) {
 				continue
 			}
 			break
+		}
+		if !kicked && a.opts.Hold != nil && a.opts.Hold() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.kick:
+			}
 		}
 	}
 }

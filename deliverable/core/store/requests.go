@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -272,4 +273,28 @@ func (s *Store) ConversationPeers(ctx context.Context, convID int64, ownID strin
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// ScopeConversation is what a stored request is matched against the profiles as (requests.md):
+// its account, and for a GitHub invitation its repository or organization, so the same account,
+// organization and repository members that scope the hub's threads scope it.
+func (r *StoredRequest) ScopeConversation() *Conversation {
+	c := &Conversation{AccountID: r.AccountID, Network: r.Network, NativeID: "request:" + r.Kind + ":" + r.NativeID,
+		Kind: "dm", ThreadKind: "standalone"}
+	owner, repo := "", ""
+	switch r.Kind {
+	case RequestRepoInvite:
+		// GitHub's html_url: https://github.com/<owner>/<repo>/invitations.
+		if rest, ok := strings.CutPrefix(r.URL, "https://github.com/"); ok {
+			if parts := strings.Split(rest, "/"); len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+				owner, repo = parts[0], parts[1]
+			}
+		}
+	case RequestOrgInvite:
+		owner, repo = r.NativeID, "*"
+	}
+	if owner != "" {
+		c.NativeID = GitHubThreadRef{AccountID: r.AccountID, Owner: owner, Repo: repo, Type: "issue"}.NativeID()
+	}
+	return c
 }

@@ -23,7 +23,9 @@ type DeviceState struct {
 
 type deviceParams struct {
 	DeviceState
-	// Reason names the event that caused the report, such as "network" or "idle_exit".
+	// The wake policy's other signals (battery.md "Inputs").
+	policySignals
+	// Reason names the event that caused the report, such as "network", "idle_exit" or "unlock".
 	Reason string `json:"reason"`
 	// Wake asks the core to check its connections now.
 	Wake bool `json:"wake"`
@@ -41,7 +43,8 @@ type deviceTracker struct {
 // checked with a keepalive, resetting the ones that do not answer.
 func (c *Core) deviceState(p deviceParams) map[string]any {
 	c.device.mu.Lock()
-	changed := c.device.state == nil || *c.device.state != p.DeviceState
+	prev := c.device.state
+	changed := prev == nil || *prev != p.DeviceState
 	st := p.DeviceState
 	c.device.state = &st
 	c.device.mu.Unlock()
@@ -50,18 +53,25 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 			Bool("power_save", st.PowerSave).Bool("charging", st.Charging).Str("network", st.Network).
 			Msg("Device state")
 	}
-	if changed && !st.ScreenOn {
-		// The screen went off: make sure the alarm is armed for the next keepalive.
+	if c.noteDeviceSignals(prev, st, p.policySignals, p.Reason) {
+		// The wake policy's inputs changed (the screen went off, say): re-arm the alarm for the
+		// next keepalive at the new interval.
 		c.publishNextTimer()
 	}
 	if !p.Wake {
 		return map[string]any{"checked": 0, "reset": 0}
 	}
+	started := time.Now()
 	c.markKeepalive()
-	// GitHub polls once when the device wakes (github.md "Sync"). Keepalive passes, about once a
-	// minute, check connections only: GitHub keeps its own cadence.
+	// The phone woke for the user: polls the wake policy held may run now (battery.md "Polls").
+	c.openPollWindow()
+	// GitHub polls once when the device wakes (github.md "Sync"). Keepalive passes check
+	// connections only: GitHub keeps its own cadence.
 	c.wakeGitHub()
+	c.runDirectory(p.Reason)
+	c.pollRequests()
 	checked, reset := c.wakeConnections(p.Reason)
+	c.recordWake(p.Reason, []string{"keepalive", "polls"}, started)
 	return map[string]any{"checked": checked, "reset": reset}
 }
 

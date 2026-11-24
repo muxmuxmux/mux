@@ -47,6 +47,10 @@ func (c *Core) pollGraphTelegram() {
 	if !wantStories && !wantBirthdays {
 		return
 	}
+	// A poll: only at the passes the wake policy allows (battery.md "Polls").
+	if !c.pollsAllowed() {
+		return
+	}
 	t := &c.graphTG
 	t.mu.Lock()
 	if t.running {

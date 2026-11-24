@@ -445,11 +445,25 @@ A world map of where people live.
   cluster of one is that person's picture alone. A person with no photo shows the usual initials
   picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
   screen are drawn, and pictures are loaded once and kept while the map is open.
-- **Tapping.** Tapping a country, region or city ring opens a sheet listing its people (name, city,
-  the address's source), with **Zoom in**; a person opens their profile.
-- **Search.** A search field finds a city, region or country ("Portugal") and moves the map there.
-- **Your city.** When the user has set their city (Settings → Graph → Your city), **Near me**
-  centres the map on it, and its sheet lists who lives there and within 100 km.
+- **Tapping a cluster zooms into it.** Tapping a country, region or city ring moves the map so all
+  its people fit on screen, at least one level closer than now (never past 19). The move is
+  animated, unless the system's reduced-motion setting is on. Only a single person, or any ring
+  while the map is already at its closest zoom (19), opens a sheet instead: a person's picture
+  opens their profile; at 19 a ring lists its people (name, city, the address's source), and a
+  person there opens their profile.
+- **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
+  translucent surface that follows the light or dark theme, top to bottom:
+  - **Search**: shows the place search field at the top of the map; it finds a city, region or
+    country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
+    back arrow or the system Back;
+  - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
+    zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
+    one coarse location read as in Settings, which keeps only the nearest city; no new permission
+    is asked for beyond that one;
+  - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+  The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
+  least 48 dp.
+- People whose place the gazetteer does not know are left off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
 
 ### The gazetteer
@@ -464,7 +478,7 @@ A world map of where people live.
   place, such as a calendar event's location, is tried part by part from its last comma-separated
   part to its first.
 - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
-- A city the gazetteer does not know is listed in its country's sheet by name, without a pin.
+- A city the gazetteer does not know is left off the map.
 
 ### In town and trips
 

@@ -176,18 +176,14 @@ val MomentGlyph: ImageVector = ImageVector.Builder("graph_moment", 24.dp, 24.dp,
     }
 }.build()
 
-/** The rail's Map: a globe. */
+/** The rail's Map: a folded map of three panels. */
 val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 24f).apply {
-    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
-        moveTo(21f, 12f)
-        arcTo(9f, 9f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3f, 12f)
-        arcTo(9f, 9f, 0f, isMoreThanHalf = true, isPositiveArc = true, 21f, 12f)
-        close()
-        moveTo(3f, 12f); lineTo(21f, 12f)
-        moveTo(12f, 3f)
-        curveTo(8.5f, 6.5f, 8.5f, 17.5f, 12f, 21f)
-        moveTo(12f, 3f)
-        curveTo(15.5f, 6.5f, 15.5f, 17.5f, 12f, 21f)
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round) {
+        moveTo(3f, 6f); lineTo(9f, 3.5f); lineTo(15f, 6f); lineTo(21f, 3.5f)
+        lineTo(21f, 18f); lineTo(15f, 20.5f); lineTo(9f, 18f); lineTo(3f, 20.5f); close()
+        moveTo(9f, 3.5f); lineTo(9f, 18f)
+        moveTo(15f, 6f); lineTo(15f, 20.5f)
     }
 }.build()
 

@@ -3,11 +3,13 @@ package api
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -93,4 +95,50 @@ func (c *Core) conversationRequestLink(conv *store.Conversation) string {
 		peer = peers[0]
 	}
 	return requestLink(conv.Network, string(key.ID), peer)
+}
+
+// groupLinkNetworks are the networks whose group thread has a link of its own, built from the
+// portal ID alone (views.md "Open in app"). WhatsApp, Telegram and Discord servers have no public
+// link to a group by its ID.
+var groupLinkNetworks = map[string]bool{"messenger": true, "instagram": true, "linkedin": true, "x": true}
+
+// chatLink is a conversation's Open in app link (views.md "Open in app"): a 1:1 chat's is its
+// request link, a group's only where the portal ID names the thread, an email thread's the Gmail
+// thread. "" when there is none.
+func (c *Core) chatLink(conv *store.Conversation) string {
+	if conv == nil {
+		return ""
+	}
+	if isEmailNetwork(conv.Network) {
+		if acc := c.gmailAccount(conv); acc != nil && conv.Network == gmail.Network {
+			return gmailThreadLink(acc.Address(), conv.NativeID)
+		}
+		return ""
+	}
+	if conv.Kind == "dm" {
+		return c.conversationRequestLink(conv)
+	}
+	if !groupLinkNetworks[conv.Network] {
+		return ""
+	}
+	_, key, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	if !ok {
+		return ""
+	}
+	return requestLink(conv.Network, string(key.ID), store.Peer{})
+}
+
+// gmailThreadLink opens a Gmail thread on the web, which the Gmail app also claims: the thread's
+// X-GM-THRID in hex under the account's address. nativeID is "<account>/thread/<id>"; a thread
+// keyed by its References instead of an X-GM-THRID has no link.
+func gmailThreadLink(address, nativeID string) string {
+	i := strings.LastIndex(nativeID, "/thread/")
+	if i < 0 || address == "" {
+		return ""
+	}
+	thrid, err := strconv.ParseUint(nativeID[i+len("/thread/"):], 10, 64)
+	if err != nil {
+		return ""
+	}
+	return "https://mail.google.com/mail/u/" + url.PathEscape(address) + "/#all/" + strconv.FormatUint(thrid, 16)
 }

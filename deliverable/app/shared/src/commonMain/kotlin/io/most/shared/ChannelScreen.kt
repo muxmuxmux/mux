@@ -192,13 +192,19 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
                 // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
                 // button, as their menu is the email actions.
+                // Open in <Network>: the chat or email thread in its own app (views.md "Open in app").
+                val openInApp = conv?.let { c ->
+                    openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl)))
+                }.orEmpty()
+                val openUrl = rememberUrlOpener { error = it }
                 if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
                 else ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss)
+                        OpenInAppMenuItems(openInApp, dismiss, openUrl)
                     })
-                EmailThreadMenu(api, conv, onBack)
+                EmailThreadMenu(api, conv, onBack, extra = { dismiss -> OpenInAppMenuItems(openInApp, dismiss, openUrl) })
                 GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
             },
         )
