@@ -241,15 +241,18 @@ list) is narrowed to the space beside it.
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
   3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
      map: opens the world map. It is absent while Graph is off or paused.
-  4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
+  4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
+     opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
+     off or paused.
+  5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+  6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
      a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
-  6. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+  7. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
      unread badge.
-  7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
+  8. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
-  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+  9. **Requests**, while there is something in Requests, with a count badge of pending requests:
      filters the hub to the pending requests, shown in place of the hub's rows with the rail still
      open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 

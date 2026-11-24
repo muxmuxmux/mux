@@ -364,8 +364,10 @@ with **See all**.
 
 A small interactive graph of the person's links (see [Connections](#connections-1)):
 
-- The person is in the centre; their strongest linked people (at most 14) are around them, each as
-  their picture with their first name; each line's thickness shows the link's weight.
+- The person is pinned in the centre; their strongest linked people (at most 14) are around them,
+  each as their picture with their first name; each line's thickness shows the link's weight, and
+  a stronger link is shorter. It is the same live picture as the [Graph page](#graph-page): people
+  can be dragged about and spring back as it settles, and a pinch zooms.
 - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
@@ -417,8 +419,9 @@ main store.
 ## In the channel rail
 
 While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
-**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
-Graph off or paused the entry is absent. Circles and Who do I know at… have no screen of their own:
+**Map** entry right below Drafts, and a **Graph** entry right below Map (see
+[Graph page](#graph-page)). Both are destinations, not filters: tapping one opens its screen. With
+Graph off or paused both entries are absent. Circles and Who do I know at… have no screen of their own:
 they are part of hub search (see [In search](#in-search)).
 
 ## Map
@@ -501,6 +504,30 @@ A world map of where people live.
   notification on the day.
 - A calendar event of yours in another city is a **trip**: the profiles of the people who live
   there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
+
+## Graph page
+
+The **Graph** page draws everyone who has at least one [connection](#connections) as one live
+picture, for fun and for seeing one's circles at a glance.
+
+- **What is on it.** People with at least one link, up to the 250 most connected (by the summed
+  weight of their links), and every link among them. Above the picture: "The 250 most connected of
+  N people" when there are more, else "N people". A person is their picture in a ring of their
+  circle's colour, sized by how connected they are; a person with no picture shows their initial.
+  Links within a circle take the circle's colour, links across circles are faint grey, and a
+  stronger link is thicker. Names show under people once they are big enough on screen.
+- **It is alive.** The picture is a force simulation: people push each other apart and links pull
+  them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
+  so separate circles stay in view. It moves into place when opened and comes to rest. Dragging a
+  person pulls them and, through their links, their neighbours along; letting go lets the picture
+  settle again. Dragging the background pans, and a pinch zooms around the fingers. With the
+  system's reduced-motion setting on, the picture is laid out at once and only moves while dragged.
+- **Tapping a person** shows a card with their picture, name, how many connections they have on
+  the page, and **Open profile**; Back from the profile returns to the page.
+- The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
+  library exists, and a few hundred people need only the plain all-pairs version.
+- The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
+  the same in-memory edges as the profile's connections; circles are found among the people shown.
 
 ## Connections
 

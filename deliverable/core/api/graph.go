@@ -265,6 +265,16 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		cs, err := c.graph.Connections(ctx, p.PersonID, p.Limit)
 		return cs, ok, err
 
+	case "graph.network":
+		p, err := parse[struct {
+			Limit int `json:"limit"` // 0 for 250, -1 for all
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		r, err := c.graph.Network(ctx, p.Limit)
+		return r, ok, err
+
 	case "graph.circles":
 		cs, err := c.graph.Circles(ctx)
 		return cs, ok, err
