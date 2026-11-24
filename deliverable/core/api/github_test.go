@@ -153,3 +153,62 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 		t.Fatal("the removed account's token is still stored")
 	}
 }
+
+// TestGitHubTokenErrorsShowInTheStep submits tokens GitHub refuses for different reasons: each
+// comes back as the token step with the reason in its instructions and in the field's note, and
+// the log records the outcome without the token.
+func TestGitHubTokenErrorsShowInTheStep(t *testing.T) {
+	const tok = "ghp_fake1111111111111111111111111111111"
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	gh := githubtest.New(tok)
+	defer gh.Close()
+	testGitHub.api, testGitHub.login = gh.URL, gh.URL
+	t.Cleanup(func() { testGitHub.api, testGitHub.login = "", "" })
+	dir := t.TempDir()
+	core, err := New(Config{DataDir: dir, LogLevel: "debug", Networks: []string{"none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s LoginStepResponse
+	_ = json.Unmarshal(call(t, core, "login.start", map[string]string{"network": "github", "flow_id": "token"}), &s)
+	submit := func(token string, want string) {
+		t.Helper()
+		res := call(t, core, "login.submit", map[string]any{"login_id": s.LoginID, "step_id": "most.github.token", "input": map[string]string{"token": token}})
+		var next LoginStepResponse
+		if err := json.Unmarshal(res, &next); err != nil {
+			t.Fatal(err)
+		}
+		if next.Done || next.Step == nil || next.Step.StepID != "most.github.token" {
+			t.Fatalf("%s: %s", want, res)
+		}
+		if !strings.Contains(next.Step.Instructions, want) || !strings.Contains(next.Step.UserInputParams.Fields[0].Description, want) {
+			t.Fatalf("the reason %q is not shown: %q / %q", want, next.Step.Instructions, next.Step.UserInputParams.Fields[0].Description)
+		}
+	}
+	submit("ghp_wrong", "401 Bad credentials")
+	gh.Lock(func() { gh.Scopes = "read:user" })
+	submit("  \""+tok+"\"\n", "missing the scopes notifications and repo")
+	gh.Lock(func() { gh.Scopes = "notifications, repo"; gh.SSO = true })
+	submit(tok, "single sign-on")
+	gh.Lock(func() { gh.SSO = false; gh.RateLimited = 120 })
+	submit(tok, "limiting requests")
+	gh.Lock(func() { gh.Scopes = "-"; gh.InboxForbidden = true; gh.Token = "github_pat_fine" })
+	submit("github_pat_fine", "fine-grained token")
+	gh.Lock(func() { gh.Scopes = "notifications, repo"; gh.InboxForbidden = false; gh.Token = tok })
+	res := call(t, core, "login.submit", map[string]any{"login_id": s.LoginID, "step_id": "most.github.token", "input": map[string]string{"token": " " + tok + "\n"}})
+	if !strings.Contains(string(res), `"done":true`) {
+		t.Fatalf("a pasted token with spaces did not sign in: %s", res)
+	}
+	core.Shutdown()
+	logData, _ := os.ReadFile(filepath.Join(dir, "logs", "most.log"))
+	if bytes.Contains(logData, []byte(tok)) {
+		t.Fatal("the token is in the log")
+	}
+	for _, want := range []string{`"result":"bad_token"`, `"status":401`, `"result":"missing_scopes"`, `"scopes":"read:user"`,
+		`"result":"sso"`, `"result":"rate_limited"`, `"result":"fine_grained"`, `"result":"ok"`} {
+		if !bytes.Contains(logData, []byte(want)) {
+			t.Fatalf("the log lacks %s", want)
+		}
+	}
+}

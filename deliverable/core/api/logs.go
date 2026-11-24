@@ -129,19 +129,41 @@ func (c *Core) setDebugLogging(on bool) {
 
 func (c *Core) debugLogging() bool { return zerolog.Level(c.logLevel.Load()) <= zerolog.DebugLevel }
 
-// levelWriter drops lines below a level that can change at runtime.
+// levelWriter drops lines below a level that can change at runtime. Error lines a network declares
+// benign (networks.Network.BenignErrors) are written at debug level instead.
 type levelWriter struct {
-	w   io.Writer
-	min *atomic.Int32
+	w      io.Writer
+	min    *atomic.Int32
+	benign [][]string
 }
 
 func (lw *levelWriter) Write(p []byte) (int, error) { return lw.w.Write(p) }
 
 func (lw *levelWriter) WriteLevel(l zerolog.Level, p []byte) (int, error) {
+	if l == zerolog.ErrorLevel && lw.isBenign(p) {
+		l = zerolog.DebugLevel
+		p = bytes.Replace(p, []byte(`"level":"error"`), []byte(`"level":"debug"`), 1)
+	}
 	if l < zerolog.Level(lw.min.Load()) {
 		return len(p), nil
 	}
 	return lw.w.Write(p)
+}
+
+func (lw *levelWriter) isBenign(p []byte) bool {
+	for _, texts := range lw.benign {
+		all := true
+		for _, t := range texts {
+			if !bytes.Contains(p, []byte(t)) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+	}
+	return false
 }
 
 // closedSafeFile drops writes once the log file is closed, so a late line from a connector's

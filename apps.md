@@ -5,7 +5,7 @@
 The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
 macOS. Every screen is built once:
 
-- the hub list, with the Agenda strip
+- the hub list
 - the person timeline
 - the channel view
 - compose
@@ -27,7 +27,8 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
-  Android 15 caps at 6 hours a day.
+  Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
 - The app asks for a battery-optimization exemption during onboarding and offers the connection
   doctor (see [login-and-health.md](login-and-health.md)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
@@ -71,7 +72,7 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Google Messages, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Google Messages, Signal, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).

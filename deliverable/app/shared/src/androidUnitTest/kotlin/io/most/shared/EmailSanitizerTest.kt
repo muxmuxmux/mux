@@ -99,3 +99,11 @@ class EmailSanitizerTest {
         assertTrue(kept.contains("logo.png"), kept)
     }
 }
+
+class EmailSanitizerLayoutTest {
+    @Test
+    fun fixedWidthNewsletterKeepsItsWidthsForFitting() {
+        val out = EmailSanitizer.sanitize("""<table width="640" style="width:640px;table-layout:fixed"><tr><td width="320">A</td><td width="320">B</td></tr></table>""")
+        assertTrue(out.contains("width=\"640\"") && out.contains("width:640px") && out.contains("table-layout:fixed"), out)
+    }
+}

@@ -51,10 +51,12 @@ type Payload struct {
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
 }
 
-// ViewHeight is one measured rendering, in dp at a given width.
+// ViewHeight is one measured rendering, in dp at a given width, with the zoom in percent that
+// fitted the email to that width (0 or 100 when it fitted as is).
 type ViewHeight struct {
 	Width  int `json:"w"`
 	Height int `json:"h"`
+	Zoom   int `json:"z,omitempty"`
 }
 
 // DecodePayload reads an email item's payload.
@@ -229,6 +231,9 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			continue
 		}
 		maxUID = max(maxUID, m.uid)
+		if hasFlag(m.flags, imap.DraftFlag) || hasFlag(m.labels, `\Draft`) {
+			continue // drafts sync through the Drafts mailbox (email.md, Drafts), never as emails
+		}
 		fresh = append(fresh, m)
 	}
 	touched := map[int64]bool{}

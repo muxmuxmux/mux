@@ -285,6 +285,13 @@ private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
                         Text("Open in Telegram on this device")
                     }
                 }
+                // Discord's QR is a discord.com/ra/ link, which its app on this device may open.
+                if (d.data.startsWith("https://discord.com/ra/")) {
+                    val uriHandler = LocalUriHandler.current
+                    Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Open in Discord on this device")
+                    }
+                }
             }
             "code" -> {
                 Text(d.data, fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)

@@ -13,10 +13,10 @@ exactly one thread:
 | A 1:1 chat on any network, a 1:1 email thread, or an event or meeting with exactly one other person | the **person thread** for that person, with all channels merged into one row | "Nadja" (her WhatsApp + Messenger + emails + 1:1 calls and events) |
 | A group chat with more than one other participant | a **group thread**, one per group | "Fords Adam Nadja Eve" |
 | An email thread with more than one other participant | a **group thread** | "Re: Christmas plans" (Nadja, Marta, you) |
-| An event or meeting with more than one other attendee | a **group thread** for that activity | "Team sync" |
+| An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
-| An event or meeting with no other attendees | a **standalone thread** | "Dentist appointment" |
+| An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
 - "Other participants" are the participant identities resolved to persons, excluding the user's own
@@ -94,9 +94,9 @@ The hub list is the first screen.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
-- For events and meetings, the sort key is the start time once it is in the past.
-- Events and meetings in progress or starting in the next 24 hours also show in a pinned **Agenda**
-  strip at the top of the hub (see [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)).
+- An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
+  the midnight of its day), and sorts by that time (see
+  [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
 - Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
   unread count. While the hub is filtered to a network or account, a row's preview, unread count and
   time come only from that network's or account's conversations.
@@ -128,8 +128,7 @@ The hub list is the first screen.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
   (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
-  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Upcoming** (see
-  [calendar-meetings.md](calendar-meetings.md#agenda-and-upcoming)), **Accounts**,
+  [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
   **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
 - **Incognito** toggles the global Incognito setting (see
@@ -157,17 +156,37 @@ list) is narrowed to the space beside it.
   switches profile; either way it springs back into place.
 - The first entry is **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel
   filter.
-- Then one entry per chat network the user has an account on (WhatsApp, Messenger, Telegram, Google
-  Messages), and one per Gmail account. A network with several accounts gets one entry per account.
-  Marketplace chats have no entry of their own; they are under Messenger. While a custom profile is
-  active, only the channels with at least one conversation in it are listed, and only the labels
-  with at least one thread in it.
-- GitHub has one entry per account, like Gmail. While the hub is filtered to a GitHub account (or to
-  GitHub), the rail lists that account's repositories right under its entry, most recently active
-  first, each a small tile with the repository glyph, its unread badge and the repository's name
-  (at most 8 characters) as its tag. Only repositories with a thread in the active profile are
-  listed, at most 12; tapping one filters the hub to that repository, and the top bar shows
-  "owner/name".
+- Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
+  to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+- Then one entry per chat network the user has an account on, and one per Gmail account. The entries
+  come from the accounts themselves, so every connected network shows, including ones added later
+  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Telegram, Google
+  Messages, Signal), then any other network in alphabetical order. A network with several accounts
+  gets one entry per account. Marketplace chats have no entry of their own; they are under
+  Messenger.
+- While a custom profile exists, the rail lists the active profile's channels: those with at least
+  one conversation in the profile, plus every account that belongs to it even before it has any
+  conversation with messages (a freshly linked Signal account has none until a message arrives).
+  An account that is a member of a custom profile belongs to it; an account no custom profile
+  claims belongs to Global. Labels are listed when they have at least one thread in the profile.
+- GitHub has one entry per account, like Gmail. The unit under it is the **organization** (the
+  repository owner, such as "initech-inc" or "matusfaro"), not the repository. While the hub is
+  filtered to a GitHub account, or to one of its organizations or repositories, the rail lists that
+  account's organizations right under its entry, most recently active first, each a small tile with
+  the organization glyph, its unread badge and the owner's name (at most 8 characters) as its tag.
+  Tapping an organization filters the hub to all of its repositories, and the top bar shows the
+  owner's name. While an organization is selected, its repositories follow it as a finer filter,
+  each with the repository glyph and its name as its tag; tapping one filters to that repository
+  and the top bar shows "owner/name". Only organizations and repositories with a thread in the
+  active profile are listed, at most 12 organizations and 12 repositories.
+- Discord guilds follow the same pattern: while the hub is filtered to a Discord account (or to
+  Discord, with one account), or to one of its guilds, the rail lists that account's bridged guilds
+  that have a conversation right under its entry, most recently active first, at most 12, each a
+  small tile with the Discord glyph, its unread badge and the guild's name (at most 8 characters)
+  as its tag. Tapping a guild filters the hub to that guild's channels, and the top bar shows the
+  guild's name. DMs and group DMs are under the account's own entry only.
+- Hub rows stay one per thread: each GitHub issue, pull request or discussion is its own row titled
+  "owner/repo#123 Title", never merged per repository or organization.
 - Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
   dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
   with that label, and the top bar shows the label's name.
@@ -184,11 +203,12 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
   the filter.
-- The bottom of the rail stays in place while the channels above it scroll. Under a divider, a plain
-  **+** icon ("Add account", drawn on the rail's background without a tile) opens the Accounts
-  screen (see [login-and-health.md](login-and-health.md#accounts-page)); below it, at the very
-  bottom left, the **profile switcher** shows the active profile (see [Profiles](#profiles)). From
-  the bottom up: profile switcher, **+**, then the channels.
+- Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
+  rail's background without a tile) opens the Accounts screen (see
+  [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
+  a long list it scrolls with the channels.
+- Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
+  while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel is remembered the same way; if it no longer exists (account removed, label deleted), the
@@ -241,11 +261,13 @@ Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn, Slack, Gmail and GitHub (a neutral generic glyph for other
+  Telegram, Google Messages, LinkedIn, Slack, Signal (its own broadcast mark, not Signal's logo),
+  Discord (headphones, not Discord's logo), Gmail and GitHub (a neutral generic glyph for other
   sources), drawn in
   the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
 - An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
   surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
@@ -338,8 +360,17 @@ Text typed in any composer is kept as a draft until it is sent.
   several drafts (its person view and one of its channel views), the newest is shown.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
 - Clearing the text in the composer deletes the draft.
+- Email drafts also sync with Gmail (see [email.md](email.md)): a reply draft of an email thread
+  is that thread's draft, and drafts of new emails are listed in the Drafts view.
 - Drafts are user-curated state, stored by a stable thread key like pins (see
   [data-model.md](data-model.md#drafts)).
+- While any draft exists, the [channel rail](#channel-rail) shows a **Drafts** entry directly below
+  Inbox, with a badge counting the drafts. Tapping it filters the hub to the threads that have a
+  draft (the core's `has_draft` filter on the hub list); the top bar shows "Drafts". The entry
+  disappears when the last draft is sent or cleared, and the hub goes back to Inbox if it was
+  selected.
+- A draft of a new email that has no thread yet (a synced Gmail draft) also counts, and shows in
+  the Drafts list as its own row; tapping it opens the composer with the draft.
 
 ### Archive
 
@@ -419,8 +450,8 @@ profile, and switches between profiles from the channel rail or with a swipe.
   colour, and it shows with that name, icon and colour in the switcher, the top-bar chip and
   notifications. It is called Global here; its default name is "Global".
 - A **custom profile** also has a place in the user's order, after Global. Its members are
-  **accounts**, **persons** and **repositories** (GitHub repositories, or every repository of one
-  owner, such as all of `initech/*`).
+  **accounts**, **persons** and **GitHub organizations or repositories** (every repository of one
+  owner, such as all of `initech/*`, or a single repository).
 - **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
   secondary entry in the switcher, has no members and no notification settings, and the swipe never
   lands on it.
@@ -493,9 +524,12 @@ active profile's editor directly (the list under Everything). A custom profile's
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
 - **People:** the person members, each removable, and **Add person…**, which searches contacts;
-- **Repositories** (only when a GitHub account exists): the repository members, each removable, and
-  the repositories seen so far, grouped by account, with a search field and a switch on each to make
-  it a member. Each owner also has a row "All of <owner>" that adds `owner/*`;
+- **Organizations** (only when a GitHub account exists): the organization and repository members,
+  each removable, then the organizations seen so far (grouped by account when there are several),
+  with a search field. Each organization's row is "All of <owner>" with a switch that adds the
+  organization member `owner/*`, the default way to claim GitHub threads. An expand arrow on the
+  row reveals that organization's repositories, collapsed by default, each with its own switch for
+  a single-repository member;
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -569,8 +603,10 @@ the name or picture opens the [contact profile](#contact-profile).
 - Every bubble has a source badge: the network's icon alone, without its name (WhatsApp, Messenger,
   the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
-  as tall as its content, a plain-text email as a text bubble, both with their quoted history
-  collapsed.
+  as tall as its content and as wide as the timeline, fitted to that width with no sideways
+  scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
+  on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
+  cards that open on tap (see [email.md](email.md#rendering)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -620,11 +656,12 @@ The composer sends on one of the person's channels. The **Send** button carries 
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
      the most recently active 1:1 channel.
-- **Default send channel.** Each dropdown entry offers **Make default** (a pin icon on the entry), and
-  the contact profile shows and changes it. It can be a specific 1:1 (network and account) or an
-  email address. The Send chip marks the default with a small dot; **Clear default** removes it. If
-  the default channel no longer exists, the composer silently falls back to the next rule and shows
-  that channel. Group merges get the same later; for now it is per person.
+- **Default send channel.** It is set only on the [contact profile](#contact-profile), which shows
+  it and offers **Change** (a menu of the person's 1:1 channels and email addresses) and **Clear
+  default**. It can be a specific 1:1 (network and account) or an email address. The Send dropdown
+  only lists the channels, with no default controls or markers; the default just preselects its
+  channel. If the default channel no longer exists, the composer silently falls back to the next
+  rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier.
@@ -646,24 +683,34 @@ The same composer serves the channel view, the person view and the merged group 
 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
-  microphone. Only what the chat's network supports shows. "+" appears only when not every action fits
+  microphone. The icons are plain, on the screen's background, with no container or tint behind
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
-- **Send.** The Send button sits to the right of the field and carries the dropdown chip (the
-  network glyph, plus the default-channel dot). The dropdown lists the channels, then **Send
-  later…** and **Translate…** and the other features' entries. A chat with one channel still has the
-  dropdown when it offers those.
+- **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
+  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
+  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
+  features' entries. A chat with one channel still has the dropdown when it offers those.
+- **One pill.** The field and the Send button join into one connected pill: the field's outer
+  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
+  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
+  field grows, the Send button stays anchored at the bottom.
+- **Space above the composer.** The timeline keeps about 10 dp of space between the last message
+  and the composer, in the channel, person and group views.
 - **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with the chosen time ("Send Mon 9:00"). Tapping the bar picks another time; its × leaves the mode.
-  While it is on, the Send button shows a clock and reads "Later", and pressing it schedules the
-  message instead of sending it.
-- **Translate mode.** Translate… shows a bar above the field with the language pair (the
-  conversation's stored pair by default; tap to pick the source, or detection, and the target; an
-  explicit source is never overridden by detection) and a live preview of the translation as the
-  user types; its × leaves the mode. Send
+  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
+  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
+  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
+  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
+  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
+  "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
+  or **Detect**; the right chip picks the target. An explicit source is never overridden by
+  detection. The live preview of the translation follows below as the user types; its × leaves the
+  mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
@@ -672,8 +719,8 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- The composer sits on a slightly raised surface, separated from the timeline by its elevation,
-  not a line.
+- The composer sits on the screen's background, with no tinted or raised surface and no line; the
+  field and the Send pill carry the only fills.
 
 ### Query
 
@@ -686,6 +733,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Default send channel.** The profile shows the person's default send channel (or "last used")
+  with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
+  This is the only place it is set (see [Reply channel](#reply-channel)).
 - **Remote images.** When the person is approved for remote images in emails (see
   [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
 - **Identities per network.** Each identity is one row under its network's heading (glyph and

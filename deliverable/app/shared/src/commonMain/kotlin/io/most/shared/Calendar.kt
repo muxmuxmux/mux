@@ -59,9 +59,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
-// The phone's calendar (calendar-meetings.md): event cards in threads, the hub's Agenda strip, the
-// Upcoming screen with its settings, and Join. The platform reads the calendar; shared screens show
-// it and offer the opt-in.
+// The phone's calendar (calendar-meetings.md): most is not a calendar app; events only supplement
+// conversations. This holds the event card with Join, and the opt-in and calendar settings on the
+// Accounts screen. The platform reads the calendar.
 
 /** Whether the phone's calendar is read. */
 enum class CalendarAccess { Unavailable, NotGranted, On }
@@ -119,16 +119,6 @@ data class ActivitySource(
     val title: String = "",
 )
 
-/** One event instance on the Agenda or Upcoming. */
-@Serializable
-data class AgendaEntry(
-    val item: Item,
-    val title: String = "",
-    val threadKind: String = "",
-    val threadPersonId: Long? = null,
-    val sources: List<ActivitySource> = emptyList(),
-)
-
 @Serializable
 data class CalendarChoice(
     val id: String,
@@ -139,6 +129,7 @@ data class CalendarChoice(
     val access: Int = 0,
     val visible: Boolean = true,
     val on: Boolean = false,
+    val notify: Boolean = false,
 )
 
 @Serializable
@@ -148,11 +139,6 @@ data class CalendarSettings(val reminders: Boolean = false, val calendars: List<
 fun Item.eventPayload(): EventPayload? =
     if (kind != "event") null else payload?.let { runCatching { MostJson.decodeFromJsonElement<EventPayload>(it) }.getOrNull() }
 
-suspend fun Api.agenda(fromTs: Long, toTs: Long, profileId: String? = null): List<AgendaEntry> =
-    client.request("calendar.agenda", buildJsonObject {
-        put("from_ts", fromTs); put("to_ts", toTs); profileId?.let { put("profile_id", it) }
-    })
-
 suspend fun Api.calendarSettings(): CalendarSettings = client.request("calendar.settings")
 
 suspend fun Api.setEventReminders(on: Boolean): CalendarSettings =
@@ -160,6 +146,9 @@ suspend fun Api.setEventReminders(on: Boolean): CalendarSettings =
 
 suspend fun Api.setCalendarOn(id: String, on: Boolean): CalendarSettings =
     client.request("calendar.set_calendar", buildJsonObject { put("id", id); put("on", on) })
+
+suspend fun Api.setCalendarNotify(id: String, on: Boolean): CalendarSettings =
+    client.request("calendar.set_notify", buildJsonObject { put("id", id); put("on", on) })
 
 suspend fun Api.activitySources(itemId: Long): List<ActivitySource> =
     client.request("calendar.sources", buildJsonObject { put("item_id", itemId) })
@@ -186,9 +175,6 @@ private fun rsvpLabel(status: String): String = when (status) {
     "declined" -> "Declined"
     else -> "Not answered"
 }
-
-/** Whether a calendar event has started and not ended. */
-private fun EventPayload.inProgress(now: Long) = start <= now && end > now
 
 /**
  * The event card of an event item (calendar-meetings.md "Event card"): D's event card content with
@@ -254,95 +240,6 @@ private fun sourceLabel(s: ActivitySource): String = when (s.kind) {
     else -> networkLabel(s.network)
 }
 
-/** "Today", "Tomorrow", then "Thu 27 Nov": a day header of the Upcoming list. */
-fun upcomingDay(ts: Long, now: Long): String {
-    val t = localParts(ts)
-    val n = localParts(now)
-    return when (t.epochDay - n.epochDay) {
-        0L -> "Today"
-        1L -> "Tomorrow"
-        else -> listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[t.weekday - 1] +
-            " " + t.day + " " + listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[t.month - 1]
-    }
-}
-
-private fun clockOf(ms: Long): String = localParts(ms).let { "${it.hour}:${it.minute.toString().padStart(2, '0')}" }
-
-/** The time column of an agenda row: "Now", "All day" or "14:00". */
-fun agendaTime(p: EventPayload, ts: Long, now: Long): String = when {
-    p.allDay -> "All day"
-    p.inProgress(now) -> "Now"
-    else -> clockOf(ts)
-}
-
-/** Reloads [load] now, on calendar and hub changes, and every minute. */
-@Composable
-private fun rememberAgenda(api: Api, key: Any?, load: suspend () -> List<AgendaEntry>): List<AgendaEntry>? {
-    val minute = MinuteClock.now / 60_000
-    return produceState<List<AgendaEntry>?>(null, api, key, minute) {
-        suspend fun reload() {
-            value = try { load() } catch (e: Exception) { e.rethrowCancellation(); value }
-        }
-        reload()
-        api.client.events.collect { if (it.type() == "calendar.changed" || it.type() == "core.ready") reload() }
-    }.value
-}
-
-/**
- * The hub's pinned Agenda strip (calendar-meetings.md "Agenda and Upcoming"): events in progress or
- * starting in the next 24 hours, up to three, each with Join; nothing when there are none.
- */
-@Composable
-fun AgendaStrip(api: Api, profileId: String?, onOpen: (AgendaEntry) -> Unit, onMore: () -> Unit) {
-    val access by CalendarHook.access.collectAsState()
-    if (access == CalendarAccess.Unavailable) return
-    val entries = rememberAgenda(api, profileId) {
-        val now = nowMillis()
-        api.agenda(now, now + 24 * 3_600_000L, profileId)
-    }?.filter { it.item.eventPayload()?.cancelled != true }
-    if (entries.isNullOrEmpty()) return
-    val open = rememberUrlOpener {}
-    val now = MinuteClock.now
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp))
-        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)).padding(vertical = 4.dp)) {
-        for (e in entries.take(3)) {
-            val p = e.item.eventPayload() ?: continue
-            AgendaRow(e, p, now, compact = true, onClick = { onOpen(e) }, onJoin = { open(p.joinUrl) })
-        }
-        if (entries.size > 3) {
-            Text("+${entries.size - 3} more", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onMore).padding(horizontal = 12.dp, vertical = 4.dp))
-        }
-    }
-}
-
-@Composable
-private fun AgendaRow(e: AgendaEntry, p: EventPayload, now: Long, compact: Boolean, onClick: () -> Unit, onJoin: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(parseHexColor(p.color) ?: MaterialTheme.colorScheme.primary))
-        Text(agendaTime(p, e.item.ts, now), style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (p.inProgress(now)) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.width(64.dp).padding(start = 8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(p.title.ifBlank { e.title }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
-                textDecoration = if (p.cancelled) TextDecoration.LineThrough else null)
-            if (!compact) {
-                val sub = listOfNotNull(
-                    if (!p.allDay) "${clockOf(p.start)}–${clockOf(p.end)}" else null,
-                    p.location.takeIf { it.isNotBlank() && !it.startsWith("http") },
-                    p.calendar.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (p.joinUrl.isNotBlank() && !p.cancelled) {
-            TextButton(onClick = onJoin) { Text(joinLabel(p.joinKind)) }
-        }
-    }
-}
-
 /** The "Use phone calendar" card: shown while calendar access is not granted. */
 @Composable
 fun PhoneCalendarCard(modifier: Modifier = Modifier) {
@@ -351,8 +248,8 @@ fun PhoneCalendarCard(modifier: Modifier = Modifier) {
     Card(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Phone calendar", style = MaterialTheme.typography.titleSmall)
-            Text("Show your events in each person's thread, an agenda on the hub, and Join buttons for Zoom, Meet " +
-                "and Teams. Uses the calendars already on this phone; no sign-in needed, nothing leaves the phone.",
+            Text("Show your meetings in the conversations with the people in them, an hour before they start, with " +
+                "Join for Zoom, Meet and Teams. Uses the calendars already on this phone; no sign-in, nothing leaves the phone.",
                 style = MaterialTheme.typography.bodySmall)
             Button(onClick = { CalendarHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Use phone calendar")
@@ -362,17 +259,12 @@ fun PhoneCalendarCard(modifier: Modifier = Modifier) {
 }
 
 /**
- * The Upcoming screen (calendar-meetings.md "Agenda and Upcoming"): events from now to 14 days ahead
- * by day, in the active profile, with Calendars… and Event reminders in its menu.
+ * A phone calendar account's settings (calendar-meetings.md "Which calendars", "Event reminders"):
+ * each of its calendars with Show and Remind switches, and the global Event reminders switch.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpcomingScreen(api: Api, onBack: () -> Unit, onOpen: (AgendaEntry) -> Unit) {
-    val profileId = LocalProfiles.current?.scopeId
-    val access by CalendarHook.access.collectAsState()
+fun CalendarAccountSection(api: Api, accountId: String) {
     var settings by remember { mutableStateOf<CalendarSettings?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun act(block: suspend () -> CalendarSettings) {
@@ -380,102 +272,37 @@ fun UpcomingScreen(api: Api, onBack: () -> Unit, onOpen: (AgendaEntry) -> Unit) 
             try { settings = block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
-    LaunchedEffect(api) { act { api.calendarSettings() } }
-    val entries = rememberAgenda(api, profileId) {
-        val now = nowMillis()
-        api.agenda(now, now + 14 * 86_400_000L, profileId)
-    }
-    val open = rememberUrlOpener { error = it }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Upcoming") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }, actions = {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Calendars…") }, onClick = { menu = false; picking = true })
-                    val on = settings?.reminders == true
-                    DropdownMenuItem(
-                        text = { Text(if (on) "Event reminders ✓" else "Event reminders") },
-                        onClick = { menu = false; act { api.setEventReminders(!on) } },
-                    )
-                }
+    LaunchedEffect(api, accountId) { act { api.calendarSettings() } }
+    val s = settings ?: return
+    val mine = s.calendars.filter { "androidcalendar:${it.accountType}/${it.accountName}" == accountId || "maccalendar:${it.accountType}/${it.accountName}" == accountId }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Text("Calendars", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text("Events of the calendars shown appear in the conversations with the people in them, an hour before they start.",
+        style = MaterialTheme.typography.bodySmall)
+    for (c in mine) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF000000 or (c.color and 0xFFFFFF))))
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(c.name.ifBlank { c.accountName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (c.access < 500) Text("Read-only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        })
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            PhoneCalendarCard()
-            if (access == CalendarAccess.Unavailable) {
-                Text("The phone calendar is read on Android. On this device, events arrive with the Mac calendar source.",
-                    modifier = Modifier.padding(16.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Show", style = MaterialTheme.typography.labelSmall)
+                Switch(checked = c.on, onCheckedChange = { on -> act { api.setCalendarOn(c.id, on).also { CalendarHook.resync?.invoke() } } })
             }
-            if (settings?.reminders == true) {
-                Text("Event reminders are on: most reminds you at each event's alert time, with Join.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            }
-            val list = entries
-            when {
-                list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() && access == CalendarAccess.On -> Text("Nothing in the next 14 days.", modifier = Modifier.padding(16.dp))
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    val now = MinuteClock.now
-                    val byDay = list.groupBy { upcomingDay(maxOf(it.item.ts, now), now) }
-                    for ((dayLabel, rows) in byDay) {
-                        item(key = "d$dayLabel") {
-                            Text(dayLabel, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp))
-                        }
-                        items(rows, key = { "e${it.item.id}" }) { e ->
-                            val p = e.item.eventPayload() ?: return@items
-                            AgendaRow(e, p, now, compact = false, onClick = { onOpen(e) }, onJoin = { open(p.joinUrl) })
-                        }
-                    }
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 8.dp)) {
+                Text("Remind", style = MaterialTheme.typography.labelSmall)
+                Switch(checked = c.notify, enabled = c.on, onCheckedChange = { on -> act { api.setCalendarNotify(c.id, on) } })
             }
         }
     }
-    if (picking) {
-        CalendarsDialog(settings?.calendars.orEmpty(), onDismiss = { picking = false }) { id, on ->
-            act { api.setCalendarOn(id, on).also { CalendarHook.resync?.invoke() } }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Event reminders")
+            Text("Off by default: your calendar app already reminds. When on, most reminds at each event's alert time, " +
+                "with Join. A calendar's Remind switch overrides this.", style = MaterialTheme.typography.bodySmall)
         }
+        Switch(checked = s.reminders, onCheckedChange = { on -> act { api.setEventReminders(on) } })
     }
-}
-
-/** Calendars…: every calendar of every account with a switch (calendar-meetings.md "Which calendars"). */
-@Composable
-private fun CalendarsDialog(calendars: List<CalendarChoice>, onDismiss: () -> Unit, onSet: (String, Boolean) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Calendars") },
-        text = {
-            if (calendars.isEmpty()) Text("No calendars yet. They appear once the phone calendar has synced.")
-            else LazyColumn(Modifier.height(420.dp)) {
-                for ((account, cals) in calendars.groupBy { it.accountName }) {
-                    item(key = "a$account") {
-                        Text(account, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp))
-                    }
-                    items(cals, key = { "c${it.id}" }) { c ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF000000 or (c.color and 0xFFFFFF))))
-                            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                                Text(c.name.ifBlank { c.accountName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (c.access < 500) Text("Read-only", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(checked = c.on, onCheckedChange = { onSet(c.id, it) })
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
-
-/** The screen an agenda entry opens: the person's thread, or the event's own conversation. */
-fun agendaScreen(e: AgendaEntry): Screen {
-    val person = e.threadPersonId
-    return if (e.threadKind == "person" && person != null) Screen.Person(person)
-    else Screen.Channel(e.item.conversationId, e.title)
 }

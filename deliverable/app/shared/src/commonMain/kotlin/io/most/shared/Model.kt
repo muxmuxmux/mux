@@ -190,9 +190,14 @@ fun networkLabel(network: String): String = when (network) {
     "gmessages" -> "Messages"
     "linkedin" -> "LinkedIn"
     "slack" -> "Slack"
+    "reddit" -> "Reddit"
+    "signal" -> "Signal"
+    "discord" -> "Discord"
+    "bitchat" -> "Bitchat"
     "gcontacts", "androidcontacts", "maccontacts" -> "Contacts"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
     "github" -> "GitHub"
-    else -> network
+    "discord" -> "Discord"
+    else -> network.replaceFirstChar { it.uppercase() }
 }

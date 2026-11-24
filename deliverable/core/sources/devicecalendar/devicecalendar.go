@@ -86,15 +86,19 @@ type Instance struct {
 	// FirstOfSeries marks the first instance of a recurring series (its begin is the series' start).
 	FirstOfSeries bool   `json:"first_of_series,omitempty"`
 	UID           string `json:"uid,omitempty"`
+	// Daily marks an instance of a series that repeats every day (RRULE FREQ=DAILY).
+	Daily bool `json:"daily,omitempty"`
 }
 
 // Request is one full read of the device calendar.
 type Request struct {
-	Network     string     `json:"network"`
-	WindowStart int64      `json:"window_start"`
-	WindowEnd   int64      `json:"window_end"`
-	Calendars   []Calendar `json:"calendars"`
-	Instances   []Instance `json:"instances"`
+	Network     string `json:"network"`
+	WindowStart int64  `json:"window_start"`
+	WindowEnd   int64  `json:"window_end"`
+	// Zone is the phone's time zone, for the midnight a daily meeting surfaces at.
+	Zone      string     `json:"zone,omitempty"`
+	Calendars []Calendar `json:"calendars"`
+	Instances []Instance `json:"instances"`
 	// Attendees and Reminders are keyed by event ID (an instance's EventID).
 	Attendees map[string][]Attendee `json:"attendees,omitempty"`
 	Reminders map[string][]int      `json:"reminders,omitempty"`
@@ -131,6 +135,23 @@ type Payload struct {
 	UID        string `json:"uid,omitempty"`
 	JoinURL    string `json:"join_url,omitempty"`
 	JoinKind   string `json:"join_kind,omitempty"`
+	Daily      bool   `json:"daily,omitempty"`
+	// SurfaceAt is when the event enters the inbox (calendar-meetings.md "Surfacing").
+	SurfaceAt int64 `json:"surface_at"`
+}
+
+// SurfaceLead is how long before its start a one-off event surfaces in the inbox.
+const SurfaceLead = time.Hour
+
+// SurfaceAt is when an instance enters the inbox (calendar-meetings.md "Surfacing"): an all-day
+// event or an instance of a daily series at the midnight its day starts, any other event one hour
+// before its start.
+func SurfaceAt(in *Instance, loc *time.Location) int64 {
+	if in.AllDay || in.Daily {
+		t := time.UnixMilli(in.Begin).In(loc)
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).UnixMilli()
+	}
+	return in.Begin - SurfaceLead.Milliseconds()
 }
 
 // Result says what a sync changed.
@@ -198,6 +219,12 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	loc := time.Local
+	if req.Zone != "" {
+		if l, err := time.LoadLocation(req.Zone); err == nil {
+			loc = l
+		}
+	}
 	res := &Result{Accounts: []string{}}
 	cals := map[string]Calendar{}
 	accounts := map[string]Calendar{} // account ID → one of its calendars, for the names
@@ -248,7 +275,7 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 		for i := range list {
 			in := &list[i]
 			cal := cals[in.CalendarID]
-			native, err := writeInstance(ctx, st, req, acc, cal, in, idents, res)
+			native, err := writeInstance(ctx, st, req, loc, acc, cal, in, idents, res)
 			if err != nil {
 				return res, err
 			}
@@ -338,7 +365,7 @@ func isSelf(cal Calendar, email string) bool {
 }
 
 // writeInstance stores one instance and returns its item native ID.
-func writeInstance(ctx context.Context, st *store.Store, req *Request, acc string, cal Calendar, in *Instance,
+func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time.Location, acc string, cal Calendar, in *Instance,
 	idents map[string]int64, res *Result) (string, error) {
 	series := in.SeriesID
 	if series == "" {
@@ -356,7 +383,7 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, acc strin
 		Start: in.Begin, End: in.End, AllDay: in.AllDay, TZ: in.TZ, Location: strings.TrimSpace(in.Location),
 		Description: truncate(strings.TrimSpace(in.Description), MaxDescription),
 		SelfStatus:  statusName(in.SelfStatus), Cancelled: in.Status == 2, Recurring: in.Recurring || in.SeriesID != "",
-		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID],
+		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID], Daily: in.Daily, SurfaceAt: SurfaceAt(in, loc),
 	}
 	p.JoinURL, p.JoinKind = dedup.JoinLink(in.Location, in.Description)
 	organizer := strings.TrimSpace(in.Organizer)

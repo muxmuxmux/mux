@@ -38,6 +38,8 @@ type Thread struct {
 	Labels   []int64   `json:"labels,omitempty"`
 	// GitHubRepos are the repositories ("owner/name") of the thread's GitHub conversations.
 	GitHubRepos []string `json:"github_repos,omitempty"`
+	// Spaces are the Discord guilds of the thread's guild channels (chat-networks.md "Discord").
+	Spaces []ThreadSpace `json:"spaces,omitempty"`
 	// GitHubReason is a GitHub thread's reason label ("Review", "Mention"…), filled by the API
 	// (github.md "Sync").
 	GitHubReason string `json:"github_reason,omitempty"`
@@ -50,7 +52,9 @@ type HubFilter struct {
 	Kinds      []string `json:"kinds,omitempty"`
 	UnreadOnly bool     `json:"unread_only,omitempty"`
 	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
-	MutedOnly       bool `json:"muted_only,omitempty"`
+	MutedOnly bool `json:"muted_only,omitempty"`
+	// HasDraft keeps only the threads with a composer draft (views.md "Drafts").
+	HasDraft        bool `json:"has_draft,omitempty"`
 	IncludeArchived bool `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
@@ -62,7 +66,10 @@ type HubFilter struct {
 	// Repos keeps only GitHub conversations of these repositories (github.md "Repositories"):
 	// repo:<account id>/<owner>/<name>, or <name> "*" for every repository of the owner.
 	Repos []string `json:"repos,omitempty"`
-	Limit int      `json:"limit,omitempty"`
+	// Spaces keeps only Discord guild channels of these guilds (views.md "Channel rail"):
+	// space:<account id>/<guild portal id>.
+	Spaces []string `json:"spaces,omitempty"`
+	Limit  int      `json:"limit,omitempty"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -70,6 +77,16 @@ type HubFilter struct {
 	MutedConvs    map[int64]bool  `json:"-"`
 	MutedPersons  map[int64]bool  `json:"-"`
 }
+
+// ThreadSpace is a Discord guild a thread's conversation belongs to.
+type ThreadSpace struct {
+	AccountID string `json:"account_id"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+}
+
+// SpaceKey is the hub filter key of a guild on an account.
+func SpaceKey(accountID, spaceID string) string { return "space:" + accountID + "/" + spaceID }
 
 type personInfo struct {
 	name, avatar string
@@ -164,6 +181,15 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	if len(f.Spaces) > 0 {
+		kept := convs[:0]
+		for _, c := range convs {
+			if c.Space != "" && containsStr(f.Spaces, SpaceKey(c.AccountID, c.Space)) {
+				kept = append(kept, c)
+			}
+		}
+		convs = kept
+	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {
 		return nil, err
@@ -221,6 +247,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if c.GitHubRepo != "" && !containsStr(t.GitHubRepos, c.GitHubRepo) {
 			t.GitHubRepos = append(t.GitHubRepos, c.GitHubRepo)
 		}
+		if c.Space != "" && !hasSpace(t.Spaces, c.AccountID, c.Space) {
+			t.Spaces = append(t.Spaces, ThreadSpace{AccountID: c.AccountID, ID: c.Space, Name: c.SpaceName})
+		}
 		if t.Avatar == "" && c.Avatar != "" {
 			t.Avatar = c.Avatar
 		}
@@ -244,6 +273,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			continue
 		}
 		if f.MutedOnly && !t.Muted {
+			continue
+		}
+		if f.HasDraft && t.Draft == "" {
 			continue
 		}
 		sort.Strings(t.Networks)
@@ -505,6 +537,15 @@ func placeholders(n int) string {
 func containsStr(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSpace(spaces []ThreadSpace, accountID, id string) bool {
+	for _, sp := range spaces {
+		if sp.AccountID == accountID && sp.ID == id {
 			return true
 		}
 	}

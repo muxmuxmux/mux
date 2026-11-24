@@ -66,6 +66,13 @@ type Account struct {
 	lastState  string
 	stopped    bool // the token was rejected
 
+	// Sparse logging (github.md "Sync"): unchanged polls are counted and summarised with each full
+	// pass; a low rate limit and a backoff are logged once when they start and end.
+	unchanged int
+	lowLogged bool
+	backoff   bool
+	fetched   int // threads fetched in the running poll
+
 	// synced, when set, is called after each poll (tests).
 	synced func(error)
 }
@@ -196,6 +203,10 @@ func (a *Account) Run(ctx context.Context) {
 // reportPoll turns a poll's outcome into the account's health (login-and-health.md).
 func (a *Account) reportPoll(ctx context.Context, err error) {
 	var rl *RateLimitError
+	if a.backoff && !errors.As(err, &rl) {
+		a.backoff = false
+		a.log.Info().Msg("GitHub rate limit over; polling again")
+	}
 	switch {
 	case err == nil:
 		a.setState(ctx, sources.StateConnected, "")
@@ -207,10 +218,27 @@ func (a *Account) reportPoll(ctx context.Context, err error) {
 		a.log.Warn().Msg("GitHub token rejected")
 	case errors.As(err, &rl):
 		a.setState(ctx, sources.StateTransient, "Rate limited until "+rl.Until.Local().Format("15:04"))
-		a.log.Warn().Time("until", rl.Until).Msg("GitHub rate limit")
+		if !a.backoff {
+			a.backoff = true
+			a.log.Warn().Time("until", rl.Until).Msg("GitHub rate limit; backing off")
+		}
 	default:
 		a.setState(ctx, sources.StateTransient, err.Error())
 		a.log.Warn().Err(err).Msg("GitHub poll failed")
+	}
+}
+
+// noteRate logs, once each way, when the hourly request budget runs low and when it recovers.
+func (a *Account) noteRate() {
+	remaining, reset := a.client.Remaining()
+	low := a.client.Low()
+	switch {
+	case low && !a.lowLogged:
+		a.lowLogged = true
+		a.log.Info().Int("remaining", remaining).Time("reset", reset).Msg("GitHub requests running low; only the inbox is polled until the reset")
+	case !low && a.lowLogged:
+		a.lowLogged = false
+		a.log.Info().Int("remaining", remaining).Msg("GitHub requests available again")
 	}
 }
 
@@ -282,12 +310,30 @@ func (a *Account) Poll(ctx context.Context) error {
 	a.mu.Lock()
 	a.pollEvery = max(time.Duration(in.PollEvery)*time.Second, time.Minute)
 	a.mu.Unlock()
+	a.noteRate()
+	// The inbox answered: the account is up, filling in on its first sync (login-and-health.md).
+	if in.Initialized || resp.NotModified {
+		a.setState(ctx, sources.StateConnected, "")
+	} else {
+		a.setState(ctx, sources.StateBackfilling, "")
+	}
 	if resp.NotModified {
+		a.unchanged++
+		a.log.Debug().Msg("GitHub inbox not modified")
 		if full {
 			in.LastFull = now.UnixMilli()
+			a.log.Info().Int("unchanged_polls", a.unchanged).Msg("GitHub inbox unchanged")
+			a.unchanged = 0
 		}
 		return st.SetSourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in)
 	}
+	a.fetched = 0
+	first := !in.Initialized
+	defer func(start time.Time) {
+		a.log.Info().Bool("first_sync", first).Int("threads_fetched", a.fetched).Int("unchanged_polls", a.unchanged).
+			Dur("took", time.Since(start)).Msg("GitHub inbox polled")
+		a.unchanged = 0
+	}(time.Now())
 	var list []ghNotification
 	if err = json.Unmarshal(resp.Body, &list); err != nil {
 		return fmt.Errorf("decode notifications: %w", err)
@@ -429,11 +475,19 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 		default:
 			err = a.fetchIssue(ctx, convID, ref, ts, notify, users)
 		}
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
+			// Gone, or not readable with this token (a deleted repository, an organisation behind
+			// single sign-on): not retried until the thread changes again.
+			a.log.Warn().Int("status", apiErr.Status).Str("thread", ref.NativeID()).Msg("GitHub thread not readable; skipped")
+			err = nil
+		}
 		if err != nil {
 			_ = a.saveThread(ctx, ref, ts)
 			return err
 		}
 		ts.Synced = n.UpdatedAt
+		a.fetched++
 	}
 	if err = a.saveThread(ctx, ref, ts); err != nil {
 		return err
@@ -841,35 +895,4 @@ func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 			_ = st.AddIdentityKey(ctx, id, "email", email)
 		}
 	}
-}
-
-// Verify checks a token and returns its user, failing when it lacks the notifications scope.
-func Verify(ctx context.Context, api, token string) (login, name string, err error) {
-	c := NewClient(api, token)
-	var u ghUser
-	resp, err := c.GetJSON(ctx, "/user", "", &u)
-	if err != nil {
-		return "", "", err
-	}
-	if scopes := resp.Header.Get("X-OAuth-Scopes"); resp.Header.Get("X-OAuth-Scopes") != "" || strings.HasPrefix(token, "ghp_") {
-		if !hasScope(scopes, "notifications") && !hasScope(scopes, "repo") {
-			return "", "", ErrMissingScope
-		}
-	}
-	if u.Login == "" {
-		return "", "", errors.New("GitHub did not say who the token belongs to")
-	}
-	return u.Login, u.Name, nil
-}
-
-// ErrMissingScope is a token without the notifications (or repo) scope.
-var ErrMissingScope = errors.New("the token lacks the notifications scope")
-
-func hasScope(list, want string) bool {
-	for _, s := range strings.Split(list, ",") {
-		if strings.TrimSpace(s) == want {
-			return true
-		}
-	}
-	return false
 }
