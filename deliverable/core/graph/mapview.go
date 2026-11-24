@@ -1,0 +1,340 @@
+package graph
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"most/core/graph/geo"
+)
+
+// The world map (graph.md "Map"): people grouped by country, region, city and person, built once
+// so the app only picks a band by zoom.
+
+// Map bands.
+const (
+	BandCountry = "country"
+	BandRegion  = "region"
+	BandCity    = "city"
+	BandPerson  = "person"
+)
+
+// MapCluster is one bubble.
+type MapCluster struct {
+	Key   string  `json:"key"`
+	Label string  `json:"label"`
+	Lat   float64 `json:"lat"`
+	Lon   float64 `json:"lon"`
+	Count int     `json:"count"`
+	// People are the persons in it, by ID (see MapResult.People).
+	People []int64 `json:"people"`
+}
+
+// MapPerson is one person on the map.
+type MapPerson struct {
+	Person
+	City    string     `json:"city"`
+	Country string     `json:"country"`
+	Address string     `json:"address"`
+	Why     []Evidence `json:"why"`
+}
+
+// MapResult is the map's data.
+type MapResult struct {
+	State  string                  `json:"state"`
+	Bands  map[string][]MapCluster `json:"bands"`
+	People map[string]MapPerson    `json:"people"`
+	// Unplaced are people whose city the gazetteer does not know, by country.
+	Unplaced []MapPerson `json:"unplaced"`
+	MyCity   *City       `json:"my_city,omitempty"`
+}
+
+type mapCache struct {
+	at  time.Time
+	gen int64
+	res *MapResult
+}
+
+// Map builds (or returns the recent) map.
+func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
+	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
+	if res.State != StateOn || !g.SourceOn(ctx, SourceContacts) {
+		return res, nil
+	}
+	g.mapMu.Lock()
+	defer g.mapMu.Unlock()
+	gen := g.gen.Load()
+	if c := g.mapC; c != nil && c.gen == gen && g.now().Sub(c.at) < 10*time.Minute {
+		out := *c.res
+		out.MyCity = g.MyCity(ctx)
+		return &out, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hs, _, err := g.homes(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
+	type acc struct {
+		label    string
+		lat, lon float64
+		n        int
+		people   []int64
+		seen     map[int64]bool
+	}
+	bands := map[string]map[string]*acc{BandCountry: {}, BandRegion: {}, BandCity: {}, BandPerson: {}}
+	add := func(band, key, label string, p geo.Place, pid int64) {
+		a := bands[band][key]
+		if a == nil {
+			a = &acc{label: label, seen: map[int64]bool{}}
+			bands[band][key] = a
+		}
+		if a.seen[pid] {
+			return
+		}
+		a.seen[pid] = true
+		a.lat += p.Lat
+		a.lon += p.Lon
+		a.n++
+		a.people = append(a.people, pid)
+	}
+	for _, h := range hs {
+		pid := h.person.ID
+		key := fmt.Sprint(pid)
+		if _, ok := res.People[key]; !ok {
+			res.People[key] = MapPerson{Person: *h.person, City: h.place.Name, Country: h.place.Country, Address: h.address, Why: h.why}
+		}
+		country := geo.CountryName(h.place.Country)
+		if country == "" {
+			country = h.place.Country
+		}
+		add(BandCountry, h.place.Country, country, h.place, pid)
+		region := h.place.Region
+		if region == "" {
+			region = country
+		}
+		add(BandRegion, h.place.Country+"/"+region, region, h.place, pid)
+		add(BandCity, fmt.Sprintf("%s/%.3f/%.3f", h.place.Country, h.place.Lat, h.place.Lon), h.place.Name, h.place, pid)
+		add(BandPerson, fmt.Sprintf("%d@%s", pid, h.place.Name), h.person.Name, h.place, pid)
+	}
+	for band, m := range bands {
+		list := make([]MapCluster, 0, len(m))
+		for key, a := range m {
+			list = append(list, MapCluster{Key: band + ":" + key, Label: a.label, Lat: a.lat / float64(a.n), Lon: a.lon / float64(a.n),
+				Count: a.n, People: a.people})
+		}
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Count != list[j].Count {
+				return list[i].Count > list[j].Count
+			}
+			return list[i].Key < list[j].Key
+		})
+		res.Bands[band] = list
+	}
+	// People whose city did not match: listed by country text from their card.
+	claims, err := g.activeClaims(ctx, []string{PredLivesAt}, nil)
+	if err == nil {
+		placed := map[int64]bool{}
+		for _, h := range hs {
+			placed[h.person.ID] = true
+		}
+		ids := g.personsOfAnchors(ctx, func() []string {
+			var a []string
+			for _, c := range claims {
+				a = append(a, c.subject)
+			}
+			return dedupe(a)
+		}())
+		ps, _ := g.loadPeople(ctx, ids, nil)
+		today := g.now().In(g.loc())
+		seen := map[int64]bool{}
+		for _, c := range claims {
+			if ps == nil {
+				break
+			}
+			p := ps.byAnchor[c.subject]
+			if p == nil || placed[p.ID] || seen[p.ID] || !p.shown(hidden) {
+				continue
+			}
+			seen[p.ID] = true
+			res.Unplaced = append(res.Unplaced, MapPerson{Person: *p, City: c.str("city"), Country: c.str("country"), Address: claimText(c, today)})
+		}
+	}
+	g.mapC = &mapCache{at: g.now(), gen: gen, res: res}
+	out := *res
+	out.MyCity = g.MyCity(ctx)
+	return &out, nil
+}
+
+// MapPlace is a search answer: where to centre the map.
+type MapPlace struct {
+	Name    string  `json:"name"`
+	Country string  `json:"country"`
+	Lat     float64 `json:"lat"`
+	Lon     float64 `json:"lon"`
+	// Zoom is the band to show: 4 for a country, 9 for a city.
+	Zoom int `json:"zoom"`
+}
+
+// SearchMap finds a country or a city.
+func SearchMap(query string) (*MapPlace, bool) {
+	if code := geo.CountryCode(query); code != "" {
+		// A country: the mean of its most populous places.
+		if p, ok := geo.Capital(code); ok {
+			return &MapPlace{Name: geo.CountryName(code), Country: code, Lat: p.Lat, Lon: p.Lon, Zoom: 4}, true
+		}
+	}
+	if p, ok := geo.Locate(query); ok {
+		return &MapPlace{Name: p.Name, Country: p.Country, Lat: p.Lat, Lon: p.Lon, Zoom: 9}, true
+	}
+	return nil, false
+}
+
+// PersonLifeEvents are a person's facts, pointers, visits, trips and events, newest first.
+func (g *Graph) PersonLifeEvents(ctx context.Context, personID int64) ([]Moment, error) {
+	out := []Moment{}
+	if g.State() != StateOn {
+		return out, nil
+	}
+	ps, err := g.loadPeople(ctx, []int64{personID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	p := ps.byID[personID]
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil || p.hidden(hidden) {
+		return out, nil
+	}
+	states, err := g.signalStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nowMS := g.now().UnixMilli()
+	facts, err := g.factMoments(ctx, 0, p.anchors, hidden)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range facts {
+		if s, ok := states[m.Key]; ok && s.hides(nowMS, 0) {
+			continue
+		}
+		out = append(out, m)
+	}
+	loc := g.loc()
+	now := g.now().In(loc)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	var cards []Card
+	if g.SourceOn(ctx, SourceNearby) {
+		inTown, trips, err := g.nearbyCards(ctx, day0, now, hidden)
+		if err != nil {
+			return nil, err
+		}
+		cards = append(cards, inTown...)
+		for _, t := range trips {
+			t.Line = "You'll be in " + t.Line
+			cards = append(cards, t)
+		}
+	}
+	if g.SourceOn(ctx, SourceCalendar) {
+		evs, err := g.eventCards(ctx, day0, now, hidden)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range evs {
+			e.Line = "Going to " + e.Title + " · " + dayWord(day0, time.UnixMilli(e.TS).In(loc))
+			cards = append(cards, e)
+		}
+	}
+	if feed, err := g.feedEventCards(ctx, day0, hidden); err == nil {
+		for _, e := range feed {
+			e.Line = "Going to " + e.Title + " · " + dayWord(day0, time.UnixMilli(e.TS).In(loc))
+			cards = append(cards, e)
+		}
+	}
+	for _, c := range cards {
+		mine := c.Person != nil && c.Person.ID == personID
+		for _, q := range c.People {
+			mine = mine || q.ID == personID
+		}
+		if !mine {
+			continue
+		}
+		if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+			continue
+		}
+		out = append(out, Moment{PersonID: personID, Key: c.Key, Kind: c.Kind, TS: c.TS, Line: c.Line, Source: c.Source, Why: c.Why,
+			PointerURL: c.PointerURL, ConversationID: c.ConversationID, Actions: []string{"dismiss"}})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS > out[j].TS })
+	return out, nil
+}
+
+// KeepInfo is the profile's Keep in touch section.
+type KeepInfo struct {
+	Keep
+	// Rhythm says how often they talk: "You usually talk every 2 weeks; last 4 months ago".
+	Rhythm string `json:"rhythm,omitempty"`
+	// Due is true when the person is fading or due; DueLine says so.
+	Due     bool   `json:"due"`
+	DueLine string `json:"due_line,omitempty"`
+	Key     string `json:"key,omitempty"`
+	LastTS  int64  `json:"last_ts,omitempty"`
+}
+
+// PersonKeepInfo is a person's Keep in touch section.
+func (g *Graph) PersonKeepInfo(ctx context.Context, personID int64) (*KeepInfo, error) {
+	k, err := g.PersonKeep(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	info := &KeepInfo{Keep: k}
+	if g.State() != StateOn || !g.SourceOn(ctx, SourceHistory) {
+		return info, nil
+	}
+	all, err := g.rhythms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := all[personID]
+	if r == nil {
+		return info, nil
+	}
+	now := g.now().In(g.loc())
+	silence := now.Sub(time.UnixMilli(r.LastTS))
+	info.LastTS = r.LastTS
+	if r.Sessions >= 2 {
+		info.Rhythm = fmt.Sprintf("You usually talk %s; last %s ago", every(r.Rhythm), span(silence))
+	} else {
+		info.Rhythm = fmt.Sprintf("Last talked %s ago", span(silence))
+	}
+	states, err := g.signalStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cands {
+		if c.p.ID == personID {
+			day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+			card := reconnectCard(c, now, day0, nil)
+			info.Due, info.Key = true, card.Key
+			info.DueLine = "Drifting apart: " + card.Line
+			if c.keep.CadenceDays > 0 {
+				info.DueLine = "Time to get in touch: " + card.Line
+			}
+		}
+	}
+	return info, nil
+}

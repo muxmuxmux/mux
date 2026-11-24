@@ -91,8 +91,10 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    /** Rail destinations below Inbox and Drafts. */
     railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Graph's rail section: Map and Connections (graph.md "In the channel rail"). */
+    railGraphContent: @Composable ColumnScope.() -> Unit = {},
     /** Settings → Graph (graph.md). */
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
@@ -203,6 +205,7 @@ fun HubScreen(
             bottomContent = railBottomContent,
             draftCount = draftCount,
             topContent = railTopContent,
+            graphContent = railGraphContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
@@ -504,7 +507,10 @@ private fun ThreadRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(title, thread.previewNetwork.ifBlank { thread.networks.firstOrNull() ?: "" }, thread.avatar, api)
+            // A ring while the person has a new status or story: a visual cue only (graph.md "Stories and statuses").
+            Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId))) {
+                Avatar(title, thread.previewNetwork.ifBlank { thread.networks.firstOrNull() ?: "" }, thread.avatar, api)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

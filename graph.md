@@ -69,9 +69,9 @@ Graph has three states, set in **Settings → Graph**:
 - **Names, not row IDs.** Graph names a human by an identity's `(network, native_id)` and an item
   by its native ID, never by a local row ID, so a merge, a split or a store rebuild never
   invalidates Graph, and Graph follows people across merges the way their messages do.
-- **Tested as such.** The core's test suite runs with Graph off; a test turns Graph on, deletes
-  `graph.db` under it, and checks that the hub, search and merging still answer, and that Graph
-  reports itself off.
+- **Tested as such.** A test turns Graph off and checks that a contacts sync creates no `graph.db`;
+  it then turns Graph on, deletes `graph.db` under it, and checks that the hub, search and merging
+  still answer, and that Graph reports itself off.
 
 ## The knowledge model
 

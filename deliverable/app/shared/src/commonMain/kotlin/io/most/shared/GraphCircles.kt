@@ -100,7 +100,7 @@ fun CirclesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
         who = runCatching { api.graphWho(query.trim()) }.getOrDefault(emptyList())
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Circles") },
+        TopAppBar(title = { Text("Connections") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {

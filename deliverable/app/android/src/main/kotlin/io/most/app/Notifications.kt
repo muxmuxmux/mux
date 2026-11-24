@@ -460,6 +460,7 @@ object Notifications {
     /** Graph's birthday channel, made the first time one is announced (graph.md "Birthday notifications"). */
     private const val CHANNEL_BIRTHDAYS = "graph_birthdays"
     const val EXTRA_SCREEN = "io.most.app.SCREEN"
+    const val EXTRA_PERSON = "io.most.app.PERSON"
 
     /** A birthday of the day (graph.md "Birthday notifications"); tapping it opens Today. */
     fun onGraphBirthday(context: Context, evt: JsonObject) {
@@ -467,21 +468,23 @@ object Notifications {
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_BIRTHDAYS) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Birthdays of the day, from Graph"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays and visitors", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Birthdays of the day and people in town, from Graph"
             })
         }
         val id = 700_000 + (str("key").hashCode() and 0xffff)
+        val personId = str("person_id").toLongOrNull() ?: 0L
         val open = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .setData(android.net.Uri.parse("most://today"))
-            .putExtra(EXTRA_SCREEN, "today")
+            .setData(android.net.Uri.parse("most://person/$personId"))
+            .putExtra(EXTRA_SCREEN, "person")
+            .putExtra(EXTRA_PERSON, personId)
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val n = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(str("title").ifBlank { "A birthday today" })
-            .setContentText("Say happy birthday")
+            .setContentText(if (str("kind") == "in_town") "Say hello" else "Say happy birthday")
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -526,7 +529,8 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "today") io.most.shared.NavRequest.Today
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
+        io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )

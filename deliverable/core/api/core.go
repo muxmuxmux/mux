@@ -139,6 +139,8 @@ type Core struct {
 	graphScanning atomic.Bool
 	// graphFetching is set while Graph's calendar feeds are fetched (graph.go).
 	graphFetching atomic.Bool
+	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
+	graphTG graphTelegram
 
 	// Blasts (blasts.go): the throttled sender of confirmed blasts.
 	blasts    *outbound.Runner

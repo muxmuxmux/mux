@@ -63,7 +63,7 @@ func TestConnectionsAndCircles(t *testing.T) {
 	f.email("Intro: Ana meet Gus", "email/ana@x.com", "email/gus@x.com")
 	f.on()
 	f.ingest(ContactCard{NativeID: "device/Eva", Company: "Stripe, Inc."}, ContactCard{NativeID: "device/Fay", Company: "Stripe"})
-	cs, err := f.g.Connections(f.ctx, ids["Ana"])
+	cs, err := f.g.Connections(f.ctx, ids["Ana"], 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestConnectionsAndCircles(t *testing.T) {
 }
 
 func mustConn(t *testing.T, f *fixture, id int64, name string) Connection {
-	cs, _ := f.g.Connections(f.ctx, id)
+	cs, _ := f.g.Connections(f.ctx, id, 0)
 	for _, c := range cs {
 		if c.Person.Name == name {
 			return c

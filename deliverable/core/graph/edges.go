@@ -364,7 +364,10 @@ func firstN(s []string, n int) []string {
 }
 
 // Connections are a person's strongest links.
-func (g *Graph) Connections(ctx context.Context, personID int64) ([]Connection, error) {
+func (g *Graph) Connections(ctx context.Context, personID int64, limit int) ([]Connection, error) {
+	if limit == 0 {
+		limit = maxConnections
+	}
 	out := []Connection{}
 	if g.State() != StateOn {
 		return out, nil
@@ -380,7 +383,10 @@ func (g *Graph) Connections(ctx context.Context, personID int64) ([]Connection, 
 		}
 		return es[i].a+es[i].b < es[j].a+es[j].b
 	})
-	for _, e := range firstEdges(es, maxConnections) {
+	if limit > 0 {
+		es = firstEdges(es, limit)
+	}
+	for _, e := range es {
 		other := e.a
 		if other == personID {
 			other = e.b
