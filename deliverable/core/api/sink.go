@@ -44,9 +44,16 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			c.noteCall(it, conv, d)
 		}
 	}
-	// The sender's picture, for the notification (apps.md).
+	// A GitHub thread names why the user is notified (github.md "Sync").
+	if reason := c.githubReason(conv); reason != "" {
+		evt["github_reason"] = reason
+	}
+	// The sender's picture, for the notification (apps.md): the person's, which honours a chosen
+	// photo (people.md "Person name and picture"), else the identity's.
 	if it.SenderIdentityID != nil && !it.FromMe {
-		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
+		if avatar, err := c.Store.PersonAvatarOfIdentity(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
+			evt["sender_avatar"] = avatar
+		} else if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
 			evt["sender_avatar"] = ident.Avatar
 		}
 	}
@@ -91,6 +98,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
+	c.keeper.onState(accountID, string(st.StateEvent))
 	if st.StateEvent == status.StateTransientDisconnect {
 		// What the phone was doing when a connection dropped (apps.md "Background connection").
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
@@ -99,6 +107,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		evt.Msg("Connection dropped")
 	}
+	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")

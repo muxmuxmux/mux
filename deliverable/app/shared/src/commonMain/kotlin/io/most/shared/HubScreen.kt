@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -78,20 +79,21 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
-    onMerge: () -> Unit,
-    onSuggestions: () -> Unit,
-    onLogs: () -> Unit,
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
-    onLabels: () -> Unit = {},
-    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
-    onVoiceSettings: () -> Unit = {},
+    /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
+    onSettings: () -> Unit = {},
+    /** Opens Connect (views.md "Connect"): the QR button while search is shown, and the menu entry. */
+    onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
+    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Settings → Graph (graph.md). */
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -101,8 +103,6 @@ fun HubScreen(
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
     var query by chrome::query
-    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-    var peopleHits by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     var filter by chrome::filter
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
@@ -111,6 +111,8 @@ fun HubScreen(
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
     var searchEverywhere by remember { mutableStateOf(false) }
+    // The muted block starts collapsed (views.md "Hub list").
+    var mutedOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -123,7 +125,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railChannels(accts) + labelRailChannels(ls))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -145,15 +147,6 @@ fun HubScreen(
             }
             delay(500) // at most two refreshes a second while history is syncing
         }
-    }
-    LaunchedEffect(query, profileId, searchEverywhere) {
-        if (query.isBlank()) {
-            hits = emptyList(); peopleHits = emptyList(); return@LaunchedEffect
-        }
-        delay(250)
-        val searchScope = profileId.takeUnless { searchEverywhere }
-        peopleHits = try { api.searchPeople(query, limit = 8, profileId = searchScope).filter { !it.isSelf } } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-        hits = try { api.search(query, searchScope) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
 
     fun act(block: suspend () -> Unit) {
@@ -188,23 +181,33 @@ fun HubScreen(
     val wide = maxWidth >= 600.dp
     // Back closes search first, then the rail (views.md "Search and filters").
     val searchClosable = query.isNotBlank() || (search.open && !searchPinned)
+    // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
+    // Inbox (views.md "Drafts").
+    val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
+    val draftCount = allThreads.count { it.draft.isNotBlank() } + emailDrafts.size
+    val draftsLoaded = threads != null
+    LaunchedEffect(draftCount, channel, draftsLoaded) {
+        if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
+    }
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = profileRailChannels(railChannels(accounts), allThreads, profileId, channel),
+            channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
             onAddAccount = onAccounts,
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
+            draftCount = draftCount,
+            topContent = railTopContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
         TopAppBar(title = {
-            val c = channel
+            val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {
@@ -226,21 +229,24 @@ fun HubScreen(
                         }
                     }
                 }
+                // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
+                var scheduledCount by remember { mutableStateOf(0) }
+                LaunchedEffect(overflow) {
+                    if (overflow) scheduledCount = try { api.scheduledList().count { it.status == "pending" } }
+                        catch (e: Exception) { e.rethrowCancellation(); 0 }
+                }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    DropdownMenuItem(text = { Text("Merge contacts") }, onClick = { overflow = false; onMerge() })
-                    DropdownMenuItem(
-                        text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
-                        onClick = { overflow = false; onSuggestions() },
-                    )
-                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
-                    DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
-                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
-                    DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
-                    DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
-                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
-                    DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                    if (onConnect != null) DropdownMenuItem(text = { Text("Connect") }, onClick = { overflow = false; onConnect() })
                     IncognitoMenuItem(api) { overflow = false }
+                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
+                    if (scheduledCount > 0) {
+                        DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
+                        onClick = { overflow = false; onSettings() },
+                    )
                 }
             }
         })
@@ -249,7 +255,8 @@ fun HubScreen(
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -276,19 +283,33 @@ fun HubScreen(
             val list = threads
             val pullable = Modifier.fillMaxSize()
             when {
+                // Chats, People (chat or no chat), More on <network>, Messages (PeopleSearch.kt), in the
+                // active profile unless Search everywhere is on (views.md "Search and filters").
                 query.isNotBlank() -> Column {
                     ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                    SearchResults(api, peopleHits, hits, onOpenPerson, onOpenConversation)
+                    UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere },
+                        onOpenThread = { onOpenThread(it, emptyList()) },
+                        onOpenPerson = onOpenPerson,
+                        onOpenConversation = onOpenConversation,
+                        onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
+                        onAddTo = onEditPerson)
                 }
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
+                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
+                    Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
                 }
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
+                    // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
+                    // except under the Muted filter (views.md "Hub list").
+                    val (mutedRows, mainRows) = if (filter.mutedOnly) emptyList<Thread>() to list
+                        else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
-                        itemsIndexed(list, key = { _, t -> t.id }) { index, thread -> Column {
+                        if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
+                        val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,
                                 onClick = {
@@ -321,18 +342,42 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                        } }
+                        } } }
+                        rowItems(mainRows)
+                        if (mutedRows.isNotEmpty()) {
+                            item(key = "muted-divider") {
+                                MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }
+                            }
+                            if (mutedOpen) rowItems(mutedRows)
+                        }
                     }
                 }
             }
             }
             }
         }
+        HubSearchActions(search.open && onConnect != null, Modifier.align(Alignment.BottomStart)) { onConnect?.invoke() }
+        }
     }
     }
     threadActions.Dialogs()
     chatActions.Dialogs()
     profileActions.Dialogs()
+    }
+}
+
+/** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+@Composable
+private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.BellOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Muted ($count)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -352,6 +397,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<L
             })
         }
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
+        FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
         if (networks.size > 1) {
             for (n in networks) {
                 FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
@@ -378,36 +424,6 @@ private fun EmptyHub(accounts: List<Account>, onAccounts: () -> Unit) {
             TextButton(onClick = onAccounts) { Text("Add an account") }
         } else {
             Text("Waiting for chats to sync…")
-        }
-    }
-}
-
-@Composable
-private fun SearchResults(
-    api: Api,
-    people: List<PersonSummary>,
-    hits: List<SearchHit>,
-    onOpenPerson: (Long) -> Unit,
-    onOpenConversation: (Conversation) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (people.isNotEmpty()) {
-            item { SectionLabel("People") }
-            items(people, key = { "person-${it.id}" }) { p ->
-                PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-            }
-            item { SectionLabel("Messages") }
-        }
-        items(hits.filter { it.kind == "item" }, key = { "${it.kind}-${it.ref}" }) { hit ->
-            val item = hit.item
-            Column(Modifier.fillMaxWidth().clickable(enabled = item != null) {
-                item?.let { scope.launch { api.conversation(it.conversationId)?.let(onOpenConversation) } }
-            }.padding(12.dp)) {
-                Text(item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else "", fontWeight = FontWeight.SemiBold)
-                Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                item?.let { FriendlyTime(it.ts, style = MaterialTheme.typography.labelSmall) }
-            }
         }
     }
 }
@@ -481,6 +497,8 @@ private fun ThreadRow(
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                // Muted rows are dimmed (views.md "Hub list").
+                .alpha(if (thread.muted) 0.58f else 1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -490,6 +508,10 @@ private fun ThreadRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                    if (thread.githubReason.isNotBlank()) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                    }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
@@ -510,10 +532,13 @@ private fun ThreadRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))
-                    if (thread.muted) Text(" muted", style = MaterialTheme.typography.labelSmall)
+                    if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
                         Spacer(Modifier.width(6.dp))
-                        Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        // A muted row's badge is grey, not the accent colour.
+                        Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
                             Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
                         }
                     }

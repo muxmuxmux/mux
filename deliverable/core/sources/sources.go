@@ -1,4 +1,4 @@
-// Package sources holds what the native sources (architecture.md: gmail, gcontacts, …) share. Each
+// Package sources holds what the native sources (architecture.md: gmail, github, …) share. Each
 // source writes into the store directly and reports its changes through a Sink.
 package sources
 

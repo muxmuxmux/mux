@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/text/runes"
@@ -23,6 +24,10 @@ type IdentityInfo struct {
 	Phones      []string `json:"phones"`
 	Emails      []string `json:"emails"`
 	Source      string   `json:"source"`
+	// Username is the handle the directory learned for the identity (a Telegram username), or "".
+	Username string `json:"username,omitempty"`
+	// Sources says how each account knows the identity (directory.md "Provenance").
+	Sources []*store.IdentitySource `json:"sources,omitempty"`
 }
 
 // PersonSummary is a person with its identities.
@@ -34,6 +39,8 @@ type PersonSummary struct {
 	Networks       []string        `json:"networks"`
 	Identities     []*IdentityInfo `json:"identities"`
 	LastActivityTS int64           `json:"last_activity_ts"`
+	// Tier is engaged, card or directory (people.md "Tiers and directory identities").
+	Tier string `json:"tier"`
 }
 
 // loadSummaries returns every person (or only the given ones) with identities and keys.
@@ -47,7 +54,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 		}
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT p.id, p.display_name, p.avatar, p.is_self,
+		SELECT p.id, p.display_name, p.avatar, p.is_self, p.tier,
 			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0)
 		FROM most_person p`+filter, args...)
 	if err != nil {
@@ -56,7 +63,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	out := map[int64]*PersonSummary{}
 	for rows.Next() {
 		p := &PersonSummary{Networks: []string{}, Identities: []*IdentityInfo{}}
-		if err = rows.Scan(&p.ID, &p.DisplayName, &p.Avatar, &p.IsSelf, &p.LastActivityTS); err != nil {
+		if err = rows.Scan(&p.ID, &p.DisplayName, &p.Avatar, &p.IsSelf, &p.Tier, &p.LastActivityTS); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -67,7 +74,8 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 		return nil, err
 	}
 	rows, err = db.QueryContext(ctx, `
-		SELECT pi.person_id, pi.source, i.id, i.network, i.native_id, i.display_name, i.avatar
+		SELECT pi.person_id, pi.source, i.id, i.network, i.native_id, i.display_name, i.avatar,
+			COALESCE(json_extract(i.extra, '$.handle'), '')
 		FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 		JOIN most_person p ON p.id = pi.person_id`+filter+`
 		ORDER BY i.network, i.native_id`, args...)
@@ -78,7 +86,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	for rows.Next() {
 		var pid int64
 		ii := &IdentityInfo{Phones: []string{}, Emails: []string{}}
-		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar); err != nil {
+		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar, &ii.Username); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -96,7 +104,28 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = db.QueryContext(ctx, `SELECT identity_id, type, value FROM most_identity_key ORDER BY type, value`)
+	keyFilter, keyArgs := "", []any{}
+	identIDs := make([]int64, 0, len(byIdent))
+	for id := range byIdent {
+		identIDs = append(identIDs, id)
+	}
+	if len(only) > 0 {
+		keyFilter = ` WHERE identity_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(identIDs)), ",") + `)`
+		for _, id := range identIDs {
+			keyArgs = append(keyArgs, id)
+		}
+		if len(identIDs) == 0 {
+			return out, nil
+		}
+		srcs, err := e.s.IdentitySources(ctx, identIDs)
+		if err != nil {
+			return nil, err
+		}
+		for id, s := range srcs {
+			byIdent[id].Sources = s
+		}
+	}
+	rows, err = db.QueryContext(ctx, `SELECT identity_id, type, value FROM most_identity_key`+keyFilter+` ORDER BY type, value`, keyArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -139,14 +168,36 @@ func containsString(list []string, s string) bool {
 }
 
 // fold lowercases and strips accents, for search.
+// Fold makes a string comparable case- and accent-insensitively.
+func Fold(s string) string { return fold(s) }
+
 func fold(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(stripAccents(s)), func(r rune) bool {
 		return unicode.IsSpace(r)
 	}), " ")
 }
 
+// accentStrippers reuses the accent-stripping transformer: building one allocates several
+// kilobytes of buffers, which made grouping allocate megabytes per run.
+var accentStrippers = sync.Pool{New: func() any {
+	return transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+}}
+
+// stripAccents removes combining marks ("Nádjá" → "Nadja"). ASCII text, most names, is returned as is.
 func stripAccents(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	t := accentStrippers.Get().(transform.Transformer)
+	defer accentStrippers.Put(t)
+	t.Reset()
 	if out, _, err := transform.String(t, s); err == nil {
 		return out
 	}
@@ -169,12 +220,16 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*Person
 	if limit <= 0 {
 		limit = 50
 	}
-	all, err := e.loadSummaries(ctx, nil)
+	q := fold(query)
+	qDigits := digitsOf(query)
+	ids, err := e.searchCandidates(ctx, query, limit)
 	if err != nil {
 		return nil, err
 	}
-	q := fold(query)
-	qDigits := digitsOf(query)
+	all, err := e.loadSummaries(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	var out []*PersonSummary
 	for _, p := range all {
 		if len(p.Identities) == 0 {
@@ -184,19 +239,174 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*Person
 			out = append(out, p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].LastActivityTS != out[j].LastActivityTS {
-			return out[i].LastActivityTS > out[j].LastActivityTS
-		}
-		if out[i].DisplayName != out[j].DisplayName {
-			return out[i].DisplayName < out[j].DisplayName
-		}
-		return out[i].ID < out[j].ID
-	})
+	SortPeople(out, q)
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// searchCandidates finds the persons a query may match through the full-text indexes and the key
+// and handle columns, so a search never loads every person (directory.md "Local search"). An empty
+// query lists persons the user talks to or has a card for, by recent activity.
+func (e *Engine) searchCandidates(ctx context.Context, query string, limit int) ([]int64, error) {
+	db := e.s.DB
+	var ids []int64
+	seen := map[int64]bool{}
+	collect := func(q string, args ...any) error {
+		rows, err := db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err != nil {
+				return err
+			}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		return rows.Err()
+	}
+	query = strings.TrimSpace(query)
+	if query == "" {
+		err := collect(`SELECT p.id FROM most_person p WHERE p.tier <> 'directory'
+			ORDER BY COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC, p.id
+			LIMIT ?`, limit*4)
+		return nonEmpty(ids), err
+	}
+	const cap = 2000
+	if hits, err := e.s.Search(ctx, query, cap); err != nil {
+		return nil, err
+	} else {
+		for _, h := range hits {
+			if h.Kind == "person" && !seen[h.Ref] {
+				seen[h.Ref] = true
+				ids = append(ids, h.Ref)
+			}
+		}
+	}
+	identIDs, err := e.s.SearchIdentityIDs(ctx, query, cap)
+	if err != nil {
+		return nil, err
+	}
+	if lower := strings.ToLower(query); len([]rune(lower)) >= 3 {
+		// Handles and native IDs: usernames, numbers, email addresses.
+		rows, err := db.QueryContext(ctx, `SELECT id FROM most_identity WHERE native_id LIKE ? LIMIT ?`, "%"+lower+"%", cap)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err == nil {
+				identIDs = append(identIDs, id)
+			}
+		}
+		rows.Close()
+		if strings.ContainsAny(lower, "@.") {
+			rows, err = db.QueryContext(ctx, `SELECT identity_id FROM most_identity_key WHERE type = 'email' AND value LIKE ? LIMIT ?`, "%"+lower+"%", cap)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var id int64
+				if err = rows.Scan(&id); err == nil {
+					identIDs = append(identIDs, id)
+				}
+			}
+			rows.Close()
+		}
+	}
+	for start := 0; start < len(identIDs); start += 500 {
+		chunk := identIDs[start:min(start+500, len(identIDs))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		if err = collect(`SELECT DISTINCT person_id FROM most_person_identity WHERE identity_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`)`, args...); err != nil {
+			return nil, err
+		}
+	}
+	return nonEmpty(ids), nil
+}
+
+// nonEmpty keeps loadSummaries from reading every person when nothing matched.
+func nonEmpty(ids []int64) []int64 {
+	if len(ids) == 0 {
+		return []int64{-1}
+	}
+	return ids
+}
+
+// tierRank orders persons for search (directory.md "Results"): persons the user talks to, then
+// persons with a card, then directory friends and connections, then other directory persons, then
+// persons known only from a search.
+func tierRank(p *PersonSummary) int {
+	switch p.Tier {
+	case TierEngaged, "":
+		return 0
+	case TierCard:
+		return 1
+	}
+	best := 4
+	for _, ii := range p.Identities {
+		for _, s := range ii.Sources {
+			switch {
+			case s.Origin == store.OriginDirectory && relationStrength(s.Relation) == 2:
+				best = min(best, 2)
+			case s.Origin != store.OriginSearch:
+				best = min(best, 3)
+			}
+		}
+	}
+	return best
+}
+
+func relationStrength(relation string) int {
+	switch relation {
+	case "friend", "connection", "contact", "address_book":
+		return 2
+	case "member", "correspondent":
+		return 1
+	}
+	return 0
+}
+
+// wordPrefix reports whether a word of the person's name starts with the folded query.
+func wordPrefix(p *PersonSummary, q string) bool {
+	if q == "" {
+		return false
+	}
+	for _, w := range strings.Fields(fold(p.DisplayName)) {
+		if strings.HasPrefix(w, q) {
+			return true
+		}
+	}
+	return strings.HasPrefix(fold(p.DisplayName), q)
+}
+
+// SortPeople orders search results: by tier, then a match at the start of a word, then recent
+// activity, then name.
+func SortPeople(out []*PersonSummary, foldedQuery string) {
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if ra, rb := tierRank(a), tierRank(b); ra != rb {
+			return ra < rb
+		}
+		if pa, pb := wordPrefix(a, foldedQuery), wordPrefix(b, foldedQuery); pa != pb {
+			return pa
+		}
+		if a.LastActivityTS != b.LastActivityTS {
+			return a.LastActivityTS > b.LastActivityTS
+		}
+		if a.DisplayName != b.DisplayName {
+			return a.DisplayName < b.DisplayName
+		}
+		return a.ID < b.ID
+	})
 }
 
 func matches(p *PersonSummary, q, qDigits string) bool {
@@ -305,7 +515,14 @@ func (e *Engine) SuggestionViews(ctx context.Context) ([]*SuggestionView, error)
 		}
 		out = append(out, &SuggestionView{ID: s.ID, Reason: s.Reason, Persons: []*PersonSummary{a, b}})
 	}
+	score := map[string]int{}
+	for _, s := range sugg {
+		score[s.ID] = s.Score
+	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if score[out[i].ID] != score[out[j].ID] {
+			return score[out[i].ID] > score[out[j].ID]
+		}
 		li := max(out[i].Persons[0].LastActivityTS, out[i].Persons[1].LastActivityTS)
 		lj := max(out[j].Persons[0].LastActivityTS, out[j].Persons[1].LastActivityTS)
 		return li > lj

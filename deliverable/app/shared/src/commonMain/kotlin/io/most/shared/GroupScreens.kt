@@ -119,7 +119,7 @@ fun GroupScreen(
                 merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
-        for (c in g.conversations) if (c.unreadCount > 0) api.markRead(c.id)
+        for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
     LaunchedEffect(conversationId, nets) {
@@ -218,13 +218,17 @@ fun GroupScreen(
             }
             LazyColumn(
                 state = listState, reverseLayout = true,
+                // Space between the last message and the composer (views.md "Composer").
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val reversed = entries.asReversed()
+                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
+                    if (albums.hides(item)) return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
@@ -233,12 +237,15 @@ fun GroupScreen(
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal,
+                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
                                     onEdit = { draft = it.editableText().orEmpty() },
+                                    onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
+                        } else if (item.kind == "event") {
+                            CalendarEventCard(api, item, onOpenConversation)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }
@@ -263,7 +270,7 @@ fun GroupScreen(
                     },
                     onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }) },
+                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
                     onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
@@ -332,6 +339,7 @@ fun GroupProfileScreen(
 ) {
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var choosingPhoto by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
@@ -355,7 +363,17 @@ fun GroupProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(g.title, "", g.avatar, api, size = 84)
+                    // Tapping the picture opens Choose photo for the group (views.md "Choose photo").
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                        Avatar(g.title, "", g.avatar, api, size = 84)
+                    }
+                    if (choosingPhoto) {
+                        ChoosePhotoDialog(api, g.title, groupPhotoCandidates(g.conversations),
+                            current = photoKey(g.photo, group = true), ownPhoto = g.photo?.blob.orEmpty(),
+                            onPick = { key -> api.setGroupPhoto(conversationId, conversation = key); load() },
+                            onOwn = { path -> api.setGroupPhoto(conversationId, path = path); load() },
+                            onDismiss = { choosingPhoto = false })
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))

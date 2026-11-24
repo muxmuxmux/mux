@@ -50,6 +50,38 @@ class EmailRenderingTest {
     }
 }
 
+// Fixed-width newsletters, wide tables and long URLs (email.md, Fit to width).
+class EmailFitTest {
+    private val newsletter = buildEmailDocument(
+        "<table width=\"600\" style=\"width:600px\"><tr><td><img src=\"data:image/png;base64,AA==\" width=\"600\"></td></tr>" +
+            "<tr><td>Read https://example.com/a/very/long/path/that/never/breaks/naturally?with=query&and=more</td></tr></table>",
+        "default-src 'none'",
+    )
+
+    @Test
+    fun theDocumentWrapsLongWordsAndShrinksImages() {
+        assertTrue(newsletter.contains("overflow-wrap:anywhere"), newsletter)
+        assertTrue(newsletter.contains("img{max-width:100%;height:auto;}"), newsletter)
+        assertTrue(newsletter.contains("td,th,a{overflow-wrap:anywhere;word-break:break-word;}"), newsletter)
+    }
+
+    @Test
+    fun aWidePageIsScaledToFitAndClipped() {
+        // A 600 px table in a 360 px bubble: zoom 0.6, applied in the head, sideways overflow clipped.
+        val fitted = withZoom(newsletter, 360f / 600f)
+        assertTrue(fitted.contains("<style>html{zoom:0.6;}html,body{overflow-x:hidden;}</style></head>"), fitted)
+        assertTrue(fitted.indexOf("zoom:0.6") < fitted.indexOf("<body>"), fitted)
+        // The CSP stays first in the head.
+        assertTrue(fitted.indexOf("Content-Security-Policy") < fitted.indexOf("zoom:0.6"), fitted)
+    }
+
+    @Test
+    fun aPageThatFitsIsLeftAlone() {
+        assertEquals(newsletter, withZoom(newsletter, 1f))
+        assertEquals(newsletter, withZoom(newsletter, 0.9995f))
+    }
+}
+
 private class RenderFake : CoreClient {
     var calls = 0
     override val events: SharedFlow<JsonObject> = MutableSharedFlow()
@@ -59,5 +91,27 @@ private class RenderFake : CoreClient {
         return MostJson.parseToJsonElement(
             """{"rendered":{"html":"<p onclick=\"x()\">Hi</p><script>alert(1)</script>","quoted":"<blockquote>Old</blockquote>","csp":"default-src 'none'","remote_images":true},"remote_allowed":false}""",
         )
+    }
+}
+
+class EmailHeightTest {
+    @Test
+    fun theInlineCapIsSixtyPercentAtMost480() {
+        assertEquals(480f, inlineEmailCapDp(900f))
+        assertEquals(360f, inlineEmailCapDp(600f))
+        assertEquals(160f, inlineEmailCapDp(200f))
+    }
+
+    @Test
+    fun storedHeightsAreVersioned() {
+        assertEquals("v2:main/false", viewHeightKey("main", false))
+        // Heights stored before the fix (unversioned keys) are never read.
+        assertTrue(viewHeightKey("main", false) != "main/false")
+    }
+
+    @Test
+    fun thePageIsNeverAsTallAsTheView() {
+        val doc = buildEmailDocument("<div>x</div>", "default-src 'none'")
+        assertTrue(doc.contains("height:auto!important;min-height:0!important"), doc)
     }
 }

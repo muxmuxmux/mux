@@ -5,7 +5,7 @@
 The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
 macOS. Every screen is built once:
 
-- the hub list, with the Agenda strip
+- the hub list
 - the person timeline
 - the channel view
 - compose
@@ -23,11 +23,22 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
 
+## Network marks
+
+The app shows each network's mark to say which network a message or chat is on, the way unified
+inboxes do. The marks come from Simple Icons (simpleicons.org), pinned in `deliverable/deps.lock`,
+whose SVG files are released under CC0 1.0. The trademarks belong to their owners; `most` is not
+affiliated with or endorsed by them, and uses the marks only to identify the networks. A brand that
+asked Simple Icons to remove its mark is never taken from another source; it keeps the app's own
+glyph. The app icon is `most`'s own bridge logo. `deliverable/NOTICE` records the source, licence and
+this disclaimer.
+
 ## Android app
 
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
 - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
-  Android 15 caps at 6 hours a day.
+  Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
+  `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)).
 - The app asks for a battery-optimization exemption during onboarding and offers the connection
   doctor (see [login-and-health.md](login-and-health.md)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
@@ -48,10 +59,20 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.
-- When the phone's network changes, when it leaves Doze and when the screen turns on, the core checks
-  each chat connection that can be checked with a keepalive, and reconnects the ones that do not
-  answer. WhatsApp and Messenger's encrypted-chat connection are checked this way; Telegram checks
-  itself with its own pings. A short wake lock keeps the phone awake while the check runs.
+- When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
+  a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, and
+  Telegram's plain ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)). A short wake
+  lock keeps the phone awake while the check runs.
+- A keepalive that goes unanswered reconnects that connection only if it has been connected for at
+  least 15 seconds. A connection that is connecting or has just reconnected, as after a network
+  change, is left to the network's own reconnect, so the two never race.
+- Reconnecting is serialized per account: while one reconnect runs, another request for the same
+  account does nothing. WhatsApp and Messenger's encrypted chat reconnect their own socket; any
+  other reconnect loads a fresh client and connects it, because a client that was disconnected
+  cannot always connect again (Telegram's cannot).
+- A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
+  automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects. A
+  sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
@@ -61,10 +82,17 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Google Messages, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).
+- Every message channel (per source, per account, per profile, Global) and the Reminders channel
+  alert: high importance, the default sound and the default vibration, so a message is noticed with
+  the phone on vibrate. Facebook Marketplace chats use the Messenger channel like any Messenger chat.
+- Android keeps a channel's settings once it exists, so channels made before vibration was on are
+  replaced once, at start: each old `messages_…` channel becomes a `msg2_…` channel (and
+  `reminders` becomes `reminders2`) with the same name and group, keeping the importance and sound
+  the user chose, with vibration on; the old channel is then deleted.
 - Message notifications are grouped under one summary, so many conversations collapse into one
   stack.
 - Each notification has two actions:

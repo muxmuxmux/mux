@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -400,5 +401,18 @@ fun PullDownReveal(
             if (offset > 0) headerPlaceables.forEach { it.placeRelative(0, offset - headerH) }
             bodyPlaceables.forEach { it.placeRelative(0, offset) }
         }
+    }
+}
+
+/**
+ * The hook for actions that float at the bottom left of the hub list while the search area is shown
+ * (views.md "Search and filters"): the Connect QR button (views.md "Connect").
+ */
+@Composable
+fun HubSearchActions(visible: Boolean, modifier: Modifier = Modifier, onConnect: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(visible, modifier.padding(16.dp),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut()) {
+        ConnectFab(onConnect)
     }
 }

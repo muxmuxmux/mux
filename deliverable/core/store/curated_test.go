@@ -97,6 +97,11 @@ func TestDraftsPerConversationAndThread(t *testing.T) {
 	if th := f.thread(t, HubFilter{}, personTID); th == nil || th.Draft != "see you at" {
 		t.Fatalf("hub row draft = %+v", th)
 	}
+	// The has_draft filter keeps exactly the threads with a draft (views.md "Drafts").
+	drafted, err := s.ListThreads(ctx, HubFilter{HasDraft: true})
+	if err != nil || len(drafted) != 1 || drafted[0].ID != personTID {
+		t.Fatalf("has_draft threads = %+v, %v", drafted, err)
+	}
 
 	// The newest of a thread's drafts is the hub preview.
 	time.Sleep(2 * time.Millisecond)

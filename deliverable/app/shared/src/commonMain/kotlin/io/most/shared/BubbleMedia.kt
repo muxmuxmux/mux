@@ -68,7 +68,11 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
     val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
     val sized = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio) else null
     Box(
-        Modifier.fillMaxWidth().then(if (item.isVideo()) Modifier.clickable(enabled = path != null) { path?.let { open(it, item.mime().ifBlank { "video/mp4" }) } } else Modifier),
+        // Pictures, stickers and GIFs open the media viewer; videos the system player (views.md).
+        Modifier.fillMaxWidth().clickable(enabled = path != null) {
+            if (item.opensInViewer()) MediaViewerState.open(item)
+            else if (item.isVideo()) path?.let { open(it, item.mime().ifBlank { "video/mp4" }) }
+        },
         contentAlignment = Alignment.Center,
     ) {
         if (img != null) {
@@ -82,6 +86,13 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
         if (item.isVideo()) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                 Text(if (item.isGif()) "GIF" else "▶", color = Color.White, fontSize = if (item.isGif()) 13.sp else 20.sp, fontWeight = FontWeight.Bold)
+            }
+            // A video's length, on its poster frame.
+            val ms = item.voiceInfo().first
+            if (!item.isGif() && ms > 0) {
+                Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp))
             }
         }
     }

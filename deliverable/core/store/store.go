@@ -78,16 +78,17 @@ func (s *Store) Upgrade(ctx context.Context) error {
 	} else {
 		s.fts5 = hasFTS5
 	}
-	fts := ftsFour
+	fts, idFTS := ftsFour, idFTSFour
 	if s.fts5 {
-		fts = ftsFive
+		fts, idFTS = ftsFive, idFTSFive
 	}
+	fill := strings.NewReplacer("{{FTS}}", fts, "{{IDFTS}}", idFTS)
 	for v := version; v < len(upgrades); v++ {
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, strings.Replace(upgrades[v], "{{FTS}}", fts, 1)); err != nil {
+		if _, err = tx.ExecContext(ctx, fill.Replace(upgrades[v])); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
 		}
@@ -241,6 +242,13 @@ func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value
 	return s.execIdentityChange(ctx, identityID, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
 }
 
+// SetIdentityHandle sets the handle in an identity's extras (data-model.md), such as an Instagram
+// username, which people search matches.
+func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) error {
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.handle', ?)
+		WHERE id = ? AND COALESCE(json_extract(extra, '$.handle'), '') <> ?`, handle, id, handle)
+}
+
 // RemoveIdentityKey deletes one key of an identity.
 func (s *Store) RemoveIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
 	return s.execIdentityChange(ctx, identityID, `DELETE FROM most_identity_key WHERE identity_id = ? AND type = ? AND value = ?`, identityID, typ, value)
@@ -297,6 +305,12 @@ type Conversation struct {
 	Preview       string `json:"preview"`
 	PreviewFromMe bool   `json:"preview_from_me"`
 	PreviewSender string `json:"preview_sender,omitempty"`
+	// GitHubRepo is "owner/name" of a GitHub conversation (github.md "Repositories").
+	GitHubRepo string `json:"github_repo,omitempty"`
+	// Space and SpaceName are the ID and name of the Discord guild a guild channel belongs to, read
+	// from its room's m.bridge state (chat-networks.md "Discord").
+	Space     string `json:"space,omitempty"`
+	SpaceName string `json:"space_name,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -373,7 +387,16 @@ func (s *Store) SetConversationPinned(ctx context.Context, id int64, pinned bool
 }
 
 func (s *Store) AddConversationIdentity(ctx context.Context, convID, identityID int64) error {
-	return s.execMembersChange(ctx, convID, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID)
+	if err := s.execMembersChange(ctx, convID, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, convID, identityID); err != nil {
+		return err
+	}
+	// The account now knows the identity from a chat (directory.md "Provenance").
+	ts := now()
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_identity_source (identity_id, account_id, origin, first_seen, last_seen)
+		SELECT ?, account_id, 'chat', ?, ? FROM most_conversation WHERE id = ?
+		ON CONFLICT (identity_id, account_id, origin) DO NOTHING`, identityID, ts, ts, convID)
+	return err
 }
 
 func (s *Store) RemoveConversationIdentity(ctx context.Context, convID, identityID int64) error {
@@ -439,7 +462,12 @@ const conversationSelect = `
 			JOIN most_identity i ON i.id = ci.identity_id
 			WHERE ci.conversation_id = c.id AND i.avatar <> '' LIMIT 1), '') END,
 		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id, c.thread_group_id,
-		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, '')
+		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, ''),
+		CASE WHEN c.account_id LIKE 'discord:%' THEN COALESCE((
+			SELECT CASE WHEN json_valid(st.content) THEN json_extract(st.content, '$.network.id') || char(31) ||
+				COALESCE(json_extract(st.content, '$.network.displayname'), '') END
+			FROM most_mx_state st WHERE st.room_id = c.native_id AND st.type = 'm.bridge' AND st.state_key = ''
+		), '') ELSE '' END
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = (
@@ -449,14 +477,18 @@ const conversationSelect = `
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
 	var personID, groupID sql.NullInt64
+	var space string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
-		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender)
+		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
+		&space)
+	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if groupID.Valid {
 		c.ThreadGroupID = &groupID.Int64
 	}
 	if personID.Valid {
 		c.ThreadPersonID = &personID.Int64
 	}
+	c.GitHubRepo = GitHubRepoOf(&c)
 	return &c, err
 }
 
@@ -735,6 +767,15 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 	return len(fixes), nil
 }
 
+// IncomingFrom counts the messages from others in a conversation from the item (ts, id) on, that item
+// included (Mark unread from a message).
+func (s *Store) IncomingFrom(ctx context.Context, convID, ts, id int64) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND relation_type = ''
+		AND from_me = 0 AND (ts > ? OR (ts = ? AND id >= ?))`, convID, ts, ts, id).Scan(&n)
+	return n, err
+}
+
 // OldestItemTS is the time of a conversation's oldest message, or 0 when it has none.
 func (s *Store) OldestItemTS(ctx context.Context, convID int64) (int64, error) {
 	var ts sql.NullInt64
@@ -752,8 +793,8 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 		beforeTS = 1<<62 - 1
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ?
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, limit)
+		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
 	if err != nil {
 		return nil, err
 	}

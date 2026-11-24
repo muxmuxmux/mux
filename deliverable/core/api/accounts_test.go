@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"most/core/sources/gcontacts"
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -29,8 +29,8 @@ func TestAccountSettingsAndRemoval(t *testing.T) {
 		return resp
 	}
 
-	const id = "gcontacts:me@example.com"
-	if err = core.Store.UpsertAccount(ctx, &store.Account{ID: id, Kind: "contacts", Network: gcontacts.Network, LoginID: "me@example.com"}); err != nil {
+	const id = "gmail:me@example.com"
+	if err = core.Store.UpsertAccount(ctx, &store.Account{ID: id, Kind: "email", Network: gmail.Network, LoginID: "me@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	convID, _, _ := core.Store.EnsureConversation(ctx, "contacts-conv", id, "dm")
@@ -78,9 +78,8 @@ func TestNetworkFlowsRecommendAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Shutdown()
-	if err = core.startBridge("whatsapp"); err != nil {
-		t.Fatal(err)
-	}
+	// The core starts its networks itself; wait for that rather than starting one a second time.
+	core.startWG.Wait()
 	wa := core.networkInfo("whatsapp")
 	if len(wa.Flows) == 0 || !wa.Flows[0].Recommended || wa.Flows[0].ID != "qr" || wa.Flows[0].Reason == "" {
 		t.Errorf("whatsapp flows = %+v", wa.Flows)
@@ -102,5 +101,38 @@ func TestNetworkFlowsRecommendAndSettings(t *testing.T) {
 	_ = json.Unmarshal(data, &s)
 	if s["slack"].(map[string]any)["unmute_channels"] != true || s["linkedin"].(map[string]any)["sync_conversations"] != float64(40) {
 		t.Errorf("settings.json = %s", data)
+	}
+}
+
+// TestGoogleOAuthLeftoversRemoved: what the removed Google sign-in and Google Contacts stored is
+// cleared at startup, locally (contacts.md).
+func TestGoogleOAuthLeftoversRemoved(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	ctx := core.ctx
+	const acc = "gcontacts:me@example.com"
+	_ = core.Store.UpsertAccount(ctx, &store.Account{ID: acc, Kind: "contacts", Network: "gcontacts", LoginID: "me@example.com"})
+	card, _, _ := core.Store.EnsureIdentity(ctx, "gcontacts", acc+"/people/c1", "")
+	_ = core.Store.AddIdentityKey(ctx, card, "email", "nadja@example.com")
+	_ = core.Store.SetSourceState(ctx, acc, "sync_token", "s1")
+	_ = core.secrets.Put("google/oauth_client", `{"client_id":"x"}`)
+	_ = core.secrets.Put("google/me@example.com/refresh_token", "rt")
+	_ = core.Store.SetMeta(ctx, "migrated:google_oauth_removed_v1", "")
+	core.removeGoogleOAuth()
+	if a, _ := core.Store.GetAccount(ctx, acc); a != nil {
+		t.Fatal("the Google Contacts account stayed")
+	}
+	if cards, _ := core.Store.IdentitiesWithPrefix(ctx, "gcontacts", acc+"/"); len(cards) != 0 {
+		t.Fatal("contact cards stayed")
+	}
+	for _, k := range []string{"google/oauth_client", "google/me@example.com/refresh_token"} {
+		if _, err := core.secrets.Get(k); err == nil {
+			t.Fatalf("secret %s stayed", k)
+		}
 	}
 }

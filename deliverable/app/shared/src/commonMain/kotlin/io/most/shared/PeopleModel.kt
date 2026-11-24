@@ -37,6 +37,12 @@ data class Thread(
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
     val labels: List<Long> = emptyList(),
+    /** owner/name of the thread's GitHub conversations. */
+    val githubRepos: List<String> = emptyList(),
+    /** GitHub's reason label for a GitHub row ("Review", "Mention"…), or blank. */
+    val githubReason: String = "",
+    /** The Discord guilds of the thread's guild channels (chat-networks.md "Discord"). */
+    val spaces: List<ThreadSpace> = emptyList(),
 )
 
 @Serializable
@@ -52,6 +58,10 @@ data class IdentityInfo(
     val phones: List<String> = emptyList(),
     val emails: List<String> = emptyList(),
     val source: String = "",
+    /** How each account knows the identity (directory.md "Provenance"). */
+    val sources: List<IdentitySource> = emptyList(),
+    /** The username the directory learned (a Telegram username), or blank. */
+    val username: String = "",
 ) {
     /** The handle shown under the name: a phone, an email, or the network's own ID. */
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
@@ -104,6 +114,7 @@ data class PersonSummary(
     val networks: List<String> = emptyList(),
     val identities: List<IdentityInfo> = emptyList(),
     val lastActivityTs: Long = 0,
+    val tier: String = "",
 )
 
 /** One of a person's 1:1 channels, for the reply picker. */
@@ -117,6 +128,9 @@ data class PersonChannel(
     val lastActivityTs: Long = 0,
     val unreadCount: Int = 0,
     val lastSentTs: Long = 0,
+    /** The conversation's own picture and native ID (a group's photo candidates). */
+    val avatar: String = "",
+    val nativeId: String = "",
 )
 
 @Serializable
@@ -133,7 +147,31 @@ data class PersonDetail(
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
     val defaultChannel: DefaultChannel? = null,
+    /** The chosen photo; null for Automatic (views.md "Choose photo"). */
+    val photo: PhotoChoice? = null,
 )
+
+/** A chosen photo: an identity's ("network/native") or a group conversation's picture, or the user's own blob. */
+@Serializable
+data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "")
+
+/** Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file ([path]), or Automatic. */
+suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "") {
+    client.call("person.set_photo", buildJsonObject {
+        put("person_id", personId)
+        if (identity.isNotBlank()) put("identity", identity)
+        if (path.isNotBlank()) put("path", path)
+    })
+}
+
+/** Sets a group's photo: a conversation's picture by native ID, an own image file, or Automatic. */
+suspend fun Api.setGroupPhoto(conversationId: Long, conversation: String = "", path: String = "") {
+    client.call("group.set_photo", buildJsonObject {
+        put("conversation_id", conversationId)
+        if (conversation.isNotBlank()) put("conversation", conversation)
+        if (path.isNotBlank()) put("path", path)
+    })
+}
 
 /** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
 @Serializable
@@ -161,6 +199,8 @@ data class NewChatOption(
     val handle: String = "",
     val available: Boolean = false,
     val reason: String = "",
+    /** How the identity is known when there is no conversation yet (directory.md). */
+    val known: String = "",
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */
@@ -200,11 +240,19 @@ data class HubFilter(
     val kinds: List<String> = emptyList(),
     val networks: List<String> = emptyList(),
     val unreadOnly: Boolean = false,
+    /** Only muted rows (views.md "Hub list", the Muted filter). */
+    val mutedOnly: Boolean = false,
+    /** Only threads with a composer draft (views.md "Drafts"). */
+    val hasDraft: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
     /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
     val profileId: String? = null,
+    /** GitHub repositories, repo:<account>/<owner>/<name> (github.md "Repositories"). */
+    val repos: List<String> = emptyList(),
+    /** Discord guilds, space:<account>/<guild> (views.md "Channel rail"). */
+    val spaces: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -217,9 +265,13 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
+        if (filter.mutedOnly) put("muted_only", true)
+        if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
+        if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
+        if (filter.spaces.isNotEmpty()) put("spaces", strings(filter.spaces))
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
@@ -289,6 +341,8 @@ data class GroupDetail(
     val conversations: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val members: List<PersonSummary> = emptyList(),
+    /** The chosen photo; null for Automatic (views.md "Choose photo"). */
+    val photo: PhotoChoice? = null,
 )
 
 @Serializable

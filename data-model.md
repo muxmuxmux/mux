@@ -27,12 +27,14 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar` or `meetings`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `gcontacts`, `gcal`, `zoom` or `imessage`.
+  `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
+  `imessage` or `github`.
+- A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
+  [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail, Google Contacts and Google Calendar for the same Google account are separate accounts that
-  share one OAuth grant.
+- Gmail accounts log in with app passwords; there is no Google OAuth grant.
 
 ## Identity
 
@@ -51,6 +53,7 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 | Email | address | email |
 | Google Calendar attendee | email | email |
 | Zoom participant / host | email or Zoom user id | email |
+| GitHub | lowercased login | `github` (the login), and email when the profile shows a public one |
 
 - Phone keys are normalized to E.164.
 - Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
@@ -58,13 +61,31 @@ Each identity can yield normalized keys, stored as `identity_key(identity_id, ty
 
 ### Contact cards
 
-A contact card is an identity on a contacts network: `gcontacts` (P1), `androidcontacts` or
+A contact card is an identity on a contacts network: `androidcontacts` (P1) or
 `maccontacts` (P2).
 
 - Its `native_id` is `<account_id>/<card id>`, for example the People API `resourceName`.
 - Its display name and avatar are the card's name and photo.
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
+- File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
+  `linkedinexport` and `fbexport`. Codes saved from
+  [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+  [people.md](people.md#connect-codes)).
+
+### Identity sources
+
+`identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`
+records how each account knows an identity (see [directory.md](directory.md#provenance)):
+
+- `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
+  account and origin.
+- `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
+  `member`, `correspondent`), empty for other origins.
+- `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
+  messages that kept a `search` row alive.
+- An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
+  display and search.
 
 ## Person
 
@@ -77,6 +98,8 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+- Each person stores its `tier` (`engaged`, `card` or `directory`, see
+  [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
 ## Conversation
 
@@ -84,11 +107,12 @@ A conversation is a container for items, always within one account. It is one of
 
 - a chat room, 1:1 or group
 - an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
-- a calendar, one per subscribed calendar
+- a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
+- a GitHub issue, pull request or discussion (see [github.md](github.md))
 
-Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
-or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
+`meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
 [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
 chat the network removed); the user's archive in `most` is stored separately (see
@@ -105,9 +129,10 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 |---|---|---|
 | `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |
 | `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
-| `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
+| `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
 | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
+| `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
@@ -119,7 +144,9 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
-  into the timeline where they happen.
+  into the timeline where they happen. An event conversation's `last_activity_ts` is the surface
+  time of its latest surfaced instance, or 0 while none has surfaced (see
+  [calendar-meetings.md](calendar-meetings.md#surfacing)).
 - `summary` is the one-line text shown in list rows.
 
 ### Participants
@@ -153,6 +180,16 @@ A person's default send channel (see [views.md](views.md#reply-channel)) is a pr
 survives merges and splits and can sync), key `default_channel`. Its value names the channel without
 local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
 When the anchor's person holds several such preferences after a merge, the most recently set wins.
+
+## Chosen photo
+
+A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
+group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
+value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
+picture (`{"conversation":"<native_id>"}` a conversation's, for a group), and `{"blob":"<mxc uri>"}`
+a photo of the user's own in the local blob store. No value means Automatic. The people engine
+applies a person's choice when it computes `person.avatar`; the hub applies a group's.
 
 ## Pins
 
@@ -255,7 +292,11 @@ they can later sync between devices (see [sync.md](sync.md)).
   - a thread key (see [Pins](#pins)) with mode `assign`: the thread is assigned to this profile. A
     thread key is assigned to at most one profile; Global's assignments use `profile_id = global`;
   - a thread key with mode `exclude`: the thread is excluded from this profile. Assigning a thread
-    removes its exclusions, and excluding it from its assigned profile removes the assignment.
+    removes its exclusions, and excluding it from its assigned profile removes the assignment;
+  - `repo:<account id>/<owner>/<name>` with mode `include`: a repository member, the GitHub
+    conversations of that repository on that account (see [github.md](github.md#repositories));
+    `repo:<account id>/<owner>/*` covers every repository of the owner. Owner and name are
+    lowercased.
 - Several keys can name one thread after persons merge; the earliest assignment row wins.
 - When a split moves a person member's or a thread key's anchor identity off the person, the row is
   re-anchored to an identity that stayed, as pins are.
@@ -275,12 +316,42 @@ they can later sync between devices (see [sync.md](sync.md)).
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
-- `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
-  Incognito setting is not a row; it lives in the core's settings (see
-  [chat-networks.md](chat-networks.md#incognito)).
+- A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
+  `unread_from`, key the conversation id, value the message's native id. Marking the conversation
+  read removes it.
+- A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
+  thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
+  core's settings (see [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
 [outbound.md](outbound.md) describes these features.
+
+## Graph database
+
+Graph (see [graph.md](graph.md)) keeps everything it holds in its own SQLite file, `graph.db`,
+beside `most.db`. It is not part of the main store's schema or its upgrades: the main store has no
+Graph table, and deleting `graph.db` is a complete "off". It names identities by
+`<network>/<native_id>` and items by native ID, never by a row ID of `most.db`, and has no foreign
+key into it.
+
+- `g_meta(key, value)`: Graph's own schema version, its state (`on` or `paused`), each source's
+  switch (`source/<id>` = `on` or `off`) and the day's Reconnect picks.
+- `g_entity(id, type, key, label, attrs)`: one row per entity, unique by type and key (see
+  [graph.md](graph.md#entities)).
+- `g_observation(id, source, account_id, source_ref, pointer_url, handling, observed_ts, extractor,
+  extractor_version, raw, raw_hash)`: one row per sighting; `raw` is the minimal extracted fields as
+  JSON, never media. Unique by source, `source_ref`, extractor and `raw_hash`.
+- `g_claim(id, subject, predicate, object, value, qualifiers, valid_from, valid_to, method,
+  confidence, status, created_ts)`: `subject` and `object` are `g_entity` rows; `value` and
+  `qualifiers` are JSON.
+- `g_claim_evidence(claim_id, observation_id, role)`, `role` `supports` or `contradicts`, and
+  `g_claim_link(from_claim, to_claim, kind)`, `kind` `supersedes`, `derived_from`, `contradicts`,
+  `corroborates` or `part_of`.
+- `g_user_op(op_id, ts, kind, args)`: the user's decisions, append-only (see
+  [graph.md](graph.md#the-users-word)).
+- `g_signal(key, kind, subject, state, until_ts, ref_ts, updated_ts)`: the state of one card the
+  user saw or acted on, keyed by a stable signal key such as
+  `birthday:<network>/<native_id>:<year>`. `state` is `seen`, `dismissed`, `snoozed` or `fine`.
 
 ## Storage layout
 
@@ -289,9 +360,16 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
   - the `most_*` tables for the model above
-  - an FTS5 index over item summaries, stripped bodies and person names
+  - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
+    handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
-    account's UIDVALIDITY and last seen UID
+    account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
+    too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
+    backoff, the day's budget use, the last full pass, the count and the last error. A GitHub account
+    keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and
+    each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
+    `gh/thread/<owner>/<repo>/<type>/<number>`
+- `graph.db` holds Graph's data, only while Graph is on or paused (see [Graph database](#graph-database)).
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 
@@ -311,9 +389,11 @@ The store has at least these indexes:
 
 - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
   Keystore or the macOS Keychain.
-- Native sources keep their credentials (email app passwords, OAuth refresh tokens) in a secret store
+- Native sources keep their credentials (email app passwords, GitHub tokens) in a secret store
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
-  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret.
+  `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
+  are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
+  `github/oauth_client_id`.
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

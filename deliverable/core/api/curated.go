@@ -65,6 +65,7 @@ func (c *Core) getDraft(key string) (string, error) {
 
 // setDraft records a draft. Empty text deletes it at once; other text is written after draftDelay.
 func (c *Core) setDraft(key, text string) error {
+	c.emailDraftTouched(key) // email thread drafts also go to Gmail (email.md, Drafts)
 	d := &c.drafts
 	d.mu.Lock()
 	if t := d.timers[key]; t != nil {
@@ -333,7 +334,10 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			c.fireDueReminders()
 			c.runScheduled("alarm")
 			c.runKeepaliveIfDue("alarm")
+			c.runDirectory("alarm")
+			c.runGitHub("alarm")
 			c.fireProfileSummaries()
+			c.fireCalendar()
 		}
 		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
@@ -364,8 +368,10 @@ func (c *Core) nextTimerDue() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications").
-	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge()} {
+	// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications");
+	// directory steps at their scheduled times (directory.md "Scheduler").
+	// Event starts move event threads in the hub; event reminders (calendar-meetings.md).
+	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge(), c.nextDirectoryDue(), c.nextGitHubDue(), c.nextCalendarDue()} {
 		if s > 0 && (next == 0 || s < next) {
 			next = s
 		}
@@ -404,7 +410,10 @@ func (c *Core) reminderLoop() {
 			c.fireDueReminders()
 			c.runScheduled("timer")
 			c.runKeepaliveIfDue("timer")
+			c.runDirectory("timer")
+			c.runGitHub("timer")
 			c.fireProfileSummaries()
+			c.fireCalendar()
 		}
 	}
 }

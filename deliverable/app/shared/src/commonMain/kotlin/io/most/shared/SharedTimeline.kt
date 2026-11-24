@@ -50,7 +50,14 @@ class TimelineActions internal constructor(private val api: Api, private val sco
     }
 
     /** The actions for one message; [onReply] and [onEdit] also point the composer at its chat. */
-    fun actionsFor(item: Item, onReply: (Item) -> Unit, onEdit: (Item) -> Unit, onSender: (Long) -> Unit): MessageActions {
+    /** Conversations the user marked unread while this screen is open; opening must not read them. */
+    val keepUnread = mutableSetOf<Long>()
+
+    fun actionsFor(
+        item: Item, onReply: (Item) -> Unit, onEdit: (Item) -> Unit, onSender: (Long) -> Unit,
+        /** Called after Mark unread with the message and the new unread count, to move the divider. */
+        onMarkedUnread: (Item, Int) -> Unit = { _, _ -> },
+    ): MessageActions {
         val conv = item.conversationId
         fun act(block: suspend () -> Unit) = scope.launch { onError(runAction(block)) }
         return MessageActions(
@@ -63,6 +70,10 @@ class TimelineActions internal constructor(private val api: Api, private val sco
             onSender = onSender,
             onForward = { it, to -> act { api.forward(it.nativeId, to) } },
             onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId) } },
+            onMarkUnread = { msg ->
+                keepUnread += conv
+                scope.launch { onError(runAction { onMarkedUnread(msg, api.markUnreadFrom(conv, msg.nativeId)) }) }
+            },
         )
     }
 
@@ -81,7 +92,9 @@ class TimelineActions internal constructor(private val api: Api, private val sco
 
     /** The "Replying to" or "Editing" bar above the composer. */
     @Composable
-    fun ContextBar(onCancelEdit: () -> Unit) {
+    fun ContextBar(onCancelEdit: () -> Unit, receiptChats: List<Pair<Long, Int>> = emptyList()) {
+        // Incognito or Manual chats get the receipts banner (views.md "Message bubbles").
+        if (receiptChats.isNotEmpty()) ReceiptBanner(api, receiptChats, { featuresFor(it) })
         replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { "message" }}", r.summary) { replyingTo = null } }
         editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; onCancelEdit() } }
     }
@@ -91,7 +104,7 @@ class TimelineActions internal constructor(private val api: Api, private val sco
 fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActions {
     val scope = rememberCoroutineScope()
     val actions = remember(api) { TimelineActions(api, scope, onError) }
-    LaunchedEffect(IncognitoState.on) { actions.refresh() }
+    LaunchedEffect(IncognitoState.revision) { actions.refresh() }
     return actions
 }
 

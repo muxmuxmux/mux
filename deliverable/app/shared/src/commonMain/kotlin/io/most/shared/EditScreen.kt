@@ -144,6 +144,8 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
             api.searchPeople(query, limit = 60).filter { !it.isSelf && it.id != personId }
         } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
+    // Live network results can be linked in too (directory.md "People search").
+    val (_, live) = rememberPeopleSearch(api, query, "merge")
     val p = person
     val rows = p?.let { identityRows(it.identities) } ?: emptyList()
     EditLayout(
@@ -192,6 +194,7 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
                     PersonRow(other, api, onClick = { if (checked) added.removeAll { it.id == other.id } else added.add(other) })
                 }
             }
+            livePickSections(api, live, (shown.map { it.id } + personId).toSet()) { p -> if (added.none { it.id == p.id }) added.add(p) }
         },
     )
 }

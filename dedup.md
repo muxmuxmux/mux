@@ -39,5 +39,10 @@ with a Join button.
 
 ## Priority
 
-Calendar and Zoom sources are P2. At P1, the Gmail source already extracts `ical_uid` keys from
-`text/calendar` parts, so calendar invitations deduplicate as soon as the calendar source exists.
+The phone calendar source is P1 (see [calendar-meetings.md](calendar-meetings.md#deduplication));
+the Google Calendar API and Zoom sources are P2. The Gmail source extracts `ical_uid`, `zoom_id` and
+`meet_code` keys from `text/calendar` parts, so an invitation joins its calendar event.
+
+- The event card shows the other items of its activity as source chips (see
+  [calendar-meetings.md](calendar-meetings.md#event-card)). Hiding the invitation email's own hub row
+  once its event exists is not built yet.

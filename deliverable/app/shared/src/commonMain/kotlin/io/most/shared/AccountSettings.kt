@@ -83,7 +83,10 @@ expect fun rememberOpenNotificationChannel(): (String) -> Unit
 
 /** The notification channel the app uses for an account (one per account when a network has several). */
 fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
-    if (accountsOnNetwork > 1) "messages_" + acc.id else "messages_" + acc.network
+    if (accountsOnNetwork > 1) MessageChannelPrefix + acc.id else MessageChannelPrefix + acc.network
+
+/** The prefix of message notification channel IDs (apps.md "Android notifications"). */
+const val MessageChannelPrefix = "msg2_"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,8 +153,10 @@ fun AccountSettingsScreen(
                 Button(onClick = { act("Label saved") { api.setAccountLabel(acc.id, label); labelDraft = null } }) { Text("Save label") }
             }
 
-            Section("Notifications")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // A phone calendar account: its calendars and event reminders (calendar-meetings.md).
+            if (acc.kind == "calendar") CalendarAccountSection(api, acc.id)
+            if (acc.kind != "calendar") Section("Notifications")
+            if (acc.kind != "calendar") Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
                     Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
@@ -159,12 +164,17 @@ fun AccountSettingsScreen(
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
             }
-            if (acc.kind != "contacts") {
+            if (acc.kind != "contacts" && acc.kind != "calendar") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
                     Text("Sound and importance…")
                 }
             }
 
+            if (acc.kind == "chat") {
+                // The account's own contact directory (directory.md "Sync modes").
+                Section("Contacts sync")
+                AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
+            }
             if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",
@@ -178,6 +188,12 @@ fun AccountSettingsScreen(
                         Text(name)
                     }
                 }
+            }
+
+            if (acc.network == "discord") {
+                // The guilds the connector bridges (login-and-health.md "Account settings").
+                Section("Servers")
+                DiscordServersSection(api, acc.id)
             }
 
             Section("Info")
@@ -196,7 +212,7 @@ fun AccountSettingsScreen(
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
-            if (acc.bridgeId.isNotBlank() || acc.network == "gmail" || acc.network == "gcontacts") {
+            if (acc.bridgeId.isNotBlank() || acc.network == "gmail") {
                 OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }
@@ -282,7 +298,7 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
             if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
 
             Section("Notifications")
-            TextButton(onClick = { openNotificationChannel("messages_$networkId") }) { Text("Sound and importance…") }
+            TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
             Text("Accounts on a network with several accounts each have their own channel, in the account's settings.",
                 style = MaterialTheme.typography.bodySmall)
 

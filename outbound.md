@@ -10,7 +10,7 @@ mandatory; no feature overrides them.
 
 ### Recipients and channels
 
-- **Blasts**, in the hub's overflow menu, lists past blasts with their progress and starts a **New
+- **Blasts**, in Settings → Messaging, lists past blasts with their progress and starts a **New
   blast**.
 - The recipients are persons picked by search, the threads of one or more user labels (see
   [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
@@ -64,15 +64,19 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A warning appears when a blast has more than 20 recipients on Meta networks.
 - A blast never sends to an identity the user has no prior conversation with: the recipient's
   conversation must already hold at least one message.
+- A blast never sends on Discord, which treats bulk messages from a user account as self-bot use
+  (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
+  a recipient reachable only on Discord is shown as not eligible: "Discord chats never get blasts".
+- A blast never sends on X either, whose automation rules forbid bulk or automated DMs (see
+  [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
+  get blasts".
 
 ## Incognito mode
 
-The global Incognito toggle is built and described in
-[chat-networks.md](chat-networks.md#incognito): while it is on, `most` never forwards read receipts
-or typing notifications to the network, and chats are marked read only locally. The rest of this
-section is P2:
+The receipt policy is built and described in [chat-networks.md](chat-networks.md#incognito): the
+Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides. The
+rest of this section is P2:
 
-- Per-conversation overrides of the global toggle.
 - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
   stay unsent.
 - The UI tells the user that sending a reply implicitly marks the chat read on most networks
@@ -107,7 +111,8 @@ Send later schedules one message in one conversation for a time the user picks.
   already have gone out; the user checks the conversation and decides.
 - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
   and is a **Later** button beside Send in the channel view.
-- A **Scheduled** screen, reached from the hub menu, lists every pending message with its
+- A **Scheduled** screen, reached from the hub's overflow menu (while messages are scheduled) and
+  from Settings → Messaging, lists every pending message with its
   conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
   failed and cancelled messages stay listed for a week, with the error for a failed one.
 - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is

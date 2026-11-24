@@ -166,14 +166,13 @@ fun ReplyComposer(
     onSubject: (String) -> Unit = {},
     emailReply: EmailReplyTarget? = null,
     onCancelEmailReply: () -> Unit = {},
-    onMakeDefault: ((ReplyTarget?) -> Unit)? = null,
     contextBar: @Composable () -> Unit = {},
     onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
     translate: TranslateSend? = null,
     onSentInMode: () -> Unit = {},
     api: Api? = null,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
-    emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, onMakeDefault, contextBar,
+    emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
     onSchedule, translate, onSentInMode, api)
 
 /**
@@ -199,8 +198,8 @@ fun ReplyComposer(
     onSubject: (String) -> Unit = {},
     emailReply: EmailReplyTarget? = null,
     onCancelEmailReply: () -> Unit = {},
+    /** The contact's default send channel; it only preselects (set on the contact profile). */
     defaultChannel: DefaultChannel? = null,
-    onMakeDefault: ((ReplyTarget?) -> Unit)? = null,
     /** Bars above the toolbar, such as "Replying to …" or "Editing". */
     contextBar: @Composable () -> Unit = {},
     /** Schedules [text] for a time (send-later mode); null when the target can't be scheduled. */
@@ -276,33 +275,37 @@ fun ReplyComposer(
         }
     }
 
+    // The dropdown's top entries, above the channels (views.md "Composer").
     val modeEntries = buildList {
         if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) { translateTo = null; pickingTime = true })
         if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate) {
                 laterAt = null
-                // The conversation's stored pair is the default (translate.send_from, translate.send_last).
-                translateFrom = translate.conversationId?.let { st?.conversationPrefs?.get(it)?.get("translate.send_from") }?.ifBlank { null }
-                translateTo = translate.lastLang ?: translate.alwaysLang ?: "en"
+                // The conversation's stored pair is the default: Always, then the last pair picked here.
+                val (f, t) = translate.startPair()
+                translateFrom = f?.ifBlank { null }
+                translateTo = t?.ifBlank { null } ?: "en"
             })
-            // G's other entries (such as Stop translating); its own "Translate and send…" is this mode now.
-            addAll(translate.entries().drop(1))
         }
+    }
+    // The other features' entries, below the channels.
+    val otherEntries = buildList {
+        // G's other entries (such as Stop translating); its own "Translate and send…" is the mode above.
+        if (translate != null && api != null && tr.available) addAll(translate.entries().drop(1))
         addAll(extraEntries)
     }
 
-    Surface(tonalElevation = 2.dp, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
+    // On the screen's background, with no tinted or raised surface (views.md "Composer").
+    Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp).animateContentSize()) {
             contextBar()
             emailReply?.let { r ->
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }
             laterAt?.let { due ->
-                ModeBar(Glyphs.Clock, "Send ${friendlyTime(due, MinuteClock.now)} · ${exactTime(due)}", "Tap to change the time",
-                    onClick = { pickingTime = true }, onClose = { laterAt = null })
+                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null })
             }
             translateTo?.let { to ->
-                var langMenu by remember { mutableStateOf(false) }
                 var askDownload by remember { mutableStateOf<List<String>?>(null) }
                 val p0 = preview
                 val line = when {
@@ -314,37 +317,19 @@ fun ReplyComposer(
                     p0 is TranslatePreview.Failed -> p0.reason
                     else -> ""
                 }
-                Box {
-                    // "Slovak → English", or "Detected English → Slovak" while the source is detected.
-                    val from = translateFrom
-                    val shownFrom = from ?: (p0 as? TranslatePreview.Ready)?.from ?: (p0 as? TranslatePreview.NeedsModels)?.from
-                    val pair = (if (from == null) "Detect" + (shownFrom?.let { " (${languageName(it)})" } ?: "") else languageName(from)) +
-                        " → " + languageName(to)
-                    ModeBar(Glyphs.Translate, "Translate $pair", line,
-                        onClick = { langMenu = true }, onClose = { translateTo = null; preview = null })
-                    DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
-                        if (p0 is TranslatePreview.NeedsModels) {
-                            DropdownMenuItem(text = { Text("Download…") }, onClick = { langMenu = false; askDownload = p0.langs })
-                            HorizontalDivider()
-                        }
-                        val langs = availableTargets().sortedBy { languageName(it) }
-                        Text("From", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                        DropdownMenuItem(text = { Text("Detect automatically" + if (from == null) "  ✓" else "") },
-                            onClick = { langMenu = false; translateFrom = null })
-                        for (l in langs) {
-                            DropdownMenuItem(text = { Text(languageName(l) + if (from == l) "  ✓" else "") },
-                                onClick = { langMenu = false; translateFrom = l })
-                        }
-                        HorizontalDivider()
-                        Text("To", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                        for (l in langs) {
-                            DropdownMenuItem(text = { Text(languageName(l) + if (to == l) "  ✓" else "") },
-                                onClick = { langMenu = false; translateTo = l })
-                        }
-                    }
-                }
+                // "[English ▾] → [Slovak ▾]"; while the source is detected, "Detect (English) ▾".
+                val from = translateFrom
+                val shownFrom = from ?: (p0 as? TranslatePreview.Ready)?.from ?: (p0 as? TranslatePreview.NeedsModels)?.from
+                val fromLabel = if (from == null) "Detect" + (shownFrom?.let { " (${languageName(it)})" } ?: "") else languageName(from)
+                TranslateBar(
+                    fromLabel = fromLabel, to = to, from = from, line = line,
+                    langs = availableTargets().sortedBy { languageName(it) },
+                    needsModels = (p0 as? TranslatePreview.NeedsModels)?.langs,
+                    onFrom = { l -> translateFrom = l; if (l != null) translate?.picked(l, null) },
+                    onTo = { l -> translateTo = l; translate?.picked(null, l) },
+                    onDownload = { askDownload = it },
+                    onClose = { translateTo = null; preview = null },
+                )
                 // Models download only after the user's tap and a confirmation naming them (views.md).
                 val dl = askDownload
                 if (dl != null && st != null) {
@@ -362,37 +347,28 @@ fun ReplyComposer(
             if (selected is ReplyTarget.Email && emailReply == null) {
                 RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
             }
+            // The field and Send are one pill: rounded outer corners, small inner ones, a 2 dp seam.
             Row(verticalAlignment = Alignment.Bottom) {
-                RoundedField(draft, onDraft, "Message", Modifier.weight(1f))
-                Spacer(Modifier.width(6.dp))
+                RoundedField(draft, onDraft, "Message", Modifier.weight(1f),
+                    shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 5.dp, bottomEnd = 5.dp))
+                Spacer(Modifier.width(2.dp))
                 SendButton(p, emails, selected, sending || modeBusy, (if (translateTo != null) preview is TranslatePreview.Ready else draft.isNotBlank()), emailReply != null, ::sendNow, onPick,
-                    onMakeDefault, modeEntries, later = laterAt != null)
+                    modeEntries, otherEntries, mode = when { laterAt != null -> Glyphs.Clock; translateTo != null -> Glyphs.Translate; else -> null })
             }
-        }
-    }
-}
-
-/** A mode's bar above the field (send later, translate): an icon, a title, a line, and ×. */
-@Composable
-private fun ModeBar(icon: ImageVector, title: String, line: String, onClick: () -> Unit, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-        .background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = onClick).padding(start = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
-            Icon(Glyphs.Close, contentDescription = "Cancel", modifier = Modifier.size(16.dp))
         }
     }
 }
 
 /** A rounded, borderless text field on a raised container. */
 @Composable
-private fun RoundedField(value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier, singleLine: Boolean = false) {
+private fun RoundedField(
+    value: String,
+    onValue: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier,
+    singleLine: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
+) {
     // A compact field (views.md "Composer"): 10 dp vertical padding instead of a 56 dp text field.
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
     androidx.compose.foundation.text.BasicTextField(
@@ -400,8 +376,8 @@ private fun RoundedField(value: String, onValue: (String) -> Unit, placeholder: 
         textStyle = style, cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier.animateContentSize(),
         decorationBox = { inner ->
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Box(Modifier.heightIn(min = 44.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 inner()
             }
@@ -409,7 +385,10 @@ private fun RoundedField(value: String, onValue: (String) -> Unit, placeholder: 
     )
 }
 
-/** Send, with the channel chip and its dropdown; a dot on the chip marks the contact's default. */
+/**
+ * Send, the right half of the field's pill: a paper plane (a clock in send-later mode, the translate
+ * icon in translate mode), then the channel chip and its dropdown.
+ */
 @Composable
 private fun SendButton(
     p: PersonDetail,
@@ -420,43 +399,44 @@ private fun SendButton(
     replyingToEmail: Boolean,
     onSend: () -> Unit,
     onPick: (ReplyTarget) -> Unit,
-    onMakeDefault: ((ReplyTarget?) -> Unit)?,
     modeEntries: List<ComposerEntry> = emptyList(),
-    later: Boolean = false,
+    otherEntries: List<ComposerEntry> = emptyList(),
+    mode: ImageVector? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val choices = p.channels.size + p.newChats.size + emails.size
-    Row(Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(MaterialTheme.colorScheme.primary),
+    Row(Modifier.height(44.dp).clip(RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp, topEnd = 22.dp, bottomEnd = 22.dp))
+        .background(MaterialTheme.colorScheme.primary),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
-        // In send-later mode the button shows a clock and "Later" (views.md "Composer").
-        Row(Modifier.clickable(enabled = enabled, onClick = onSend).padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (later) {
-                Icon(Glyphs.Clock, contentDescription = null, tint = onPrimary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(if (sending) "Sending…" else if (later) "Later" else "Send", color = onPrimary.copy(alpha = if (enabled) 1f else 0.55f),
-                style = MaterialTheme.typography.labelLarge)
+        Box(Modifier.size(width = 46.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = "Send", onClick = onSend),
+            contentAlignment = Alignment.Center) {
+            Icon(mode ?: Glyphs.SendPlane, contentDescription = if (sending) "Sending" else "Send",
+                tint = onPrimary.copy(alpha = if (enabled) 1f else 0.55f), modifier = Modifier.size(22.dp))
         }
-        if (choices < 2 && onMakeDefault == null && modeEntries.isEmpty()) {
-            Spacer(Modifier.width(6.dp))
+        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) {
+            Spacer(Modifier.width(4.dp))
             return@Row
         }
         Box(Modifier.width(1.dp).height(24.dp).background(onPrimary.copy(alpha = 0.35f)))
         Box {
             Row(Modifier.clickable { menu = true }.padding(start = 8.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    NetworkIconChip(if (replyingToEmail) "gmail" else selected.network, 22)
-                    if (isDefault(p.defaultChannel, selected)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(onPrimary))
-                    }
-                }
+                NetworkIconChip(if (replyingToEmail) "gmail" else selected.network, 22)
                 Icon(Glyphs.ArrowDown, contentDescription = "Choose channel", tint = onPrimary, modifier = Modifier.size(16.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                @Composable
+                fun Feature(x: ComposerEntry) = DropdownMenuItem(
+                    enabled = x.enabled,
+                    leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                    text = { Text(x.label) },
+                    onClick = { menu = false; x.onClick() },
+                )
+                // Send later… and Translate… first, then a divider (views.md "Composer").
+                for (x in modeEntries) Feature(x)
+                if (modeEntries.isNotEmpty()) HorizontalDivider()
                 Text("Send on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 @Composable
@@ -467,7 +447,6 @@ private fun SendButton(
                         target is ReplyTarget.New && selected is ReplyTarget.New -> target.network == selected.network
                         else -> false
                     }
-                    val isDef = isDefault(p.defaultChannel, target)
                     DropdownMenuItem(
                         enabled = enabled,
                         leadingIcon = { NetworkIcon(target.network, 18) },
@@ -478,16 +457,6 @@ private fun SendButton(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         },
-                        // Make default (views.md "Reply channel"): a pin on 1:1 and email entries.
-                        trailingIcon = if (onMakeDefault != null && target !is ReplyTarget.New) {
-                            {
-                                IconButton(onClick = { menu = false; onMakeDefault(if (isDef) null else target) }) {
-                                    Icon(Glyphs.Pin, contentDescription = if (isDef) "Default (tap to clear)" else "Make default",
-                                        tint = if (isDef) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        } else null,
                         onClick = { menu = false; onPick(target) },
                     )
                 }
@@ -500,20 +469,9 @@ private fun SendButton(
                 for (o in p.newChats) {
                     Entry(ReplyTarget.New(o), replyLabel(p, ReplyTarget.New(o)), if (o.available) o.handle else o.reason, enabled = o.available)
                 }
-                if (onMakeDefault != null && p.defaultChannel != null) {
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Clear default") }, onClick = { menu = false; onMakeDefault(null) })
-                }
-                // Send later…, Translate… and the other features' entries (views.md "Composer").
-                if (modeEntries.isNotEmpty()) HorizontalDivider()
-                for (x in modeEntries) {
-                    DropdownMenuItem(
-                        enabled = x.enabled,
-                        leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
-                        text = { Text(x.label) },
-                        onClick = { menu = false; x.onClick() },
-                    )
-                }
+                // The other features' entries (views.md "Composer").
+                if (otherEntries.isNotEmpty()) HorizontalDivider()
+                for (x in otherEntries) Feature(x)
             }
         }
     }

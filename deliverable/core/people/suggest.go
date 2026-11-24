@@ -6,10 +6,6 @@ import (
 	"sort"
 	"strings"
 	"unicode"
-
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Suggestion proposes merging two persons that look like the same person (people.md).
@@ -21,6 +17,8 @@ type Suggestion struct {
 	// Reason says why, in plain words: "Similar names", or "Name in your contacts" when a contact
 	// card's name matched (people.md "Suggestions").
 	Reason string `json:"reason"`
+	// Score ranks suggestions, highest first (people.md "Tiers and directory identities").
+	Score int `json:"score"`
 	// refsA and refsB are the identities of the two persons, for the dismiss op.
 	refsA, refsB []Ref
 }
@@ -28,12 +26,7 @@ type Suggestion struct {
 // nameWords splits a name into its comparable words: case-, accent- and punctuation-insensitive,
 // keeping words of at least three letters.
 func nameWords(name string) []string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	folded, _, err := transform.String(t, name)
-	if err != nil {
-		folded = name
-	}
-	folded = strings.ToLower(folded)
+	folded := strings.ToLower(stripAccents(name))
 	fields := strings.FieldsFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var out []string
 	seen := map[string]bool{}
@@ -54,16 +47,13 @@ func nameWords(name string) []string {
 	return out
 }
 
+var apostrophes = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "")
+
 // nameWordsAll folds a name like nameWords (case, accents, punctuation) but keeps every word that has
 // a letter, in order, for exact full-name comparison.
 func nameWordsAll(name string) []string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	folded, _, err := transform.String(t, name)
-	if err != nil {
-		folded = name
-	}
 	// An apostrophe is part of its word: "Dave's" is one word, not "dave" and "s" (people.md).
-	folded = strings.NewReplacer("'", "", "’", "", "ʼ", "", "`", "").Replace(folded)
+	folded := apostrophes.Replace(stripAccents(name))
 	fields := strings.FieldsFunc(strings.ToLower(folded), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var out []string
 	for _, f := range fields {
@@ -87,11 +77,18 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		keys     map[string]bool
 		// cardNames are the names (joined words) that come from contact cards.
 		cardNames map[string]bool
-		// hasChat is true when the person has a chat or email identity, not only contact cards.
+		// hasChat is true when the person has a chat or email identity that is not directory-only.
 		hasChat bool
+		// hasCard is true when the person has a contact card.
+		hasCard bool
+		// directory is true for a person of directory-only identities (no chat, no card).
+		directory bool
+		// relation is the strongest directory relation of its identities.
+		relation int
 	}
 	cands := make([]*cand, len(plans))
-	index := map[string][]int{} // word → candidate indexes, ascending
+	index := map[string][]int{}  // word → candidate indexes, ascending
+	nonDir := map[string][]int{} // the same, without directory persons
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}
 		cands[ci] = c
@@ -117,15 +114,26 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 			seenName[key] = true
 			c.names = append(c.names, words)
 		}
-		addName(p.name, false)
+		if p.tier != TierDirectory || !onlySearch(snap, p.members) {
+			addName(p.name, false)
+		}
 		for _, i := range p.members {
 			id := snap.idents[i]
+			// Identities known only from a live search are never suggested.
+			if id.searchOnly {
+				continue
+			}
 			// Contact cards count as names, not as networks (people.md "Suggestions"), so a contact
 			// saved twice, or a card and a chat identity, can still be suggested.
 			card := IsContactNetwork(id.Ref.Network)
-			if !card {
-				c.hasChat = true
+			if card {
+				c.hasCard = true
+			} else {
+				if !id.dirOnly {
+					c.hasChat = true
+				}
 				c.networks[id.Ref.Network] = true
+				c.relation = max(c.relation, id.relation)
 			}
 			for _, k := range id.Keys {
 				c.keys[k] = true
@@ -138,12 +146,17 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 				words[w] = true
 			}
 		}
+		c.directory = !c.hasChat && !c.hasCard && len(c.networks) > 0
 		for w := range words {
 			index[w] = append(index[w], ci)
+			if !c.directory {
+				nonDir[w] = append(nonDir[w], ci)
+			}
 		}
 	}
 	for w := range index {
 		sort.Ints(index[w])
+		sort.Ints(nonDir[w])
 	}
 
 	seen := map[[2]int]bool{}
@@ -152,15 +165,22 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		if a.plan.self {
 			continue
 		}
+		// A directory person only pairs with persons that are not, so it searches the smaller index.
+		idx := index
+		if a.directory {
+			idx = nonDir
+		}
 		for _, words := range a.names {
-			// Persons whose names contain every word of this name.
+			// Persons whose names contain every word of this name, intersecting from the rarest word.
+			order := append([]string(nil), words...)
+			sort.SliceStable(order, func(i, j int) bool { return len(idx[order[i]]) < len(idx[order[j]]) })
 			var hits []int
-			for wi, w := range words {
+			for wi, w := range order {
 				if wi == 0 {
-					hits = append([]int(nil), index[w]...)
+					hits = append([]int(nil), idx[w]...)
 					continue
 				}
-				hits = intersect(hits, index[w])
+				hits = intersect(hits, idx[w])
 				if len(hits) == 0 {
 					break
 				}
@@ -174,7 +194,15 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 					continue
 				}
 				b := cands[bi]
-				if (!a.hasChat && !b.hasChat) || !containsName(b.names, words) || !disjoint(a.networks, b.networks) || !disjoint(a.keys, b.keys) {
+				// Two persons without chats are suggested only when one is a contact card and the
+				// other a directory person; two directory persons never are.
+				cardAndDirectory := (a.hasCard && !a.hasChat && b.directory) || (b.hasCard && !b.hasChat && a.directory)
+				if (!a.hasChat && !b.hasChat && !cardAndDirectory) || (a.directory && b.directory) ||
+					!containsName(b.names, words) || !disjoint(a.networks, b.networks) || !disjoint(a.keys, b.keys) {
+					continue
+				}
+				// A one-word name against a directory person must match exactly one directory person.
+				if len(words) == 1 && (a.directory || b.directory) && len(index[words[0]])-len(nonDir[words[0]]) > 1 {
 					continue
 				}
 				seen[pk] = true
@@ -186,6 +214,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 				if a.cardNames[strings.Join(words, " ")] || cardHas(b.cardNames, words) {
 					s.Reason = "Name in your contacts"
 				}
+				s.Score = suggestionScore(a.names, b.names, words, a.hasCard || b.hasCard, max(a.relation, b.relation))
 				for _, i := range first.members {
 					s.refsA = append(s.refsA, snap.idents[i].Ref)
 				}
@@ -197,12 +226,74 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 			}
 		}
 	}
+	out = capPerPerson(out, maxSuggestionsPerPerson)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {
 			return out[i].PersonIDs[0] < out[j].PersonIDs[0]
 		}
 		return out[i].PersonIDs[1] < out[j].PersonIDs[1]
 	})
+	return out
+}
+
+// maxSuggestionsPerPerson is how many open suggestions one person shows at most.
+const maxSuggestionsPerPerson = 3
+
+// onlySearch reports whether every identity of a person is known only from live searches.
+func onlySearch(snap *snapshot, members []int) bool {
+	for _, i := range members {
+		if !snap.idents[i].searchOnly {
+			return false
+		}
+	}
+	return len(members) > 0
+}
+
+// suggestionScore ranks a suggestion: a full-name match, a contact card, then the directory
+// relation (people.md "Tiers and directory identities").
+func suggestionScore(aNames, bNames [][]string, words []string, card bool, relation int) int {
+	score := 0
+	full := false
+	for _, n := range aNames {
+		if len(n) == len(words) && containsName([][]string{n}, words) && len(words) >= 2 {
+			full = true
+		}
+	}
+	for _, n := range bNames {
+		if len(n) == len(words) && containsName([][]string{n}, words) && len(words) >= 2 && full {
+			score += 8
+			break
+		}
+	}
+	if card {
+		score += 4
+	}
+	return score + 2*relation
+}
+
+// capPerPerson keeps, for every person, only its highest-scored suggestions. Ties keep the lower
+// person IDs, so the result is deterministic.
+func capPerPerson(in []*Suggestion, limit int) []*Suggestion {
+	sorted := append([]*Suggestion(nil), in...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].Score != sorted[j].Score {
+			return sorted[i].Score > sorted[j].Score
+		}
+		if sorted[i].PersonIDs[0] != sorted[j].PersonIDs[0] {
+			return sorted[i].PersonIDs[0] < sorted[j].PersonIDs[0]
+		}
+		return sorted[i].PersonIDs[1] < sorted[j].PersonIDs[1]
+	})
+	count := map[int64]int{}
+	var out []*Suggestion
+	for _, s := range sorted {
+		if count[s.PersonIDs[0]] >= limit || count[s.PersonIDs[1]] >= limit {
+			continue
+		}
+		count[s.PersonIDs[0]]++
+		count[s.PersonIDs[1]]++
+		out = append(out, s)
+	}
 	return out
 }
 

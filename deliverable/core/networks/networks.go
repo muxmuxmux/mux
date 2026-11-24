@@ -7,8 +7,11 @@ import (
 	"sort"
 
 	"gopkg.in/yaml.v3"
+
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/event"
+	"most/core/directory"
 )
 
 // Settings holds the user-provided values some networks need.
@@ -28,8 +31,16 @@ type Settings struct {
 		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
 		SyncConversations int `json:"sync_conversations,omitempty"`
 	} `json:"linkedin,omitzero"`
-	// Incognito withholds read receipts and typing from every network (chat-networks.md).
-	Incognito bool `json:"incognito,omitempty"`
+	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
+	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
+	Incognito           bool              `json:"incognito,omitempty"`
+	ReceiptMode         string            `json:"receipt_mode,omitempty"`
+	TypingOff           bool              `json:"typing_off,omitempty"`
+	NetworkReceiptModes map[string]string `json:"network_receipt_modes,omitempty"`
+	HideReceiptBanner   bool              `json:"hide_receipt_banner,omitempty"`
+	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
+	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
+	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
 }
 
 // Network is one linked chat network.
@@ -44,6 +55,9 @@ type Network struct {
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult
+	// Reset reconnects a login whose keepalive went unanswered, in the network's own lightweight
+	// way, or is nil to have the core recreate the login's client.
+	Reset SoftReset
 	// LoginFlows lists the connector's login flow IDs most offers, in the order most offers them, or
 	// is nil to offer them all in the connector's order (login-and-health.md).
 	LoginFlows []string
@@ -61,6 +75,40 @@ type Network struct {
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string
+	// Directory, when set, reads one page of the account's directory where the connector lists no
+	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
+	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
+	// AdjustBridge, when set, changes the shared bridge config for this network only.
+	AdjustBridge func(cfg *bridgeconfig.BridgeConfig)
+	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts
+	// muted on this device, such as Discord's guild channels (chat-networks.md "Discord").
+	StartMuted func(info *event.BridgeEventContent) bool
+	// Spaces, when set, lists the account's spaces the user can choose to bridge, such as Discord's
+	// guilds, and SetSpace picks one (chat-networks.md "Discord"). The choice takes effect when the
+	// account next connects.
+	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
+	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+	// BenignErrors are error lines the connector logs that are expected in most, each given as the
+	// texts the line must all contain; the core logs them at debug level instead.
+	BenignErrors [][]string
+}
+
+// BenignErrors lists every linked network's benign error lines, each with its network's ID first.
+func BenignErrors() [][]string {
+	var out [][]string
+	for _, id := range IDs() {
+		for _, texts := range registry[id].BenignErrors {
+			out = append(out, append([]string{`"network":"` + id + `"`}, texts...))
+		}
+	}
+	return out
+}
+
+// Space is one space of an account (a Discord guild), and whether most bridges it.
+type Space struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Bridged bool   `json:"bridged"`
 }
 
 // AccountNameOf returns the name most shows for a login with this remote name.

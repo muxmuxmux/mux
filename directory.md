@@ -1,0 +1,191 @@
+# Contact directories and people search
+
+Chats and contacts are separate. A chat network's conversations come from its chat sync (see
+[chat-networks.md](chat-networks.md)); its **directory** is the people the account knows: the
+address book WhatsApp synced, Telegram contacts, Messenger friends, LinkedIn connections, Slack
+workspace members, the phone's contacts, and the people the user emails. `most` imports directories
+as identities without creating any conversation, so everyone can be searched, merged into persons and
+messaged, chat or no chat. Nothing is started or sent until the user taps.
+
+How directory identities group into persons is in [people.md](people.md); where provenance and sync
+state are stored is in [data-model.md](data-model.md); the screens are in [views.md](views.md).
+
+## Provenance
+
+Every identity records, per account, how `most` knows it (`identity_source`, see
+[data-model.md](data-model.md#identity-sources)):
+
+| Origin | Meaning | Shown as |
+|---|---|---|
+| `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
+| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts" |
+| `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
+| `search` | returned by a live search | "Found by search" |
+| `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
+| `card` | a contact card | "In your contacts" |
+
+- Provenance only explains how an identity is known. How it is linked to its person stays
+  `person_identity.source` (see [people.md](people.md#contact-profile)).
+- Knowledge accumulates: what chats, searches, lookups and partial directory passes learn stays in
+  the store.
+- A directory pass that finishes removes that account's `directory` rows it did not see. An
+  unfinished pass removes nothing.
+- A `search` row that has no other origin and was never used (tapped, merged, messaged) expires
+  after 90 days.
+- An identity is deleted only when it has no provenance, no conversation and no item. Merge ops
+  name identities by `(network, native_id)`, so an identity imported again rejoins its manual
+  grouping.
+
+## Directory sources
+
+| Network | Directory | How it is read | Network cost | Relation |
+|---|---|---|---|---|
+| WhatsApp | The phone's address book as WhatsApp synced it, with push names | The connector's `GetContactList`, which reads whatsmeow's local contact store | none | `address_book` |
+| Telegram | The user's Telegram contacts | `GetContactList`: one `contacts.getContacts` call with a hash, which answers "not modified" when nothing changed | 1 request | `contact` |
+| Google Messages | The paired phone's contacts | `GetContactList`, relayed through the phone in one response | 1 relayed request | `address_book` |
+| Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
+| Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
+| LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
+| Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
+| Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
+
+- Directory results reach the store the way the connector's own ghosts do: bridgev2 updates each
+  result's ghost and `localmx` writes the identity, its name and its keys. Telegram contacts and
+  WhatsApp address-book entries carry phone keys, so they auto-merge with phone contacts and other
+  networks by phone (see [people.md](people.md#merge-rules)).
+- Avatars of directory identities are fetched only when the identity is first shown, never during a
+  pass.
+- Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
+  conversation with; everyone else is found through live search.
+- Google Messages is skipped on the device that also reads the phone's contacts directly, because it
+  is the same address book.
+
+## Sync modes
+
+Each chat account has **Sync contacts**: **Off**, **On demand** or **Weekly**.
+
+- **Off:** no directory requests. Chat participants and the user's own searches still add
+  identities.
+- **On demand:** no scheduled pass; only triggered steps and live search.
+- **Weekly:** a full pass about every 7 days, jittered by up to 12 hours so accounts do not align,
+  plus triggered steps.
+- Defaults: Weekly for WhatsApp, Telegram, Google Messages and Slack; On demand for Messenger and
+  LinkedIn. Email correspondents are always on, because they are counted locally.
+- A pass is resumable: its cursor and generation are saved after every page, so a pass that spans
+  days continues across restarts.
+
+## Rate limits
+
+Slow is fine. Directory steps trickle in, stop at the first sign of trouble, and never compete with
+chat sync. These are `most`'s own limits, below anything the networks are known to enforce.
+
+| Network | Pass page | Pause between pages | Directory requests per day | Triggered step: minimum interval | Live search: min characters, debounce | Live search per minute, per day | Lookups per day |
+|---|---|---|---|---|---|---|---|
+| WhatsApp | whole list (local) | — | unlimited (local) | 10 min | 1, 150 ms (local) | unlimited (local) | 20, at least 10 s apart |
+| Telegram | whole list | — | 4 | 6 h | 3, 500 ms | 10, 150 | 30 |
+| Google Messages | whole list | — | 2 | 24 h | no search | — | 20 |
+| Slack | 200 | 10 s | 50 per workspace | 6 h | 2, 400 ms | 10, 200 | 50 |
+| Messenger | no paging | — | 0 | — | 3, 900 ms | 4, 40 | 20 |
+| LinkedIn | no paging | — | 0 | — | 3, 1,000 ms | 3, 25 | 10 |
+| GitHub | no directory | — | 0 | — | no search | — | — |
+
+GitHub logins are found only through the threads the user is notified about; its own request limits are in [github.md](github.md#rate-limits).
+
+Rules for every network:
+
+- **Backoff.** A rate-limit answer (HTTP 429, Telegram `FLOOD_WAIT`, Slack `ratelimited`), a
+  challenge or checkpoint, or an authentication error stops all directory and live-search requests of
+  that account. It waits the time the network states, otherwise 1 hour, doubling on each repeat up to
+  7 days. A challenge or checkpoint also switches the account to **On demand** and shows a notice in
+  its health; it is never switched back automatically.
+- **Chat first.** No directory request runs while the account is connecting, backfilling or
+  unhealthy, nor within 2 minutes of its connect or of the user's last send on it.
+- **One at a time.** At most one directory request is in flight per network.
+- **Budgets** count per account per local day.
+- The connection doctor shows each account's directory: its mode, count, last full pass, the next
+  step, today's budget use and the last error.
+
+## Triggers
+
+User actions may run an earlier step. Each trigger runs one page (or one whole-list request), bounded
+by the network's minimum interval and daily budget:
+
+- a search that finds no person locally, for a query of the minimum length;
+- opening New conversation;
+- opening a contact profile, which refreshes the person's identities on their networks, at most once
+  per identity per 7 days;
+- a new login, once its chat sync has settled.
+
+## Scheduler
+
+- The core's directory scheduler wakes with the core's other timers: its next due step is one more
+  source of the core's next wake time, so the reminder loop and Android's exact alarm wake it too.
+- Each step runs one page, writes its identities in one transaction, saves the cursor, and computes
+  the next due time from the pause and the budget. Person grouping is recomputed once per page.
+- Its state is kept per account in the source state (see [data-model.md](data-model.md)), so it
+  survives restarts and is per device.
+
+## People search
+
+Hub search, New conversation, the People directory, Merge contacts and the Edit screen search
+everyone, chat or no chat.
+
+### Local search
+
+- Persons and identities are searched instantly through the full-text index: person names, identity
+  names and handles (usernames, email addresses, LinkedIn profile names), and phone digits when the
+  query has at least 3 digits.
+
+### Live search
+
+While the user types in a search field, `most` also asks the networks, for every logged-in account
+whose network can search and that is in the search's profile scope (a custom profile's member
+accounts; for Global, the accounts no custom profile claims; every account for Everything or
+**Search everywhere**, see [views.md](views.md#search-and-filters)):
+
+- `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
+  LinkedIn and Slack;
+- `ResolveIdentifier` when the query is a complete identifier: an international phone number
+  (WhatsApp, Telegram, Google Messages), a Telegram `@username` or `t.me/` link, or an email address
+  (Slack, Google Messages).
+- Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
+  request whose query changed before it answered is cancelled. A query that extends one asked in the
+  last 5 minutes filters the cached results instead of asking again.
+- When a network's budget is spent or it is backing off, its section shows **Search <network> for
+  "<query>"**; tapping it runs one request outside the per-minute cap, within a hard daily ceiling
+  of twice the budget.
+- Every result is stored as an identity with `search` provenance, so the next search finds it
+  locally; a tapped result becomes `lookup`.
+- Live search runs only in search fields, only for networks the user is logged in to, and never for
+  message-text search. **Search networks while typing** (on by default) turns it off everywhere.
+
+### Results
+
+Results are grouped in this order:
+
+1. **Chats:** threads whose title or person matches.
+2. **People:** persons matching locally, including directory-only ones, each with the glyphs of the
+   networks they can be reached on and their strongest provenance line.
+3. **More on <network>:** live results per network, without the identities already shown under
+   People.
+4. **Messages:** full-text matches in items.
+
+Ranking within People: persons the user talks to, then persons with a contact card, then directory
+friends and connections, then other directory members, then search results; within each, a match at
+the start of a word before one inside it, then recency.
+
+Starting a chat with any result goes through the existing start-chat request (see
+[chat-networks.md](chat-networks.md#starting-chats-and-groups)), only after the tap.
+
+## File imports
+
+Exports the user downloads from a network are imported as contact cards on their own contacts
+network, so they glue by name and email exactly like phone contacts (see
+[people.md](people.md#merge-rules)):
+
+- **LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data →
+  Connections): first and last name, profile URL, email address when the connection shares it,
+  company and position. Network `linkedinexport`, one account per import file's owner.
+- **Facebook friends** (Facebook → Settings → Download your information → Friends, JSON): names.
+  Network `fbexport`.
+- Importing a file again replaces that account's cards with the file's.

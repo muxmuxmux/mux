@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -15,7 +19,7 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
-	"most/core/sources/gcontacts"
+	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -79,9 +83,85 @@ func (c *Core) resummarizeEmails() {
 	_ = c.Store.SetMeta(c.ctx, key, "1")
 }
 
+// inboxOnlyUnread applies, once, the rule that only Inbox threads count as unread (email.md, Unread
+// count) to threads stored before it.
+func (c *Core) inboxOnlyUnread() {
+	const key = "migrated:email_inbox_unread_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	res, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_conversation SET unread_count = 0
+		WHERE kind = 'email_thread' AND archived = 1 AND unread_count > 0`)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear unread counts of archived email threads")
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		c.log.Info().Int64("threads", n).Msg("Archived email threads no longer count as unread")
+	}
+	_ = c.Store.SetMeta(c.ctx, key, "1")
+}
+
+// gmailAuth is how a stored Gmail account logs in: its app password (email.md, Login).
+func (c *Core) gmailAuth(acc *store.Account) (gmail.Auth, error) {
+	pass, err := c.secrets.Get(gmailSecretKey(acc.ID))
+	if err != nil {
+		if errors.Is(err, secrets.ErrNotFound) {
+			return nil, errors.New("no saved app password; log in again with an app password")
+		}
+		return nil, err
+	}
+	return gmail.AppPassword{Username: acc.LoginID, Password: pass}, nil
+}
+
+// removeGoogleOAuth clears, once, what the removed Google sign-in and Google Contacts left on the
+// device (contacts.md): gcontacts accounts with their cards and sync state, the stored OAuth client
+// and refresh tokens. It is local only and never calls Google.
+func (c *Core) removeGoogleOAuth() {
+	const key = "migrated:google_oauth_removed_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	ctx := c.ctx
+	accounts, err := c.Store.ListAccounts(ctx)
+	if err != nil {
+		return
+	}
+	removed := 0
+	for _, a := range accounts {
+		switch a.Network {
+		case "gcontacts":
+			cards, _ := c.Store.IdentitiesWithPrefix(ctx, "gcontacts", a.ID+"/")
+			for _, card := range cards {
+				_ = c.Store.DeleteIdentity(ctx, card.ID)
+			}
+			if err = c.Store.DeleteAccountData(ctx, a.ID); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to remove a Google Contacts account")
+				return
+			}
+			removed++
+		case gmail.Network:
+			if method, _ := c.Store.SourceState(ctx, a.ID, "auth"); method == "oauth" {
+				_ = c.Store.SetSourceState(ctx, a.ID, "auth", "")
+			}
+		}
+		if a.LoginID != "" {
+			_ = c.secrets.Delete("google/" + a.LoginID + "/refresh_token")
+		}
+	}
+	_ = c.secrets.Delete("google/oauth_client")
+	if removed > 0 {
+		c.log.Info().Int("accounts", removed).Msg("Removed Google Contacts accounts")
+		c.markPeopleDirty()
+	}
+	_ = c.Store.SetMeta(ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
+	c.removeGoogleOAuth()
 	c.resummarizeEmails()
+	c.inboxOnlyUnread()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list Gmail accounts")
@@ -96,7 +176,8 @@ func (c *Core) startSources() {
 		}
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
-	c.startContactsAccounts()
+	c.startGitHubAccounts()
+	c.startBitchat()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -127,6 +208,11 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 		defer close(h.done)
 		h.acc.Run(ctx)
 	}()
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		c.runDraftImport(ctx, accountID)
+	}()
 }
 
 // gmailAccount returns the running Gmail account a conversation belongs to, or nil.
@@ -152,32 +238,15 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 	c.publishAccount(accountID)
 }
 
-// gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
-// gmailNetworkInfo recommends Google sign-in once an OAuth client is saved, else the app password
-// (login-and-health.md "Sign-in methods").
+// gmailNetworkInfo is the Gmail entry of the accounts screen's network list: the app password is
+// the only sign-in method (email.md, Login).
 func (c *Core) gmailNetworkInfo() *NetworkInfo {
-	info := gmailNetworkInfoBase()
-	_, hasClient := c.googleClient()
-	for i := range info.Flows {
-		switch {
-		case hasClient && info.Flows[i].ID == "oauth":
-			info.Flows[i].Recommended, info.Flows[i].Reason = true, "Fewer steps; your Google client is already set up"
-		case !hasClient && info.Flows[i].ID == "app_password":
-			info.Flows[i].Recommended, info.Flows[i].Reason = true, "No Google Cloud project needed"
-		}
-	}
-	return info
-}
-
-func gmailNetworkInfoBase() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
-			ID: "oauth", Name: "Sign in with Google",
-			Description: "Uses your own Google OAuth client; the sign-in explains how to create one.",
-		}, {
 			ID: "app_password", Name: "Sign in with an app password",
 			Description: "Uses IMAP and SMTP with a Google app password. Your account needs 2-Step Verification.",
+			Recommended: true, Reason: "The only way to add Gmail",
 		}},
 	}
 }
@@ -256,15 +325,16 @@ func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]strin
 func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, bool, error) {
 	switch networkID {
 	case gmail.Network:
-		switch flowID {
-		case "oauth":
-			return &googleLogin{c: c, feature: gmail.Network}, true, nil
-		case "", "app_password":
-			return &gmailLogin{c: c}, true, nil
+		if flowID != "" && flowID != "app_password" {
+			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 		}
-		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
-	case gcontacts.Network:
-		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+		return &gmailLogin{c: c}, true, nil
+	case github.Network:
+		switch flowID {
+		case "", "token", "device":
+			return &githubLogin{c: c, flow: flowID}, true, nil
+		}
+		return nil, true, fmt.Errorf("unknown GitHub login %q", flowID)
 	}
 	return nil, false, nil
 }
@@ -326,6 +396,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			Key    string `json:"key"`
 			Width  int    `json:"width"`
 			Height int    `json:"height"`
+			Zoom   int    `json:"zoom"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -343,19 +414,71 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height {
+		if p.Zoom < 0 || p.Zoom > 100 {
+			p.Zoom = 0
+		}
+		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height && cur.Zoom == p.Zoom {
 			return nil, true, nil
 		}
 		if payload.ViewHeights == nil {
 			payload.ViewHeights = map[string]gmail.ViewHeight{}
 		}
-		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height}
+		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height, Zoom: p.Zoom}
 		raw, err := json.Marshal(payload)
 		if err != nil {
 			return nil, true, err
 		}
 		// No change event: the height only matters the next time the thread opens.
 		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
+
+	case "email.drafts":
+		list, err := c.emailDraftsList()
+		return list, true, err
+
+	case "email.draft.set":
+		p, err := parse[StandaloneDraft](params)
+		if err != nil {
+			return nil, true, err
+		}
+		d, err := c.setStandalone(&StandaloneDraft{ID: p.ID, AccountID: p.AccountID, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body})
+		return d, true, err
+
+	case "email.draft.delete":
+		p, err := parse[struct {
+			ID string `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		d, err := c.findStandalone(p.ID)
+		if err != nil {
+			return nil, true, err
+		}
+		return nil, true, c.deleteStandalone(d)
+
+	case "email.attachments":
+		p, err := parse[struct {
+			ItemID int64 `json:"item_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		list, err := c.emailAttachments(p.ItemID)
+		return list, true, err
+
+	case "email.attachment":
+		// One attachment as a local file (email.md, Attachments). With preview, only the cached raw
+		// MIME is used and nothing is downloaded.
+		p, err := parse[struct {
+			ItemID  int64  `json:"item_id"`
+			Part    string `json:"part"`
+			Preview bool   `json:"preview"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		out, err := c.emailAttachment(p.ItemID, p.Part, p.Preview)
+		return out, true, err
 
 	case "email.compose":
 		// Sent only on the user's tap (safety.md): a new email, or a Reply / Reply all to one email.
@@ -367,6 +490,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			Body          string   `json:"body"`
 			ReplyToItemID int64    `json:"reply_to_item_id"`
 			ReplyAll      bool     `json:"reply_all"`
+			DraftID       string   `json:"draft_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -404,6 +528,12 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			return out
 		}
 		it, err := acc.SendNew(c.ctx, addrs(p.To), addrs(p.Cc), p.Subject, p.Body)
+		if err == nil && p.DraftID != "" {
+			// Sending removes the draft (email.md, Drafts).
+			if d, ferr := c.findStandalone(p.DraftID); ferr == nil {
+				_ = c.deleteStandalone(d)
+			}
+		}
 		return it, true, err
 
 	case "email.addresses":
@@ -758,4 +888,202 @@ func (s *sink) ConversationRemoved(ctx context.Context, conversationID int64) {
 	c := s.core()
 	c.publish(map[string]any{"type": "conversation.removed", "conversation_id": conversationID})
 	c.publishHubChanged()
+}
+
+// Attachment limits (email.md, Attachments).
+const (
+	attachmentLimit = 50 << 20
+	previewLimit    = 10 << 20
+)
+
+// attachmentInfo is one attachment of an email for the app's cards.
+type attachmentInfo struct {
+	gmail.AttachmentPart
+	// Cached is set when the raw MIME is on the device, so a preview needs no download.
+	Cached bool `json:"cached"`
+	// Path is set when the attachment was already saved as a file.
+	Path string `json:"path,omitempty"`
+}
+
+func (c *Core) emailItem(itemID int64) (*store.Item, *gmail.Payload, error) {
+	it, err := c.Store.GetItem(c.ctx, itemID)
+	if err != nil {
+		return nil, nil, err
+	} else if it == nil || it.Kind != "email" {
+		return nil, nil, errors.New("no such email")
+	}
+	p, err := gmail.DecodePayload(it.Payload)
+	return it, p, err
+}
+
+func (c *Core) cachedRaw(it *store.Item) []byte {
+	if it.BlobRef == "" {
+		return nil
+	}
+	path, err := c.blobs.PathFor(c.blobs.URI(it.BlobRef))
+	if err != nil {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func (c *Core) emailAttachments(itemID int64) ([]attachmentInfo, error) {
+	it, p, err := c.emailItem(itemID)
+	if err != nil {
+		return nil, err
+	}
+	raw := c.cachedRaw(it)
+	var parts []gmail.AttachmentPart
+	if raw != nil {
+		parsed, _ := gmail.Parse(raw)
+		html := ""
+		if parsed != nil {
+			html = parsed.HTML
+		}
+		parts = gmail.ListAttachments(raw, html)
+	} else {
+		for _, a := range p.Attachments {
+			parts = append(parts, gmail.AttachmentPart{Part: a.Part, Name: a.Name, Type: a.Type, Size: a.Size, ContentID: a.ContentID})
+		}
+	}
+	out := make([]attachmentInfo, 0, len(parts))
+	for _, a := range parts {
+		info := attachmentInfo{AttachmentPart: a, Cached: raw != nil}
+		if path := c.attachmentPath(itemID, a); fileExists(path) {
+			info.Path = path
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
+// attachmentPath is where an attachment is saved: under the blob directory, which the app's
+// FileProvider shares with viewers, named after the attachment so viewers show its name.
+func (c *Core) attachmentPath(itemID int64, a gmail.AttachmentPart) string {
+	name := safeFileName(a.Name)
+	if name == "" {
+		name = "attachment" + extensionFor(a.Type)
+	}
+	return filepath.Join(c.cfg.DataDir, "blobs", "files", strconv.FormatInt(itemID, 10), strings.ReplaceAll(a.Part, ".", "_"), name)
+}
+
+func safeFileName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`/:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, name)
+	if name == "." || name == ".." || name == "/" {
+		return ""
+	}
+	if len(name) > 120 {
+		ext := filepath.Ext(name)
+		name = name[:120-len(ext)] + ext
+	}
+	return strings.TrimSpace(name)
+}
+
+func extensionFor(mimeType string) string {
+	if exts, _ := mime.ExtensionsByType(mimeType); len(exts) > 0 {
+		return exts[0]
+	}
+	return ""
+}
+
+// progressWriter publishes download progress as events, at most every 256 KiB.
+type progressWriter struct {
+	w            io.Writer
+	c            *Core
+	itemID       int64
+	part         string
+	total, done  int64
+	lastReported int64
+}
+
+func (pw *progressWriter) Write(b []byte) (int, error) {
+	n, err := pw.w.Write(b)
+	pw.done += int64(n)
+	if pw.done-pw.lastReported >= 256<<10 {
+		pw.lastReported = pw.done
+		pw.c.publish(map[string]any{"type": "email.attachment.progress", "item_id": pw.itemID, "part": pw.part, "bytes": pw.done, "total": pw.total})
+	}
+	return n, err
+}
+
+func (c *Core) emailAttachment(itemID int64, part string, preview bool) (*attachmentInfo, error) {
+	list, err := c.emailAttachments(itemID)
+	if err != nil {
+		return nil, err
+	}
+	var att *attachmentInfo
+	for i := range list {
+		if list[i].Part == part {
+			att = &list[i]
+		}
+	}
+	if att == nil {
+		return nil, errors.New("no such attachment")
+	}
+	if att.Path != "" {
+		return att, nil
+	}
+	it, p, err := c.emailItem(itemID)
+	if err != nil {
+		return nil, err
+	}
+	raw := c.cachedRaw(it)
+	limit := int64(attachmentLimit)
+	if preview {
+		if raw == nil {
+			return nil, errors.New("not cached: a preview never downloads")
+		}
+		limit = previewLimit
+	}
+	if att.Size > limit {
+		return nil, gmail.ErrTooLarge
+	}
+	path := c.attachmentPath(itemID, att.AttachmentPart)
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".part-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	pw := &progressWriter{w: tmp, c: c, itemID: itemID, part: part, total: att.Size}
+	if raw != nil {
+		err = gmail.ExtractPart(raw, part, pw, limit)
+	} else {
+		acc := c.gmailByID(it.AccountID)
+		if acc == nil {
+			err = errors.New("the account of this email is not connected")
+		} else {
+			err = acc.FetchPart(c.ctx, p.UID, p.UIDValidity, part, pw, limit)
+		}
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return nil, err
+	}
+	att.Path = path
+	att.Size = pw.done
+	c.publish(map[string]any{"type": "email.attachment.progress", "item_id": itemID, "part": part, "bytes": pw.done, "total": pw.done, "done": true})
+	return att, nil
 }

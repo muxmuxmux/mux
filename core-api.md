@@ -25,10 +25,14 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 The API answers at least these queries:
 
-- the hub list (see [views.md](views.md))
+- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`)
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
+- people search (see [directory.md](directory.md#people-search)): one request returns the local
+  Chats, People and Messages sections at once with a search ID; live network results arrive as
+  events per network and account (results, or limited, or error), and the UI cancels a search when
+  its query changes. A separate request runs the explicit "Search <network> for …" tap
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -51,7 +55,8 @@ It also offers the actions the hub, person view and merge screens need:
   a thread's labels, and the hub list filtered by label
 - profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
   settings and unread thread counts (and Everything's count); create, update (name, icon, colour,
-  notification settings), delete and reorder a profile; add or remove an account or person member;
+  notification settings), delete and reorder a profile; add or remove an account, person or
+  repository member;
   assign a thread to a profile, return it to automatic, exclude it from a profile or undo an
   exclusion; the profiles a thread is in and why; a profile's matches with their reasons and
   ambiguities; the hub list, the Archived list, message search and person search scoped to a
@@ -61,7 +66,10 @@ It also offers the actions the hub, person view and merge screens need:
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
-  whether it can be used and why not
+  whether it can be used and why not, and each identity's provenance
+- contact directories (see [directory.md](directory.md)): the People directory list (filtered by
+  network, account, origin and tier, paged), each account's directory status and mode, setting the
+  mode, a profile refresh, removing an account's synced contacts, and importing an export file
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
@@ -75,12 +83,46 @@ It also offers the actions the hub, person view and merge screens need:
 - email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
   its quoted history split off and the Content-Security-Policy to render it under; approving remote
   images for the people (or senders) of a set of emails; and a person's approval, with revoking it
+- email drafts (see [email.md](email.md)): the standalone drafts of new emails, and saving or
+  deleting one; sending a new email can name the draft it replaces
+- email attachments (see [email.md](email.md#rendering)): an email's attachment list, and one
+  attachment as a local file, with download progress as events and a preview-only mode that never
+  downloads
 - email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
   subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
   with its default sending account and the accounts it can be sent from
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
+  action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
+  seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
+  through the usual send request, with the replied-to item quoted. Hub requests take a repository
+  filter, and profiles take repository members
+
+- Bitchat (see [bitchat.md](bitchat.md)): its state (on or off, mode, nickname, peer ID, peers in
+  range), turning it on or off, the mode and nickname, and forgetting the identity. The platform's
+  radio helper reports links coming up and going down and each frame it received; the core answers
+  with frames to write as events, and with a state event whenever the switch, mode or peer count
+  changes
+- Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
+  (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
+  (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked
+  to a person (`connect.save`), and starting the 1:1 for a scanned identifier on a network
+  (`connect.message`), the only one of these that goes to a network, on the user's tap
+- spaces (see [chat-networks.md](chat-networks.md#discord-p1)): an account's spaces (Discord's
+  guilds) with whether each is bridged, and bridging or unbridging one, which takes effect when the
+  account next connects. Conversations and hub rows carry their Discord guild (ID and name), and
+  hub requests take a guild filter (`space:<account>/<guild>`)
+
+- Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
+  source registry with each source's switch, turning it on, pausing it or turning it off with its
+  data deleted, switching a source and forgetting what a source gave; the Today feed (its day
+  sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
+  fine as it is); the places people live, filtered by a query; hiding a person from Graph and showing them again; and a person's facts with
+  their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
+  changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
+  Every Graph request answers "off" (or empty) while Graph is off
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
@@ -98,9 +140,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
-- mark a conversation read (the read receipt goes out unless Incognito is on);
-- typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- mark a conversation read, as opening the chat (the receipt policy decides whether it is marked
+  read and whether a receipt goes out) or as the user's **Mark as read** (marked read, and the
+  receipt goes out unless the chat's mode is Incognito);
+- send a read receipt for a conversation now, as an explicit user action;
+- typing started and stopped (dropped when the typing switch is off or the chat's mode is
+  Incognito);
+- get and set the receipt policy: the quick Incognito toggle, the chosen mode, the typing switch,
+  per-network modes and the banner switch, and a chat's own override (see
+  [chat-networks.md](chat-networks.md#incognito)); the features of a conversation include its
+  effective mode;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach

@@ -180,7 +180,8 @@ fun ComposerMediaButtons(
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
     androidx.compose.foundation.layout.BoxWithConstraints {
-        val slot = 36.dp
+        // Plain icons with at least 40 dp touch targets (views.md "Composer").
+        val slot = 40.dp
         // Emoji and the microphone always stay; the rest fill what is left.
         val fixed = 1 + (if (voice) 1 else 0)
         val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)

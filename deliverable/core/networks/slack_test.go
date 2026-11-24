@@ -4,12 +4,18 @@ package networks
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	slackgo "github.com/slack-go/slack"
 	slack "go.mau.fi/mautrix-slack/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/directory"
 )
 
 func TestSlackRegistered(t *testing.T) {
@@ -164,5 +170,52 @@ func TestSlackRegistered(t *testing.T) {
 	}
 	if l, ok := pos["linkedin"]; ok && pos["slack"] < l {
 		t.Errorf("slack listed before LinkedIn: %v", IDs())
+	}
+}
+
+// TestSlackMembers pages a workspace's members from a local fake of Slack's users.list: bots,
+// deleted users and the user themselves are left out, emails become keys, and a rate-limit answer
+// carries Slack's wait.
+func TestSlackMembers(t *testing.T) {
+	limited := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limited {
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Form.Get("cursor") == "" {
+			_, _ = w.Write([]byte(`{"ok":true,"members":[
+				{"id":"U1","name":"eve","real_name":"Eve Ford","profile":{"email":"Eve@Acme.com","title":"CTO"}},
+				{"id":"U0","name":"me","real_name":"Me"},
+				{"id":"B1","name":"bot","is_bot":true},
+				{"id":"U9","name":"gone","deleted":true}],
+				"response_metadata":{"next_cursor":"c2"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"members":[{"id":"U2","name":"nadja","profile":{"display_name":"Nadja"}}],"response_metadata":{"next_cursor":""}}`))
+	}))
+	defer srv.Close()
+	sc := &slack.SlackClient{Client: slackgo.New("xoxc-test", slackgo.OptionAPIURL(srv.URL+"/")), TeamID: "T1", UserID: "U0"}
+	login := &bridgev2.UserLogin{Client: sc}
+	entries, next, done, err := slackMembers(context.Background(), login, "", 200)
+	if err != nil || done || len(entries) != 1 {
+		t.Fatalf("page 1: %+v %q %v %v", entries, next, done, err)
+	}
+	e := entries[0]
+	if e.NativeID != "t1-u1" || e.Name != "Eve Ford" || len(e.Keys) != 1 || e.Keys[0][1] != "eve@acme.com" || e.Extra["title"] != "CTO" || e.Relation != "member" {
+		t.Errorf("entry: %+v", e)
+	}
+	entries, _, done, err = slackMembers(context.Background(), login, next, 200)
+	if err != nil || !done || len(entries) != 1 || entries[0].Name != "Nadja" {
+		t.Fatalf("page 2: %+v %v %v", entries, done, err)
+	}
+	limited = true
+	_, _, _, err = slackMembers(context.Background(), login, "", 200)
+	var rl *directory.RateLimitError
+	if !errors.As(err, &rl) || rl.Wait != 30*time.Second {
+		t.Errorf("rate limit: %v", err)
 	}
 }

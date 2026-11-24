@@ -11,8 +11,9 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
+	"most/core/directory"
 	"most/core/networks"
-	"most/core/sources/gcontacts"
+	"most/core/sources/bitchat"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -25,8 +26,9 @@ type AccountPrefs struct {
 	Label string `json:"label,omitempty"`
 	// Muted turns off notifications from this account; messages still arrive.
 	Muted bool `json:"muted,omitempty"`
-	// ContactsSync is "off", "on_demand" or "weekly" for address books; "" keeps the source's own
-	// behaviour until the core offers the modes.
+	// ContactsSync is "off", "on_demand" or "weekly". For a chat account it is the account's
+	// directory sync mode (directory.md "Sync modes"); for an address book "" keeps the source's own
+	// behaviour.
 	ContactsSync string `json:"contacts_sync,omitempty"`
 }
 
@@ -56,10 +58,15 @@ func (c *Core) accountMuted(ctx context.Context, id string) bool {
 
 func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	v := &AccountView{Account: a, Prefs: c.accountPrefs(ctx, a.ID)}
+	if a.Kind == "chat" {
+		if st, err := directory.LoadState(ctx, c.Store, a.ID, a.Network); err == nil {
+			v.Prefs.ContactsSync = st.Mode
+		}
+	}
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case a.Network == gmail.Network || a.Network == gcontacts.Network:
+	case a.Network == gmail.Network || a.Network == store.GitHubNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -96,6 +103,14 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 		switch *contactsSync {
 		case "", "off", "on_demand", "weekly":
 			p.ContactsSync = *contactsSync
+			if acc.Kind == "chat" && *contactsSync != "" {
+				// The directory's own state is the source of truth for chat accounts.
+				if _, err = directory.SetModeFor(c.ctx, c.Store, acc.ID, acc.Network, *contactsSync); err != nil {
+					return nil, err
+				}
+				c.publishNextTimer()
+				c.publish(map[string]any{"type": "directory.changed"})
+			}
 		default:
 			return nil, fmt.Errorf("unknown contacts sync mode %q", *contactsSync)
 		}
@@ -131,15 +146,11 @@ func (c *Core) reconnectAccount(id string) error {
 	} else if acc.BridgeID == "" {
 		return errors.New("this account cannot be reconnected by hand")
 	}
-	login, err := c.bridgeLogin(acc)
-	if err != nil {
+	if _, err = c.bridgeLogin(acc); err != nil {
 		return err
 	}
-	c.log.Info().Str("network", acc.Network).Str("account", id).Msg("Reconnecting account at the user's request")
-	go func() {
-		login.Client.Disconnect()
-		login.Client.Connect(login.Log.WithContext(login.Bridge.BackgroundCtx))
-	}()
+	// A new client is loaded and connected; a second tap while it runs does nothing more.
+	c.keeper.requestRestart(id, "user")
 	return nil
 }
 
@@ -173,15 +184,10 @@ func (c *Core) removeAccount(id string) error {
 			<-h.done
 		}
 		_ = c.secrets.Delete(gmailSecretKey(id))
-	case acc.Network == gcontacts.Network:
-		c.mu.Lock()
-		h := c.contacts[id]
-		delete(c.contacts, id)
-		c.mu.Unlock()
-		if h != nil {
-			h.cancel()
-			<-h.done
-		}
+	case acc.Network == store.GitHubNetwork:
+		c.removeGitHub(acc)
+	case acc.Network == bitchat.Network:
+		c.bitchatRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}
@@ -189,6 +195,7 @@ func (c *Core) removeAccount(id string) error {
 		return err
 	}
 	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
+	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "account.removed", "account_id": id})

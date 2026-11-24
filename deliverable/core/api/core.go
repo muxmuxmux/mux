@@ -24,12 +24,12 @@ import (
 	"maunium.net/go/mautrix/bridgev2/commands"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/graph"
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
 	"most/core/secrets"
-	"most/core/sources/google"
 	"most/core/store"
 )
 
@@ -79,7 +79,7 @@ type bridgeHandle struct {
 type Core struct {
 	cfg       Config
 	log       zerolog.Logger
-	logFile   *os.File
+	logFile   *closedSafeFile
 	baseLevel zerolog.Level
 	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
 	db        *dbutil.Database
@@ -95,13 +95,17 @@ type Core struct {
 	tgHashInSecrets bool
 	bridges         map[string]*bridgeHandle
 	logins          map[string]*loginSession
+	dir             dirRuntime
 	ready           bool
 	startWG         sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
+	// receiptHook, when set (tests), sees every read receipt the core is about to send.
+	receiptHook func(convID int64)
 
 	device    deviceTracker
 	keepalive keepaliveState
+	keeper    *loginKeeper
 	calls     callTracker
 	sched     scheduler
 	profiles  profileState
@@ -113,15 +117,21 @@ type Core struct {
 	// Native sources (email.md): credentials and the running Gmail accounts.
 	secrets      secrets.Store
 	gmail        map[string]*gmailHandle
-	contacts     map[string]*contactsHandle
-	googleTS     map[string]*google.TokenSource
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
+	emailDrafts  emailDraftSync
+	// github holds the running GitHub accounts (github.go).
+	github githubRuntime
+	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
+	bitchat bitchatRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+
+	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
+	graph *graph.Graph
 
 	// Blasts (blasts.go): the throttled sender of confirmed blasts.
 	blasts    *outbound.Runner
@@ -149,12 +159,14 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		contacts: map[string]*contactsHandle{}, googleTS: map[string]*google.TokenSource{}, reminderWake: make(chan struct{}, 1),
-		blastWake: make(chan struct{}, 1)}
+		reminderWake: make(chan struct{}, 1),
+		blastWake:    make(chan struct{}, 1)}
+	c.keeper = newLoginKeeper(c.restartLogin)
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
 	c.ctx, c.cancel = context.WithCancel(c.log.WithContext(context.Background()))
+	c.keeper.logf = func(accountID, msg string) { c.log.Info().Str("account", accountID).Msg(msg) }
 	if err := c.loadSettings(); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to read settings; using defaults")
 	}
@@ -188,6 +200,7 @@ func New(cfg Config) (*Core, error) {
 		return nil, err
 	}
 
+	c.openGraph()
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
 	if err = c.openSecrets(); err != nil {
@@ -230,8 +243,10 @@ func (c *Core) openLog() error {
 	if err != nil {
 		return err
 	}
-	c.logFile = f
-	var w io.Writer = f
+	// Connector goroutines can still log while the core shuts down; after the file closes, their
+	// lines are dropped instead of failing (closedSafeFile).
+	c.logFile = &closedSafeFile{f: f}
+	var w io.Writer = c.logFile
 	if c.cfg.LogStderr {
 		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
 	}
@@ -245,7 +260,7 @@ func (c *Core) openLog() error {
 	// switch reaches every bridge logger derived from it without touching zerolog's global level.
 	c.baseLevel = level
 	c.logLevel.Store(int32(level))
-	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
+	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, benign: networks.BenignErrors()}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
 }
 
@@ -345,7 +360,11 @@ func (c *Core) startAll() {
 	c.peopleWG.Add(1)
 	go c.blastLoop()
 	c.publishNextTimer()
-	go c.startScheduled()
+	c.peopleWG.Add(1)
+	go func() {
+		defer c.peopleWG.Done()
+		c.startScheduled()
+	}()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -374,7 +393,12 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
-	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, networks.BridgeConfig("!"+networkID), mx, connector, commands.NewProcessor)
+	mx.StartMuted = h.net.StartMuted
+	bcfg := networks.BridgeConfig("!" + networkID)
+	if h.net.AdjustBridge != nil {
+		h.net.AdjustBridge(bcfg)
+	}
+	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)
@@ -448,6 +472,7 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	c.keeper.stopAll()
 	c.startWG.Wait()
 	c.mu.Lock()
 	var running []*bridgev2.Bridge
@@ -466,7 +491,13 @@ func (c *Core) Shutdown() {
 	}
 	c.peopleWG.Wait()
 	c.sourcesWG.Wait()
+	c.bitchat.mu.Lock()
+	c.bitchatStopLocked()
+	c.bitchat.mu.Unlock()
 	c.flushDrafts()
+	if c.graph != nil {
+		c.graph.Close()
+	}
 	_ = c.db.Close()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()

@@ -49,6 +49,7 @@ object PhoneContacts {
     /** Publishes the access state, and syncs or clears as needed. Called at start and after the permission result. */
     fun start(context: Context) {
         app = context.applicationContext
+        PhoneContactsHook.resync = { if (granted(app)) syncNow(force = true) }
         val on = granted(app)
         PhoneContactsHook.access.value = if (on) ContactsAccess.On else ContactsAccess.NotGranted
         if (on) {
@@ -121,7 +122,18 @@ object PhoneContacts {
 
     private class Entry(val key: String, var name: String, val phones: MutableSet<String> = linkedSetOf(),
                         val emails: MutableSet<String> = linkedSetOf(), var photoUri: String? = null,
-                        var structured: String = "", var company: String = "")
+                        var structured: String = "", var company: String = "", var title: String = "",
+                        val events: MutableList<CardEvent> = mutableListOf(), val addresses: MutableList<CardAddress> = mutableListOf())
+
+    /** A dated event on a card, for Graph (contacts.md "Graph fields"). */
+    private class CardEvent(val type: String, val label: String, val date: String)
+
+    /** A postal address on a card, as written there, for Graph. */
+    private class CardAddress(val formatted: String, val city: String, val region: String, val country: String, val label: String)
+
+    /** Graph's extra fields of one card, collected before the card's own entry is known. */
+    private class Extra(var title: String = "", val events: MutableList<CardEvent> = mutableListOf(),
+                        val addresses: MutableList<CardAddress> = mutableListOf())
 
     private fun words(s: String) = s.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
@@ -148,15 +160,20 @@ object PhoneContacts {
         val emailType = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
         val nameType = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
         val orgType = ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+        val eventType = ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE
+        val postalType = ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE
+        val extras = HashMap<String, Extra>() // lookup key → Graph's fields (title, events, addresses)
         val projection = arrayOf(
             ContactsContract.Data.LOOKUP_KEY, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE,
             ContactsContract.Data.DATA1, ContactsContract.Data.PHOTO_THUMBNAIL_URI,
             // StructuredName: DATA4 prefix, DATA2 given, DATA5 middle, DATA3 family, DATA6 suffix.
             ContactsContract.Data.DATA2, ContactsContract.Data.DATA3, ContactsContract.Data.DATA4,
             ContactsContract.Data.DATA5, ContactsContract.Data.DATA6,
+            // StructuredPostal: DATA7 city, DATA8 region, DATA10 country.
+            ContactsContract.Data.DATA7, ContactsContract.Data.DATA8, ContactsContract.Data.DATA10,
         )
-        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?)"
-        val args = arrayOf(phoneType, emailType, nameType, orgType)
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?, ?, ?)"
+        val args = arrayOf(phoneType, emailType, nameType, orgType, eventType, postalType)
         cr.query(ContactsContract.Data.CONTENT_URI, projection, selection, args, null)?.use { c ->
             while (c.moveToNext()) {
                 val key = c.getString(0) ?: continue
@@ -170,6 +187,25 @@ object PhoneContacts {
                     orgType -> {
                         val cur = names[key] ?: ("" to "")
                         if (cur.second.isEmpty()) names[key] = cur.first to c.getString(3)?.trim().orEmpty()
+                        // Organization: DATA4 is the job title.
+                        val x = extras.getOrPut(key) { Extra() }
+                        if (x.title.isEmpty()) x.title = c.getString(7)?.trim().orEmpty()
+                    }
+                    eventType -> {
+                        // Event: DATA1 the date, DATA2 the type (3 birthday, 1 anniversary, 2 other, 0 custom), DATA3 the label.
+                        val date = c.getString(3)?.trim().orEmpty()
+                        if (date.isNotEmpty()) {
+                            val type = when (c.getString(5)?.toIntOrNull()) { 3 -> "birthday"; 1 -> "anniversary"; else -> "other" }
+                            extras.getOrPut(key) { Extra() }.events += CardEvent(type, c.getString(6)?.trim().orEmpty(), date)
+                        }
+                    }
+                    postalType -> {
+                        // StructuredPostal: DATA1 the formatted address, DATA3 the label.
+                        val a = CardAddress(c.getString(3)?.trim().orEmpty(), c.getString(10)?.trim().orEmpty(),
+                            c.getString(11)?.trim().orEmpty(), c.getString(12)?.trim().orEmpty(), c.getString(6)?.trim().orEmpty())
+                        if (a.formatted.isNotEmpty() || a.city.isNotEmpty() || a.country.isNotEmpty()) {
+                            extras.getOrPut(key) { Extra() }.addresses += a
+                        }
                     }
                     else -> {
                         val e = byKey.getOrPut(key) { Entry(key, c.getString(1).orEmpty()) }
@@ -185,6 +221,7 @@ object PhoneContacts {
         for (e in byKey.values) {
             names[e.key]?.let { (structured, company) -> e.structured = structured; e.company = company }
             e.name = fullName(e)
+            extras[e.key]?.let { x -> e.title = x.title; e.events += x.events; e.addresses += x.addresses }
         }
         return byKey.values.toList()
     }
@@ -219,6 +256,21 @@ object PhoneContacts {
                     put("phones", JsonArray(e.phones.map { JsonPrimitive(it) }))
                     put("emails", JsonArray(e.emails.map { JsonPrimitive(it) }))
                     photo(e.photoUri)?.let { put("photo", it) }
+                    // Graph's fields (contacts.md "Graph fields"): the core discards them while Graph is off.
+                    if (e.company.isNotEmpty()) put("company", e.company)
+                    if (e.title.isNotEmpty()) put("title", e.title)
+                    if (e.events.isNotEmpty()) put("events", JsonArray(e.events.map { ev ->
+                        buildJsonObject { put("type", ev.type); put("date", ev.date); if (ev.label.isNotEmpty()) put("label", ev.label) }
+                    }))
+                    if (e.addresses.isNotEmpty()) put("addresses", JsonArray(e.addresses.map { a ->
+                        buildJsonObject {
+                            if (a.formatted.isNotEmpty()) put("formatted", a.formatted)
+                            if (a.city.isNotEmpty()) put("city", a.city)
+                            if (a.region.isNotEmpty()) put("region", a.region)
+                            if (a.country.isNotEmpty()) put("country", a.country)
+                            if (a.label.isNotEmpty()) put("label", a.label)
+                        }
+                    }))
                 }
             }))
         }

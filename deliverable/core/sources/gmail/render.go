@@ -57,6 +57,7 @@ func Render(raw []byte, allowRemote bool) (*Rendered, error) {
 		return m
 	})
 	out.HTML, out.Quoted = SplitQuoted(body)
+	out.HTML, out.Quoted = NeutralizeHeights(out.HTML), NeutralizeHeights(out.Quoted)
 	out.RemoteImages = remoteImageRe.MatchString(out.HTML) || remoteImageRe.MatchString(out.Quoted) ||
 		remoteCSSRe.MatchString(out.HTML)
 	return out, nil
@@ -174,4 +175,32 @@ func textOf(n *html.Node) string {
 		b.WriteString(textOf(c))
 	}
 	return b.String()
+}
+
+var (
+	styleAttrRe   = regexp.MustCompile(`(?i)(\sstyle\s*=\s*)("[^"]*"|'[^']*')`)
+	percentHeight = regexp.MustCompile(`(?i)\s(height|min-height)\s*=\s*("\s*[\d.]+\s*%\s*"|'\s*[\d.]+\s*%\s*'|[\d.]+%)`)
+)
+
+// NeutralizeHeights removes the styles that tie a page's height to the view it renders in (email.md,
+// Measuring): minimum heights, and vh or percentage heights in inline styles and height attributes.
+// Without them a newsletter is as tall as its content, not as tall as the screen.
+func NeutralizeHeights(src string) string {
+	src = percentHeight.ReplaceAllString(src, "")
+	return styleAttrRe.ReplaceAllStringFunc(src, func(m string) string {
+		sub := styleAttrRe.FindStringSubmatch(m)
+		quote := sub[2][:1]
+		decls := strings.Split(sub[2][1:len(sub[2])-1], ";")
+		kept := decls[:0]
+		for _, d := range decls {
+			name, value, ok := strings.Cut(d, ":")
+			name = strings.ToLower(strings.TrimSpace(name))
+			v := strings.ToLower(value)
+			if ok && (name == "min-height" || ((name == "height" || name == "max-height") && (strings.Contains(v, "vh") || strings.Contains(v, "%")))) {
+				continue
+			}
+			kept = append(kept, d)
+		}
+		return sub[1] + quote + strings.Join(kept, ";") + quote
+	})
 }

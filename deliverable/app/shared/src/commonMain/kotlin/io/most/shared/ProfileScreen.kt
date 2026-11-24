@@ -1,7 +1,10 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -55,7 +60,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack")
+    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "discord", "x")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -91,17 +96,24 @@ fun ProfileScreen(
     onAllActivity: (Long) -> Unit,
     onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
+    /** Opens Connect in share mode with this person's codes (views.md "Connect"). */
+    onShare: ((Long) -> Unit)? = null,
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // The person's email addresses, for the default send channel's Change menu.
+    var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    var defaultMenu by remember { mutableStateOf(false) }
+    var choosingPhoto by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
         person = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         groups = try { api.personGroups(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
     }
     LaunchedEffect(personId) {
         load()
@@ -129,7 +141,17 @@ fun ProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    // Tapping the picture opens Choose photo (views.md "Contact profile").
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                        Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    }
+                    if (choosingPhoto) {
+                        ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
+                            current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
+                            onPick = { key -> api.setPersonPhoto(p.id, identity = key); load() },
+                            onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
+                            onDismiss = { choosingPhoto = false })
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
@@ -142,7 +164,8 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                // The default send channel (views.md "Reply channel"): set from the Send dropdown's pin.
+                GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
+                // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val d = p.defaultChannel
                     val label = when {
@@ -153,10 +176,30 @@ fun ProfileScreen(
                             ?: "Default send channel: last used"
                     }
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    val accounts = LocalAccounts.current
+                    val targets = p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }.map { ReplyTarget.Existing(it) } +
+                        emails.map { ReplyTarget.Email(it) }
+                    if (targets.isNotEmpty()) Box {
+                        TextButton(onClick = { defaultMenu = true }) { Text("Change") }
+                        DropdownMenu(expanded = defaultMenu, onDismissRequest = { defaultMenu = false }) {
+                            for (t in targets) {
+                                val name = when (t) {
+                                    is ReplyTarget.Email -> "Email · ${t.option.address}"
+                                    is ReplyTarget.Existing -> networkWithAccount(accounts, t.channel.network, t.channel.accountId) +
+                                        if (p.channels.count { it.network == t.channel.network && it.accountId == t.channel.accountId } > 1 &&
+                                            t.channel.title.isNotBlank()) " · ${t.channel.title}" else ""
+                                    else -> ""
+                                }
+                                DropdownMenuItem(
+                                    leadingIcon = { NetworkIcon(t.network, 18) },
+                                    text = { Text(name + if (isDefault(d, t)) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { defaultMenu = false; act { api.setDefaultChannel(p.id, t) } },
+                                )
+                            }
+                        }
+                    }
                     if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
                 }
-                Text("Set it with the pin next to a channel in the Send menu.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
                 RemoteImagesProfileRow(api, p.id)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 SectionLabel("Identities")
@@ -177,14 +220,20 @@ fun ProfileScreen(
                         rowLinkLabel(p.identities, row)?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        // How the identity is known (directory.md "Provenance").
+                        provenanceText(row.identities.flatMap { it.sources }, row.network)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
+            item { ProfileReachableChannels(api, p, onOpenConversation) }
             item {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                     TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
                     TextButton(onClick = { renaming = true }) { Text("Rename") }
+                    if (onShare != null) TextButton(onClick = { onShare(p.id) }) { Text("Share") }
                 }
                 HorizontalDivider()
                 SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")
