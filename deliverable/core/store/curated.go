@@ -474,8 +474,15 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 	if err != nil {
 		return err
 	}
+	scheduled, err := s.PendingScheduledCounts(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range threads {
 		t.Labels = labels[t.ID]
+		for _, c := range t.ConversationIDs {
+			t.Scheduled += scheduled[c]
+		}
 		if d, ok := drafts[t.ID]; ok {
 			t.Draft = d.Text
 		}

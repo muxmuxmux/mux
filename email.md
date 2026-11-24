@@ -23,6 +23,13 @@ into Matrix events.
 - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
   subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
   back through IMAP is the same item.
+- **Authentication:** each fetched message keeps the result of its topmost `Authentication-Results`
+  header, the one the user's mail server added (`mx.google.com` for Gmail): the DMARC result and
+  the From domain it was checked for. Tracking uses it as its anti-phishing gate (see
+  [tracking.md](tracking.md#the-authentication-gate)), and sender logos keep the latest Gmail
+  verdict per sender address and domain (see
+  [sender-logos.md](sender-logos.md#authenticated-senders)). One shared helper of the email source
+  parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
 - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
   the lowercased address and whose `email` key is that address. The account's own address is the
   account's login, so it belongs to the self person.

@@ -248,6 +248,9 @@ fun PersonScreen(
     }
 
     val p = person
+    // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
+    val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
     // The channel rail replaces the network chips (views.md "Network filter and search").
     TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
@@ -284,7 +287,7 @@ fun PersonScreen(
                 }
             },
         )
-    }) { padding ->
+    }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
@@ -319,6 +322,14 @@ fun PersonScreen(
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
+                if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
+                    PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
+                        // Edit: back in the composer, on its conversation, in send-later mode at its time.
+                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
+                        draft = m.text
+                        pendingSends.startEdit(m)
+                    }
+                }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
                 items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
                     val e = reversed[i]
@@ -407,7 +418,17 @@ fun PersonScreen(
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
+                    contextBar = {
+                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
+                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                            onPick = { draft = it }, onSend = { conv, text ->
+                                // A long-press is the user's explicit send of that chip.
+                                scope.launch {
+                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
@@ -421,7 +442,8 @@ fun PersonScreen(
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.
-                    onSchedule = if (targetConv != null && emailReply == null) { text, due -> api.scheduleSend(targetConv, text, due) } else null,
+                    onSchedule = if (targetConv != null && emailReply == null) { text, due, original -> pendingSends.schedule(targetConv, text, due, original) } else null,
+                    pending = pendingSends,
                     translate = translateSend.takeIf { targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     onSend = {
