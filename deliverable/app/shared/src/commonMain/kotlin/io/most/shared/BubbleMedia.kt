@@ -68,7 +68,11 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
     val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
     val sized = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio) else null
     Box(
-        Modifier.fillMaxWidth().then(if (item.isVideo()) Modifier.clickable(enabled = path != null) { path?.let { open(it, item.mime().ifBlank { "video/mp4" }) } } else Modifier),
+        // Pictures, stickers and GIFs open the media viewer; videos the system player (views.md).
+        Modifier.fillMaxWidth().clickable(enabled = path != null) {
+            if (item.opensInViewer()) MediaViewerState.open(item)
+            else if (item.isVideo()) path?.let { open(it, item.mime().ifBlank { "video/mp4" }) }
+        },
         contentAlignment = Alignment.Center,
     ) {
         if (img != null) {

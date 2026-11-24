@@ -166,7 +166,10 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
     Column(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .combinedClickable(onClick = { withFile { actions.open(it, info.type) } }, onLongClick = { menu = true })
+            .combinedClickable(onClick = {
+                // An image opens the media viewer (views.md "Media viewer"); other files the system app.
+                withFile { if (info.type.startsWith("image/")) MediaViewerState.openFile(it, info.type, info.name) else actions.open(it, info.type) }
+            }, onLongClick = { menu = true })
             .padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
