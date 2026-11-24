@@ -10,6 +10,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | WhatsApp | chat |
 | **P1** | Telegram | chat |
 | **P1** | Gmail, several accounts | email |
+| **P1** | Outlook (outlook.com and, where the tenant allows it, Microsoft 365), several accounts, with the user's own Entra app registration, at the user's request ([email.md](email.md#outlook-p1-at-the-users-request)) | email |
 | **P1** | Person grouping and dedup | feature |
 | **P1** | Google Messages: SMS, MMS and RCS | chat |
 | **P1** | Hub, person view, contact profile and All activity | feature |
@@ -82,7 +83,7 @@ The measurements are reported to the user before any later phase starts.
 
 - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
 - `localmx` complete, as in [chat-networks.md](chat-networks.md).
-- The `gmail` and `github` sources.
+- The `gmail` and `github` sources, with Outlook in the `gmail` source.
 - The `people` component.
 - The schema-first API with its event stream and required queries.
 - Login flows and account health.

@@ -220,7 +220,7 @@ list) is narrowed to the space beside it.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
   **Quick Share** while Quick Share arrivals are in use (see
-  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail account. The entries
+  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -336,6 +336,8 @@ Network identity is shown by each network's icon:
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
   and Bitchat, KDE Connect and IRC, which have none there, keep the app's own simple glyph (KDE
   Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash).
+  Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
+  envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
   email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
@@ -343,7 +345,8 @@ Network identity is shown by each network's icon:
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, LINE #00C300, LinkedIn #0A66C2 (its white "in"), Bitchat
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, LINE #00C300, LinkedIn #0A66C2 (its white "in"), Outlook
+  #0078D4 (the app's Outlook glyph), Bitchat
   green on black, KDE Connect #1D99F3, IRC teal #00897B, generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
   brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.

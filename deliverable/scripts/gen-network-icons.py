@@ -35,6 +35,7 @@ NETWORKS = {
     "kdeconnect": "kdeconnect",
     "irc": "irc",
     "gmail": "gmail",
+    "outlook": "outlook",
     "mail": "mail",
     "generic": "generic",
     "contacts": "contact",

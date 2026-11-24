@@ -15,7 +15,6 @@ import (
 	"most/core/networks"
 	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
-	"most/core/sources/gmail"
 	"most/core/sources/kdeconnect"
 	"most/core/store"
 )
@@ -68,7 +67,7 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case a.Network == gmail.Network || a.Network == store.GitHubNetwork:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -176,7 +175,7 @@ func (c *Core) removeAccount(id string) error {
 		// LogoutRemote stays false: most never logs out or unlinks a session (safety.md).
 		login.Delete(c.ctx, status.BridgeState{StateEvent: status.StateLoggedOut, Reason: "REMOVED_FROM_DEVICE"},
 			bridgev2.DeleteOpts{LogoutRemote: false, BlockingCleanup: true})
-	case acc.Network == gmail.Network:
+	case isEmailNetwork(acc.Network):
 		c.mu.Lock()
 		h := c.gmail[id]
 		delete(c.gmail, id)
@@ -186,6 +185,7 @@ func (c *Core) removeAccount(id string) error {
 			<-h.done
 		}
 		_ = c.secrets.Delete(gmailSecretKey(id))
+		_ = c.secrets.Delete(outlookRefreshKey(id))
 	case acc.Network == store.GitHubNetwork:
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:

@@ -185,6 +185,12 @@ data class LoginStepResponse(
 @Serializable
 data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
 
+/** The networks the email source runs (email.md): Gmail and Outlook. */
+val EmailNetworks = setOf("gmail", "outlook")
+
+/** The email network of an account ID ("outlook:…" or "gmail:…"), Gmail when it names neither. */
+fun emailNetworkOf(accountId: String): String = accountId.substringBefore(':').takeIf { it in EmailNetworks } ?: "gmail"
+
 fun networkLabel(network: String): String = when (network) {
     "whatsapp" -> "WhatsApp"
     "telegram" -> "Telegram"
@@ -206,6 +212,7 @@ fun networkLabel(network: String): String = when (network) {
     "quickshare" -> "Quick Share"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
+    "outlook" -> "Outlook"
     "github" -> "GitHub"
     "discord" -> "Discord"
     else -> network.replaceFirstChar { it.uppercase() }

@@ -7,7 +7,7 @@ import (
 )
 
 // Email networks: an email identity alone does not make its person "known" for thread purposes.
-var emailNetworks = map[string]bool{"email": true, "gmail": true, "imap": true, "pop3": true}
+var emailNetworks = map[string]bool{"email": true, "gmail": true, "outlook": true, "imap": true, "pop3": true}
 
 // Thread kinds (views.md).
 const (

@@ -118,6 +118,9 @@ fun networkColours(network: String): NetworkColours? {
     return when (network) {
         "linkedin" -> NetworkColours(Color(0xFF0A66C2), official = OfficialMarks.LinkedInLetters, markScale = 0.9f)
         "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
+        // Microsoft's marks are not in Simple Icons and its logo is not bundled: the app's own
+        // glyph in white on Outlook blue (email.md, Outlook, Look).
+        "outlook" -> NetworkColours(Color(0xFF0078D4))
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
         // KDE Connect: the app's own glyph on KDE blue.

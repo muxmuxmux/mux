@@ -6,14 +6,18 @@ Every account logs in through one generic, step-based login UI.
 
 - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
   defined by bridgev2's `login-step.schema.json`.
-- OAuth flows (GitHub's device flow, and Zoom later) map onto the same generic steps. There is no
-  Google sign-in; Gmail uses an app password.
+- OAuth flows (GitHub's device flow, Outlook's sign-in, and Zoom later) map onto the same generic
+  steps. There is no Google sign-in; Gmail uses an app password.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
   GitHub's token login is one user input step (the token) whose instructions explain how to create
   a classic token; its device-flow login is a user input step (the client ID of the user's own OAuth
   App), then a code step showing the user code with **Open github.com/login/device** (see
-  [github.md](github.md#accounts-and-login)).
+  [github.md](github.md#accounts-and-login)). Outlook's login is a user input step (the address and
+  the client ID of the user's own Entra app), then a cookies step on Microsoft's sign-in page whose
+  fields, the authorization code and its state or Microsoft's error, are read from the redirect's
+  address by the step's script (see
+  [email.md](email.md#outlook-p1-at-the-users-request)).
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
 
@@ -178,6 +182,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
 | IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
+| Outlook | Sign in with Microsoft, the only method, after the client ID of the user's own app registration ([outlook-setup.md](outlook-setup.md)) | Microsoft no longer accepts app passwords for IMAP |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
 The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and

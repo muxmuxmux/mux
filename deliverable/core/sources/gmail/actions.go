@@ -92,6 +92,11 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	}
 	thread := itemID == 0
 	pick := all
+	gm := a.opts.Provider.GmailExtensions
+	if !gm && !slices.Contains(OutlookActions, action) {
+		// Outlook has folders, not labels, and only the Inbox is followed (email.md, Outlook).
+		return fmt.Errorf("%s: %w", action, ErrUnsupported)
+	}
 	switch action {
 	case ActionUnread, ActionStar:
 		if thread {
@@ -125,7 +130,11 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	case ActionSpam:
 		o = op{what: "spam", moveTo: "junk"}
 	case ActionArchive:
-		o = storeOp("archive", false, "X-GM-LABELS", `\Inbox`)
+		if gm {
+			o = storeOp("archive", false, "X-GM-LABELS", `\Inbox`)
+		} else {
+			o = op{what: "archive", moveTo: "archive"}
+		}
 	case ActionInbox:
 		o = storeOp("move to inbox", true, "X-GM-LABELS", `\Inbox`)
 	case ActionRead:
@@ -157,6 +166,10 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 			continue
 		case ActionArchive:
 			p.Labels = without(p.Labels, `\Inbox`)
+			if !gm {
+				// Moved out of the Inbox, so its Inbox UID is gone.
+				p.UID, p.UIDValidity = 0, 0
+			}
 		case ActionInbox:
 			p.Labels = with(p.Labels, `\Inbox`)
 		case ActionRead:
@@ -238,13 +251,16 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 		set.AddNum(o.uids...)
 		var err error
 		switch o.moveTo {
-		case "trash", "junk":
+		case "trash", "junk", "archive":
 			dest := boxes.trash
-			if o.moveTo == "junk" {
+			switch o.moveTo {
+			case "junk":
 				dest = boxes.junk
+			case "archive":
+				dest = boxes.archive
 			}
 			if dest == "" {
-				a.log.Warn().Str("action", o.what).Msg("Dropped an email action: Gmail has no such mailbox")
+				a.log.Warn().Str("action", o.what).Msg("Dropped an email action: the account has no such mailbox")
 				continue
 			}
 			err = c.UidMove(set, dest)
@@ -252,7 +268,7 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 			err = c.UidStore(set, o.item, o.values, nil)
 		}
 		if err == nil {
-			a.log.Debug().Str("action", o.what).Int("messages", len(o.uids)).Msg("Applied an email action on Gmail")
+			a.log.Debug().Str("action", o.what).Int("messages", len(o.uids)).Msg("Applied an email action on the server")
 			continue
 		}
 		if isNetworkError(err) {
@@ -261,7 +277,7 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 			a.mu.Unlock()
 			return fmt.Errorf("%s: %w", o.what, err)
 		}
-		a.log.Warn().Err(err).Str("action", o.what).Msg("Gmail refused an email action")
+		a.log.Warn().Err(err).Str("action", o.what).Msg("The server refused an email action")
 	}
 	return ctx.Err()
 }
@@ -300,6 +316,13 @@ func (a *Account) removeExpunged(ctx context.Context, c *client.Client, validity
 	}
 	for _, uid := range present {
 		delete(byUID, uid)
+	}
+	if !a.opts.Provider.GmailExtensions {
+		ids := make([]int64, 0, len(byUID))
+		for _, l := range byUID {
+			ids = append(ids, l.id)
+		}
+		return a.leftInbox(ctx, ids, touched)
 	}
 	for _, l := range byUID {
 		if err = st.DeleteItem(ctx, l.id); err != nil {
