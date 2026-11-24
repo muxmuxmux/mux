@@ -91,7 +91,7 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "github", "gmail", "xmpp" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "github", "gmail", "xmpp" -> network
     else -> null
 }
 
@@ -118,12 +118,20 @@ fun networkColours(network: String): NetworkColours? {
     return when (network) {
         "linkedin" -> NetworkColours(Color(0xFF0A66C2), official = OfficialMarks.LinkedInLetters, markScale = 0.9f)
         "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
+        // Microsoft's marks are not in Simple Icons and its logo is not bundled: the app's own
+        // glyph in white on Outlook blue (email.md, Outlook, Look).
+        "outlook" -> NetworkColours(Color(0xFF0078D4))
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
-        // Bonjour chat has no brand of its own in most: a teal for the local network.
-        "bonjour" -> NetworkColours(Color(0xFF00897B))
+        // KDE Connect: the app's own glyph on KDE blue.
+        "kdeconnect" -> NetworkColours(Color(0xFF1D99F3))
+        // IRC has no brand: most's own teal.
+        "irc" -> NetworkColours(Color(0xFF00897B))
+        // Bonjour chat has no brand of its own in most: a purple for the local network.
+        "bonjour" -> NetworkColours(Color(0xFF8E24AA))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
+        "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))
         "androidcontacts", "maccontacts", "qrcontacts" -> NetworkColours(Color(0xFF546E7A))
         "marketplace" -> NetworkColours(Color(0xFF0866FF))

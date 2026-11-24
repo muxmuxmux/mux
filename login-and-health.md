@@ -6,14 +6,18 @@ Every account logs in through one generic, step-based login UI.
 
 - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
   defined by bridgev2's `login-step.schema.json`.
-- OAuth flows (GitHub's device flow, and Zoom later) map onto the same generic steps. There is no
-  Google sign-in; Gmail uses an app password.
+- OAuth flows (GitHub's device flow, Outlook's sign-in, and Zoom later) map onto the same generic
+  steps. There is no Google sign-in; Gmail uses an app password.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
   GitHub's token login is one user input step (the token) whose instructions explain how to create
   a classic token; its device-flow login is a user input step (the client ID of the user's own OAuth
   App), then a code step showing the user code with **Open github.com/login/device** (see
-  [github.md](github.md#accounts-and-login)).
+  [github.md](github.md#accounts-and-login)). Outlook's login is a user input step (the address and
+  the client ID of the user's own Entra app), then a cookies step on Microsoft's sign-in page whose
+  fields, the authorization code and its state or Microsoft's error, are read from the redirect's
+  address by the step's script (see
+  [email.md](email.md#outlook-p1-at-the-users-request)).
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
 
@@ -43,7 +47,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   x.com followed by the X Chat passcode, and hides its username-and-password flow (see
   [chat-networks.md](chat-networks.md#x-p1)). Instagram offers one flow, "Browser", a cookie
   step on instagram.com, and hides its two username-and-password flows (see
-  [chat-networks.md](chat-networks.md#instagram-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#instagram-p1)). LINE offers "QR code" first, then "Email and
+  password", each followed by a PIN typed into the LINE app (see
+  [chat-networks.md](chat-networks.md#line-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
@@ -68,7 +74,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   that match it: not mobile, the user agent's platform, and its Chrome version.
 - A QR step whose code is a link the network's app on this same device can open offers a button
   to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
-  link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
+  link, **Open in Discord on this device** for Discord's `https://discord.com/ra/` link and **Open
+  in LINE on this device** for LINE's `https://line.me/` login link.
 - The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
@@ -172,8 +179,11 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
+| LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |
 | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
+| IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
+| Outlook | Sign in with Microsoft, the only method, after the client ID of the user's own app registration ([outlook-setup.md](outlook-setup.md)) | Microsoft no longer accepts app passwords for IMAP |
 | XMPP | JID and password, the only method | The only method; your JID and password |
 | Bonjour | Set up (a nickname and when it runs), the only method | No account: pick the name people on your Wi-Fi see |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
@@ -219,6 +229,9 @@ Each account has a settings screen with:
   **Reconnect now** once. While the account is not connected the section says so instead of a list.
 - **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
   **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
+- **KDE Connect** (the KDE Connect account only): its switch, mode, device name, devices with Pair,
+  Accept, Reject, Ping and Unpair, Add by IP address and **Forget identity** (see
+  [kdeconnect.md](kdeconnect.md#what-the-user-sees)).
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:
@@ -252,6 +265,9 @@ Each account has a settings screen with:
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).
+- An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
+  not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
+  closed"; a refused password or certificate is red with "log in again".
 
 ## Diagnostic log
 

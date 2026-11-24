@@ -59,7 +59,7 @@ class AlbumIndex(private val byItem: Map<Long, Album>) {
 }
 
 /** Whether a message can be part of an album: a photo or video stored here (not a sticker or GIF). */
-fun Item.isAlbumMedia(): Boolean = kind == "message" && !redacted && blobRef.isNotBlank() && eventType != "m.sticker" &&
+fun Item.isAlbumMedia(): Boolean = kind == "message" && !redacted && blobRef.isNotBlank() && !isArrival() && eventType != "m.sticker" &&
     !isGif() && (msgType() == "m.image" || msgType() == "m.video")
 
 /** WhatsApp's album notice, bridged before the album's photos and videos. */
@@ -151,7 +151,7 @@ fun AlbumGridHost(api: Api) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { AlbumState.open = null }) { Text("✕") }
+                    CloseIconButton({ AlbumState.open = null })
                     Column(Modifier.weight(1f)) {
                         Text(if (album.first.fromMe) "You" else album.first.senderName.ifBlank { "Album" }, fontWeight = FontWeight.SemiBold)
                         Text("${album.items.size} items · " + friendlyTime(album.first.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall)

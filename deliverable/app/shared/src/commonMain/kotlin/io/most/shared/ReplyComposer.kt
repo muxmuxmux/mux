@@ -62,7 +62,7 @@ sealed interface ReplyTarget {
 
     /** A new email to one of the person's addresses (views.md "Reply channel"). */
     data class Email(val option: EmailAddressOption) : ReplyTarget {
-        override val network get() = "gmail"
+        override val network get() = emailNetworkOf(option.defaultAccountId)
     }
 }
 
@@ -83,8 +83,8 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
         null -> {}
     }
     defaultTarget(p, emails)?.let { return it }
-    p.channels.firstOrNull { it.id == p.replyConversationId }?.let { return ReplyTarget.Existing(it) }
-    p.channels.firstOrNull()?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.id == p.replyConversationId && it.canSend() }?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.canSend() }?.let { return ReplyTarget.Existing(it) }
     emails.firstOrNull()?.let { return ReplyTarget.Email(it) }
     return p.newChats.firstOrNull { it.available }?.let { ReplyTarget.New(it) }
 }
@@ -99,7 +99,10 @@ fun defaultTarget(p: PersonDetail, emails: List<EmailAddressOption>): ReplyTarge
 /** The channel a network filter picks (views.md): that network's 1:1, or for email the first address. */
 fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: String): ReplyTarget? {
     p.channels.firstOrNull { it.network == network && it.kind == "dm" }?.let { return ReplyTarget.Existing(it) }
-    if (network in setOf("gmail", "imap", "email")) emails.firstOrNull()?.let { return ReplyTarget.Email(it) }
+    if (network in EmailNetworks || network in setOf("imap", "email")) {
+        // An Outlook filter picks an address whose default account is Outlook, if there is one.
+        (emails.firstOrNull { emailNetworkOf(it.defaultAccountId) == network } ?: emails.firstOrNull())?.let { return ReplyTarget.Email(it) }
+    }
     return p.channels.firstOrNull { it.network == network }?.let { ReplyTarget.Existing(it) }
 }
 
@@ -461,7 +464,7 @@ private fun SendButton(
                     )
                 }
                 // Email goes by address, not by thread (views.md "Reply channel").
-                for (c in p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
+                for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
                 for (e in emails) {
                     val t = ReplyTarget.Email(e)
                     Entry(t, replyLabel(p, t), e.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })

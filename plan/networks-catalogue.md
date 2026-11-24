@@ -72,7 +72,7 @@ Legend:
 | LINE | chat | P3 | bv2 beeper/line | QR, email + password | Single session |
 | X / Twitter | chat | P3 | bv2 mautrix-twitter | cookies | XChat E2EE supported |
 | Google Voice | chat | P3 | bv2 mautrix-gvoice | cookies | Sending shells out to Electron for signatures |
-| Google Chat | chat | P3 | legacy mautrix-googlechat (Python); only a pre-alpha community Go port | cookies | Port needed |
+| Google Chat | chat | P3 | legacy mautrix-googlechat (Python); only a pre-alpha community Go port | cookies | Not built: account risk; see chat-networks.md |
 | Microsoft Teams | chat | P3 | bv2 beeper/teams (personal), community YourSandwich/mautrix-teams (work) | device code / client tokens | Both experimental |
 | Native SMS read fallback | chat | P3 (Android) | helper Telephony provider | READ_SMS | Read-only, no RCS |
 | NotificationListener fallback | chat (any app) | P3 (Android) | NL | notification access | No history, no media |
@@ -180,7 +180,7 @@ Honourable mentions:
 | mautrix/irc | Go | yes | AGPL | no release, "very early stage" | yes | Not ready |
 | mautrix-discord | Go | `main` legacy (v0.7.7, mautrix-go v0.16); bv2 on `megadiscord` | AGPL | active | **shipped** at a pinned `megadiscord` commit | With `beeper/discordgo` replace |
 | mautrix-gvoice | Go | yes | AGPL | pushed 2026-11-23 | not on Android as-is: sending shells out to Electron for WAA/botguard signatures, re-run hourly | Replace with a WebView or JS runtime (goja) **[unverified feasibility]** |
-| mautrix-googlechat | Python (master); Go `megabridge` branch stale since 2025-04 | legacy | AGPL; licence exceptions cover Beeper and Element only | stale | no | The only active Go option is Deniel9204/mautrix-googlechat, pre-alpha |
+| mautrix-googlechat | Python (master); Go `megabridge` branch stale since 2025-04 | legacy | AGPL; licence exceptions cover Beeper and Element only | stale | no | The only active Go option is Deniel9204/mautrix-googlechat (bv2, AGPL, pre-alpha, one main author, v0.2609.2, pushed 2026-10-28); it builds on mautrix-go v0.33.0 but is not embedded (chat-networks.md "Google Chat") |
 | mautrix-imessage | Go | legacy | AGPL | slow | macOS only | `most` uses platform-imessage instead |
 | jasonlaguidice/imessage | Go + Rust FFI (rustpush) | yes **[unverified]** | **[unverified]** | community | no: needs a Mac's hardware key | iMessage without Messages.app; imessage.md rules out such routes |
 | beeper/line | Go (+ `ffmpeg` exec for media) | yes | **MIT** | active | yes, media conversion needs ffmpeg | QR or email+password, Letter Sealing |
@@ -285,6 +285,10 @@ Rule of thumb:
 
 ### LINE (P3)
 
+- **Now intended behaviour:** pulled forward to P1 and moved into
+  [chat-networks.md](../chat-networks.md#line-p1), which holds the research (pin, slot, ban risk,
+  fallback). The notes below are the original survey.
+
 - **Path:** bv2 beeper/line (MIT, active), pure Go except that it runs `ffmpeg` for media conversion.
   So Android needs a bundled ffmpeg, or media conversion is skipped.
 - **Login:** QR, or email and password, as the Chrome extension does. Supports Letter Sealing (E2EE).
@@ -308,6 +312,9 @@ Rule of thumb:
 - mautrix-googlechat's master is Python with cookies. Its Go `megabridge` branch has been stale since
   2025-04, and its licence exceptions cover only Beeper and Element. The only active Go option is
   Deniel9204/mautrix-googlechat, which is pre-alpha. Porting is **L**.
+- Decision (2026-11-24): not built, because a cookie login would give a young single-author
+  connector the session of the user's main Google account. See
+  [chat-networks.md](../chat-networks.md#google-chat-p3-not-built).
 
 ### Microsoft Teams (P3) and Skype
 
@@ -417,6 +424,9 @@ Rule of thumb:
   https://github.com/Philipp15b/go-steam
 
 ### IRC
+
+Now intended behavior: [irc.md](../irc.md) (P1, `most`'s own bridgev2 connector on ergochat/irc-go).
+The research below is kept for reference.
 
 Two paths:
 

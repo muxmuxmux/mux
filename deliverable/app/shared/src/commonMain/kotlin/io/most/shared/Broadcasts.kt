@@ -57,12 +57,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Message blasts (outbound.md "Message blasts"): compose once, pick persons or labels, review every
+// Broadcasts (outbound.md "Broadcasts"): compose once, pick persons or labels, review every
 // recipient and channel, confirm, then follow each recipient's status. Nothing is sent before the
 // confirmation, and the core throttles what is sent after it.
 
 @Serializable
-data class BlastChannel(
+data class BroadcastChannel(
     val conversationId: Long,
     val network: String = "",
     val accountId: String = "",
@@ -73,13 +73,13 @@ data class BlastChannel(
 )
 
 @Serializable
-data class BlastPreviewRecipient(
+data class BroadcastPreviewRecipient(
     val threadId: String,
     val kind: String = "person",
     val personId: Long? = null,
     val name: String = "",
     val avatar: String = "",
-    val channels: List<BlastChannel> = emptyList(),
+    val channels: List<BroadcastChannel> = emptyList(),
     val conversationId: Long = 0,
     val network: String = "",
     val accountId: String = "",
@@ -89,8 +89,8 @@ data class BlastPreviewRecipient(
 )
 
 @Serializable
-data class BlastPreview(
-    val recipients: List<BlastPreviewRecipient> = emptyList(),
+data class BroadcastPreview(
+    val recipients: List<BroadcastPreviewRecipient> = emptyList(),
     val eligible: Int = 0,
     val metaCount: Int = 0,
     val warnings: List<String> = emptyList(),
@@ -98,7 +98,7 @@ data class BlastPreview(
 )
 
 @Serializable
-data class BlastRecipient(
+data class BroadcastRecipient(
     val id: Long,
     val conversationId: Long = 0,
     val network: String = "",
@@ -112,7 +112,7 @@ data class BlastRecipient(
 )
 
 @Serializable
-data class Blast(
+data class Broadcast(
     val id: Long,
     val bodyTemplate: String = "",
     val createdTs: Long = 0,
@@ -122,11 +122,11 @@ data class Blast(
     val sent: Int = 0,
     val failed: Int = 0,
     val cancelled: Int = 0,
-    val recipients: List<BlastRecipient> = emptyList(),
+    val recipients: List<BroadcastRecipient> = emptyList(),
 )
 
-suspend fun Api.blastPreview(body: String, personIds: List<Long>, labelIds: List<Long>, threadIds: List<String>, channels: Map<String, Long>): BlastPreview =
-    client.request("blast.preview", buildJsonObject {
+suspend fun Api.broadcastPreview(body: String, personIds: List<Long>, labelIds: List<Long>, threadIds: List<String>, channels: Map<String, Long>): BroadcastPreview =
+    client.request("broadcast.preview", buildJsonObject {
         put("body", body)
         put("person_ids", JsonArray(personIds.map { JsonPrimitive(it) }))
         put("label_ids", JsonArray(labelIds.map { JsonPrimitive(it) }))
@@ -134,9 +134,9 @@ suspend fun Api.blastPreview(body: String, personIds: List<Long>, labelIds: List
         put("channels", JsonObject(channels.mapValues { JsonPrimitive(it.value) }))
     })
 
-/** Creates the blast. Call only from the review's confirmation dialog (outbound.md). */
-suspend fun Api.createConfirmedBlast(body: String, recipients: List<BlastPreviewRecipient>): Blast =
-    client.request("blast.create", buildJsonObject {
+/** Creates the broadcast. Call only from the review's confirmation dialog (outbound.md). */
+suspend fun Api.createConfirmedBroadcast(body: String, recipients: List<BroadcastPreviewRecipient>): Broadcast =
+    client.request("broadcast.create", buildJsonObject {
         put("body", body)
         put("confirmed", true)
         put("recipients", JsonArray(recipients.map {
@@ -144,12 +144,12 @@ suspend fun Api.createConfirmedBlast(body: String, recipients: List<BlastPreview
         }))
     })
 
-suspend fun Api.blasts(): List<Blast> = client.request("blast.list")
-suspend fun Api.blast(id: Long): Blast = client.request("blast.get", buildJsonObject { put("blast_id", id) })
-suspend fun Api.retryBlast(id: Long): Blast = client.request("blast.retry", buildJsonObject { put("blast_id", id) })
-suspend fun Api.stopBlast(id: Long): Blast = client.request("blast.stop", buildJsonObject { put("blast_id", id) })
+suspend fun Api.broadcasts(): List<Broadcast> = client.request("broadcast.list")
+suspend fun Api.broadcast(id: Long): Broadcast = client.request("broadcast.get", buildJsonObject { put("broadcast_id", id) })
+suspend fun Api.retryBroadcast(id: Long): Broadcast = client.request("broadcast.retry", buildJsonObject { put("broadcast_id", id) })
+suspend fun Api.stopBroadcast(id: Long): Broadcast = client.request("broadcast.stop", buildJsonObject { put("broadcast_id", id) })
 
-private fun blastProgress(b: Blast): String = buildString {
+private fun broadcastProgress(b: Broadcast): String = buildString {
     append("${b.sent} of ${b.total} sent")
     if (b.failed > 0) append(" · ${b.failed} failed")
     if (b.queued > 0) append(" · ${b.queued} waiting")
@@ -162,38 +162,38 @@ private fun duration(seconds: Int): String = when {
     else -> "about ${(seconds + 1799) / 3600} hours"
 }
 
-/** The Blasts screen: past blasts with their progress, and New blast. */
+/** The Broadcasts screen: past broadcasts with their progress, and New broadcast. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BlastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> Unit) {
-    var list by remember { mutableStateOf<List<Blast>?>(null) }
+fun BroadcastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> Unit) {
+    var list by remember { mutableStateOf<List<Broadcast>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val refresh = remember { Channel<Unit>(CONFLATED) }
     LaunchedEffect(api) {
-        launch { api.client.events.collect { if (it.type() == "blasts.changed" || it.type() == "item.changed") refresh.trySend(Unit) } }
+        launch { api.client.events.collect { if (it.type() == "broadcasts.changed" || it.type() == "item.changed") refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { list = api.blasts(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            try { list = api.broadcasts(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(500)
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Blasts") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Broadcasts") }, navigationIcon = { BackIconButton(onBack) })
     }, floatingActionButton = {
-        FloatingActionButton(onClick = onNew) { Icon(Glyphs.Add, contentDescription = "New blast", modifier = Modifier.size(24.dp)) }
+        FloatingActionButton(onClick = onNew) { Icon(Glyphs.Add, contentDescription = "New broadcast", modifier = Modifier.size(24.dp)) }
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val l = list
             when {
                 l == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                l.isEmpty() -> Text("No blasts yet. A blast sends one message to many people, each in their own chat, " +
+                l.isEmpty() -> Text("No broadcasts yet. A broadcast sends one message to many people, each in their own chat, " +
                     "slowly and only after you review it.", modifier = Modifier.padding(16.dp))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(l, key = { it.id }) { b ->
                         Column(Modifier.fillMaxWidth().clickable { onOpen(b.id) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(b.bodyTemplate.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            Text("${friendlyTime(b.createdTs, MinuteClock.now)} · ${blastProgress(b)}", style = MaterialTheme.typography.bodySmall,
+                            Text("${friendlyTime(b.createdTs, MinuteClock.now)} · ${broadcastProgress(b)}", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(thickness = 0.5.dp)
@@ -205,19 +205,19 @@ fun BlastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long)
 }
 
 /**
- * New blast: the text and the recipients (persons and labels), then the review with every
+ * New broadcast: the text and the recipients (persons and labels), then the review with every
  * recipient's channel and text, and the confirmation that creates it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
+fun NewBroadcastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
     var body by remember { mutableStateOf("") }
     var persons by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     var pickedLabels by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
-    var preview by remember { mutableStateOf<BlastPreview?>(null) }
+    var preview by remember { mutableStateOf<BroadcastPreview?>(null) }
     var channels by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var confirming by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -232,7 +232,7 @@ fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
     }
 
     suspend fun review() {
-        preview = api.blastPreview(body, persons.map { it.id }, pickedLabels.toList(), emptyList(), channels)
+        preview = api.broadcastPreview(body, persons.map { it.id }, pickedLabels.toList(), emptyList(), channels)
     }
 
     fun act(block: suspend () -> Unit) {
@@ -245,8 +245,8 @@ fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
     val pv = preview
     PlatformBackHandler(enabled = pv != null) { preview = null }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(if (pv == null) "New blast" else "Review") },
-            navigationIcon = { TextButton(onClick = { if (pv != null) preview = null else onBack() }) { Text("Back") } })
+        TopAppBar(title = { Text(if (pv == null) "New broadcast" else "Review") },
+            navigationIcon = { BackIconButton { if (pv != null) preview = null else onBack() } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
@@ -319,7 +319,7 @@ fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
                         confirmButton = {
                             TextButton(onClick = {
                                 confirming = false
-                                act { onCreated(api.createConfirmedBlast(body, ok).id) }
+                                act { onCreated(api.createConfirmedBroadcast(body, ok).id) }
                             }) { Text("Send") }
                         },
                         dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
@@ -331,7 +331,7 @@ fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
 
 /** One reviewed recipient: name, the channel (changeable among their chats) and the resolved text. */
 @Composable
-private fun ReviewRow(api: Api, r: BlastPreviewRecipient, onChannel: (Long) -> Unit) {
+private fun ReviewRow(api: Api, r: BroadcastPreviewRecipient, onChannel: (Long) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
         Avatar(r.name, r.network, r.avatar, api, size = 36)
@@ -358,17 +358,17 @@ private fun ReviewRow(api: Api, r: BlastPreviewRecipient, onChannel: (Long) -> U
     }
 }
 
-private fun channelLabel(c: BlastChannel?, network: String): String {
+private fun channelLabel(c: BroadcastChannel?, network: String): String {
     val base = networkLabel(network)
     if (c == null) return base
     return when {
         c.kind == "email_thread" && c.title.isNotBlank() -> "$base · ${c.title}"
-        c.accountId.isNotBlank() && network == "gmail" -> "$base · ${c.accountId.substringAfter(':')}"
+        c.accountId.isNotBlank() && network in EmailNetworks -> "$base · ${c.accountId.substringAfter(':')}"
         else -> base
     }
 }
 
-private fun recipientStatus(r: BlastRecipient): Pair<String, Boolean> = when {
+private fun recipientStatus(r: BroadcastRecipient): Pair<String, Boolean> = when {
     r.status == "sent" && r.itemStatus == "failed" -> "Failed: ${r.itemError.ifBlank { "the network refused it" }}" to true
     r.status == "sent" && (r.itemStatus == "pending" || r.itemStatus == "retrying") -> "Sending" to false
     r.status == "sent" -> "Sent ${friendlyTime(r.sentTs, MinuteClock.now)}" to false
@@ -378,39 +378,39 @@ private fun recipientStatus(r: BlastRecipient): Pair<String, Boolean> = when {
     else -> "Waiting" to false
 }
 
-/** One blast: every recipient's status, Retry failed and Stop. */
+/** One broadcast: every recipient's status, Retry failed and Stop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BlastScreen(api: Api, blastId: Long, onBack: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
-    var blast by remember { mutableStateOf<Blast?>(null) }
+fun BroadcastScreen(api: Api, broadcastId: Long, onBack: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
+    var broadcast by remember { mutableStateOf<Broadcast?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
-    LaunchedEffect(blastId) {
-        launch { api.client.events.collect { if (it.type() == "blasts.changed" || it.type() == "item.changed") refresh.trySend(Unit) } }
+    LaunchedEffect(broadcastId) {
+        launch { api.client.events.collect { if (it.type() == "broadcasts.changed" || it.type() == "item.changed") refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { blast = api.blast(blastId); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            try { broadcast = api.broadcast(broadcastId); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             delay(500)
         }
     }
-    fun act(block: suspend () -> Blast) {
-        scope.launch { try { blast = block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
+    fun act(block: suspend () -> Broadcast) {
+        scope.launch { try { broadcast = block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
-    val b = blast
+    val b = broadcast
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Blast") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Broadcast") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             if (b == null) { Text("Loading…", modifier = Modifier.padding(16.dp)); return@Column }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(b.bodyTemplate)
-                Text(blastProgress(b), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(broadcastProgress(b), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    if (b.failed > 0) Button(onClick = { act { api.retryBlast(b.id) } }) { Text("Retry failed (${b.failed})") }
-                    if (b.queued > 0) OutlinedButton(onClick = { act { api.stopBlast(b.id) } }) { Text("Stop") }
+                    if (b.failed > 0) Button(onClick = { act { api.retryBroadcast(b.id) } }) { Text("Retry failed (${b.failed})") }
+                    if (b.queued > 0) OutlinedButton(onClick = { act { api.stopBroadcast(b.id) } }) { Text("Stop") }
                 }
             }
             HorizontalDivider()

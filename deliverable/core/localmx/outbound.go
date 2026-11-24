@@ -100,6 +100,18 @@ func DeleteChatEvent(roomID id.RoomID) *event.Event {
 	return ownerEvent(roomID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
 }
 
+// AcceptMessageRequestEvent accepts the room's pending message request on the network
+// (requests.md), through the connector's own accept call.
+func AcceptMessageRequestEvent(roomID id.RoomID) *event.Event {
+	return ownerEvent(roomID, event.BeeperAcceptMessageRequest, &event.BeeperAcceptMessageRequestEventContent{})
+}
+
+// DeleteRequestChatEvent deletes a pending message request's chat on the network, as the
+// network's own Delete on a request (Signal sends its message-request DELETE response).
+func DeleteRequestChatEvent(roomID id.RoomID) *event.Event {
+	return ownerEvent(roomID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{FromMessageRequest: true})
+}
+
 // ForwardContent copies a stored message's content for sending elsewhere, without its relations or
 // mentions. It returns nil when the item cannot be forwarded.
 func ForwardContent(payload []byte) *event.MessageEventContent {

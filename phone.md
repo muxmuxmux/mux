@@ -43,6 +43,20 @@ a call; it only reads the history and offers to open the dialer.
 - A call from a hidden or private number goes into one "Private number" conversation.
 - A call moves its conversation's last activity, so the hub sorts by calls too.
 
+## In the hub
+
+The call history is a network like the others, named **Phone**, with the phone glyph and its green
+(see [views.md](views.md#network-branding)):
+
+- On Accounts, its account sits in its own **Phone** card, under the network's header with the
+  phone icon, like any network's (see [login-and-health.md](login-and-health.md#accounts-page)).
+  Before the history is used, **Use phone call history** sits in that card.
+- The channel rail has a **Phone** entry once the account exists (see
+  [views.md](views.md#channel-rail)), and the filter panel a **Phone** network filter. Both filter
+  the hub to the threads with phone calls: a number's own thread, and the people and merged threads
+  whose calls are among their conversations. A person opened from there shows only their calls,
+  like any network filter (see [views.md](views.md#network-filter-and-search)).
+
 ## Duplicates
 
 - A cellular call is recorded only by the phone's call log. Chat networks' calls (WhatsApp,

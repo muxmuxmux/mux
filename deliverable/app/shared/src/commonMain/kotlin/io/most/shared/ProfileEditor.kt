@@ -95,7 +95,7 @@ fun ProfilesScreen(api: Api, onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Profiles") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Profiles") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) } }
@@ -291,7 +291,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
         }
     }
     if (p == null) {
-        Scaffold(topBar = { TopAppBar(title = { Text("Profile") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
+        Scaffold(topBar = { TopAppBar(title = { Text("Profile") }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
             Text(if (state.loaded) "This profile no longer exists." else "Loading…", modifier = Modifier.padding(padding).padding(16.dp))
         }
         return
@@ -303,7 +303,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProfileGlyph(p); Spacer(Modifier.width(8.dp)); Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }, actions = {
+        }, navigationIcon = { BackIconButton(onBack) }, actions = {
             TextButton(onClick = { editingLook = true }) { Text("Edit") }
         })
     }) { padding ->

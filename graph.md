@@ -4,7 +4,8 @@
 people (birthdays, anniversaries, where they live, where they work, their stories and statuses,
 their life events), the source of every fact, and how people are connected. It shows all of it where
 the person already is: on their contact profile, in their thread and on their hub row, plus a
-birthday notification on the day, a world map and a connections view in the channel rail. Graph is P1 at the user's
+birthday notification on the day, a world map in the channel rail, and people found by city, employer,
+group and circle in hub search. Graph is P1 at the user's
 request (see [roadmap.md](roadmap.md)). The research and later steps are in
 [plan/graph.md](plan/graph.md).
 
@@ -414,10 +415,10 @@ main store.
 
 ## In the channel rail
 
-While Graph is on, the channel rail (see [views.md](views.md#channel-rail)) has a small **Graph**
-section of its own, under a divider after the channels and labels and before **+**: **Map** and
-**Connections**. Both are destinations, not filters: tapping one opens its screen. With Graph off
-or paused the section is absent.
+While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
+**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
+Graph off or paused the entry is absent. Circles and Who do I know at… have no screen of their own:
+they are part of hub search (see [In search](#in-search)).
 
 ## Map
 
@@ -432,11 +433,16 @@ A world map of where people live.
 - **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
-  their city (spread in a small circle when several share it). A cluster is a bubble at its
-  members' mean position, sized by its count, with the count on it. The core builds the four
+  their city (spread in a small circle when several share it). The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
-- **Tapping.** A country, region or city bubble opens a sheet listing its people (name, city, the
-  address's source), with **Zoom in**; a person opens their profile.
+- **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
+  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
+  name and a "+N" circle for the rest. A
+  cluster of one is that person's picture alone. A person with no photo shows the usual initials
+  picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
+  screen are drawn, and pictures are loaded once and kept while the map is open.
+- **Tapping.** Tapping a country, region or city ring opens a sheet listing its people (name, city,
+  the address's source), with **Zoom in**; a person opens their profile.
 - **Search.** A search field finds a city, region or country ("Portugal") and moves the map there.
 - **Your city.** When the user has set their city (Settings → Graph → Your city), **Near me**
   centres the map on it, and its sheet lists who lives there and within 100 km.
@@ -491,21 +497,35 @@ is sent anywhere.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name), so **how they know each other** can be said in words.
 
-### The Connections view
+### Circles
 
-**Connections** in the rail shows the user's whole network as circles:
+The user's whole network falls into circles:
 
 - **Circles** are clusters of linked people, found by greedy modularity merging over the weighted
   edges, run in a fixed order so the result is the same every time for the same data. Circles of
   fewer than 3 people are not shown. A circle is named after the group chat that links the most of
   its members, else their most common employer, else their most common city, else "<first
-  member>'s circle". Tapping a circle lists its members; a member opens their profile.
-- **Bridges** are people with links into two or more circles, listed with the circles they
-  connect.
-- **Who do I know at…** searches employers (card companies), cities and group chat titles:
-  "Stripe" lists everyone at Stripe, "Lisbon" everyone who lives there, "Climbing" every member of a
-  group chat with that in its name, each with the reason.
+  member>'s circle".
+- **Bridges** are people with links into two or more circles.
 - Circles are suggestions, not structure: nothing in chat changes.
+
+### In search
+
+While Graph is on, hub search (see [views.md](views.md#hub-search)) also finds people by what Graph
+knows, which answers "Who do I know at…":
+
+- **Employers** (card companies): "Initech" finds everyone at Initech, "Works at Initech".
+- **Places**: a city, region or country from the people's card addresses: "Lisbon" finds everyone
+  who lives there, "Lives in Lisbon".
+- **Group chats**: "Climbing" finds every member of a group chat with that in its title, "In the
+  group 'Climbing'".
+- **Circles**: a circle's name finds its members, "In the circle 'Climbing'".
+- Starred people and people with a hand-set cadence rank a little higher (see
+  [views.md](views.md#ranking)).
+- The core keeps an index of these terms in memory, built when Graph opens and rebuilt in the
+  background when Graph's data changes or after an hour, so a search never waits for circles to be
+  recomputed; until the rebuild finishes, search uses the previous index. With Graph off or
+  paused, search finds none of these and works as before.
 
 ## Privacy
 

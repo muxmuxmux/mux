@@ -19,6 +19,7 @@ import (
 	"most/core/networks"
 	"most/core/people"
 	"most/core/sources/bitchat"
+	"most/core/sources/kdeconnect"
 	"most/core/store"
 )
 
@@ -166,7 +167,7 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		}
 	}
 	for _, a := range accounts {
-		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network || a.Network == "bonjour" ||
+		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network || a.Network == kdeconnect.Network || a.Network == "bonjour" ||
 			a.State == "LOGGED_OUT" || a.State == "BAD_CREDENTIALS" || a.LoginID == "" {
 			continue
 		}
@@ -180,7 +181,7 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 			if sa.Phone == "" {
 				sa.Phone = "+" + a.LoginID
 			}
-		case "gmail":
+		case "gmail", "outlook":
 			sa.Email = a.LoginID
 		case "github":
 			sa.Username = a.LoginID

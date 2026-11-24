@@ -87,6 +87,10 @@ class NetworkColoursTest {
         assertEquals(Color(0xFFEA4335), networkColours("imap")?.background)
         assertEquals(Color(0xFF34A853), networkColours("androidcalllog")?.background)
         assertEquals(Color(0xFF4285F4), networkColours("gcal")?.background)
+        // IRC has no brand mark: its own glyph, white on most's teal.
+        assertNull(simpleIconsSlug("irc"))
+        assertEquals(Color(0xFF00897B), networkColours("irc")?.background)
+        assertEquals(Color.White, networkColours("irc")?.mark)
         for (n in listOf("bitchat", "bonjour", "email", "androidcontacts", "maccalendar", "marketplace")) assertNotNull(networkColours(n), n)
         // The generic glyph has no brand and stays neutral.
         assertNull(networkColours("somethingelse"))

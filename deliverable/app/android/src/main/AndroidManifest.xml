@@ -4,8 +4,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Bonjour chat's mDNS: the multicast lock, held only while it runs (xmpp.md "Bonjour chat"). -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -36,6 +34,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- KDE Connect and Bonjour chat each hold a multicast lock while they run, so broadcasts and mDNS
+         arrive (kdeconnect.md, xmpp.md "Bonjour chat"). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Connect scans QR codes with the back camera, asked for when the screen opens (views.md). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -78,6 +79,18 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's own chat network connections open on the device; there is no server or push relay." />
+        </service>
+
+        <!-- Names the devices of Quick Share arrivals. Android binds it only after the user turns on
+             notification access; it reads only Quick Share's own notifications (nearby-share.md). -->
+        <service
+            android:name=".QuickShareListener"
+            android:exported="true"
+            android:label="most: Quick Share device names"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <receiver
