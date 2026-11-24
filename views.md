@@ -501,7 +501,14 @@ Membership is decided per conversation:
      **person** is a member of it, or
    - the conversation is a GitHub thread whose **repository** (on that account) is a member of it,
      or whose owner is a member as `owner/*`.
-3. A conversation that no custom profile claims is in **Global**.
+3. **The most specific scope wins.** An account holds its GitHub organizations, and an organization
+   its repositories. When several profiles claim a conversation through its account, its
+   organization or its repository, only the profiles with the most specific of these claims keep
+   it; the broader claims give way and are not a conflict. A profile that excludes the thread takes
+   no part, so excluding it from the most specific profile hands it to the next most specific claim.
+   A person member is not on this ladder: it claims the person's thread alongside whichever profile
+   the ladder gives it to.
+4. A conversation that no custom profile claims is in **Global**.
 
 - **Group chats follow their account**, never their members: a group, a group email thread or a
   merged group is claimed through the accounts of its conversations (or an explicit assignment), not
@@ -509,16 +516,29 @@ Membership is decided per conversation:
   account, except GitHub threads, which also follow their repository.
 - Example: with the work GitHub account's `initech/*` in Work and Matus's own repositories in
   Personal, an issue in `initech/api` is in Work, and one in `matusfaro/most` is in Personal, even
-  when both accounts see them. A repository member and an account member that point at different
-  profiles make the thread ambiguous, like a person member on another profile's account.
+  when both accounts see them.
+- Example: with the whole GitHub account in Personal and `initech/*` on the same account in Work,
+  every `initech` thread is in Work only and the rest of the account is in Personal. Nothing is
+  ambiguous. Adding `initech/api` to a third profile moves that repository's threads there and leaves
+  the rest of `initech` in Work.
+- The same ladder applies to any account with sub-scopes a profile can hold; today GitHub
+  organizations and repositories are the only ones.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
   row's preview, unread count, time and network glyphs come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
   work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
 - A person member covers the person through merges and splits (see
   [people.md](people.md#profiles)).
-- A conversation that two custom profiles claim is **ambiguous**: it shows in both until the user
-  resolves it (see [Matches and ambiguity](#matches-and-ambiguity)).
+- A conversation that two custom profiles still claim after the most specific scope wins is
+  **ambiguous**: it shows in both until the user resolves it (see
+  [Matches and ambiguity](#matches-and-ambiguity)). That happens only when the claims are equally
+  specific, or on different ladders:
+  - both profiles hold the same account, the same organization or the same repository;
+  - one holds the person and the other the account (or organization or repository) of the
+    person's conversation, such as a colleague who is a member of Personal texting on the work
+    WhatsApp that is in Work. A person and an account are different kinds of scope, neither more
+    specific than the other, so the user decides;
+  - both hold the same person.
 
 ### Switching profile
 
@@ -561,6 +581,17 @@ active profile's editor directly (the list under Everything). A custom profile's
   organization member `owner/*`, the default way to claim GitHub threads. An expand arrow on the
   row reveals that organization's repositories, collapsed by default, each with its own switch for
   a single-repository member;
+- under an account, organization or repository row, a **scope note** when another custom profile
+  holds an overlapping scope, so the user sees the outcome before and after flipping the switch:
+  - the same scope: "Also in Personal, so its chats show in both" in the error colour while this
+    profile holds it too, or "In Personal" while it does not;
+  - a narrower scope in another profile: "Org initech is in Work; this profile gets the rest of
+    GitHub" (or "Org initech is in Work" while this profile does not hold the row); several are
+    joined, as "Org acme and org initech are in Work";
+  - a broader scope in another profile, while this profile holds the row: "Personal has the rest of
+    GitHub". The row's chats are this profile's; this is not a conflict.
+  - An account is named by its network alone ("GitHub") while the network has one account, else
+    with the account ("GitHub · matus").
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -575,11 +606,17 @@ The **Matches** section of a profile's editor lists the threads the profile hold
 got there: **account** (with the account's name), **person**, **repository** (with the repository's
 name), **both** (more than one of these), or **assigned**.
 
-- **Ambiguous** threads come first and are highlighted:
-  - a thread with a conversation that another custom profile also claims;
-  - in particular, a person member of this profile whose conversation is on an account that belongs
-    to another profile, or a repository member whose account belongs to another profile.
-  Each says which other profile claims it and how ("Also in Personal through WhatsApp · +1 613…").
+- **Ambiguous** threads come first and are highlighted: a thread with a conversation that another
+  custom profile also holds after the most specific scope wins (see
+  [Which profile a conversation is in](#which-profile-a-conversation-is-in)), such as a person
+  member of this profile whose conversation is on an account that belongs to another profile.
+- Each ambiguous thread says why, naming both profiles and what each holds: "In both Work and
+  Personal because both include GitHub org acme" when they hold the same scope, or "In both Work
+  and Personal: Work includes WhatsApp · +1 613…, Personal includes the person" when they hold
+  different kinds of scope.
+- A thread this profile holds through a more specific scope than another profile's says so, in
+  the normal colour: "Through GitHub org initech, ahead of Personal's GitHub". It is not
+  ambiguous. Threads a more specific scope in another profile takes are not listed.
 - Each ambiguous thread offers one-tap resolutions: **Keep in <this profile>**, **Move to <other
   profile>** (one per other profile), **Move to Global** and **Exclude**. The first three assign the
   thread; Exclude keeps it out of this profile only.

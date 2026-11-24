@@ -267,6 +267,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
     var confirmDelete by remember { mutableStateOf(false) }
     var addingPerson by remember { mutableStateOf(false) }
     val p = state.profile(profileId)
+    val words = scopeWords(accounts)
 
     suspend fun reload() {
         state.load()
@@ -312,14 +313,13 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                 item { SectionLabel("Accounts") }
                 items(accounts, key = { "acct-${it.id}" }) { a ->
                     val member = a.id in p.accountIds
-                    val elsewhere = state.custom.filter { it.id != p.id && a.id in it.accountIds }
+                    val notes = scopeNotes(ProfileScope(a.id), p, state.custom, words)
                     Row(Modifier.fillMaxWidth().clickable { act { api.setProfileAccount(p.id, a.id, !member) } }
                         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         NetworkIcon(a.network, 22)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text("${networkLabel(a.network)} · ${shortAccountName(a)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (elsewhere.isNotEmpty()) Text("Also in " + elsewhere.joinToString { it.name },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            ScopeNoteLines(notes)
                         }
                         Switch(checked = member, onCheckedChange = { act { api.setProfileAccount(p.id, a.id, it) } })
                     }
@@ -334,7 +334,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                     }
                 }
                 item { TextButton(onClick = { addingPerson = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Add person…") } }
-                repoMemberItems(api, p, accounts, ::act)
+                repoMemberItems(api, p, accounts, ::act, state.custom, words)
             }
             item { SectionLabel(if (p.builtin) "Chats assigned to ${p.name}" else "Matches") }
             val list = matches
@@ -348,12 +348,12 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
                 else -> {
                     val ambiguous = list.count { it.ambiguous }
                     if (ambiguous > 0) item {
-                        Text("$ambiguous ${if (ambiguous == 1) "chat is" else "chats are"} also claimed by another profile. Choose where each belongs.",
+                        Text("$ambiguous ${if (ambiguous == 1) "chat is" else "chats are"} also in another profile that holds the same scope or the person. Choose where each belongs.",
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                     }
                     items(list, key = { "match-${it.threadId}" }) { m ->
-                        MatchRow(m, p, state, accounts, onOpen = {
+                        MatchRow(m, p, state, accounts, words, onOpen = {
                             onOpenThread(Thread(id = m.threadId, kind = m.kind, personId = m.personId,
                                 conversationId = m.threadId.removePrefix("c:").toLongOrNull() ?: 0L, title = m.title))
                         }, act = ::act, api = api)
@@ -400,7 +400,7 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
 /** One thread of a profile's matches, with why it is there and the one-tap resolutions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts: List<Account>, onOpen: () -> Unit,
+private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts: List<Account>, words: ScopeWords, onOpen: () -> Unit,
     act: (suspend () -> Unit) -> Unit, api: Api) {
     fun accountName(id: String) = accounts.firstOrNull { it.id == id }?.let { "${networkLabel(it.network)} · ${shortAccountName(it)}" } ?: id
     val bg = if (m.ambiguous) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
@@ -412,6 +412,7 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                 Text(m.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val why = when {
                     m.excluded -> "Excluded"
+                    m.reason != "assigned" && m.outranks.isNotEmpty() -> outranksText(m, state.profiles, words) ?: ""
                     m.reason == "assigned" -> "Assigned here"
                     m.reason == "person" -> "Through the person"
                     m.reason == "repository" -> "Through " + m.repos.joinToString()
@@ -425,13 +426,19 @@ private fun MatchRow(m: ProfileMatch, p: Profile, state: ProfileState, accounts:
                 Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (o in m.others) {
                     val other = state.profile(o.profileId)?.name ?: o.profileId
+                    if (m.ambiguous) {
+                        // Say why it conflicts (views.md "Matches and ambiguity").
+                        Text(conflictText(p.name, m, other, o, words), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
+                        continue
+                    }
                     val how = buildList {
                         if (o.byPerson) add("the person")
                         if (o.byAccount) add(o.accountIds.joinToString { accountName(it) })
                         if (o.byRepo) add(o.repos.joinToString())
                     }.joinToString(" and ")
                     Text("Also in $other through $how", style = MaterialTheme.typography.bodySmall,
-                        color = if (m.ambiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (!m.ambiguous) Box {
@@ -541,4 +548,21 @@ private fun AddPersonDialog(api: Api, exclude: Set<Long>, onDismiss: () -> Unit,
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/** Names accounts in scope notes: the network alone while it has one account, else with the account. */
+fun scopeWords(accounts: List<Account>): ScopeWords = ScopeWords { id ->
+    val a = accounts.firstOrNull { it.id == id }
+    when {
+        a == null -> id
+        accounts.count { it.network == a.network } > 1 -> "${networkLabel(a.network)} · ${shortAccountName(a)}"
+        else -> networkLabel(a.network)
+    }
+}
+
+/** The scope notes under an account, organization or repository row (views.md "Profile editor"). */
+@Composable
+fun ScopeNoteLines(notes: List<ScopeNote>) {
+    for (n in notes) Text(n.text, style = MaterialTheme.typography.bodySmall,
+        color = if (n.conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
