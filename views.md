@@ -608,7 +608,8 @@ the name or picture opens the [contact profile](#contact-profile).
   the Gmail account, SMS, calendar or Zoom). Tapping it opens that conversation's channel view.
 - Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
   as tall as its content and as wide as the timeline, fitted to that width with no sideways
-  scrolling, a plain-text email as a text bubble, both with their quoted history collapsed. A pinch
+  scrolling and at most 60% of the screen (480 dp) tall with **Show more** beyond, a plain-text email
+  as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
 - Chat messages use the channel view's bubbles and long-press menu (see

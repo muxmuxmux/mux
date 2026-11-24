@@ -155,8 +155,9 @@ actual fun EmailWebView(
                         }
 
                         override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+                            // Remember the scale only: a measure here could run before the fit to width
+                            // and report the page's unscaled height (email.md, Measuring).
                             state.scale = newScale
-                            if (state.inline) measure(view, state)
                         }
                     }
                 }

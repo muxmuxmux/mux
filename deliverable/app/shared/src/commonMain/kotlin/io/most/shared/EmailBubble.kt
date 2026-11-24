@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.flow.first
@@ -272,10 +274,10 @@ private fun InlineEmailView(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value.toInt()
         val stateKey = "$itemId/$part"
-        val reportKey = "$part/$allowRemote"
+        val reportKey = viewHeightKey(part, allowRemote)
         val remembered = remember(stateKey) {
             EmailRenderCache.height(stateKey, widthDp)
-                ?: (stored[reportKey] ?: stored["$part/false"])?.takeIf { it.w > 0 && it.h > 0 }?.let {
+                ?: (stored[reportKey] ?: stored[viewHeightKey(part, false)])?.takeIf { it.w > 0 && it.h > 0 }?.let {
                     // Measured at another width: text reflows roughly in proportion.
                     if (kotlin.math.abs(it.w - widthDp) <= 24) it.h else it.h * it.w / widthDp.coerceAtLeast(1)
                 }
@@ -287,7 +289,7 @@ private fun InlineEmailView(
         var zoom by remember(stateKey, widthDp) {
             mutableStateOf(
                 EmailRenderCache.zoom(stateKey, widthDp)
-                    ?: (stored[reportKey] ?: stored["$part/false"])?.takeIf { kotlin.math.abs(it.w - widthDp) <= 8 && it.z in 1..99 }?.let { it.z / 100f }
+                    ?: (stored[reportKey] ?: stored[viewHeightKey(part, false)])?.takeIf { kotlin.math.abs(it.w - widthDp) <= 8 && it.z in 1..99 }?.let { it.z / 100f }
                     ?: 1f,
             )
         }
@@ -316,7 +318,11 @@ private fun InlineEmailView(
                 if (d > settled + 2.dp) commit(d)
             }
         }
-        Box(Modifier.fillMaxWidth().height(shown).clipToBounds().clip(RoundedCornerShape(8.dp)).background(Color.White)) {
+        // A long email is capped and fades out, with Show more opening the full-screen viewer.
+        val screenDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }.value
+        val cap = inlineEmailCapDp(screenDp).dp
+        val capped = settled > cap
+        Box(Modifier.fillMaxWidth().height(minOf(shown, cap)).clipToBounds().clip(RoundedCornerShape(8.dp)).background(Color.White)) {
             if (document != null) {
                 EmailWebView(
                     document, allowRemote, inline = true, heightPx = innerPx,
@@ -333,6 +339,11 @@ private fun InlineEmailView(
                     },
                     onPinch = onPinch,
                 )
+            }
+            if (capped && document != null) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White))))
+                TextButton(onClick = onPinch, modifier = Modifier.align(Alignment.BottomCenter)) { Text("Show more") }
             }
         }
     }
