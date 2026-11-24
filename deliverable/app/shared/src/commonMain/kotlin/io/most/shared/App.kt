@@ -239,6 +239,7 @@ fun networkColor(network: String): Color = when (network) {
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
     "reddit" -> Color(0xFFFF4500)
+    "matrix" -> Color(0xFF000000)
     "instagram" -> Color(0xFFD62976)
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)

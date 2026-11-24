@@ -25,6 +25,7 @@ NETWORKS = {
     "linkedin": "linkedin",
     "slack": "slack",
     "reddit": "reddit",
+    "matrix": "matrix",
     "instagram": "instagram",
     "signal": "signal",
     "discord": "discord",

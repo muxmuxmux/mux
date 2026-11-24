@@ -45,6 +45,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [imessage.md](imessage.md): iMessage on macOS.
+- [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
+  encryption and verification by recovery key.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.

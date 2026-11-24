@@ -2,7 +2,8 @@
 
 Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
 the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
-`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)).
+`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
+Matrix's (see [matrix.md](matrix.md)).
 
 ## `localmx`
 
@@ -246,6 +247,8 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 - **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
 - **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
 - **Google Messages** sends reads only through receipts, so the modes cover it fully.
+- **Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with
+  Private read receipts on; see [matrix.md](matrix.md#messages)).
 
 ## Networks and priorities
 
@@ -258,6 +261,7 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
+| **P1** | Matrix (any homeserver) | `most`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Not `localmx`. See [matrix.md](matrix.md) |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
 | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
 | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
@@ -415,6 +419,8 @@ A message that passes the rules above is then delivered by the profiles its conv
   when they are missing; Homebrew's `cargo` is not used, because it ignores the pin. The first build
   takes a few minutes per target and several GB of temporary space, which the script frees. Building
   with the `no_signal` tag leaves Signal out where no Rust toolchain is available.
+- The Matrix network builds only with the `goolm` tag, which its end-to-end encryption needs; the
+  host tests run with it too (`go test -tags goolm ./...`). A build without it leaves Matrix out.
 
 ## Google Messages: SMS, MMS and RCS (P1)
 

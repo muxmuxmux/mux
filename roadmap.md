@@ -18,6 +18,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | LinkedIn, pulled forward from P2 at the user's request | chat |
 | **P1** | Slack, several workspaces, pulled forward from P2 at the user's request | chat |
 | **P1** | Reddit chat and DMs, at the user's request ([chat-networks.md](chat-networks.md#reddit-p1)) | chat |
+| **P1** | Matrix, several accounts on any homeserver, with end-to-end encryption and recovery-key verification, at the user's request ([matrix.md](matrix.md)) | chat |
 | **P1** | Signal, as a linked device, pulled forward from P2 at the user's request | chat |
 | **P1** | Discord, several accounts, pulled forward from P2 at the user's request | chat |
 | **P1** | X (Twitter) DMs and X Chat, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#x-p1)) | chat |
@@ -49,6 +50,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Device contacts on macOS and Android | contacts |
 | P2 | Cross-device sync of merges, pins and archive | feature |
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |
+| P2 | Matrix: native OAuth 2.0 login (MAS), emoji and QR device verification, invites, spaces as labels | chat |
 | P2 | On-device voice-note transcription and translation | feature |
 | P3 | LINE, Google Voice, Google Chat, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |
@@ -103,6 +105,11 @@ release set, logged in by the user on the phone (see
 The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `most` adds it with its own
 small connector on mautrix-go's Matrix client, logged in by the user in the webview (see
 [chat-networks.md](chat-networks.md#reddit-p1)). It needs no measurement gate of its own.
+
+The user also asked for Matrix: the user's own accounts on any homeserver (see [matrix.md](matrix.md)).
+It is `most`'s own connector on mautrix-go's client, like Reddit's, plus mautrix-go's pure-Go
+end-to-end encryption, so it adds no module and no measurement gate. The user signs in with a
+password or single sign-on and verifies the device with the account's recovery key.
 
 The user also pulled Signal forward from P2. It is one more connector on the shared release set,
 logged in by the user as a linked device from the Signal app on the phone (see

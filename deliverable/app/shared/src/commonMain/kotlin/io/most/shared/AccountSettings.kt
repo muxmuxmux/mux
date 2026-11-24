@@ -68,7 +68,12 @@ suspend fun Api.removeAccount(accountId: String) {
 }
 
 @Serializable
-data class NetworkSettings(val slackUnmuteChannels: Boolean = false, val linkedinSyncConversations: Int = 0)
+data class NetworkSettings(
+    val slackUnmuteChannels: Boolean = false,
+    val linkedinSyncConversations: Int = 0,
+    val matrixPrivateReceipts: Boolean = false,
+    val matrixUnmuteLargeRooms: Boolean = false,
+)
 
 suspend fun Api.networkSettings(): NetworkSettings = client.request("network.settings")
 
@@ -217,6 +222,12 @@ fun AccountSettingsScreen(
                 DiscordServersSection(api, acc.id)
             }
 
+            if (acc.network == "matrix") {
+                // The device, its verification and the key backup (matrix.md "Verification and key backup").
+                Section("Encryption")
+                MatrixEncryptionSection(api, acc.id)
+            }
+
             Section("Info")
             InfoLine("Network", if (acc.network == "gmessages") "Google Messages (SMS/RCS)" else networkLabel(acc.network))
             if (acc.loginId.isNotBlank()) InfoLine("Login ID", acc.loginId)
@@ -347,6 +358,28 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
                     if (syncDraft != null) Button(onClick = {
                         set(buildJsonObject { put("linkedin_sync_conversations", syncDraft?.toIntOrNull() ?: 0) }); syncDraft = null
                     }) { Text("Save") }
+                }
+                "matrix" -> if (s != null) {
+                    Section("Read receipts")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Private read receipts")
+                            Text("Marking a chat read tells only your own devices, not the other people.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = s.matrixPrivateReceipts, onCheckedChange = { on ->
+                            set(buildJsonObject { put("matrix_private_receipts", on) })
+                        })
+                    }
+                    Section("Rooms")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mute large rooms by default")
+                            Text("New groups with more than 20 members start muted.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = !s.matrixUnmuteLargeRooms, onCheckedChange = { on ->
+                            set(buildJsonObject { put("matrix_unmute_large_rooms", !on) })
+                        })
+                    }
                 }
                 "telegram" -> {
                     Section("Connection")

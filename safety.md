@@ -30,6 +30,11 @@ those accounts.
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
   channels, and never signs out other Slack sessions.
+- Matrix is logged in only by the user, with a password or single sign-on on the homeserver's own
+  page. `most` never stores the password or the recovery key, never logs its device or any other
+  session out, never changes the account's cross-signing or key backup, never accepts invites,
+  joins, leaves or creates rooms, and never queries an identity server (see
+  [matrix.md](matrix.md#safety)).
 - Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
   only the session cookies and the chat token the connector keeps, never a password. It never
   creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
@@ -150,6 +155,7 @@ those accounts.
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
+| Matrix | No session limit; each `most` login is one more device in the account's session list, named "most". Logging the same account in again reuses it. Signing it out in another client ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |

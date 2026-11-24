@@ -371,6 +371,8 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+  - mautrix-go's `crypto_*` and `mx_*` tables of the Matrix network's end-to-end encryption, with
+    their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
   - the `most_*` tables for the model above
   - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
     handles
@@ -405,7 +407,8 @@ The store has at least these indexes:
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
   `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
   are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
-  `github/oauth_client_id`.
+  `github/oauth_client_id`. The key that encrypts the Matrix crypto store at rest is kept under
+  `matrix/pickle_key`.
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start
