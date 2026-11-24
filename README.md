@@ -76,6 +76,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   replies learned on the device from the user's own short messages (on by default), shown in chats
   and notifications only when the model is confident.
 - [sync.md](sync.md): syncing user-curated state between devices.
+- [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
+  suspicious links and the optional Google Safe Browsing check.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 

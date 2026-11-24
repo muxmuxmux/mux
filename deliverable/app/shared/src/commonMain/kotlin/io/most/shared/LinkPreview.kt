@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -110,6 +111,7 @@ private fun decodeCard(s: String): LinkCard? = s.split("\u0001").takeIf { it.siz
 private const val Week = 7L * 24 * 3600 * 1000
 
 /** The preview card under a message: the network's preview, or a fetched one where allowed. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
     val services = rememberDeviceServices()
@@ -139,9 +141,9 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
             else -> null
         }
     }
-    var confirm by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).clickable { confirm = c.url }) {
+        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+        .combinedClickable(onClick = { Links.tap(c.url) }, onLongClick = { Links.longPress(c.url) })) {
         picture?.let { img ->
             Box(contentAlignment = Alignment.Center) {
                 Image(img, contentDescription = c.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp))
@@ -158,5 +160,4 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
             Text(c.site.ifBlank { domainOf(c.url) }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    LinkConfirmDialog(confirm) { confirm = null }
 }

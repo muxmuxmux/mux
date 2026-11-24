@@ -261,7 +261,7 @@ Go modules in the core (121)
 - mellium.im/xmpp, v0.23.0, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmpp
 - rsc.io/qr, v0.2.0, BSD-3-Clause, https://pkg.go.dev/rsc.io/qr
 
-Android and Kotlin libraries (145)
+Android and Kotlin libraries (146)
 - Activity, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Compose, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Kotlin Extensions, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
@@ -284,6 +284,7 @@ Android and Kotlin libraries (145)
 - AutoValue Annotations, 1.6.3, Apache-2.0, https://github.com/google/auto/auto-value-parent/auto-value-annotations
 - barcode-scanning, 17.3.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning
 - barcode-scanning-common, 17.0.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning-common
+- Browser, 1.10.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/browser#1.10.0
 - Camera Core, 1.4.2, Apache-2.0 OR BSD License, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
 - Camera Lifecycle, 1.4.2, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
 - Camera Video, 1.4.2, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
