@@ -429,25 +429,30 @@ A world map of where people live.
   centroid is used, never a precise point.
 - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
   [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
-  from the whole world to a street, in whole zoom levels from 1 to 19 (the tile server's range;
-  no gesture, search or Zoom in goes past it). Tiles, people and gestures share one projection, so
-  people stay on their place at every zoom, and the map draws only inside its own area, below the
-  search field. Tiles load only for what is on screen, are cached, carry only the tile's
-  coordinates, and show the attribution.
-- **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
+  from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
+  fingers, and a double tap, Zoom in, Zoom out, search and My location glide there over about a
+  third of a second (a jump with the system's reduced-motion setting). Zoom stays between 1 and 19
+  (the tile server's range). Tiles come from the nearest whole level and are drawn scaled to the
+  current zoom. Tiles, people and gestures share one projection, so people stay on their place at
+  every zoom, and the map draws only inside its own area, below the search field. Tiles load only
+  for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
+- **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
+  level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
+  closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
+  then asked for again on the next move; the map never leaves a level blank for good.
+- **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
   their city (spread in a small circle when several share it). The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
 - **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
   pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
-  name and a "+N" circle for the rest. A
-  cluster of one is that person's picture alone. A person with no photo shows the usual initials
+  name and a "+N" circle for the rest, placed at the bottom of the ring. A cluster of one is that person's picture alone. A person with no photo shows the usual initials
   picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
   screen are drawn, and pictures are loaded once and kept while the map is open.
 - **Tapping a cluster zooms into it.** Tapping a country, region or city ring moves the map so all
-  its people fit on screen, at least one level closer than now (never past 19). The move is
-  animated, unless the system's reduced-motion setting is on. Only a single person, or any ring
+  its people fit on screen, at least one level closer than now (never past 19), with the same
+  glide. Only a single person, or any ring
   while the map is already at its closest zoom (19), opens a sheet instead: a person's picture
   opens their profile; at 19 a ring lists its people (name, city, the address's source), and a
   person there opens their profile.
@@ -465,6 +470,10 @@ A world map of where people live.
   least 48 dp.
 - People whose place the gazetteer does not know are left off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
+- **Returning keeps your place.** Opening a profile from the map and coming back restores the map
+  exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
+  map only starts afresh when it is opened again from the rail or from a profile's city (closing
+  the map forgets it).
 
 ### The gazetteer
 
