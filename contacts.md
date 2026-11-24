@@ -33,12 +33,19 @@ for the Google account in the phone's settings.
     ("Dave's (Auto Repair)"). Its picture is the thumbnail, kept as a blob;
   - phones become `phone` keys through `NormalizePhone`, read in the SIM's country, else the locale's;
     emails become `email` keys through `NormalizeEmail`;
+  - a number that is not a possible E.164 number in that country, such as a foreign number saved
+    without its country code or a short code, is kept on the card as written (whitespace collapsed,
+    once each) and shown on the profile after the card's phone keys. It is never a key, so it never
+    merges; adding the country code on the phone turns it into a key on the next sync. A value with
+    no digit at all is dropped;
   - a card never takes part in a conversation.
 - **Staying current.** It syncs when the app starts and whenever the address book changes (a
   `ContentObserver`, debounced so a burst of changes is one sync). Each sync is complete, so a
   contact deleted on the phone loses its card. Only one sync runs at a time. At start it first
   compares a cheap fingerprint (the contact count and the latest change time) and skips the full
-  read when a sync ran in the last 10 minutes and nothing changed.
+  read when a sync ran in the last 10 minutes and nothing changed. The fingerprint includes a format
+  version, raised when a newer version keeps more of a card, so the first start after such an update
+  syncs in full and fills in existing cards.
 - **Health.** The Accounts screen shows the phone contacts account as "Synced <N> contacts · <time>"
   after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
   error when a sync fails.
