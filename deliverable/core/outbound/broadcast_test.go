@@ -76,14 +76,14 @@ func (f *fixture) conv(t *testing.T, network, name string) int64 {
 	return id
 }
 
-func (f *fixture) blast(t *testing.T, recipients ...[2]string) int64 {
+func (f *fixture) broadcast(t *testing.T, recipients ...[2]string) int64 {
 	t.Helper()
-	var rs []*store.BlastRecipient
+	var rs []*store.BroadcastRecipient
 	for _, r := range recipients {
 		c, _ := f.st.GetConversation(context.Background(), f.convs[r[0]])
-		rs = append(rs, &store.BlastRecipient{ConversationID: c.ID, Network: c.Network, Name: r[0], Text: r[1]})
+		rs = append(rs, &store.BroadcastRecipient{ConversationID: c.ID, Network: c.Network, Name: r[0], Text: r[1]})
 	}
-	id, err := f.st.CreateBlast(context.Background(), "Hi {first_name}", rs)
+	id, err := f.st.CreateBroadcast(context.Background(), "Hi {first_name}", rs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestThrottlePerNetwork(t *testing.T) {
 	f.conv(t, "whatsapp", "nadja")
 	f.conv(t, "whatsapp", "eve")
 	f.conv(t, "telegram", "adam")
-	id := f.blast(t, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"}, [2]string{"adam", "Hi Adam"})
+	id := f.broadcast(t, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"}, [2]string{"adam", "Hi Adam"})
 
 	// One send per network per step: Nadja on WhatsApp and Adam on Telegram go now; Eve waits.
 	next := f.step(t)
@@ -125,9 +125,9 @@ func TestThrottlePerNetwork(t *testing.T) {
 	if next = f.step(t); !next.IsZero() {
 		t.Fatalf("next = %v with an empty queue", next)
 	}
-	b, _ := f.st.GetBlast(context.Background(), id)
+	b, _ := f.st.GetBroadcast(context.Background(), id)
 	if b.Sent != 3 || b.Queued != 0 || b.Status != "done" || b.Recipients[0].ItemNativeID != "$sent-1" {
-		t.Fatalf("blast = %+v", b)
+		t.Fatalf("broadcast = %+v", b)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestHourlyCap(t *testing.T) {
 		f.conv(t, "whatsapp", name)
 		rs = append(rs, [2]string{name, "hi " + name})
 	}
-	f.blast(t, rs...)
+	f.broadcast(t, rs...)
 	for i := 0; i < MetaCap+5; i++ {
 		f.step(t)
 	}
@@ -167,10 +167,10 @@ func TestOfflineQueueRetryAndStop(t *testing.T) {
 	f.conv(t, "whatsapp", "eve")
 	f.sender.offline["telegram"] = true
 	f.sender.fail["Hi Nadja"] = true
-	id := f.blast(t, [2]string{"adam", "Hi Adam"}, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"})
+	id := f.broadcast(t, [2]string{"adam", "Hi Adam"}, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"})
 
 	f.step(t)
-	b, _ := f.st.GetBlast(ctx, id)
+	b, _ := f.st.GetBroadcast(ctx, id)
 	if b.Recipients[0].Status != "queued" || b.Recipients[1].Status != "failed" || b.Recipients[1].Error != "network said no" {
 		t.Fatalf("after first step = %+v %+v", b.Recipients[0], b.Recipients[1])
 	}
@@ -178,7 +178,7 @@ func TestOfflineQueueRetryAndStop(t *testing.T) {
 	f.sender.offline["telegram"] = false
 	f.now = f.now.Add(time.Minute)
 	f.step(t)
-	b, _ = f.st.GetBlast(ctx, id)
+	b, _ = f.st.GetBroadcast(ctx, id)
 	if b.Recipients[0].Status != "sent" || b.Recipients[2].Status != "sent" {
 		t.Fatalf("after reconnect = %+v", b.Recipients)
 	}
@@ -194,14 +194,14 @@ func TestOfflineQueueRetryAndStop(t *testing.T) {
 	}
 
 	// Stop cancels what is still queued.
-	id2 := f.blast(t, [2]string{"adam", "Again"})
-	if n, _ := f.st.StopBlast(ctx, id2); n != 1 {
+	id2 := f.broadcast(t, [2]string{"adam", "Again"})
+	if n, _ := f.st.StopBroadcast(ctx, id2); n != 1 {
 		t.Fatalf("stopped %d", n)
 	}
 	f.now = f.now.Add(time.Minute)
 	f.step(t)
 	if len(f.sender.sent) != 3 {
-		t.Fatal("a stopped blast sent")
+		t.Fatal("a stopped broadcast sent")
 	}
 }
 
@@ -209,8 +209,8 @@ func TestInterruptedSendIsNeverRepeated(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 	f.conv(t, "whatsapp", "nadja")
-	id := f.blast(t, [2]string{"nadja", "Hi"})
-	b, _ := f.st.GetBlast(ctx, id)
+	id := f.broadcast(t, [2]string{"nadja", "Hi"})
+	b, _ := f.st.GetBroadcast(ctx, id)
 	if ok, _ := f.st.MarkRecipientSending(ctx, b.Recipients[0].ID); !ok {
 		t.Fatal("not marked sending")
 	}
@@ -222,7 +222,7 @@ func TestInterruptedSendIsNeverRepeated(t *testing.T) {
 	if _, err := r2.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	b, _ = f.st.GetBlast(ctx, id)
+	b, _ = f.st.GetBroadcast(ctx, id)
 	if len(f.sender.sent) != 0 || b.Recipients[0].Status != "failed" || b.Recipients[0].Error != store.InterruptedSendError {
 		t.Fatalf("interrupted = %+v, sent %v", b.Recipients[0], f.sender.sent)
 	}
@@ -232,7 +232,7 @@ func TestThrottleContinuesAfterRestart(t *testing.T) {
 	f := newFixture(t)
 	f.conv(t, "whatsapp", "nadja")
 	f.conv(t, "whatsapp", "eve")
-	f.blast(t, [2]string{"nadja", "a"}, [2]string{"eve", "b"})
+	f.broadcast(t, [2]string{"nadja", "a"}, [2]string{"eve", "b"})
 	f.now = time.Now()
 	f.step(t)
 	// A new runner (restart) right after must still wait at least MinDelay.

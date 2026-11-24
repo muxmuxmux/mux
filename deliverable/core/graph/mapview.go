@@ -123,6 +123,14 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	for band, m := range bands {
 		list := make([]MapCluster, 0, len(m))
 		for key, a := range m {
+			// The ring shows the first people by name (graph.md "Clusters are pictures").
+			sort.SliceStable(a.people, func(i, j int) bool {
+				pi, pj := res.People[fmt.Sprint(a.people[i])], res.People[fmt.Sprint(a.people[j])]
+				if pi.Name != pj.Name {
+					return pi.Name < pj.Name
+				}
+				return a.people[i] < a.people[j]
+			})
 			list = append(list, MapCluster{Key: band + ":" + key, Label: a.label, Lat: a.lat / float64(a.n), Lon: a.lon / float64(a.n),
 				Count: a.n, People: a.people})
 		}

@@ -1,0 +1,89 @@
+package io.most.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The suggestion cards' state logic (people.md "Suggestions"). */
+class SuggestionCardsTest {
+    private data class P(val id: Long, val recent: Long = 0)
+    private data class S(val a: P, val b: P)
+
+    private fun card(key: String, vararg ids: Long) = SuggestionCard(key, ids.map { P(it) })
+
+    @Test
+    fun pairsChainIntoOneCluster() {
+        val card = P(1); val mailA = P(2); val mailB = P(3); val sms = P(4, recent = 9); val bob = P(5); val bobTg = P(6)
+        // The two mail senders are never paired with each other, but both are linked through the card.
+        val clusters = clusterPairs(listOf(S(mailA, card), S(card, mailB), S(sms, card), S(bob, bobTg)),
+            members = { it.a to it.b }, key = { it.id }, recency = { it.recent })
+        assertEquals(2, clusters.size)
+        // The card is in the most pairs, so it comes first; then the recently active one.
+        assertEquals(listOf(1L, 4L, 2L, 3L), clusters[0].map { it.id })
+        assertEquals(listOf(5L, 6L), clusters[1].map { it.id })
+    }
+
+    @Test
+    fun mergeNeedsTwoTicks() {
+        var sel = CardSelection(listOf(1, 2, 3, 4))
+        assertFalse(sel.canMerge)
+        sel = sel.toggle(2)
+        assertFalse(sel.canMerge)
+        sel = sel.toggle(4)
+        assertTrue(sel.canMerge)
+        assertEquals(listOf(2L, 4L), sel.chosen)
+        assertEquals(listOf(1L, 3L), sel.rest)
+        sel = sel.toggle(4).toggle(99)
+        assertEquals(listOf(2L), sel.chosen)
+        // A member that left the card loses its tick.
+        val r = CardSelection(listOf(1, 2, 3), setOf(1, 3)).reconcile(listOf(1, 2))
+        assertEquals(setOf(1L), r.ticked)
+        assertFalse(r.canMerge)
+    }
+
+    @Test
+    fun cardStaysWhileTwoRemain() {
+        val c = card("p:x", 1, 2, 3, 4)
+        val left = leftoverAfterMerge(c, listOf(1L, 2L), { it.id }, "p:")
+        assertEquals(listOf(3L, 4L), left?.members?.map { it.id })
+        assertTrue(left!!.leftover)
+        assertEquals("p:left:3,4", left.key)
+        // Only one left: the card goes away.
+        assertNull(leftoverAfterMerge(card("p:y", 1, 2, 3), listOf(1L, 2L), { it.id }, "p:"))
+    }
+
+    @Test
+    fun leftoverCardsComeFirstAndClaimTheirMembers() {
+        val left = SuggestionCard("p:left:3,4", listOf(P(3), P(4)), leftover = true)
+        // The core no longer clusters 3 and 4 together; 4 is clustered with 5 instead.
+        val core = listOf(card("p:a", 4, 5), card("p:b", 6, 7, 8))
+        val shown = arrangeCards(core, listOf(left), { it.id })
+        assertEquals(listOf("p:left:3,4", "p:b"), shown.map { it.key })
+        // A core card that holds every leftover member covers it, so the leftover is dropped.
+        val covering = listOf(card("p:c", 3, 4, 9))
+        assertEquals(listOf("p:c"), arrangeCards(covering, listOf(left), { it.id }).map { it.key })
+        assertTrue(pruneLeftovers(covering, listOf(left), { it.id }).isEmpty())
+        // Skipped cards stay hidden.
+        assertEquals(listOf("p:left:3,4"), arrangeCards(core, listOf(left), { it.id }, skipped = setOf("p:b")).map { it.key })
+    }
+
+    @Test
+    fun headerAndDetails() {
+        assertEquals("Tesla · 4 possible matches", cardHeader("Tesla", 4))
+        val mail = IdentityInfo(1, network = "gmail", nativeId = "noreply@tesla.example", emails = listOf("noreply@tesla.example"))
+        assertEquals("noreply@tesla.example", identityDetail("gmail", listOf(mail)))
+        val sms = IdentityInfo(2, network = "gmessages", phones = listOf("+16135550101"))
+        assertEquals("+16135550101", identityDetail("gmessages", listOf(sms)))
+        val tg = IdentityInfo(3, network = "telegram", nativeId = "12345", username = "alice")
+        assertEquals("@alice", identityDetail("telegram", listOf(tg)))
+        assertEquals("", identityDetail("telegram", listOf(tg.copy(username = ""))))
+        val slack = IdentityInfo(4, network = "slack", nativeId = "T1-U1")
+        assertEquals("Example Co workspace", identityDetail("slack", listOf(slack), listOf("Example Co")))
+        val card = IdentityInfo(5, network = "androidcontacts", phones = listOf("+16135550102"))
+        assertEquals("In your contacts · +16135550102", identityDetail("androidcontacts", listOf(card)))
+        assertEquals("3 messages", memberActivity(0, 3, 0))
+        assertEquals("", memberActivity(0, 0, 0))
+    }
+}
