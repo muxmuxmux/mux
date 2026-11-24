@@ -100,6 +100,11 @@ class GraphPageTest {
         // Visible for several seconds at 60 fps, and stops within about ten.
         assertTrue(ticks >= 300, "settles over $ticks steps")
         assertTrue(ticks <= ForceSim.SettleTicks + 1 && ForceSim.SettleTicks <= 600, "settles in $ticks steps (${ForceSim.SettleTicks})")
+        // Shown a step every 2.5 frames, the first untangle lasts about 20 seconds at 60 fps.
+        assertTrue(ForceSim.SettleSeconds in 15f..25f, "untangle lasts ${ForceSim.SettleSeconds} s")
+        assertTrue(ForceSim.FramesPerTick > 1f)
+        // Drawing between steps goes from where people were to where they are.
+        assertEquals(s.px[0], s.drawX(0, 0f)); assertEquals(s.x[0], s.drawX(0, 1f))
         val (within, apart) = groupSpread(s, nodes)
         assertTrue(apart > 1.5f * within, "circles apart: centres $apart apart, people $within from them")
         for (i in 0 until s.n) assertTrue(s.x[i].isFinite() && s.y[i].isFinite())

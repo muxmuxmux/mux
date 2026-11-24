@@ -89,8 +89,9 @@ data class FrameRect(val left: Float, val top: Float, val width: Float, val heig
 
 /**
  * Where the share frame sits (graph.md "Sharing a picture"): square, as wide as the view allows
- * within [margin], centred between [topReserve] and the controls' [bottomReserve]; its top and
- * bottom edges move, from a third of its width up to the space available.
+ * within [margin], centred between [topReserve] and the controls' [bottomReserve]. Dragging either
+ * edge moves both, so the frame stays centred; its height goes from a third of its width up to the
+ * space available.
  */
 object ShareFrameGeometry {
     fun initial(viewW: Float, viewH: Float, margin: Float, topReserve: Float, bottomReserve: Float): FrameRect {
@@ -102,18 +103,17 @@ object ShareFrameGeometry {
 
     fun minHeight(f: FrameRect): Float = f.width / 3
 
-    /** The frame after dragging its top ([topEdge]) or bottom edge by [dy]. */
+    /**
+     * The frame after dragging its top ([topEdge]) or bottom edge by [dy]: the other edge moves the
+     * opposite way, so the centre stays put.
+     */
     fun dragEdge(f: FrameRect, topEdge: Boolean, dy: Float, viewH: Float, topReserve: Float, bottomReserve: Float): FrameRect {
-        val minH = minHeight(f)
-        return if (topEdge) {
-            val hi = max(topReserve, f.bottom - minH)
-            val top = (f.top + dy).coerceIn(min(topReserve, hi), hi)
-            f.copy(top = top, height = f.bottom - top)
-        } else {
-            val lo = f.top + minH
-            val bottom = (f.bottom + dy).coerceIn(lo, max(lo, viewH - bottomReserve))
-            f.copy(height = bottom - f.top)
-        }
+        val centre = f.top + f.height / 2
+        val maxH = max(0f, 2 * min(centre - topReserve, viewH - bottomReserve - centre))
+        val minH = min(minHeight(f), maxH)
+        val grow = if (topEdge) -dy else dy
+        val h = (f.height + 2 * grow).coerceIn(minH, max(minH, maxH))
+        return f.copy(top = centre - h / 2, height = h)
     }
 }
 
@@ -151,16 +151,18 @@ fun brandLayout(w: Float, h: Float, textW: Float, textH: Float): BrandLayout {
     return BrandLayout(Rect(markLeft, markTop, markLeft + mark, markTop + mark), textLeft, markTop + (mark - textH) / 2)
 }
 
-/** Sharing a view: whether it is being framed, whether names are hidden, and the frame. */
+/** Sharing a view: whether it is being framed, whether names show, and the frame. */
 class ShareState {
     var framing by mutableStateOf(false)
-    var hideNames by mutableStateOf(false)
+    /** The Names chip: on (checked) shows names, off hides them. */
+    var showNames by mutableStateOf(true)
     var frame by mutableStateOf<FrameRect?>(null)
 
     fun start() { frame = null; framing = true }
     fun stop() { framing = false }
-    /** Whether the view should leave names out now (only while framing). */
-    val namesHidden: Boolean get() = framing && hideNames
+    fun toggleNames() { showNames = !showNames }
+    /** Whether the view should leave names out now (only while framing, with Names off). */
+    val namesHidden: Boolean get() = framing && !showNames
 }
 
 /** Lays a view out so it can be shared: what it draws is recorded into [layer]. */
@@ -171,12 +173,13 @@ fun ShareFrame(state: ShareState, layer: GraphicsLayer, modifier: Modifier, cont
 
 /**
  * The framing mode over a view (graph.md "Sharing a picture"): the dimmed outside, the frame with
- * its camera badge and edge handles, a line on what the picture shows, and Hide names, Cancel and
- * Share. [layer] records the view; [attribution] is added to the picture's bottom left.
+ * its camera badge and edge handles, and Names, Cancel and Share. [layer] records the view;
+ * [attribution] is added to the picture's bottom left.
  */
 @Composable
 fun BoxScope.ShareFraming(state: ShareState, layer: GraphicsLayer, title: String, attribution: String? = null, onError: (String) -> Unit) {
-    if (!state.framing) return
+    // Remembered whether or not framing shows: the sharer's work (writing the file, opening the
+    // share sheet) runs on a scope that must outlive the framing mode it ends.
     val share = rememberImageSharer(onError)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -185,12 +188,13 @@ fun BoxScope.ShareFraming(state: ShareState, layer: GraphicsLayer, title: String
     val exportLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    if (!state.framing) return
     PlatformBackHandler(enabled = true) { state.stop() }
     BoxWithConstraints(Modifier.matchParentSize()) {
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
         val margin = with(density) { 16.dp.toPx() }
-        val topReserve = with(density) { 44.dp.toPx() }
+        val topReserve = with(density) { 16.dp.toPx() }
         val bottomReserve = with(density) { 84.dp.toPx() }
         val initial = ShareFrameGeometry.initial(w, h, margin, topReserve, bottomReserve)
         // A new frame each time framing starts, and when the view changes size.
@@ -228,14 +232,12 @@ fun BoxScope.ShareFraming(state: ShareState, layer: GraphicsLayer, title: String
                 Box(Modifier.size(40.dp, 6.dp).background(Color.White, RoundedCornerShape(3.dp)))
             }
         }
-        Text("Move and zoom to frame it. The picture shows people's pictures" + if (state.hideNames) "." else " and names.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
         Row(Modifier.align(Alignment.BottomCenter).padding(12.dp)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(28.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = state.hideNames, onClick = { state.hideNames = !state.hideNames }, label = { Text("Hide names") })
+            // Names: checked shows them, unchecked hides them (people's names on the Graph, place names on the Map).
+            FilterChip(selected = state.showNames, onClick = { state.toggleNames() }, label = { Text("Names") },
+                leadingIcon = if (state.showNames) { { Icon(Glyphs.Check, contentDescription = null, modifier = Modifier.size(16.dp)) } } else null)
             TextButton(onClick = { state.stop() }) { Text("Cancel") }
             Button(enabled = !busy, onClick = {
                 busy = true
