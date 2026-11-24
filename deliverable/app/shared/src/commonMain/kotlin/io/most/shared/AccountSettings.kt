@@ -133,7 +133,7 @@ fun AccountSettingsScreen(
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+            navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -312,7 +312,7 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

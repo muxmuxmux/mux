@@ -80,6 +80,20 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
   week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
 - Times on screen update every minute.
 
+## Buttons
+
+Navigation and window controls are icons, the same on every screen; actions with a meaning of their
+own keep their words.
+
+- Every screen's top bar starts with a back arrow (described as "Back" for accessibility), never a
+  "Back" text button. The same goes for full-screen views: the media viewer, album grid, PDF viewer,
+  full-screen email and story viewer close with an ✕ icon ("Close").
+- Small dismiss and overflow controls are icons too: the ✕ on the one-time code banner and on the
+  composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
+  moment lines (described as "More actions").
+- Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
+  so do labelled actions such as Share, Save, Copy, Change or Clear, and menu items.
+
 ## Hub list
 
 The hub list is the first screen.
@@ -749,10 +763,42 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
-[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
+The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
+menu with **Search in conversation** (see [Network filter and search](#network-filter-and-search)),
+Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
+
+- The picture carries no network badge: the network icons under the name already list every
+  channel the person thread has. A Graph story ring stays where Graph draws one.
+
+### Call
+
+The **Call** button collects the ways the user can call the person and hands the call to the app
+that places it. `most` never places a call itself and never dials on its own.
+
+- The options, in this order:
+  - each of the person's phone numbers, from any identity (the phone's contacts, call history,
+    WhatsApp, Signal, Google Messages, …), once per number. It opens the phone's dialer with the
+    number filled in (`ACTION_DIAL`), where the user places the call;
+  - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
+    number, username or ID. It opens the person's chat in that app, whose own call button places the
+    call. None of these apps documents a link that starts a call, so `most` never tries one.
+- In a 1:1 channel view the options of that channel's network come first.
+- With one option, tapping Call goes straight to it. With several, a bottom sheet "Call <name>"
+  lists them, each with its network icon, its name (Phone, WhatsApp, …) and the number or handle.
+- With no option the button is hidden. A group (a group channel view or a merged group) has none,
+  because none of these apps has a public link to a group's call or chat by its ID.
+- When no app on the phone opens a link, a note says so.
+- Which links are known to work:
+
+  | Option | Link | Opens | Verified |
+  |---|---|---|---|
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
+  | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
+  | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
+  | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
 
 ### Bubbles
 
@@ -790,13 +836,16 @@ the name or picture opens the [contact profile](#contact-profile).
   [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
   row, only that network's or account's items show. The rail's All switches back. A merged group
   opens the same way.
-- **Search within this contact:** a search action in the header opens a field that searches the
-  person's items full-text (the FTS index), within the selected network. Results list as snippets;
+- **Search within this contact:** **Search in conversation** in the header's "…" menu opens a field
+  that searches the
+  person's items full-text (the FTS index), within the selected network. Back or the ✕ at the end
+  of the field closes it. Results list as snippets;
   tapping one closes search and shows the timeline from that message on, scrolled to it and
   highlighted.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same channel rail and search.
+- All activity and a merged group's view offer the same channel rail and search, with Search in
+  conversation in the merged group's "…" menu.
 
 ### Reply channel
 
@@ -980,7 +1029,8 @@ The channel view shows a single conversation (one network chat, one email thread
 exactly like a normal chat app. It opens from a source badge, a group row or a standalone row.
 
 - The header shows the conversation's title and its network as a glyph and plain label.
-- In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile).
+- In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
+  and a **Call** button sits next to the "…" menu (see [Call](#call)).
 - In a group chat, every incoming message shows its sender's name. Tapping the name opens that
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"

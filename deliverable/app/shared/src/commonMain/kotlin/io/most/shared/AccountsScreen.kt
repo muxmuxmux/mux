@@ -107,7 +107,7 @@ fun AccountsScreen(
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Accounts") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+        TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
             actions = { TextButton(onClick = onLogs) { Text("Logs") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
@@ -378,7 +378,7 @@ fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { TextButton(onClick = onDone) { Text("Back") } })
+        TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { BackIconButton(onDone) })
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
             Text(

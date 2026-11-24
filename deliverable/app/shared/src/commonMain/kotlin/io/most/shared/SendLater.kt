@@ -182,7 +182,7 @@ fun ScheduledScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, Str
         api.client.events.collect { if (it.type() == "scheduled.changed") load() }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
