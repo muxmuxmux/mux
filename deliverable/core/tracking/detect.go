@@ -242,6 +242,8 @@ func StatusLabel(kind, status string) string {
 		return "Landed"
 	case StatusConfirmed:
 		return "Confirmed"
+	case StatusCompleted:
+		return "Completed"
 	}
 	return ""
 }

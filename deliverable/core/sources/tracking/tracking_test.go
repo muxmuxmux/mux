@@ -376,7 +376,7 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 	f.email(f.now.AddDate(0, 0, -20), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("856", "Sat 12 Dec 2026"), "",
 		"mx.google.com; dmarc=pass header.from=aircanada.ca")
 	// Older than the window: never read.
-	f.email(f.now.AddDate(0, 0, -200), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("858", "Sat 19 Dec 2026"), "",
+	f.email(f.now.AddDate(0, 0, -800), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("858", "Sat 19 Dec 2026"), "",
 		"mx.google.com; dmarc=pass header.from=aircanada.ca")
 	if !f.e.BackfillDue(ctx) {
 		t.Fatal("backfill should be due on first start")
@@ -386,10 +386,17 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.all()
-	if len(got) != 2 || res.Deliveries != 1 || res.Flights != 1 || res.SkippedByWhy["delivery:delivered"] != 1 || res.SkippedByWhy["flight:past"] != 1 {
+	// The past flight is kept, archived and settled; the old delivery is not created.
+	if len(got) != 3 || res.Deliveries != 1 || res.Flights != 2 || res.SkippedByWhy["delivery:delivered"] != 1 {
 		t.Fatalf("backfill: %+v %+v", got, res)
 	}
-	if res.ByCarrier["ups"] != 1 || res.ByAirline["AC"] != 1 || res.Emails != 5 {
+	if got[0].kind != trk.KindFlight || !got[0].archived || got[0].status != trk.FlightLanded || got[1].archived {
+		t.Fatalf("past flight archived and landed: %+v", got)
+	}
+	if a, _ := f.e.CountActive(ctx); a.Total != 2 || a.Flights != 1 {
+		t.Fatalf("past trips are not active: %+v", a)
+	}
+	if res.ByCarrier["ups"] != 1 || res.ByAirline["AC"] != 2 || res.Emails != 5 {
 		t.Fatalf("tally: %+v", res)
 	}
 	if f.sink.notified() != 0 || len(f.sink.items) != 0 {
@@ -407,7 +414,7 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := f.all()
-	if len(again) != 2 {
+	if len(again) != 3 {
 		t.Fatalf("rerun created chats: %+v", again)
 	}
 	for _, g := range again {
@@ -449,6 +456,82 @@ func TestUpcomingFlightBookedLongAgoIsCreated(t *testing.T) {
 	}
 	if got := f.all(); len(got) != 1 || got[0].kind != trk.KindFlight || res.Flights != 1 {
 		t.Fatalf("upcoming flight: %+v %+v", got, res)
+	}
+}
+
+func TestPastTripsAreKeptArchivedAndGrouped(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	auth := "mx.google.com; dmarc=pass header.from=aircanada.ca"
+	// A trip to Vienna in August through Frankfurt and back, booked in July: over, never notified.
+	f.email(time.Date(2026, 7, 2, 9, 0, 0, 0, toronto), "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nSeat 23A\n\nAC 846 Sat 1 Aug 2026\nToronto (YYZ) 18:00 - Frankfurt (FRA) 07:30\n\n"+
+			"LH 1234 Sun 2 Aug 2026\nFrankfurt (FRA) 09:10 - Vienna (VIE) 10:25\n\n"+
+			"OS 71 Sat 15 Aug 2026\nVienna (VIE) 10:30 - Toronto (YYZ) 13:15\n", "", auth)
+	res, err := f.e.Backfill(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := f.all()
+	if len(got) != 3 {
+		t.Fatalf("legs: %+v", got)
+	}
+	for _, g := range got {
+		if !g.archived || g.status != trk.FlightLanded {
+			t.Fatalf("past legs are archived and landed: %+v", got)
+		}
+	}
+	if a, _ := f.e.CountActive(ctx); a.Total != 0 {
+		t.Fatalf("not active: %+v", a)
+	}
+	if f.sink.notified() != 0 || f.e.NextReminderDue(ctx) != 0 || f.e.NextPollDue(ctx) != 0 {
+		t.Fatal("past trips never notify, remind or poll")
+	}
+	groups := f.e.TripGroups(ctx)
+	if len(groups) != 1 || !groups[0].Past || groups[0].Title != "Trip to Vienna, Aug 2026" || len(groups[0].IDs) != 3 {
+		t.Fatalf("trip: %+v", groups)
+	}
+	if res.PastTrips != 1 || res.PastByYear["flight:2026"] != 3 || res.PastByAirline["AC"] != 1 || res.PastByAirline["OS"] != 1 {
+		t.Fatalf("tally: %+v", res)
+	}
+	past, err := f.st.ListThreads(ctx, store.HubFilter{PastOnly: true, Networks: []string{Network}})
+	if err != nil || len(past) != 3 {
+		t.Fatalf("the Past section lists them: %d %v", len(past), err)
+	}
+	if active, _ := f.st.ListThreads(ctx, store.HubFilter{Networks: []string{Network}}); len(active) != 0 {
+		t.Fatalf("not in the active list: %d", len(active))
+	}
+	card, err := f.e.Card(ctx, got[0].conv)
+	if err != nil || card.TripTitle != "Trip to Vienna, Aug 2026" || len(card.Trip) != 2 || card.StatusLabel != "Landed" {
+		t.Fatalf("card: %+v %v", card, err)
+	}
+}
+
+func TestABackfillVersionBumpRereadsOnceWithoutDuplicates(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	amazonShipped(f, f.now.AddDate(0, 0, -2), pass)
+	if _, err := f.e.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conv := f.all()[0].conv
+	before := len(f.items(conv))
+	// An older version on the device: the update reads the window once more.
+	_ = f.st.SetSourceState(ctx, AccountID, "backfill", "1")
+	if !f.e.BackfillDue(ctx) {
+		t.Fatal("an older backfill version reruns")
+	}
+	if _, err := f.e.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.e.BackfillDue(ctx) {
+		t.Fatal("exactly once")
+	}
+	if got := f.all(); len(got) != 1 || len(f.items(conv)) != before {
+		t.Fatalf("no duplicates: %+v", got)
+	}
+	if f.sink.notified() != 0 {
+		t.Fatal("rereading is silent")
 	}
 }
 

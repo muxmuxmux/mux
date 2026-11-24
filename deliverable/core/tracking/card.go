@@ -22,8 +22,10 @@ type Card struct {
 	Segments       []CardSegment `json:"segments"`
 	Barcode        *Barcode      `json:"barcode"`
 	Trip           []TripLink    `json:"trip"`
-	CanRefresh     bool          `json:"can_refresh"`
-	ServiceNote    string        `json:"service_note"`
+	// TripTitle names the trip it is part of ("Trip to Vienna, Aug 2026"), or "".
+	TripTitle   string `json:"trip_title"`
+	CanRefresh  bool   `json:"can_refresh"`
+	ServiceNote string `json:"service_note"`
 }
 
 // CardRow is one labelled value, with Copy when it is a number or code.
@@ -90,7 +92,7 @@ func ParseTicketToken(tok string) *Barcode {
 func StatusOf(d *Details) (label, tone string) {
 	label = StatusLabel(d.Kind, d.Status)
 	switch d.Status {
-	case StageDelivered, FlightLanded:
+	case StageDelivered, FlightLanded, StatusCompleted:
 		tone = "good"
 	case StageOutForDelivery, StagePickup, FlightBoarding:
 		tone = "good"

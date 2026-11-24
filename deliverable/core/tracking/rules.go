@@ -203,7 +203,8 @@ func flightRules(in *Input) []Finding {
 				named = true
 			}
 		}
-		if !named && !flightWordNear(text) {
+		// An airline's or booking site's own email names partner flights by code alone.
+		if !named && !flightWordNear(text) && senderAirline == nil && !IsTravelAgency(domain) {
 			continue
 		}
 		for _, m := range re.FindAllStringSubmatchIndex(upper, -1) {

@@ -200,3 +200,14 @@ func IsTravelAgency(domain string) bool {
 	}
 	return false
 }
+
+// AirportCity is an airport's city: its short name without the airport's own name ("London" for
+// "London Heathrow"), or "".
+func AirportCity(code string) string {
+	n := AirportName(code)
+	for _, suffix := range []string{" Heathrow", " Gatwick", " Stansted", " Luton", " Pearson", " Billy Bishop", " JFK", " LaGuardia",
+		" O'Hare", " Midway", " Charles de Gaulle", " Orly", " Malpensa", " Haneda", " Narita", " Incheon", " Pudong", " Sabiha Gökçen", " Dulles", " National"} {
+		n = strings.TrimSuffix(n, suffix)
+	}
+	return n
+}

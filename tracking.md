@@ -285,9 +285,13 @@ number with Copy and its barcode when it has a `ticketToken`.
 
 ### Trips
 
-A flight, hotel stay and car rental whose dates overlap, allowing one day either side, or flights
-with the same booking code, are one **trip**. The card shows "Part of a trip" with a link to each
-other chat of it. Trips are computed when the card is read; nothing about them is stored.
+Flights, hotel stays, car rentals, trains and buses are one **trip** when they share a booking code,
+when a stay or rental overlaps another's dates (allowing one day either side), or when a flight
+leaves within a day from the airport the previous one landed at (a connection). A trip is named by
+where it went and when: "Trip to Vienna, Aug 2026", the destination being where the longest stop
+was made (a round trip's turning point), or the last arrival of a one-way trip, or the stay's name.
+The card shows "Part of Trip to Vienna, Aug 2026" with a link to each other chat of it. Trips are
+computed when the card is read; nothing about them is stored.
 
 ## Live updates
 
@@ -380,7 +384,8 @@ off, doubling from 5 minutes to 2 hours.
 ## Backfill
 
 When Tracking is first on, including on the upgrade that adds it, it reads the emails and texts of
-the last **180 days** already on the device. It is on by default, because it is only local parsing.
+the last **two years** already on the device (the account's setting: 6 months, 1 year or 2 years).
+It is on by default, because it is only local parsing.
 
 - It reads every email and Google Messages text of the window, groups the findings by their keys
   as above, and decides per group:
@@ -406,16 +411,42 @@ the last **180 days** already on the device. It is on by default, because it is 
 - Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
   account's settings while and after it runs.
 
+## Past trips
+
+Flights, hotel stays, car rentals, trains, buses, events and restaurant bookings found in the mail
+that are already over are kept too, so the user can look back at earlier trips. Deliveries are not:
+an old delivered parcel is not created.
+
+- They are created **archived**: out of the hub and of Tracking's active count, never notifying,
+  never polled and with no reminders.
+- Each has a **final status**: a flight is **Landed** once its arrival has passed (or **Departed**
+  when only its departure is known), a stay, rental, event or booking **Completed**, and a
+  cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
+- Upcoming items reach the same status after they end, and are archived as in
+  [Archiving](#archiving).
+- Under the **Tracking** rail entry, the active chats come first, then a collapsed **Past (N)**
+  section with the past ones, newest first.
+- Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
+
+## Re-reading after an update
+
+The backfill and the lookback each carry a version. An update that changes detection or the
+lookback's window bumps it, and the next start runs them once more: the lookback searches the
+servers again, and the backfill re-reads the whole window. Re-reading is idempotent and silent:
+each source is already linked to its chat, so cards are refolded and titles updated, nothing is
+added twice, and nothing notifies. Changing **How far back** runs both again too.
+
 ## Lookback
 
 A booking is often emailed months before the trip, long before the messages an email account keeps
 on the device. So, when Tracking is first on and again on **Scan again**, each Gmail and Outlook
-account searches its server once for likely bookings and orders of the last **180 days** and stores
+account searches its server once for likely bookings and orders of the last **two years** (the same
+setting as the backfill) and stores
 only the matches (see [email.md](email.md#lookback-for-tracking)). The backfill then reads the
 window again with them.
 
 - **Gmail:** one `UID SEARCH X-GM-RAW` on All Mail, with Gmail's own search syntax:
-  `newer_than:180d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
+  `newer_than:730d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
   code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
   "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
   "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
@@ -425,7 +456,7 @@ window again with them.
   phrases, which any IMAP server supports.
 - The connection is its own, short-lived and read-only: the mailbox is opened with `EXAMINE`, and
   bodies are fetched with `BODY.PEEK`, so nothing is marked read and no flag or label changes.
-- Only the newest **300** matches per account are fetched, and only those not stored yet (by
+- Only the newest **600** matches per account are fetched, and only those not stored yet (by
   Message-ID), so a lookback cut short resumes where it stopped.
 - The matches are stored through the usual email path: they appear in their email threads in the
   hub, like a first sync, silently, and pass the same [authentication gate](#the-authentication-gate)
@@ -446,7 +477,8 @@ window again with them.
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
 - **Accounts:** a **Tracking** card. Its account settings hold:
   - **Track deliveries and flights** (on by default);
-  - **Read emails and texts from the last 180 days** with **Scan again**, and the last result,
+  - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
+    **Scan again**, and the last result,
     including what the lookback matched and stored;
   - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time;
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
