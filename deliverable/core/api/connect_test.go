@@ -59,7 +59,7 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	}
 	profiles := map[string]remoteProfile{
 		"telegram:42": {username: "@matusf", phone: "+421 900 123 456", name: "Matus Faro"},
-		"signal:abc":  {phone: "+15145550100"},
+		"signal:abc":  {phone: "+15145550100", username: "alice.01", link: "https://signal.me/#eu/example"},
 	}
 	res, err := c.selfCodesOf(ctx, accounts, profiles)
 	if err != nil {
@@ -74,6 +74,9 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	}
 	if by["whatsapp"].Phone != "+15145550100" || by["whatsapp"].NativeID != "15145550100" {
 		t.Errorf("whatsapp: %+v", by["whatsapp"])
+	}
+	if by["signal"].Link != "https://signal.me/#eu/example" || by["signal"].Username != "alice.01" {
+		t.Errorf("signal: %+v", by["signal"])
 	}
 	if by["telegram"].Username != "matusf" || by["telegram"].Phone != "+421900123456" {
 		t.Errorf("telegram: %+v", by["telegram"])

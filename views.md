@@ -1457,10 +1457,18 @@ in the hub's top bar, beside the "…" menu (one tap).
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
   - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;
   - Telegram: `https://t.me/<username>`, or `https://t.me/+<number>` without a username;
-  - Signal: `https://signal.me/#p/<number>` (E.164);
-  - Messenger: `https://www.facebook.com/profile.php?id=<id>`;
-  - LinkedIn: `https://www.linkedin.com/in/<id>`;
-  - Instagram and X: `https://www.instagram.com/<username>`, `https://x.com/<username>`;
+  - Signal: the account's username link, `https://signal.me/#eu/…`, the code Signal itself shows
+    under Profile → QR code or link, read from the account record the device already synced; or
+    `https://signal.me/#p/<number>` (E.164) when the account has no username;
+  - Messenger: `https://m.me/<username or id>`, which opens a Messenger chat (a
+    `facebook.com/profile.php` link opens the Facebook profile instead);
+  - LinkedIn: `https://www.linkedin.com/in/<slug>?fromQR=1`, the form LinkedIn's own QR code holds,
+    with the account's public profile slug. The connector knows only the member ID, which no
+    profile link accepts, so the core reads the slug once with the account's own session (one
+    request to LinkedIn's own profile endpoint, kept for hours). Without a slug there is no
+    LinkedIn code;
+  - Instagram: `https://www.instagram.com/<username>`; X: `https://x.com/<username>`, or
+    `https://x.com/intent/user?user_id=<id>` without a username;
   - Discord: `https://discord.com/users/<id>`;
   - Reddit: `https://www.reddit.com/user/<username>`;
   - GitHub: `https://github.com/<login>`;
@@ -1471,9 +1479,46 @@ in the hub's top bar, beside the "…" menu (one tap).
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
+- **Captions.** A code that only works in some conditions, or opens a profile rather than a chat,
+  has one line under the handle on the card: "Works if they can find you by phone number" (a
+  Telegram phone link), "Works if your number is findable on Signal" (a Signal phone link), "Opens
+  your profile, not a chat" (LinkedIn, Instagram, X, GitHub, Reddit), "Opens your profile, not a
+  chat; some details only show to friends" (Discord) and "Scan with Bitchat to verify". A
+  contact's codes say "their" instead of "your".
+- **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
+  **Copy address** or **Copy code** for a phone, email or Bitchat code).
+  - **Share** opens the system share sheet with a picture and a text. The picture is the code
+    1024 px wide on white with a margin, and under it the person's name and the network and handle,
+    so it makes sense on its own. The text is a short line with the link, which the receiver can
+    tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", or for Bitchat,
+    whose code is not a link, "Verify me on Bitchat: bitchat://verify?…". The picture is kept in
+    the app's cache, one file per network that each share overwrites; other networks' pictures go
+    after a day.
+  - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
+    text reads "Nadja on WhatsApp: …".
+  - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
+- **Which apps open the codes.** What each code does when scanned, from the networks' documentation;
+  none of it has been tried on a phone yet, and no network documents what its in-app scanner does
+  with a plain link:
+
+  | Code | Phone camera or Lens | The app's own scanner | Opens | Limits | Verified |
+  |---|---|---|---|---|---|
+  | WhatsApp `wa.me/<number>` | opens WhatsApp | not documented for plain `wa.me` links | a chat | the number must be on WhatsApp | link: docs; scanner: unverified |
+  | Telegram `t.me/<username>` | opens Telegram | Telegram's own username codes are this link | a chat | a public username | docs |
+  | Telegram `t.me/+<number>` | opens Telegram | not documented | a chat | only when the user's privacy settings let others find them by number | docs; setting name: unverified |
+  | Signal username link `signal.me/#eu/…` | opens Signal | Signal's own code | a chat | stops working when the user resets their link | docs |
+  | Signal `signal.me/#p/<number>` | opens Signal | not documented | a chat | "Who can find me by my number" must allow it | setting: docs; link form: unverified |
+  | Messenger `m.me/<username or id>` | opens Messenger | not documented | a chat | numeric personal IDs are not documented | unverified |
+  | LinkedIn `linkedin.com/in/<slug>?fromQR=1` | opens LinkedIn | LinkedIn's own code holds this URL | the profile, with Connect | a public profile slug | the code's URL: decoded from LinkedIn's own code; slug: docs |
+  | Instagram `instagram.com/<username>` | opens Instagram | not documented for plain links | the profile | a private account shows little | unverified |
+  | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |
+  | Discord `discord.com/users/<id>` | opens Discord | the scanner is for signing in | the profile | Profile Privacy can hide details from non-friends | privacy: docs; link: unverified |
+  | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
+  | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and
+  Share and Copy buttons.
   Share mode does not scan, so its background is dark instead of the camera: the screen is held out
   for someone else to scan a friend's details, and a scan there would leave it unclear whose details
   it belongs to.
@@ -1485,7 +1530,8 @@ in the hub's top bar, beside the "…" menu (one tap).
     Telegram;
   - `signal.me/#p/<number>` and `signal.me/#eu/…` usernames: Signal;
   - `linkedin.com/in/<id>`: LinkedIn; `instagram.com/<username>`: Instagram;
-    `x.com/<username>` and `twitter.com/<username>`: X; `discord.com/users/<id>`: Discord, and
+    `x.com/<username>`, `twitter.com/<username>` and `x.com/intent/user?user_id=`: X;
+    `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
     `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
     `reddit.com/user/<name>`: Reddit;
