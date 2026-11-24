@@ -75,4 +75,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // The navigation tests run Compose's runtime headless; its tracing calls android.os.Trace.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }

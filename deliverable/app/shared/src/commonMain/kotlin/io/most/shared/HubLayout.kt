@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -121,14 +120,15 @@ class SnapReveal(initiallyOpen: Boolean = false) {
 }
 
 /**
- * The hub's state that outlives the hub screen (views.md "Search and filters"): opening a thread and
- * coming back keeps the query, filters, channel, search area, rail and scroll position. The rail's
- * open state and the channel are also global preferences (data-model.md "Preferences").
+ * The hub's state that the app itself acts on (views.md "Search and filters"): the query, filters,
+ * channel, search area and rail, which a notification or Settings can change while another screen
+ * is on top. The rail's open state and the channel are also global preferences (data-model.md
+ * "Preferences"). The scroll position and everything else stay with the hub screen, which stays
+ * alive under the other screens (views.md "Opening screens").
  */
 class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val rail = SnapReveal()
     val search = SnapReveal()
-    val listState = LazyListState()
     var filter by mutableStateOf(HubFilter())
     /** Search mode, the query and the type chip (views.md "Search and filters"). */
     val searchSession = SearchSession()

@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,10 +72,10 @@ fun SettingsScreen(
     LaunchedEffect(api) {
         suggestions = try { api.suggestionCardCount() } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
-        var selected by remember { mutableStateOf(initial) }
+        var selected by rememberSaveable { mutableStateOf(initial) }
         // A search result: on a wide window a page of Settings opens beside the list; anything else opens on top.
         fun openResult(item: SettingsItem) {
             val target = item.destination()

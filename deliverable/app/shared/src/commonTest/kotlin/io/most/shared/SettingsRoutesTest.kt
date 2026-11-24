@@ -98,12 +98,12 @@ class SettingsRoutesTest {
         assertEquals(Screen.Logs, settingsRouteScreen("storage"))
 
         // A notification's request: the page is pushed once, whatever is on screen.
-        val stack = mutableListOf<Screen>(Screen.Hub, Screen.Channel(1, ""))
+        val stack = BackStack(Screen.Hub, Screen.Channel(1, ""))
         applyNavRequest(stack, NavRequest.Settings("codes"))
-        assertEquals(Screen.SettingsPage(SettingsSection.Codes), stack.last())
+        assertEquals(Screen.SettingsPage(SettingsSection.Codes), stack.top.screen)
         applyNavRequest(stack, NavRequest.Settings("codes"))
         assertEquals(3, stack.size)
         applyNavRequest(stack, NavRequest.Settings("Battery"))
-        assertEquals(Screen.SettingsPage(SettingsSection.Battery), stack.last())
+        assertEquals(Screen.SettingsPage(SettingsSection.Battery), stack.top.screen)
     }
 }

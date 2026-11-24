@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -131,11 +133,14 @@ fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
+    // The hub stays alive under other screens; this also survives Android stopping the app
+    // (views.md "Opening screens").
+    val listState = rememberLazyListState()
     // The muted block starts collapsed (views.md "Hub list").
-    var mutedOpen by remember { mutableStateOf(false) }
+    var mutedOpen by rememberSaveable { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
     var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    var pastOpen by remember { mutableStateOf(false) }
+    var pastOpen by rememberSaveable { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
     var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
@@ -501,7 +506,7 @@ fun HubScreen(
                             act { api.reorderPins(order) }
                         }
                     }
-                    LazyColumn(pullable, state = chrome.listState) {
+                    LazyColumn(pullable, state = listState) {
                         if (pins.isNotEmpty()) item(key = "pin-strip") {
                             // Laid out for the hub's width with the rail open, so the rail never reflows it.
                             PinStrip(pins, api, pinStripWidth(screenWidth),
