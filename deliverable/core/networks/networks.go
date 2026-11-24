@@ -41,6 +41,10 @@ type Settings struct {
 	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
 	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
 	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
+	// One-time codes (views.md "One-time codes"): detection is on unless OTPOff; copying them
+	// automatically is off unless OTPAutoCopy.
+	OTPOff      bool `json:"otp_off,omitempty"`
+	OTPAutoCopy bool `json:"otp_auto_copy,omitempty"`
 }
 
 // Network is one linked chat network.

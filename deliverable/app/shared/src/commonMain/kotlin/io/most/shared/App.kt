@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -76,6 +77,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
     val graph = rememberGraphState(api)
+    // The colour or one-colour network icons, as last chosen (views.md "Network branding").
+    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->
@@ -215,7 +218,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
             } }
-            androidx.compose.runtime.key(stack.size, current) { render(current) }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                androidx.compose.runtime.key(stack.size, current) { render(current) }
+                // A fresh one-time code shows above every screen (views.md "One-time codes").
+                OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+            }
         }
     } }
 }
