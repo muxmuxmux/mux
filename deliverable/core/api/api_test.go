@@ -76,6 +76,24 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 	if raw, _ := json.Marshal(resp.Result); string(raw) != `{"checked":0,"reset":0}` {
 		t.Errorf("device.state with no logins = %s", raw)
 	}
+	// XMPP and Bonjour run without logins; without a Bonjour account nothing wants the Wi-Fi link,
+	// and handing one over starts nothing (xmpp.md "Bonjour chat").
+	for _, id := range []string{"xmpp", "bonjour"} {
+		if n, ok := byID[id]; !ok || !n.Running || len(n.Flows) != 1 {
+			t.Errorf("%s not running with one login flow: %+v", id, n)
+		}
+	}
+	resp = call(`{"method":"lan.status"}`)
+	if raw, _ := json.Marshal(resp.Result); !resp.OK || string(raw) != `{"always":false,"networks":[],"want":false}` {
+		t.Errorf("lan.status = %s %s", raw, resp.Error)
+	}
+	resp = call(`{"method":"lan.link","params":{"active":true,"interface":"wlan0","index":30,"ipv4":["192.0.2.7"]}}`)
+	if raw, _ := json.Marshal(resp.Result); !resp.OK || string(raw) != `{"active":true,"networks":1}` {
+		t.Errorf("lan.link = %s %s", raw, resp.Error)
+	}
+	if resp = call(`{"method":"lan.link","params":{"active":false}}`); !resp.OK {
+		t.Errorf("lan.link off: %s", resp.Error)
+	}
 	if resp = call(`{"method":"search","params":{"query":"hello"}}`); !resp.OK {
 		t.Fatalf("search: %s", resp.Error)
 	}
@@ -83,6 +101,7 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 		`{"method":"hub.threads","params":{"limit":10,"kinds":["person"]}}`,
 		`{"method":"people.search","params":{"query":"nadja"}}`,
 		`{"method":"people.suggestions"}`,
+		`{"method":"people.clusters"}`,
 		`{"method":"people.ops"}`,
 		`{"method":"hub.reorder_pins","params":{"thread_ids":[]}}`,
 	} {
@@ -94,6 +113,8 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 		`{"method":"person.get","params":{"person_id":999}}`,
 		`{"method":"hub.pin","params":{"thread_id":"bogus"}}`,
 		`{"method":"people.merge","params":{"identity_ids":[]}}`,
+		`{"method":"people.cluster_merge","params":{"person_ids":[999]}}`,
+		`{"method":"people.cluster_dismiss","params":{"person_ids":[998,999]}}`,
 	} {
 		if resp = call(req); resp.OK {
 			t.Fatalf("%s should fail", req)

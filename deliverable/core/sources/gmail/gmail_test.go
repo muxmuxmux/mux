@@ -295,6 +295,8 @@ type fakeSMTP struct {
 	mu   sync.Mutex
 	got  []smtpMsg
 	addr string
+	// xoauth, when set, makes it Outlook's SMTP: XOAUTH2 with this user and token, not PLAIN.
+	xoauth [2]string
 }
 
 type smtpMsg struct {
@@ -309,8 +311,29 @@ type smtpSession struct {
 	auth bool
 }
 
-func (s *smtpSession) AuthMechanisms() []string { return []string{sasl.Plain} }
-func (s *smtpSession) Auth(string) (sasl.Server, error) {
+func (s *smtpSession) AuthMechanisms() []string {
+	if s.f.xoauth[0] != "" {
+		return []string{"XOAUTH2"}
+	}
+	return []string{sasl.Plain}
+}
+
+// xoauthServer checks one XOAUTH2 initial response.
+type xoauthServer struct{ s *smtpSession }
+
+func (x xoauthServer) Next(resp []byte) ([]byte, bool, error) {
+	want := "user=" + x.s.f.xoauth[0] + "\x01auth=Bearer " + x.s.f.xoauth[1] + "\x01\x01"
+	if string(resp) != want {
+		return nil, true, errors.New("invalid token")
+	}
+	x.s.auth = true
+	return nil, true, nil
+}
+
+func (s *smtpSession) Auth(mech string) (sasl.Server, error) {
+	if mech == "XOAUTH2" && s.f.xoauth[0] != "" {
+		return xoauthServer{s}, nil
+	}
 	return sasl.NewPlainServer(func(_, user, pass string) error {
 		if user != me || pass != appPass {
 			return errors.New("bad credentials")

@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
@@ -79,6 +81,21 @@ data class PeopleRow(
 @Serializable
 data class LiveSearching(val network: String, val accountId: String = "", val name: String = "")
 
+/** One entry of hub search's ranked list (views.md "Hub search"): a person, a chat or a message. */
+@Serializable
+data class RankedResult(
+    val kind: String = "",
+    val score: Double = 0.0,
+    /** A message's content type: message, media, file, audio, location, link, event or call. */
+    val type: String = "",
+    /** Why a person matched ("Lives in Bratislava", "Works at Initech"). */
+    val reason: String = "",
+    val person: PeopleRow? = null,
+    val chat: Thread? = null,
+    val message: SearchHit? = null,
+    val conversationTitle: String = "",
+)
+
 @Serializable
 data class SearchResponse(
     val searchId: String = "",
@@ -86,6 +103,14 @@ data class SearchResponse(
     val people: List<PeopleRow> = emptyList(),
     val messages: List<SearchHit> = emptyList(),
     val live: List<LiveSearching> = emptyList(),
+    /** Hub search's one ranked list. */
+    val results: List<RankedResult> = emptyList(),
+)
+
+/** The hub's type chips (views.md "Search and filters"): core type to label. */
+val SearchContentTypes = listOf(
+    "media" to "Photos & videos", "file" to "Files", "audio" to "Audio", "location" to "Locations",
+    "link" to "Links", "event" to "Events", "call" to "Calls",
 )
 
 /** One person a network returned, already stored as an identity. */
@@ -98,6 +123,8 @@ data class LiveHit(
     val handle: String = "",
     val network: String = "",
     val accountId: String = "",
+    /** Its rank in hub search, on the local results' scale (views.md "Ranking"). */
+    val score: Double = 0.0,
 )
 
 /** One account's answer to a live search: done, limited, backoff or error. */
@@ -112,11 +139,29 @@ data class LiveResult(
     val results: List<LiveHit> = emptyList(),
 )
 
-suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null): SearchResponse =
+suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
+    types: List<String> = emptyList(), rail: HubFilter? = null): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
+        if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
+        rail?.let { put("rail", railJson(it)) }
     })
+
+/** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
+fun railJson(f: HubFilter): JsonObject = buildJsonObject {
+    fun strs(v: List<String>) = JsonArray(v.map { JsonPrimitive(it) })
+    if (f.networks.isNotEmpty()) put("networks", strs(f.networks))
+    if (f.accountIds.isNotEmpty()) put("account_ids", strs(f.accountIds))
+    if (f.labelIds.isNotEmpty()) put("label_ids", JsonArray(f.labelIds.map { JsonPrimitive(it) }))
+    if (f.repos.isNotEmpty()) put("repos", strs(f.repos))
+    if (f.spaces.isNotEmpty()) put("spaces", strs(f.spaces))
+    if (f.kinds.isNotEmpty()) put("kinds", strs(f.kinds))
+    if (f.hasDraft) put("has_draft", true)
+    if (f.mutedOnly) put("muted_only", true)
+    if (f.archivedOnly) put("archived_only", true)
+    if (f.snoozedOnly) put("snoozed_only", true)
+}
 
 suspend fun Api.searchCancel(searchId: String) {
     client.call("search.cancel", buildJsonObject { put("search_id", searchId) })
@@ -154,7 +199,8 @@ class LiveSearchState {
  * Returns the local response (null while the first one loads) and the live state.
  */
 @Composable
-fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null): Pair<SearchResponse?, LiveSearchState> {
+fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
+    types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
     var response by remember { mutableStateOf<SearchResponse?>(null) }
     val live = remember { LiveSearchState() }
     LaunchedEffect(api) {
@@ -167,73 +213,18 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             }
         }
     }
-    LaunchedEffect(query, profileId) {
+    LaunchedEffect(query, profileId, types, rail) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
-        if (q.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
+        if (q.isEmpty() && types.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
         delay(200)
-        val res = try { api.searchQuery(q, scope, profileId = profileId) } catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
+        // Type chips find messages only, so no network is asked.
+        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types, rail = rail) }
+            catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId, q, res.live)
         response = res
     }
     return response to live
-}
-
-/**
- * Hub search results (views.md "Search"): Chats, People (with people who have no chat yet), More on
- * <network> as each network answers, then Messages.
- */
-@Composable
-fun UnifiedSearchResults(
-    api: Api,
-    query: String,
-    /** The active profile, or null to search everywhere (views.md "Search and filters"). */
-    profileId: String? = null,
-    onOpenThread: (Thread) -> Unit,
-    onOpenPerson: (Long) -> Unit,
-    onOpenConversation: (Conversation) -> Unit,
-    onOpenChannel: (Long, String) -> Unit,
-    onAddTo: (Long) -> Unit,
-) {
-    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId)
-    val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (res == null) {
-            item { Text("Searching…", modifier = Modifier.padding(16.dp)) }
-            return@LazyColumn
-        }
-        if (res.chats.isNotEmpty()) {
-            item { SectionLabel("Chats") }
-            items(res.chats, key = { "chat-${it.id}" }) { t ->
-                Row(Modifier.fillMaxWidth().clickable { onOpenThread(t) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(t.title, t.networks.firstOrNull() ?: "", t.avatar, api, size = 40)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title.ifBlank { "Unnamed" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        NetworkBadges(t.networks)
-                    }
-                }
-            }
-        }
-        peopleSection(api, res.people, onOpenPerson, onOpenChannel)
-        liveSections(api, live, res.people, onOpenChannel, onOpenPerson, onAddTo)
-        if (res.messages.isNotEmpty()) {
-            item { SectionLabel("Messages") }
-            items(res.messages, key = { "msg-${it.ref}" }) { hit ->
-                val item = hit.item
-                Column(Modifier.fillMaxWidth().clickable(enabled = item != null) {
-                    item?.let { scope.launch { api.conversation(it.conversationId)?.let(onOpenConversation) } }
-                }.padding(12.dp)) {
-                    Text(item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else "", fontWeight = FontWeight.SemiBold)
-                    Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        if (res.chats.isEmpty() && res.people.isEmpty() && res.messages.isEmpty() && live.pending.isEmpty() && live.results.values.all { it.results.isEmpty() }) {
-            item { Text("Nothing found.", modifier = Modifier.padding(16.dp)) }
-        }
-    }
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -347,7 +338,7 @@ fun LazyListScope.liveSections(
 }
 
 @Composable
-private fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone: (LiveResult) -> Unit) {
+internal fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone: (LiveResult) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -369,7 +360,7 @@ private fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone:
 
 /** One live result: Message starts a chat after the tap; Add to… links it into another person. */
 @Composable
-private fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> Unit, onOpenPerson: (Long) -> Unit, onAddTo: (Long) -> Unit) {
+internal fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> Unit, onOpenPerson: (Long) -> Unit, onAddTo: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

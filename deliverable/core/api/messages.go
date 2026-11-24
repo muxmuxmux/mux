@@ -136,6 +136,14 @@ func (c *Core) features(convID int64) (*Features, error) {
 		c.bitchatFeatures(conv, f)
 		return f, nil
 	}
+	if localsendConversation(conv) {
+		c.localsendFeatures(conv, f)
+		return f, nil
+	}
+	if kdeconnectConversation(conv) {
+		c.kdeconnectFeatures(conv, f)
+		return f, nil
+	}
 	r, err := c.chatRoom(convID)
 	if err != nil {
 		f.UnavailableReason = err.Error()
@@ -146,6 +154,10 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.OpenURL = openURL(r.roomID)
 	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
+		// The network's 1:1 media still show, so the composer is not left with emoji alone.
+		if h, login, err := c.chatLogin(r.h.net.ID, conv.AccountID); err == nil {
+			f.Media = c.dmMediaOf(h, login)
+		}
 		return f, nil
 	}
 	caps := r.login.Client.GetCapabilities(c.ctx, r.portal)
@@ -173,6 +185,13 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.NetworkMarkUnread = canUnread
 	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
 	f.Media = mediaFeatures(caps)
+	if !f.Media.offersAny() {
+		// A chat whose own features list nothing gets its network's 1:1 media (chat-networks.md
+		// "Sending media"), so the composer is not left with emoji alone.
+		if dm := c.dmMediaOf(r.h, r.login); dm != nil {
+			f.Media = dm
+		}
+	}
 	return f, nil
 }
 

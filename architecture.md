@@ -35,8 +35,9 @@ user actions.
 - Build tags can drop individual connectors from the binary to reduce its size.
 - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
   monthly release set of the bridges, and a bump script rebuilds every connector together against it.
-- A connector with no release that suits the set, such as Discord's bridgev2 port or X's
-  mautrix-twitter (whose last release lags its X Chat fixes), is pinned to one
+- A connector with no release that suits the set, such as Discord's bridgev2 port, X's
+  mautrix-twitter (whose last release lags its X Chat fixes) or Beeper's LINE connector (which has
+  no Go module tags), is pinned to one
   commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
   build unmodified against the release set's shared libraries. The bump script keeps that commit, or
   moves it only when given a new one, and rebuilds and tests it with the rest.
@@ -57,11 +58,46 @@ The core consists of these packages:
   the only reader and writer of its own database, `graph.db`. It reads the main store, never the
   other way round: no other component imports `graph` or reads `graph.db` to decide anything, and
   the API asks it for Today only when the UI does.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
+- `sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`
+  holding Outlook's OAuth sign-in), `imap`, `pop3`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
-  only carries its frames.
+  only carries its frames. `localsend` is the LocalSend peer on the local network (see
+  [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the
+  platform only holds Android's multicast lock while it runs.
+  `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
+  discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
+  multicast lock while it runs.
+
+### The UI's reads
+
+- The store and every bridge share one SQLite connection pool. After a start, bridges catching up
+  fill it with writers waiting for SQLite's single write lock.
+- The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+  prefs. They use their own small read-only pool on the same file instead. In WAL mode these
+  readers never wait for a writer, so the hub is answered as soon as the store is open, while
+  networks start and catch up (see [views.md](views.md#opening-the-app)).
+
+### Timers and wake-ups
+
+The core keeps every on-device schedule (snoozes, send later, connection keepalives, polls) and has
+one timer loop for them. On Android an exact alarm wakes a sleeping phone for that timer (see
+[apps.md](apps.md#reminders-and-alarms-android)). Each wake-up costs battery, so only due work sets
+the exact alarm:
+
+- **Exact:** work the user expects at its time, or a connection that drops without it. These are
+  snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph's 9:00
+  announcement on a day with something to announce, and the connection keepalive while a
+  connection needs one (see [chat-networks.md](chat-networks.md#telegram-keepalive)). The core's
+  next exact due time is what it reports as `timers.next`.
+- **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests and the contact
+  directory's steps. They never set the exact alarm. They run when the core is awake anyway: while
+  the app is open, at a keepalive pass, or when the device wakes. A poll that came due while the
+  phone slept runs at the next of these.
+- A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
+  so it never kicks a poll early.
+- The core logs the owner of the next exact wake-up at debug level.
 
 ## Two ingestion paths into one store
 

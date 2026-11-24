@@ -407,10 +407,13 @@ fun PersonScreen(
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
-                        val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
-                        ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
+                        // The toolbar follows the Send dropdown's channel; a "new chat" one offers its
+                        // network's 1:1 media and starts the chat on Send (views.md "Composer").
+                        val newChat = (target as? ReplyTarget.New)?.option
+                        ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
-                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
+                            startConversation = newChat?.let { o -> { api.startChat(o.identityId, o.accountId).id } })
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.
@@ -455,6 +458,7 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     NetworkIcon(network, 12)

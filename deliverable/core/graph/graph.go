@@ -63,9 +63,16 @@ type Graph struct {
 	// edges is the connections cache (edges.go).
 	edges edgeCache
 
+	// search is hub search's index (searchindex.go).
+	search searchIndexCache
+
 	// mapMu guards the map's cache (mapview.go).
 	mapMu sync.Mutex
 	mapC  *mapCache
+
+	// noticeMu guards which days have a notification to announce (moments.go).
+	noticeMu sync.Mutex
+	notices  *noticeCache
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file
@@ -168,6 +175,8 @@ func (g *Graph) SetState(ctx context.Context, state string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.check()
+	// What Graph shows may change with its state, so the caches built from it are dropped.
+	defer g.gen.Add(1)
 	switch state {
 	case StateOn, StatePaused:
 		if g.db == nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,11 +15,16 @@ import (
 )
 
 // newBareCore starts a core with no networks, for API tests that need only the store.
-func newBareCore(t *testing.T) (*Core, func() []map[string]any) {
+func newBareCore(t testing.TB) (*Core, func() []map[string]any) {
+	return newBareCoreWith(t, nil, nil)
+}
+
+// newBareCoreWith is newBareCore on a given clock and time zone (nil for the real ones).
+func newBareCoreWith(t testing.TB, now func() time.Time, loc *time.Location) (*Core, func() []map[string]any) {
 	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
-	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}})
+	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}, Now: now, Location: loc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +81,7 @@ func groupConversation(t *testing.T, c *Core, native, title string) int64 {
 	}
 	_ = c.Store.SetConversationTitle(ctx, id, title)
 	if _, err = c.Store.InsertItem(ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: id, Kind: "message",
-		NativeID: native + "/1", TS: time.Now().Add(-time.Hour).UnixMilli(), Summary: "hi"}, true); err != nil {
+		NativeID: native + "/1", TS: c.now().Add(-time.Hour).UnixMilli(), Summary: "hi"}, true); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -118,139 +124,215 @@ func TestDraftsAreDebouncedAndSurviveRestart(t *testing.T) {
 	}
 }
 
+// testClock is a settable clock for the core (Config.Now), so timer tests never depend on the
+// wall clock, the time of day or the machine's time zone.
+type testClock struct{ ms atomic.Int64 }
+
+func newTestClock(start time.Time) *testClock {
+	k := &testClock{}
+	k.ms.Store(start.UnixMilli())
+	return k
+}
+
+func (k *testClock) Now() time.Time          { return time.UnixMilli(k.ms.Load()) }
+func (k *testClock) Advance(d time.Duration) { k.ms.Add(d.Milliseconds()) }
+
+// snoozeClocks are the starting moments the snooze tests run at: around Graph's 9:00 wake, just
+// before midnight and the new year (the due time falls on the next day), in several zones. They lie
+// in the future, so the core's own timer loop never finds them due on the real clock.
+func snoozeClocks(t *testing.T) map[string]struct {
+	start time.Time
+	loc   *time.Location
+} {
+	t.Helper()
+	out := map[string]struct {
+		start time.Time
+		loc   *time.Location
+	}{}
+	for _, c := range []struct {
+		name, zone             string
+		y, mo, d, h, mi, s, ms int
+	}{
+		{"before 9:00 Auckland", "Pacific/Auckland", 2031, 3, 4, 8, 59, 59, 900},
+		{"9:00 New York", "America/New_York", 2031, 3, 4, 9, 0, 0, 0},
+		{"afternoon Berlin", "Europe/Berlin", 2031, 3, 4, 15, 0, 0, 0},
+		{"midnight Kolkata", "Asia/Kolkata", 2031, 3, 4, 23, 59, 59, 900},
+		{"new year UTC", "UTC", 2031, 12, 31, 23, 59, 59, 900},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[c.name] = struct {
+			start time.Time
+			loc   *time.Location
+		}{time.Date(c.y, time.Month(c.mo), c.d, c.h, c.mi, c.s, c.ms*1e6, loc), loc}
+	}
+	return out
+}
+
+// checkNextTimer checks the reminder timer's next due time, and that the core's shared timer
+// (timers.next, the earliest of every on-device schedule) wakes no later than it.
+func checkNextTimer(t *testing.T, c *Core, due int64) {
+	t.Helper()
+	if next, err := c.Store.NextReminderDue(c.ctx); err != nil || next != due {
+		t.Fatalf("next snooze due = %d, %v; want %d", next, err, due)
+	}
+	var next struct {
+		DueTS int64 `json:"due_ts"`
+	}
+	_ = json.Unmarshal(call(t, c, "timers.next", nil), &next)
+	if next.DueTS <= 0 || next.DueTS > due {
+		t.Fatalf("timers.next = %d, want a time no later than %d", next.DueTS, due)
+	}
+}
+
 // TestSnoozeNewMessage covers a new message during a snooze (views.md "Reminders and snooze"): the
 // chat comes back early still marked; if the user does not open it, the snooze still notifies at
 // its time; opening it after the new message ends the snooze.
 func TestSnoozeNewMessage(t *testing.T) {
-	c, events := newBareCore(t)
-	g1 := groupConversation(t, c, "!g1:most.local", "Fords")
-	g2 := groupConversation(t, c, "!g2:most.local", "Climbing")
-	t1, t2 := fmt.Sprintf("c:%d", g1), fmt.Sprintf("c:%d", g2)
+	for name, at := range snoozeClocks(t) {
+		t.Run(name, func(t *testing.T) {
+			clock := newTestClock(at.start)
+			c, events := newBareCoreWith(t, clock.Now, at.loc)
+			g1 := groupConversation(t, c, "!g1:most.local", "Fords")
+			g2 := groupConversation(t, c, "!g2:most.local", "Climbing")
+			t1, t2 := fmt.Sprintf("c:%d", g1), fmt.Sprintf("c:%d", g2)
 
-	due := time.Now().Add(400 * time.Millisecond).UnixMilli()
-	// An older client's notify=false is ignored: every snooze notifies and hides.
-	call(t, c, "reminder.set", map[string]any{"thread_id": t1, "due_ts": due, "notify": false})
-	call(t, c, "reminder.set", map[string]any{"thread_id": t2, "due_ts": due})
-	var hub []store.Thread
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
-	if len(hub) != 0 {
-		t.Fatalf("snoozed threads in the hub: %+v", hub)
-	}
+			due := clock.Now().Add(400 * time.Millisecond).UnixMilli()
+			// An older client's notify=false is ignored: every snooze notifies and hides.
+			call(t, c, "reminder.set", map[string]any{"thread_id": t1, "due_ts": due, "notify": false})
+			call(t, c, "reminder.set", map[string]any{"thread_id": t2, "due_ts": due})
+			var hub []store.Thread
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+			if len(hub) != 0 {
+				t.Fatalf("snoozed threads in the hub: %+v", hub)
+			}
 
-	time.Sleep(20 * time.Millisecond)
-	for i, conv := range []int64{g1, g2} {
-		if _, err := c.Store.InsertItem(c.ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message",
-			NativeID: fmt.Sprintf("$new%d", i), TS: time.Now().UnixMilli(), Summary: "are you there?"}, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	hub = nil
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
-	if len(hub) != 2 {
-		t.Fatalf("new messages did not bring the threads back: %+v", hub)
-	}
-	for _, th := range hub {
-		if th.Reminder == nil || th.Reminder.FiredTS != 0 || !th.Reminder.Notify {
-			t.Fatalf("thread %s lost its pending snooze: %+v", th.ID, th.Reminder)
-		}
-	}
+			clock.Advance(20 * time.Millisecond)
+			for i, conv := range []int64{g1, g2} {
+				if _, err := c.Store.InsertItem(c.ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message",
+					NativeID: fmt.Sprintf("$new%d", i), TS: clock.Now().UnixMilli(), Summary: "are you there?"}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hub = nil
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+			if len(hub) != 2 {
+				t.Fatalf("new messages did not bring the threads back: %+v", hub)
+			}
+			for _, th := range hub {
+				if th.Reminder == nil || th.Reminder.FiredTS != 0 || !th.Reminder.Notify {
+					t.Fatalf("thread %s lost its pending snooze: %+v", th.ID, th.Reminder)
+				}
+			}
 
-	// Opening t1 after its new message ends its snooze; t2 stays pending.
-	call(t, c, "channel.mark_read", map[string]any{"conversation_id": g1})
-	var st threadState
-	_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t1}), &st)
-	if st.Reminder != nil {
-		t.Fatalf("t1 snooze after opening = %+v", st.Reminder)
-	}
-	var next struct {
-		DueTS int64 `json:"due_ts"`
-	}
-	_ = json.Unmarshal(call(t, c, "timers.next", nil), &next)
-	if next.DueTS != due {
-		t.Fatalf("timers.next = %d, want %d", next.DueTS, due)
-	}
+			// Opening t1 after its new message ends its snooze; t2 stays pending.
+			call(t, c, "channel.mark_read", map[string]any{"conversation_id": g1})
+			var st threadState
+			_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t1}), &st)
+			if st.Reminder != nil {
+				t.Fatalf("t1 snooze after opening = %+v", st.Reminder)
+			}
+			checkNextTimer(t, c, due)
 
-	time.Sleep(time.Until(time.UnixMilli(due)) + 100*time.Millisecond)
-	call(t, c, "timers.tick", nil)
-	fired := map[any]int{}
-	for _, e := range events() {
-		if e["type"] == "reminder.fired" {
-			fired[e["thread_id"]]++
-		}
-	}
-	if fired[t1] != 0 || fired[t2] != 1 {
-		t.Fatalf("fired = %v, want only %s once", fired, t2)
-	}
-	_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t2}), &st)
-	if st.Reminder == nil || st.Reminder.FiredTS == 0 || st.Archived {
-		t.Fatalf("t2 after firing = %+v", st)
+			// Not due yet: a tick fires nothing.
+			call(t, c, "timers.tick", nil)
+			clock.Advance(400 * time.Millisecond)
+			call(t, c, "timers.tick", nil)
+			fired := map[any]int{}
+			for _, e := range events() {
+				if e["type"] == "reminder.fired" {
+					fired[e["thread_id"]]++
+				}
+			}
+			if fired[t1] != 0 || fired[t2] != 1 {
+				t.Fatalf("fired = %v, want only %s once", fired, t2)
+			}
+			_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t2}), &st)
+			if st.Reminder == nil || st.Reminder.FiredTS == 0 || st.Archived {
+				t.Fatalf("t2 after firing = %+v", st)
+			}
+		})
 	}
 }
 
 func TestReminderFiresAndSnoozeHides(t *testing.T) {
-	c, events := newBareCore(t)
-	g1 := groupConversation(t, c, "!g1:most.local", "Fords")
-	g2 := groupConversation(t, c, "!g2:most.local", "Climbing")
-	t1, t2 := fmt.Sprintf("c:%d", g1), fmt.Sprintf("c:%d", g2)
+	for name, at := range snoozeClocks(t) {
+		t.Run(name, func(t *testing.T) {
+			clock := newTestClock(at.start)
+			c, events := newBareCoreWith(t, clock.Now, at.loc)
+			g1 := groupConversation(t, c, "!g1:most.local", "Fords")
+			g2 := groupConversation(t, c, "!g2:most.local", "Climbing")
+			t1, t2 := fmt.Sprintf("c:%d", g1), fmt.Sprintf("c:%d", g2)
 
-	// Past times are refused.
-	raw, _ := json.Marshal(map[string]any{"method": "reminder.set", "params": map[string]any{"thread_id": t1, "due_ts": 1, "notify": true}})
-	if !strings.Contains(string(c.Call(raw)), "past") {
-		t.Fatal("a past reminder was accepted")
-	}
+			// Past times are refused, on the core's clock.
+			for _, past := range []int64{1, clock.Now().UnixMilli()} {
+				raw, _ := json.Marshal(map[string]any{"method": "reminder.set", "params": map[string]any{"thread_id": t1, "due_ts": past}})
+				if !strings.Contains(string(c.Call(raw)), "past") {
+					t.Fatalf("a snooze at %d was accepted", past)
+				}
+			}
 
-	due := time.Now().Add(300 * time.Millisecond).UnixMilli()
-	call(t, c, "reminder.set", map[string]any{"thread_id": t1, "due_ts": due, "notify": true, "archive": true})
-	call(t, c, "reminder.set", map[string]any{"thread_id": t2, "due_ts": time.Now().Add(time.Hour).UnixMilli(), "notify": false})
+			due := clock.Now().Add(300 * time.Millisecond).UnixMilli()
+			call(t, c, "reminder.set", map[string]any{"thread_id": t1, "due_ts": due, "notify": true, "archive": true})
+			call(t, c, "reminder.set", map[string]any{"thread_id": t2, "due_ts": clock.Now().Add(time.Hour).UnixMilli(), "notify": false})
 
-	var hub []store.Thread
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
-	if len(hub) != 0 {
-		t.Fatalf("hidden threads still in the hub: %+v", hub)
-	}
-	var archived []store.Thread
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{"archived_only": true}), &archived)
-	if len(archived) != 2 {
-		t.Fatalf("archived view = %+v", archived)
-	}
-	var next struct {
-		DueTS int64 `json:"due_ts"`
-	}
-	_ = json.Unmarshal(call(t, c, "timers.next", nil), &next)
-	if next.DueTS != due {
-		t.Fatalf("timers.next = %d, want %d", next.DueTS, due)
-	}
+			var hub []store.Thread
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+			if len(hub) != 0 {
+				t.Fatalf("hidden threads still in the hub: %+v", hub)
+			}
+			var archived []store.Thread
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{"archived_only": true}), &archived)
+			if len(archived) != 2 {
+				t.Fatalf("archived view = %+v", archived)
+			}
+			checkNextTimer(t, c, due)
 
-	// The alarm's tick fires it (the loop would too); the thread returns marked, on top.
-	time.Sleep(400 * time.Millisecond)
-	call(t, c, "timers.tick", nil)
-	hub = nil
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
-	if len(hub) != 1 || hub[0].ID != t1 || hub[0].Reminder == nil || hub[0].Reminder.FiredTS == 0 {
-		t.Fatalf("hub after firing = %+v", hub)
-	}
-	fired := 0
-	for _, e := range events() {
-		if e["type"] == "reminder.fired" && e["thread_id"] == t1 && e["title"] == "Fords" {
-			fired++
-		}
-	}
-	if fired != 1 {
-		t.Fatalf("reminder.fired events = %d", fired)
-	}
-	// Reading the thread clears the mark.
-	call(t, c, "channel.mark_read", map[string]any{"conversation_id": g1})
-	var st threadState
-	_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t1}), &st)
-	if st.Reminder != nil || st.Archived {
-		t.Fatalf("state after read = %+v", st)
-	}
+			// The alarm's tick fires it once it is due (the loop would too); the thread returns
+			// marked, on top.
+			clock.Advance(299 * time.Millisecond)
+			call(t, c, "timers.tick", nil)
+			if ev := events(); len(ev) > 0 {
+				for _, e := range ev {
+					if e["type"] == "reminder.fired" {
+						t.Fatal("fired before its time")
+					}
+				}
+			}
+			clock.Advance(time.Millisecond)
+			call(t, c, "timers.tick", nil)
+			hub = nil
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+			if len(hub) != 1 || hub[0].ID != t1 || hub[0].Reminder == nil || hub[0].Reminder.FiredTS != due {
+				t.Fatalf("hub after firing = %+v", hub)
+			}
+			fired := 0
+			for _, e := range events() {
+				if e["type"] == "reminder.fired" && e["thread_id"] == t1 && e["title"] == "Fords" {
+					fired++
+				}
+			}
+			if fired != 1 {
+				t.Fatalf("reminder.fired events = %d", fired)
+			}
+			// Reading the thread clears the mark.
+			call(t, c, "channel.mark_read", map[string]any{"conversation_id": g1})
+			var st threadState
+			_ = json.Unmarshal(call(t, c, "thread.state", map[string]any{"thread_id": t1}), &st)
+			if st.Reminder != nil || st.Archived {
+				t.Fatalf("state after read = %+v", st)
+			}
+			checkNextTimer(t, c, clock.Now().Add(time.Hour-300*time.Millisecond).UnixMilli())
 
-	// Clearing a snooze before it fires brings the thread back.
-	call(t, c, "reminder.clear", map[string]any{"thread_id": t2})
-	hub = nil
-	_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
-	if len(hub) != 2 {
-		t.Fatalf("hub after clearing the snooze = %+v", hub)
+			// Clearing a snooze before it fires brings the thread back.
+			call(t, c, "reminder.clear", map[string]any{"thread_id": t2})
+			hub = nil
+			_ = json.Unmarshal(call(t, c, "hub.threads", map[string]any{}), &hub)
+			if len(hub) != 2 {
+				t.Fatalf("hub after clearing the snooze = %+v", hub)
+			}
+		})
 	}
 }

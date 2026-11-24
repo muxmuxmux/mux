@@ -141,6 +141,12 @@ func TestBirthdayNotify(t *testing.T) {
 	if n, _ = f.g.DueBirthdays(f.ctx); n != nil {
 		t.Fatal("fired twice")
 	}
+	// Nobody's birthday tomorrow: Graph asks for no wake-up.
+	if due := f.g.NextNotifyDue(f.ctx); due != 0 {
+		t.Fatalf("next due with nothing to announce %v", time.UnixMilli(due))
+	}
+	f.person("Tomas", "card", "androidcontacts/device/b")
+	f.ingest(birthdayCard("a", "1988-11-23"), birthdayCard("b", "1990-11-24"))
 	if due := f.g.NextNotifyDue(f.ctx); due != time.Date(2026, 11, 24, 9, 0, 0, 0, f.loc).UnixMilli() {
 		t.Fatalf("next due %v", time.UnixMilli(due))
 	}

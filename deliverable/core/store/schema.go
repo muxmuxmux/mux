@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 10
+const schemaVersion = 12
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -322,10 +322,60 @@ END;
 CREATE TRIGGER IF NOT EXISTS most_identity_fts_ad AFTER DELETE ON most_identity BEGIN
 	DELETE FROM most_identity_fts WHERE rowid = old.id;
 END;
-`,	// v10: Snooze replaces Remind me and the notification-less snooze (views.md "Reminders and
+`,
+	// v10: Snooze replaces Remind me and the notification-less snooze (views.md "Reminders and
 	// snooze"): every snooze notifies at its time. Data only, so it may be renumbered at merge.
 	`
 UPDATE most_reminder SET notify = 1 WHERE notify = 0;
+`,
+	// v11: voice-note transcripts in the full-text index (views.md "Search"), as rows of kind
+	// 'transcript' whose ref is the item, at 2^62 + the item's ID. Self-contained, so it may be
+	// renumbered at merge.
+	`
+INSERT INTO most_fts(rowid, text, kind, ref)
+	SELECT 4611686018427387904 + it.id, t.text, 'transcript', it.id
+	FROM most_item_text t JOIN most_item it ON it.native_id = t.item_native_id
+	WHERE t.kind = 'transcript' AND t.text <> '';
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ai AFTER INSERT ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_au AFTER UPDATE ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ad AFTER DELETE ON most_item_text WHEN old.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_transcript_fts_ad AFTER DELETE ON most_item BEGIN
+	DELETE FROM most_fts WHERE rowid = 4611686018427387904 + old.id;
+END;
+`,
+	// v12: requests (requests.md, data-model.md "Conversation"): the chats that are pending message
+	// requests, filled from the stored m.bridge state, and the requests that are not chats. New
+	// tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_request_chat (
+	conversation_id INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+INSERT OR IGNORE INTO most_request_chat (conversation_id) SELECT c.id FROM most_conversation c WHERE c.native_id IN (
+	SELECT room_id FROM most_mx_state WHERE type = 'm.bridge' AND state_key = '' AND json_valid(content)
+		AND json_extract(content, '$.channel."com.beeper.message_request"') = 1);
+CREATE TABLE IF NOT EXISTS most_request (
+	id         INTEGER PRIMARY KEY,
+	account_id TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	native_id  TEXT NOT NULL,
+	name       TEXT NOT NULL DEFAULT '',
+	handle     TEXT NOT NULL DEFAULT '',
+	avatar     TEXT NOT NULL DEFAULT '',
+	context    TEXT NOT NULL DEFAULT '',
+	url        TEXT NOT NULL DEFAULT '',
+	ts         INTEGER NOT NULL,
+	notified   INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (account_id, kind, native_id)
+);
 `,
 }
 

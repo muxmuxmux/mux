@@ -693,7 +693,7 @@ func codeSender(in Input) bool {
 	switch in.Network {
 	case "telegram":
 		return s == "777000" || strings.EqualFold(in.Title, "Verification Codes")
-	case "gmail":
+	case "gmail", "outlook":
 		local, _, _ := strings.Cut(s, "@")
 		for _, w := range []string{"noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "security", "verify", "verification", "account", "accounts", "auth", "otp", "login", "signin"} {
 			if strings.Contains(local, w) {
@@ -756,7 +756,7 @@ func issuer(in Input, text string, c *candidate) string {
 		}
 	}
 	switch in.Network {
-	case "gmail":
+	case "gmail", "outlook":
 		if n := cleanIssuer(in.SenderName); n != "" && !strings.Contains(strings.ToLower(n), "reply") {
 			return n
 		}

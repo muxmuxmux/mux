@@ -191,23 +191,6 @@ val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 
     }
 }.build()
 
-/** The rail's Connections: three linked dots. */
-val ConnectionsGlyph: ImageVector = ImageVector.Builder("graph_connections", 24.dp, 24.dp, 24f, 24f).apply {
-    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
-        moveTo(7f, 7f); lineTo(17f, 9f)
-        moveTo(7f, 7f); lineTo(11f, 18f)
-        moveTo(17f, 9f); lineTo(11f, 18f)
-    }
-    path(fill = SolidColor(Color.Black)) {
-        moveTo(9.5f, 7f); arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 4.5f, 7f)
-        arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.5f, 7f); close()
-        moveTo(19.5f, 9f); arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.5f, 9f)
-        arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 19.5f, 9f); close()
-        moveTo(13.5f, 18f); arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.5f, 18f)
-        arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 13.5f, 18f); close()
-    }
-}.build()
-
 /** The app's view of Graph: its state, today's moments and who has a story, for the hub and rail. */
 class GraphUiState(val api: Api) {
     var state by mutableStateOf("off")

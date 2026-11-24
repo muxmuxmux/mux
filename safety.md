@@ -7,7 +7,7 @@ those accounts.
 
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
-- `most` never automates sends. Every message is sent by a human action, except throttled blasts and
+- `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
@@ -30,10 +30,15 @@ those accounts.
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
   channels, and never signs out other Slack sessions.
+- Matrix is logged in only by the user, with a password or single sign-on on the homeserver's own
+  page. `most` never stores the password or the recovery key, never logs its device or any other
+  session out, never changes the account's cross-signing or key backup, never accepts invites,
+  joins, leaves or creates rooms, and never queries an identity server (see
+  [matrix.md](matrix.md#safety)).
 - Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
   only the session cookies and the chat token the connector keeps, never a password. It never
-  creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
-  never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
+  creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
+  user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
@@ -45,13 +50,14 @@ those accounts.
   suspicious. So `most` keeps Discord human-paced and quiet (see
   [chat-networks.md](chat-networks.md#discord-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and blasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
+    scheduled, and broadcasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's requests present the same
     desktop Chrome browser, and the connector keeps Discord's web client properties and TLS
     fingerprint;
   - a conservative backfill: 20 messages per new conversation and 100 on catch-up, and guilds are
     bridged only when the user picks them, one switch at a time;
-  - no mass actions: `most` never joins or leaves guilds, never sends friend requests, never DMs
+  - no mass actions: `most` never joins or leaves guilds, never sends friend requests (it accepts or
+    ignores an incoming one only on the user's tap, see [requests.md](requests.md)), never DMs
     anyone who is not a friend, never creates bots, apps or webhooks, and never mutes, marks or
     deletes in bulk. The starting mute of guild channels stays on the device;
   - the email-and-password flow, the likeliest to be challenged, is not offered, and `most` never
@@ -62,7 +68,7 @@ those accounts.
   or bulk DMs; X suspends or locks accounts it finds automated or spammy. `most` is an unofficial
   client, so it keeps X human-paced and quiet (see [chat-networks.md](chat-networks.md#x-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and blasts never send on X (see [outbound.md](outbound.md#ban-safety));
+    scheduled, and broadcasts never send on X (see [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's later requests present the
     same desktop Chrome browser;
   - a small footprint: the connector's default sync of 20 chats, the shared backfill limits, no
@@ -81,12 +87,44 @@ those accounts.
   one signs in as an emulated Instagram Android app, which Instagram sees as a new phone, and the
   other posts the password from outside a browser; both are likelier to meet a checkpoint than
   signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
-  is a tap or a send later the user scheduled, blasts keep the Meta cap (see
+  is a tap or a send later the user scheduled, broadcasts keep the Meta cap (see
   [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
-  never accepts message requests, follows, blocks or reports anyone, never touches posts or
+  accepts or deletes a message request only on the user's tap in Requests, never follows, blocks
+  or reports anyone, never touches posts or
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
+- Requests (see [requests.md](requests.md)) are accepted, declined or deleted only by the user's
+  tap on that one request, never automatically and never in bulk. The user chose Accept wherever
+  the network's own client can accept. Each action is the call the network's own client makes when
+  its user taps the same button, sent through the connector's existing session with its headers:
+  Messenger's Lightspeed accept and delete-thread tasks, Instagram's web accept and delete-thread
+  mutations, LinkedIn's conversation-state update and delete, Signal's message-request response,
+  Discord's message-request accept and friend-request accept or ignore, X's accept and delete,
+  Reddit's join or leave of the invited room, and GitHub's invitation calls. Reading a message
+  request in `most` sends no read receipt and no typing.
+- LINE is logged in only by the user: with the QR code scanned in LINE on the phone, or with the
+  email and password, each confirmed by a PIN the user types into the LINE app (see
+  [chat-networks.md](chat-networks.md#line-p1)). `most` is an unofficial client, presented to LINE
+  as its Chrome extension. LY Corporation's terms forbid "wrongfully operating the Services by using
+  BOT, cheat tools or other technical means" and using the software "by a method or in a manner
+  that we deem inappropriate", and let LINE delete data or accounts without notice; LINE does not
+  say why it suspends an account. No suspension of a user of Beeper's connector, which Beeper runs
+  for its own users, was found in its issue tracker or elsewhere, so the risk is judged medium,
+  not low **[unverified]**. So `most` keeps LINE human-paced and quiet:
+  - no automation: every send, reaction, edit and delete is a tap or a send later the user
+    scheduled, and broadcasts never send on LINE (see [outbound.md](outbound.md#ban-safety));
+  - no searching: people search never calls the connector's search, which looks every query up as
+    a LINE ID, and there is no directory sync;
+  - no account actions: `most` never adds friends, blocks or reports anyone, never joins groups by
+    itself, never changes LINE settings, and never logs out or touches the account's other sessions;
+  - QR code is offered first, so no password passes through `most`. With email and password, the
+    connector keeps the password in the login's record on the device; the step says so, and the
+    user can log in with the QR code instead;
+  - logging in takes the Chrome extension's slot, which the QR and email steps say before the user
+    continues. `most` never retries a refused login on its own; at the pinned commit the connector
+    itself signs in again with a stored password after a failed token refresh, which only the
+    email-and-password flow stores (see [chat-networks.md](chat-networks.md#the-pin)).
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -108,15 +146,28 @@ those accounts.
   one of them in a vCard. A Bitchat code reveals the device's Bitchat public keys and nickname.
   Share mode shows another person's details, so it is opened only by the user's tap on their
   profile.
-- `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
-  step-by-step instructions, and the user creates them.
+- `most` never creates cloud resources such as GCP projects, OAuth clients, Microsoft Entra app
+  registrations or Zoom apps. It ships step-by-step instructions, and the user creates them.
+- Outlook (see [email.md](email.md#outlook-p1-at-the-users-request)) signs in only through the
+  user's own Entra app registration ([outlook-setup.md](outlook-setup.md)), on Microsoft's own
+  sign-in page in the webview. `most` never uses another app's client ID (such as Thunderbird's),
+  never sees the password, and keeps only the refresh token, in the secret store; the log never holds
+  a token or the authorization code. It never revokes consent or signs out other sessions. Tests use
+  fake IMAP, SMTP and token servers only.
 - GitHub (see [github.md](github.md)) is signed in only with a token the user creates and pastes, or
   through the device flow of an OAuth App the user created. `most` never creates GitHub apps or
   OAuth Apps, never revokes tokens, and keeps the token only in the secret store; the log never
   holds it. It comments, reacts, marks read or done and unsubscribes only on the user's tap, and
-  never closes, merges, approves, assigns or labels anything. It polls with conditional requests,
+  never closes, merges, approves, assigns or labels anything. It accepts or declines a repository
+  or organization invitation only on the user's tap in Requests. It polls with conditional requests,
   honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
   GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
+
+- IRC (see [irc.md](irc.md#safety)) sends only what the user typed, plus the protocol itself
+  (registration, SASL, keepalive, joining the user's channels, history and read-marker commands, and
+  one NickServ `IDENTIFY` for that sign-in method). It answers no CTCP requests, never registers
+  nicks or channels, and never kicks, bans or invites. Broadcasts never send on IRC. Tests use a
+  fake IRC server only.
 
 - Bitchat (see [bitchat.md](bitchat.md)) is off until the user turns it on, and asks for the
   Bluetooth permissions only then. It creates its own new identity and never touches another
@@ -124,6 +175,28 @@ those accounts.
   arrives); relaying other peers' packets is part of the mesh. The card states the privacy cost
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
+
+- LocalSend (see [localsend.md](localsend.md)) is off until the user turns it on and never touches
+  another account. It never accepts an incoming transfer without the user's Accept, and never sends
+  a file or text by itself: every send starts from the user's Send in a device's thread, or from the
+  share sheet after the user picked the device and confirmed. Tests use in-process peers over
+  loopback only.
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)) is off until the user turns it on. It creates
+  its own device identity and never reads or changes the official KDE Connect app's data or
+  pairings. It pairs only on the user's tap, after showing the verification key, and sends only
+  what the user typed, attached or pinged; it never sends a URL share, which would open a browser
+  on the computer. It never sends the phone's notifications, SMS or calls. Tests use in-process
+  devices over loopback only.
+- XMPP (see [xmpp.md](xmpp.md)) is logged in only by the user, with the account's JID and password.
+  The password is kept in the login's metadata in the core's database, sent only to the server
+  during SASL over verified TLS, and never logged. `most` never registers accounts, never changes the
+  roster, answers no subscription requests, joins only the group chats the user's bookmarks mark
+  autojoin, and never removes anything from the server when the account is removed.
+- Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)) is off until the user sets it up, and runs only
+  while `most` is open on Wi-Fi unless the user picks Always. It creates no account and sends only
+  what the user typed, plus the delivery receipts peers ask for. The setup step states its privacy
+  cost first: the name and the phone's presence are visible to everyone on the Wi-Fi, and messages
+  are unencrypted on the local network.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
@@ -135,6 +208,13 @@ those accounts.
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
+  accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
+  reads only the one folder the user granted, never copies its files, and asks for no media or
+  storage permission. Its notification listener is optional, turned on only by the user in
+  Android's settings, and reads only notifications that the Quick Share packages post: title,
+  text and time. It drops every other notification unread, never logs notification text and never
+  dismisses or acts on a notification.
 
 ## Session limits
 
@@ -149,9 +229,16 @@ those accounts.
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
+| LocalSend | No account; one local certificate per device, kept when the account is removed |
+| KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
+| IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
+| XMPP | No session limit; each `most` login is one more resource (`most.<random>`) of the account, beside the user's other clients |
+| Bonjour chat | No account; one local instance name per device |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
+| Matrix | No session limit; each `most` login is one more device in the account's session list, named "most". Logging the same account in again reuses it. Signing it out in another client ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
+| Outlook | No session limit; each `most` sign-in is one more consent grant and refresh token for the user's own app registration. A password change, a revoked consent, or about 90 days without use ends it, and the account turns red **[unverified: the 90-day lifetime for personal accounts]** |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -173,24 +260,30 @@ Beeper keeps running in parallel until the user decides to switch.
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
 | Google app-password policy | Gmail login breaks if Google removes app passwords | Google contacts and calendars come through the phone; Gmail would then need an own OAuth client, deferred |
+| Outlook sign-in changes | Microsoft blocks embedded-webview sign-in, the `nativeclient` redirect, or the scopes for personal accounts | The flow is the documented authorization code flow with PKCE; Microsoft's page runs in the webview as it is. Whether a passkey or the Authenticator app's sign-in works inside the webview is **[unverified]**; a password plus a code does |
+| Outlook work tenants | A work account cannot sign in | The tenant may require admin consent or have IMAP or SMTP AUTH off. The user tries it on accounts whose policy allows it **[unverified]** |
 | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
 | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
 | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
 | LinkedIn restricts the account | Messaging or the whole account locked until identity is verified | LinkedIn's User Agreement forbids third-party software that automates activity or scrapes; it watches for unusual request patterns. No automated sends, the connector's default sync of 10 conversations, logins only by the user (a password login is a non-browser client and likelier to be challenged; the webview login sends desktop browser headers the connector reuses), and the session left alone after login |
 | Slack workspace policy | The session is ended or noticed by the workspace's admins | Slack's terms let a workspace's owner set how members may access it. Paid workspaces show admins access logs with each session's IP address and user agent, and Enterprise Grid workspaces can require single sign-on, managed devices or approved clients, or end sessions after a set time. A `most` session looks like one more desktop Chrome browser on the phone's IP address. The user logs in only to workspaces whose policy allows it; work workspaces may forbid unofficial clients **[unverified]** |
 | Slack ends the session | The account turns red with "log in again" | Slack can invalidate a browser session it finds unusual. No automated sends, chat sync limited to the web client's own boot list, one consistent browser user agent, and the session left alone after login |
-| Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Blasts reach only existing Reddit chats, with the shared throttle and caps |
+| Reddit suspends the account or chat | Chat or the whole account restricted | `most` is an unofficial client. Reddit's User Agreement forbids harvesting data about the service or its users except as its terms allow, and its Data API needs approval under the Responsible Builder Policy (November 2025); whether it forbids an unofficial chat client outright is **[unverified]**. `most` uses no Data API, only the chat endpoints the web client uses, with one consistent desktop Chrome user agent, a single long-poll sync, history only as the user scrolls, no automated sends and no chat requests accepted. Broadcasts reach only existing Reddit chats, with the shared throttle and caps |
 | Reddit changes its chat login | Login or renewal breaks until `most` adapts | The `com.reddit.token` login and the `<rs-app>` token are undocumented; the connector reports the failure on the login screen and the account turns red with "log in again" |
 | Discord bans or locks the account | Losing the Discord account, or a forced password reset and phone verification | Discord's terms forbid self-bots and modified clients; the connector's docs warn that Discord may ban users who are too suspicious. No automation, one consistent client fingerprint, a conservative backfill, guilds bridged only on request, DMs only to friends, no mass actions, and no email-and-password login. The user accepts the remaining risk for this account |
 | The Discord connector is unreleased | A bump or a Discord change breaks Discord in `most` | The `megadiscord` commit is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests |
-| X suspends or locks the account | Losing the X account or its DMs, or a forced verification | X's terms forbid unpublished access and its automation rules forbid automated or bulk DMs. No automation, no blasts, one consistent desktop browser, the default sync of 20 chats, no account actions, logins only by the user, and no password login. The user accepts the remaining risk for this account |
+| X suspends or locks the account | Losing the X account or its DMs, or a forced verification | X's terms forbid unpublished access and its automation rules forbid automated or bulk DMs. No automation, no broadcasts, one consistent desktop browser, the default sync of 20 chats, no account actions, logins only by the user, and no password login. The user accepts the remaining risk for this account |
 | X rate limits | Sends, history or lookups fail for a while | X caps DMs per account per day (lower for unverified accounts; the exact numbers are **[unverified]**) and rate-limits its web APIs, sometimes through Cloudflare. The connector reports X's rate-limit answers and stops instead of retrying in a loop; `most` sends only what the user sends and looks users up only on request |
 | X Chat locks after wrong passcodes | Older encrypted X Chat history lost after a reset | The passcode is tried only on the user's submit, never automatically; the step shows the guesses left |
 | The X connector's pin is a `main` commit | A bump or an X change breaks X in `most` | The pinned commit builds unmodified on the release set and is rebuilt with every bump; moving it is a deliberate step with its own build and tests |
-| Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
+| Broadcasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large broadcasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
 | libsignal moves with every Signal release | A monthly bump needs a new Rust build | Build `libsignal-ffi` from source at the exact version mautrix-signal pins, with its pinned toolchain; the bump script stops when the pin moves |
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
+| IRC battery use on a direct connection | A busy channel wakes the phone often | Direct connections stay open only while `most` is open by default; a bouncer is recommended and keeps history (see [irc.md](irc.md#battery-and-connection)) |
+| IRC network bans (K-lines) | The user's address or nick is banned from the network | No automation, no broadcasts, no CTCP replies, channels joined only by the user, and a reconnect no faster than once a minute |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
+| The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
+| XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

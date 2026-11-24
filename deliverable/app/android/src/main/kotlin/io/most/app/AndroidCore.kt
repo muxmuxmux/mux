@@ -59,7 +59,8 @@ object AndroidCore : CoreClient {
                 throw IllegalStateException("most core failed to start: " + (res["error"] ?: "unknown error"))
             }
             started = true
-            Log.i(TAG, "Core started: ${res["result"]}")
+            val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+            Log.i(TAG, "Core started: ${res["result"]}, ${ms} ms after process start")
         }
     }
 

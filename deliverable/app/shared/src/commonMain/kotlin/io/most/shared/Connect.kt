@@ -107,6 +107,9 @@ fun xLink(username: String) = "https://x.com/" + username.removePrefix("@")
 /** X's documented link to an account by its numeric ID. */
 fun xIdLink(id: String) = "https://x.com/intent/user?user_id=$id"
 fun discordLink(id: String) = "https://discord.com/users/$id"
+/** An XMPP address as an RFC 5122 URI, which XMPP apps open as a chat. */
+fun xmppLink(jid: String) = "xmpp:" + jid.trim().removePrefix("xmpp:")
+
 fun redditLink(username: String) = "https://www.reddit.com/user/" + username.removePrefix("u/")
 fun githubLink(login: String) = "https://github.com/$login"
 fun mailtoLink(email: String) = "mailto:$email"
@@ -158,6 +161,8 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         "discord" -> id.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }?.let { discordLink(it) }
         "reddit" -> user.takeIf { it.isNotEmpty() }?.let { redditLink(it) }
         "github" -> (user.ifBlank { id }).takeIf { it.isNotEmpty() }?.let { githubLink(it) }
+        // A bare JID; a group's anonymous occupant ("occ:…") has no address of its own.
+        "xmpp" -> (user.ifBlank { id }).takeIf { it.contains('@') && !it.startsWith("occ:") }?.let { xmppLink(it) }
         else -> null // Slack has no profile link outside a workspace; email and phone get their own chips.
     }
 }
@@ -165,7 +170,7 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
 private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String): String {
     val user = username.trim().removePrefix("@")
     return when {
-        user.isNotEmpty() && network != "github" && network != "reddit" -> "@$user"
+        user.isNotEmpty() && network != "github" && network != "reddit" && network != "xmpp" -> "@$user"
         user.isNotEmpty() -> user
         e164(phone).isNotEmpty() -> e164(phone)
         fallback.isNotBlank() -> fallback
@@ -205,17 +210,14 @@ fun personQrCodes(p: PersonDetail): List<QrCode> {
 }
 
 /**
- * The one line under a code that only works in some conditions, or opens a profile rather than a
- * chat (views.md "Connect"), or null. [own] words it for the user's own code.
+ * The one line under a code that works only when the other person can do something about it
+ * (views.md "Connect"), or null. Profile links carry none. [own] words it for the user's own code.
  */
 fun codeCaption(code: QrCode, own: Boolean): String? {
     val c = code.content
-    val profile = if (own) "Opens your profile, not a chat" else "Opens their profile, not a chat"
     return when {
         c.startsWith("https://t.me/+") -> if (own) "Works if they can find you by phone number" else "Works if they can be found by phone number"
         c.startsWith("https://signal.me/#p/") -> if (own) "Works if your number is findable on Signal" else "Works if their number is findable on Signal"
-        code.network in setOf("linkedin", "instagram", "x", "github", "reddit") -> profile
-        code.network == "discord" -> if (own) "Opens your profile, not a chat; some details only show to friends" else "Opens their profile, not a chat; some details only show to friends"
         code.network == "bitchat" -> "Scan with Bitchat to verify"
         else -> null
     }

@@ -244,7 +244,7 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 	suggestedSets := map[[2]string]bool{}
 	for i, a := range cands {
 		for _, b := range cands[i+1:] {
-			if a.network == b.network {
+			if a.network == b.network || !membersComplete(a) || !membersComplete(b) {
 				continue
 			}
 			sa, sb := setOf(a), setOf(b)
@@ -269,6 +269,22 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 		}
 	}
 	return changed, sugg, nil
+}
+
+// fullMemberLists are the networks whose bridges hand most a group's complete member list
+// (people.md "Group merging"). Telegram syncs only the first members of bigger groups and none of
+// a group that hides its members, Slack caps channel member lists, Discord channels and IRC and
+// XMPP rooms list who is present rather than who is a member, and LINE does not say; most cannot
+// tell a complete list from a partial one there, so their groups are never suggested.
+var fullMemberLists = map[string]bool{
+	"whatsapp": true, "signal": true, "gmessages": true, "messenger": true, "instagram": true,
+	"linkedin": true, "x": true, "matrix": true, "reddit": true,
+}
+
+// membersComplete reports whether a group's member list is complete enough to compare: its network
+// hands over full member lists, and the list has arrived (at least two other members known).
+func membersComplete(g *groupConv) bool {
+	return fullMemberLists[g.network] && len(g.members) >= 2
 }
 
 // groupMatch says why two groups look like the same group, or "" (people.md "Group merging").

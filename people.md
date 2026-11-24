@@ -66,7 +66,8 @@ The rules apply in this order:
    never counts.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
-   suggests merging them. One tap accepts a suggestion.
+   suggests merging them. Suggestions that share persons show as one card (see
+   [Suggestions](#suggestions-1)), where the user ticks the members to merge.
 5. **Manual merges and splits always win** over automatic grouping. A pair the user split apart is
    never re-linked by a key or a name; a pair whose name suggestion the user dismissed is never
    linked by name.
@@ -91,6 +92,22 @@ form the **self** person. It never appears in the hub as a person thread and is 
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
 - Persons the user split apart are never suggested again.
+- **Only people the user knows.** Both persons of a suggestion, and so every member of a
+  suggestion card, must be people the user has a real relationship with. A person counts when one
+  of its identities is:
+  - someone the user chats with: in a 1:1 conversation, or in a group of at most 50 people
+    counting the user;
+  - on a contact card;
+  - someone the user emailed or got email from;
+  - in a network's own chat list (directory `chat` provenance);
+  - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
+    Telegram contact, an address-book entry.
+
+  Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
+  into a card either: people known only from a live search, including a search result the user
+  tapped or looked up; workspace members and other directory members; and people seen only in
+  groups of more than 50. Suggestions are recomputed from scratch, so suggestions that involve
+  strangers disappear at the next recomputation, which runs at every start.
 - Identities that take part only in Facebook Marketplace chats (see
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
   not a contact.
@@ -108,11 +125,13 @@ Directories add thousands of identities, so persons have a **tier**:
 Suggestions treat directory identities as networks, but not as chats:
 
 - Two persons that are both `directory` are never suggested, like two card-only persons.
-- A `directory` person is suggested only against an `engaged` or `card` person.
+- A `directory` person is suggested only against an `engaged` or `card` person, and only when it
+  is a friend, connection or contact (see [Suggestions](#suggestions)).
 - When the shorter name is a single word, it must match exactly one `directory` person; otherwise
   the match is too weak and is not suggested.
 - A person shows at most 3 open suggestions, the highest ranked.
-- Identities known only from a live search (`search` provenance) are never suggested.
+- Identities known only from a live search or a lookup (`search` or `lookup` provenance) are
+  never suggested.
 
 Suggestions are ranked, highest first, by:
 
@@ -121,7 +140,8 @@ Suggestions are ranked, highest first, by:
 3. the directory relation: friends, connections and address-book entries before workspace members;
 4. the more recent activity of either person.
 
-The Suggestions list is sorted by this rank.
+The suggestion cards (see [Suggestions](#suggestions-1)) are sorted by the highest rank of their
+pairs.
 
 ### Graph
 
@@ -174,7 +194,8 @@ the same with Graph off.
   - `rename` lists the person's identities and the new name. It names the person holding most of
     those identities.
   - `dismiss` lists the identities of the two persons of a dismissed suggestion. A dismissed
-    suggestion stays dismissed.
+    suggestion stays dismissed. A suggestion card writes one `dismiss` op per pair it rejects (see
+    [Suggestions](#suggestions-1)).
 - A later op wins over an earlier one for the same pair of identities.
 - Replaying the log reproduces the user's manual grouping, so it can later sync between devices
   (see [sync.md](sync.md)).
@@ -218,8 +239,8 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen merges contacts chosen together. It opens from a suggestion's
-**Edit** and from the People directory's **Add to…**; to merge any contacts without starting from
+The **Merge contacts** screen merges contacts chosen together. It opens from the People
+directory's **Add to…**; to merge any contacts without starting from
 one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
 from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
@@ -232,30 +253,44 @@ from a person, the [Edit screen](views.md#edit-screen) does both merging and spl
 
 ### Suggestions
 
-The **Suggestions** list shows every open suggestion, for example "Nadja (WhatsApp) and Nadia Nadja
-(Messenger) look like the same person".
+The open suggestions show as **suggestion cards**, one card per **cluster**: everything that looks
+like the same person. A cluster is a connected component of the suggestion graph, whose nodes are
+persons and whose edges are the open pair suggestions, so "Tesla" (contact card), "Tesla" (Gmail)
+and "Tesla" (Messages) form one card even when two of them were never paired directly. Merging is
+always manual: a card only proposes.
 
-- **One card per anchor.** When one person has several candidates ("Matt" could be "Matt A" or
-  "Matt B"), they form one matching card: "Is Matt (WhatsApp) the same as…", with the candidates
-  listed beneath. Each candidate shows its picture, name, networks, how it is known (its identities)
-  and the reason. A `directory` candidate says how it is known in plain words, for example "In
-  your LinkedIn connections" (see [directory.md](directory.md#provenance)).
-  - The anchor is the person of the higher [tier](#tiers-and-directory-identities) (`engaged`, then
-    `card`, then `directory`); within a tier, the person in the most suggestions; on a tie, the
-    more recently active one. Each person anchors at most one card. The core's ranking (see
-    [Tiers and directory identities](#tiers-and-directory-identities)) orders the cards and the
-    candidates.
-  - The user checks the candidate to merge, or several if they are truly one person, then taps
-    **Merge**: the checked candidates are merged into the anchor and the unchecked ones are
-    dismissed for this pair. **Dismiss all** dismisses every candidate; **Skip** hides the card until
-    the screen is opened again.
-- A suggestion with a single candidate keeps the simple card:
-  - **Approve** merges the suggestion with one tap.
-  - **Edit** opens the proposed group: the user can remove members, add more contacts by search,
-    and then approve the edited group.
-  - **Dismiss** hides the suggestion for good.
-- Group suggestions (see [Group merging](#group-merging)) are grouped the same way, around the
-  group with the most suggestions: "Is Fords (WhatsApp) the same group as…".
+- **Header.** The card names the cluster by its most likely display name, the name of its anchor,
+  with the number of possible matches: "Tesla · 4 possible matches". A compact line under it gives
+  the distinct reasons ("Similar names · Name in your contacts"). The anchor is the member of the
+  higher [tier](#tiers-and-directory-identities) (`engaged`, then `card`, then `directory`); within
+  a tier, the member in the most pairs; on a tie, the more recently active one. It is listed first,
+  and the rest follow in the same order.
+- **Candidates.** Every member of the cluster is listed with a checkbox, the glyph of its network,
+  its display name and the detail that identifies it on that network:
+  - the email address for Gmail and other email ("Tesla" and `noreply@tesla.example`);
+  - the phone number for Messages (SMS), WhatsApp, Signal and the phone;
+  - the @handle or username for Telegram, Instagram, X, Reddit, GitHub and Discord;
+  - the workspace (the account's name) for Slack;
+  - "In your contacts" with the card's phone or email for a contact card.
+
+  A member with several identities shows one line per network. When known, the member also shows
+  when it was last active ("Active 3 days ago"). A `directory` member says how it is known in plain
+  words, for example "In your LinkedIn connections" (see [directory.md](directory.md#provenance)).
+  Tapping the name opens the contact profile.
+- **Merge.** The user ticks two or more members and taps **Merge**. The ticked members become one
+  person (one `merge` op), and that person leaves the card: each ticked member is dismissed against
+  each unticked one, so the merged person is not suggested against them again. If two or more
+  members remain, the card stays with them so the user can select again; otherwise it goes away.
+- **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
+  (one `dismiss` op per pair), so none of them is suggested against another again, directly or
+  through the cluster.
+- **Skip** hides the card until the screen is opened again.
+- There is no edit step on a card. To link a person by hand, the user uses the People directory's
+  **Merge** or the [Edit screen](views.md#edit-screen).
+- Group suggestions (see [Group merging](#group-merging)) are clustered the same way, as cards of
+  groups: "Fords · 3 possible matches", each candidate with its network glyph and title, with the
+  same **Merge**, **Dismiss** and **Skip**. Merging ticked groups dismisses their pair suggestions
+  with the unticked ones; **Dismiss** dismisses every pair suggestion left in the card.
 
 ### Editing a person
 
@@ -285,15 +320,25 @@ decides.
   - `group_dismiss` lists the conversations of a dismissed group suggestion.
   - Replaying the ops in order gives the merged groups; a later op wins over an earlier one for the
     same pair of conversations.
+- **Complete member lists only.** A group is suggested only when both groups' member lists are
+  complete. A list is complete when the group's network hands `most` the full member list and
+  that list has arrived (at least two other members are known). Per network:
+  - complete: WhatsApp, Signal, Google Messages, Messenger, Instagram, LinkedIn, X, Matrix and
+    Reddit send every member of a group chat;
+  - never complete: Telegram syncs only the first 20 members of a bigger group and none of a group
+    that hides its members, and `most` cannot tell which case it has; Slack caps channel member
+    lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
+    member; LINE does not say. Their groups are never suggested, and the user merges them by hand
+    with **Edit**.
 - **Group suggestions** compare the members of group chats on different networks, resolved to
   persons through person grouping and leaving out the user's own identities:
   - the same set of at least 2 other members ("Same members");
   - one member different, with at least 2 shared ("All but one member in common");
   - the same title, ignoring case, accents and punctuation, with at least half of the smaller
     group's members shared ("Same name, most members in common").
-- Group suggestions appear in the same **Suggestions** list as person suggestions, as "Fords Adam
-  Nadja Eve (WhatsApp) and Fords Adam Nadja Eve (Messenger) look like the same group" with the
-  reason. **Merge** merges them with one tap; **Dismiss** hides the suggestion for good.
+- Group suggestions appear among the same suggestion cards as person suggestions, clustered into
+  one card per set of groups that look alike (see [Suggestions](#suggestions-1)), with the reasons.
+  **Merge** merges the ticked groups; **Dismiss** hides the rest of the card for good.
 - Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
   from its conversations' native IDs, so it survives recomputation.
 - Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.

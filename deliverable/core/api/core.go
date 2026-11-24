@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,18 @@ type Config struct {
 	// SecretsKey is the base64 32-byte key of the encrypted secret store; on Android the app unwraps
 	// it with its Keystore key (data-model.md, "Secrets"). Empty means the plaintext file store.
 	SecretsKey string `json:"secrets_key,omitempty"`
+	// Now and Location stand in for the wall clock and the device's time zone in tests; nil means
+	// time.Now and time.Local.
+	Now      func() time.Time `json:"-"`
+	Location *time.Location   `json:"-"`
+}
+
+// now is the core's clock (Config.Now in tests).
+func (c *Core) now() time.Time {
+	if c.cfg.Now != nil {
+		return c.cfg.Now()
+	}
+	return time.Now()
 }
 
 func (cfg Config) secretsKey() ([]byte, error) {
@@ -84,7 +97,15 @@ type Core struct {
 	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
 	db        *dbutil.Database
 	Store     *store.Store
-	blobs     *localmx.Blobs
+	// reads is the store over readDB, the read-only pool the hub's first-screen queries use, so
+	// writers queued on the shared pool (bridges catching up after a start) never delay them
+	// (architecture.md "The UI's reads").
+	reads     *store.Store
+	readDB    *sql.DB
+	startedAt time.Time
+	// firstHub is set once the first hub list was answered and logged.
+	firstHub atomic.Bool
+	blobs    *localmx.Blobs
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -114,6 +135,8 @@ type Core struct {
 	profiles  profileState
 	// handles caches the accounts' own handles for Connect (connect.go).
 	handles ownHandles
+	// dmMedia caches, per bridge login, what the network takes in a 1:1 (media.go).
+	dmMedia sync.Map
 
 	people      *people.Engine
 	peopleDirty chan struct{}
@@ -125,10 +148,16 @@ type Core struct {
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
 	emailDrafts  emailDraftSync
+	// requests remembers when each account's requests are next read (requests.go).
+	requests requestsRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
 	bitchat bitchatRuntime
+	// localsend is the opt-in LocalSend peer on the local network (localsend.go).
+	localsend localsendRuntime
+	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
+	kdeconnect kdeconnectRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
@@ -144,9 +173,9 @@ type Core struct {
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
 	graphTG graphTelegram
 
-	// Blasts (blasts.go): the throttled sender of confirmed blasts.
-	blasts    *outbound.Runner
-	blastWake chan struct{}
+	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
+	broadcasts    *outbound.Runner
+	broadcastWake chan struct{}
 }
 
 // New opens the store and starts every configured network in the background.
@@ -169,9 +198,9 @@ func New(cfg Config) (*Core, error) {
 		_ = os.Setenv("HOME", cfg.DataDir)
 	}
 
-	c := &Core{cfg: cfg, bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		reminderWake: make(chan struct{}, 1),
-		blastWake:    make(chan struct{}, 1)}
+	c := &Core{cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
+		reminderWake:  make(chan struct{}, 1),
+		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
 	if err := c.openLog(); err != nil {
 		return nil, err
@@ -205,8 +234,15 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("upgrade store: %w", err)
 	}
-	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
+	if c.readDB, err = openReadPool(filepath.Join(cfg.DataDir, "most.db")); err != nil {
 		_ = c.db.Close()
+		c.closeLog()
+		return nil, fmt.Errorf("open read pool: %w", err)
+	}
+	c.reads = c.Store.Reader(c.readDB)
+	c.log.Info().Dur("took", time.Since(c.startedAt)).Msg("Store open; the hub can be answered")
+	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
+		c.closeDB()
 		c.closeLog()
 		return nil, err
 	}
@@ -215,7 +251,7 @@ func New(cfg Config) (*Core, error) {
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
 	if err = c.openSecrets(); err != nil {
-		_ = c.db.Close()
+		c.closeDB()
 		c.closeLog()
 		return nil, fmt.Errorf("open secret store: %w", err)
 	}
@@ -273,6 +309,27 @@ func (c *Core) openLog() error {
 	c.logLevel.Store(int32(level))
 	c.log = zerolog.New(&levelWriter{w: w, min: &c.logLevel, benign: networks.BenignErrors()}).Level(min(level, zerolog.DebugLevel)).With().Timestamp().Logger()
 	return nil
+}
+
+// openReadPool opens the read-only pool on most.db that the UI's waited-on reads use
+// (architecture.md "The UI's reads"). In WAL mode its readers never wait for a writer, and having
+// their own connections they never queue behind writers waiting for the write lock.
+func openReadPool(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite3-fk-wal", "file:"+path+"?_query_only=true")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(3)
+	db.SetMaxIdleConns(3)
+	return db, nil
+}
+
+// closeDB closes the read pool and the shared database.
+func (c *Core) closeDB() {
+	if c.readDB != nil {
+		_ = c.readDB.Close()
+	}
+	_ = c.db.Close()
 }
 
 func (c *Core) closeLog() {
@@ -377,9 +434,9 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
-	c.blasts = outbound.NewRunner(c.Store, (*blastSender)(c))
+	c.broadcasts = outbound.NewRunner(c.Store, (*broadcastSender)(c))
 	c.peopleWG.Add(1)
-	go c.blastLoop()
+	go c.broadcastLoop()
 	c.publishNextTimer()
 	c.peopleWG.Add(1)
 	go func() {
@@ -388,6 +445,8 @@ func (c *Core) startAll() {
 	}()
 	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
 	c.pollGraphTelegram()
+	// Requests are read once at start, then on the timer (requests.md "Polling").
+	c.pollRequests()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -403,6 +462,7 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	settings := c.settings
 	c.mu.Unlock()
+	settings.MatrixPickleKey = c.matrixPickleKey
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")
@@ -417,11 +477,16 @@ func (c *Core) startBridge(networkID string) error {
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
+	mx.RequestChanged = c.requestChanged
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
 	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
+	if h.net.AppVisible != nil {
+		// Before the logins connect, so While most is open connections know (irc.md).
+		h.net.AppVisible(br, c.appVisible())
+	}
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)
@@ -517,11 +582,13 @@ func (c *Core) Shutdown() {
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()
 	c.bitchat.mu.Unlock()
+	c.localsendShutdown()
+	c.kdeconnectShutdown()
 	c.flushDrafts()
 	if c.graph != nil {
 		c.graph.Close()
 	}
-	_ = c.db.Close()
+	c.closeDB()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
 }

@@ -23,6 +23,9 @@ func (c *Core) openGraph() {
 	}
 	if g != nil {
 		g.Location = c.location
+		g.Now = c.now
+		// Hub search's Graph terms are ready before the first search (graph.md "In search").
+		g.WarmSearchIndex()
 	}
 	c.graph = g
 }
