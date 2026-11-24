@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"most/core/graph/geo"
 )
 
 // Today (graph.md "Today"): day sections for the coming week, then Reconnect.
@@ -43,6 +45,8 @@ type Card struct {
 	ThreadPersonID int64  `json:"thread_person_id,omitempty"`
 	// LastTS is a Reconnect card's last conversation, passed back with "fine".
 	LastTS int64 `json:"last_ts,omitempty"`
+	// PointerURL opens the network's own app, for a pointer.
+	PointerURL string `json:"pointer_url,omitempty"`
 }
 
 // Section is one day (or Reconnect).
@@ -115,6 +119,35 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 			days[off] = append(days[off], c)
 		}
 	}
+	if feedCards, err := g.feedEventCards(ctx, day0, hidden); err != nil {
+		return nil, err
+	} else {
+		for _, c := range feedCards {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			if off >= 0 {
+				days[off] = append(days[off], c)
+			}
+		}
+	}
+	if g.SourceOn(ctx, SourceNearby) {
+		inTown, trips, err := g.nearbyCards(ctx, day0, now, hidden)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range append(inTown, trips...) {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			if off < 0 {
+				off = 0
+			}
+			days[off] = append(days[off], c)
+		}
+	}
 	for off, list := range days {
 		if len(list) == 0 {
 			continue
@@ -141,6 +174,35 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 			feed.Sections = append(feed.Sections, Section{ID: "reconnect", Title: "Reconnect", Cards: cards})
 		}
 	}
+	// Recently: the last 14 days' facts from text, network pointers and statuses, newest first.
+	if moments, err := g.AllMoments(ctx); err == nil {
+		var recent []Card
+		for i := len(moments) - 1; i >= 0; i-- {
+			m := moments[i]
+			if m.Kind != KindFact {
+				continue
+			}
+			pp, err := g.loadPeople(ctx, []int64{m.PersonID}, nil)
+			if err != nil || pp.byID[m.PersonID] == nil {
+				continue
+			}
+			p := pp.byID[m.PersonID]
+			actions := []string{"message"}
+			if m.PointerURL != "" {
+				actions = append(actions, "pointer")
+			}
+			if m.ConversationID != 0 {
+				actions = append(actions, "open")
+			}
+			actions = append(actions, m.Actions...)
+			recent = append(recent, Card{Key: m.Key, Kind: KindFact, Day: time.UnixMilli(m.TS).In(loc).Format(time.DateOnly), TS: m.TS,
+				Person: p, Title: p.Name, Line: m.Line, Source: m.Source, Why: m.Why, Actions: actions, PointerURL: m.PointerURL,
+				ConversationID: m.ConversationID})
+		}
+		if len(recent) > 0 {
+			feed.Sections = append(feed.Sections, Section{ID: "recently", Title: "Recently", Cards: recent})
+		}
+	}
 	for si := range feed.Sections {
 		for ci := range feed.Sections[si].Cards {
 			c := &feed.Sections[si].Cards[ci]
@@ -162,8 +224,12 @@ func kindOrder(k string) int {
 		return 0
 	case KindAnniversary:
 		return 1
+	case KindInTown:
+		return 2
+	case KindTrip:
+		return 3
 	}
-	return 2
+	return 4
 }
 
 func dayOffset(day0 time.Time, ts int64, loc *time.Location) int {
@@ -261,8 +327,12 @@ func (g *Graph) dateCards(ctx context.Context, day0 time.Time, hidden map[string
 				if !occursOn(m, d, date) {
 					continue
 				}
+				source := "From your phone contacts"
+				if len(c.sources) > 0 && c.sources[0] != SourceContacts {
+					source = factSource(c.sources[0], c)
+				}
 				card := Card{Day: date.Format(time.DateOnly), TS: date.UnixMilli(), Person: p, Title: p.Name,
-					Source: "From your phone contacts", Actions: []string{"message", "dismiss", "hide_person"}}
+					Source: source, Actions: []string{"message", "dismiss", "hide_person"}}
 				card.Why = append(card.Why, c.evidence...)
 				if k.pred == PredBornOn {
 					card.Kind = KindBirthday
@@ -321,9 +391,21 @@ type eventPayload struct {
 	Cancelled  bool   `json:"cancelled"`
 }
 
-// eventCards are the phone calendar's events of today and the coming 7 days with people shown in
-// Today, other than the user.
-func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[string]bool) ([]Card, error) {
+// upcomingEvent is one phone calendar event instance of the coming week.
+type upcomingEvent struct {
+	itemID int64
+	native string
+	ts     int64
+	p      eventPayload
+	convID int64
+	title  string
+	kind   string
+	person int64
+}
+
+// upcomingEvents are the phone calendar's events of today and the coming 7 days that are not over,
+// cancelled or declined, with the persons attending each (host or attendee).
+func (g *Graph) upcomingEvents(ctx context.Context, day0, now time.Time) ([]upcomingEvent, map[int64][]int64, *people, error) {
 	end := day0.AddDate(0, 0, Days+1)
 	rows, err := g.main.QueryContext(ctx, `SELECT it.id, it.native_id, it.ts, it.payload, c.id, c.title, c.thread_kind,
 			COALESCE(c.thread_person_id, 0)
@@ -331,25 +413,15 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 		WHERE c.kind = 'event' AND it.relation_type = '' AND it.ts >= ? AND it.ts < ?
 		ORDER BY it.ts, it.id LIMIT 500`, day0.AddDate(0, 0, -1).UnixMilli(), end.UnixMilli())
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	type ev struct {
-		itemID int64
-		native string
-		ts     int64
-		p      eventPayload
-		convID int64
-		title  string
-		kind   string
-		person int64
-	}
-	var evs []ev
+	var evs []upcomingEvent
 	for rows.Next() {
-		var e ev
+		var e upcomingEvent
 		var payload string
 		if err = rows.Scan(&e.itemID, &e.native, &e.ts, &payload, &e.convID, &e.title, &e.kind, &e.person); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, nil, nil, err
 		}
 		_ = json.Unmarshal([]byte(payload), &e.p)
 		if e.p.Cancelled || e.p.SelfStatus == "declined" {
@@ -367,10 +439,11 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
+	byItem := map[int64][]int64{}
 	if len(evs) == 0 {
-		return nil, nil
+		return nil, byItem, &people{byID: map[int64]*Person{}, byAnchor: map[string]*Person{}, name: map[string]string{}}, nil
 	}
 	ids := make([]any, len(evs))
 	for i, e := range evs {
@@ -380,16 +453,15 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE ii.role IN ('host', 'attendee') AND ii.item_id IN (`+placeholders(len(ids))+`)`, ids...)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	byItem := map[int64][]int64{}
 	var personIDs []int64
 	seenPerson := map[int64]bool{}
 	for prow.Next() {
 		var item, pid int64
 		if err = prow.Scan(&item, &pid); err != nil {
 			prow.Close()
-			return nil, err
+			return nil, nil, nil, err
 		}
 		byItem[item] = append(byItem[item], pid)
 		if !seenPerson[pid] {
@@ -400,39 +472,70 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 	prow.Close()
 	ps, err := g.loadPeople(ctx, personIDs, nil)
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	return evs, byItem, ps, nil
+}
+
+// eventCards are the phone calendar's events of today and the coming 7 days with people shown in
+// Today, other than the user.
+func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[string]bool) ([]Card, error) {
+	evs, byItem, ps, err := g.upcomingEvents(ctx, day0, now)
+	if err != nil {
 		return nil, err
 	}
 	loc := now.Location()
+	// People an email or a feed says are going to an event with the same title (graph.md "Events
+	// from email and calendar feeds").
+	going, err := g.goingByTitle(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Card
 	for _, e := range evs {
 		var people []Person
+		seen := map[int64]bool{}
 		for _, pid := range byItem[e.itemID] {
-			if p := ps.byID[pid]; p.shown(hidden) {
+			if p := ps.byID[pid]; p.shown(hidden) && !seen[pid] {
+				seen[pid] = true
 				people = append(people, *p)
+			}
+		}
+		var extra []string
+		for _, a := range going[geo.Fold(titleOf(e))] {
+			if a != SelfAnchor {
+				extra = append(extra, a)
+			}
+		}
+		if len(extra) > 0 {
+			pids := g.personsOfAnchors(ctx, dedupe(extra))
+			more, err := g.loadPeople(ctx, pids, nil)
+			if err != nil {
+				return nil, err
+			}
+			for _, pid := range pids {
+				if p := more.byID[pid]; p.shown(hidden) && !seen[pid] {
+					seen[pid] = true
+					people = append(people, *p)
+				}
 			}
 		}
 		if len(people) == 0 {
 			continue
 		}
 		sort.SliceStable(people, func(i, j int) bool { return people[i].Name < people[j].Name })
-		title := e.p.Title
-		if title == "" {
-			title = e.title
-		}
 		when := "All day"
 		if !e.p.AllDay {
 			when = time.UnixMilli(e.ts).In(loc).Format("15:04")
 		}
-		line := when + " · with " + names(people)
 		cal := "Phone calendar"
 		if e.p.Calendar != "" {
 			cal = fmt.Sprintf("Phone calendar '%s'", e.p.Calendar)
 		}
-		card := Card{Key: KindEvent + ":" + e.native, Kind: KindEvent, Day: time.UnixMilli(e.ts).In(loc).Format(time.DateOnly),
-			TS: e.ts, Person: &people[0], People: people, Title: title, Line: line, Detail: e.p.Location,
+		out = append(out, Card{Key: KindEvent + ":" + e.native, Kind: KindEvent, Day: time.UnixMilli(e.ts).In(loc).Format(time.DateOnly),
+			TS: e.ts, Person: &people[0], People: people, Title: titleOf(e), Line: when + " · with " + names(people), Detail: e.p.Location,
 			Source: "From your phone calendar", Why: []Evidence{{Source: SourceCalendar, Label: cal}},
-			Actions: []string{"open", "dismiss"}, ConversationID: e.convID, ThreadKind: e.kind, ThreadPersonID: e.person}
-		out = append(out, card)
+			Actions: []string{"open", "dismiss"}, ConversationID: e.convID, ThreadKind: e.kind, ThreadPersonID: e.person})
 	}
 	return out, nil
 }
@@ -447,83 +550,190 @@ func names(ps []Person) string {
 	return fmt.Sprintf("%s and %d others", ps[0].Name, len(ps)-1)
 }
 
-// reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
-func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
-	birthdaySoon map[int64]time.Time) ([]Card, error) {
+// candidate is one person Reconnect may suggest.
+type candidate struct {
+	p    *Person
+	r    *Rhythm
+	keep Keep
+}
+
+// manual reports whether the user starred the person or set their cadence.
+func (c *candidate) manual() bool { return c.keep.Starred || c.keep.CadenceDays > 0 }
+
+// due reports whether a person is fading or due (graph.md "Reconnect", "Starred and cadence").
+func due(r *Rhythm, k Keep, now time.Time) bool {
+	if r == nil || k.CadenceDays < 0 {
+		return false
+	}
+	silence := now.Sub(time.UnixMilli(r.LastTS))
+	if k.CadenceDays > 0 {
+		return r.Sessions >= 1 && silence >= time.Duration(k.CadenceDays)*24*time.Hour
+	}
+	if k.Starred {
+		need := time.Duration(float64(r.Rhythm) * fadeFactor)
+		if need < minSilence {
+			need = minSilence
+		}
+		return r.Sessions >= 2 && silence >= need && silence <= maxSilence
+	}
+	return r.Fading
+}
+
+// reconnectCandidates are everyone fading or due, shown in Graph and not snoozed or fine.
+func (g *Graph) reconnectCandidates(ctx context.Context, now time.Time, hidden map[string]bool,
+	states map[string]signalState) ([]*candidate, map[int64]*Rhythm, map[string]Keep, error) {
 	all, err := g.rhythms(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
+	}
+	keeps, err := g.keeps(ctx)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	var ids []int64
+	seen := map[int64]bool{}
 	for id, r := range all {
 		if r.Fading {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	var keepAnchors []string
+	for a, k := range keeps {
+		if k.Starred || k.CadenceDays != 0 {
+			keepAnchors = append(keepAnchors, a)
+		}
+	}
+	for _, id := range g.personsOfAnchors(ctx, keepAnchors) {
+		if !seen[id] {
+			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, all, keeps, nil
 	}
 	ps, err := g.loadPeople(ctx, ids, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	nowMS := now.UnixMilli()
-	hiddenByState := func(p *Person, r *Rhythm) bool {
+	var out []*candidate
+	for _, id := range ids {
+		p := ps.byID[id]
+		r := all[id]
+		if !p.shown(hidden) || r == nil {
+			continue
+		}
+		k := keepOf(p, keeps)
+		if !due(r, k, now) {
+			continue
+		}
+		hiddenByState := false
 		for _, a := range p.anchors {
 			if s, ok := states[KindFading+":"+a]; ok && s.hides(nowMS, r.LastTS) {
-				return true
+				hiddenByState = true
 			}
 		}
-		return false
+		if !hiddenByState {
+			out = append(out, &candidate{p: p, r: r, keep: k})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].p.ID < out[j].p.ID })
+	return out, all, keeps, nil
+}
+
+// reconnectCard is one candidate's card.
+func reconnectCard(c *candidate, now, day0 time.Time, birthdaySoon map[int64]time.Time) Card {
+	loc := now.Location()
+	r := c.r
+	last := time.UnixMilli(r.LastTS).In(loc)
+	silence := now.Sub(last)
+	line := fmt.Sprintf("You used to talk %s; last %s ago", every(r.Rhythm), span(silence))
+	if c.keep.CadenceDays > 0 {
+		line = fmt.Sprintf("You wanted to keep in touch %s; last %s ago", every(time.Duration(c.keep.CadenceDays)*24*time.Hour), span(silence))
+	} else if r.Sessions < 2 {
+		line = fmt.Sprintf("Last talked %s ago", span(silence))
+	}
+	detail := "You wrote last"
+	if d, ok := birthdaySoon[c.p.ID]; ok {
+		detail = "Birthday " + relDay(day0, d)
+	} else if r.LastFromThem {
+		detail = fmt.Sprintf("Their message from %d %s is unanswered", last.Day(), last.Month().String()[:3])
+	}
+	why := []Evidence{{Source: SourceHistory, Label: "Your message history", TS: r.LastTS,
+		Note: fmt.Sprintf("%d conversations in %d years, usually %s; last %d %s %d", r.Sessions, historyYears,
+			every(r.Rhythm), last.Day(), last.Month().String()[:3], last.Year())}}
+	if c.keep.Starred {
+		why = append(why, Evidence{Source: "user", Label: "You starred them"})
+	}
+	if c.keep.CadenceDays > 0 {
+		why = append(why, Evidence{Source: "user", Label: "You set Keep in touch " + every(time.Duration(c.keep.CadenceDays)*24*time.Hour)})
+	}
+	return Card{Key: KindFading + ":" + c.p.anchor(), Kind: KindFading, Day: day0.Format(time.DateOnly), TS: r.LastTS, Person: c.p,
+		Title: c.p.Name, Line: line, Detail: detail, Source: "From your message history", Why: why,
+		Actions: []string{"message", "snooze", "fine", "hide_person"}, LastTS: r.LastTS}
+}
+
+// reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
+func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
+	birthdaySoon map[int64]time.Time) ([]Card, error) {
+	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states)
+	if err != nil || len(cands) == 0 {
+		return nil, err
 	}
 	db, err := g.conn(true)
 	if err != nil {
 		return nil, err
 	}
+	byAnchor := map[string]*candidate{}
+	for _, c := range cands {
+		for _, a := range c.p.anchors {
+			byAnchor[a] = c
+		}
+	}
 	today := day0.Format(time.DateOnly)
-	var picks []*Person
+	var picks []*candidate
 	if day, _ := metaGet(ctx, db, "reconnect/day"); day == today {
 		raw, _ := metaGet(ctx, db, "reconnect/picks")
 		var anchors []string
 		_ = json.Unmarshal([]byte(raw), &anchors)
 		for _, a := range anchors {
-			if p := ps.byAnchor[a]; p != nil && p.shown(hidden) && !hiddenByState(p, all[p.ID]) {
-				picks = append(picks, p)
+			if c := byAnchor[a]; c != nil {
+				picks = append(picks, c)
 			}
 		}
 	} else {
-		var cands []*Person
-		for _, id := range ids {
-			if p := ps.byID[id]; p.shown(hidden) && !hiddenByState(p, all[id]) {
-				cands = append(cands, p)
-			}
-		}
-		reason := func(p *Person) int {
-			if _, ok := birthdaySoon[p.ID]; ok {
+		reason := func(c *candidate) int {
+			if _, ok := birthdaySoon[c.p.ID]; ok {
 				return 2
 			}
-			if all[p.ID].LastFromThem {
+			if c.r.LastFromThem {
 				return 1
 			}
 			return 0
 		}
-		sort.SliceStable(cands, func(i, j int) bool {
-			a, b := cands[i], cands[j]
+		sorted := append([]*candidate(nil), cands...)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			a, b := sorted[i], sorted[j]
 			if reason(a) != reason(b) {
 				return reason(a) > reason(b)
 			}
-			if all[a.ID].Peak != all[b.ID].Peak {
-				return all[a.ID].Peak > all[b.ID].Peak
+			if a.manual() != b.manual() {
+				return a.manual()
 			}
-			return a.ID < b.ID
+			if a.r.Peak != b.r.Peak {
+				return a.r.Peak > b.r.Peak
+			}
+			return a.p.ID < b.p.ID
 		})
-		if len(cands) > maxPicks {
-			cands = cands[:maxPicks]
+		if len(sorted) > maxPicks {
+			sorted = sorted[:maxPicks]
 		}
-		picks = cands
+		picks = sorted
 		anchors := make([]string, 0, len(picks))
-		for _, p := range picks {
-			anchors = append(anchors, p.anchor())
+		for _, c := range picks {
+			anchors = append(anchors, c.p.anchor())
 		}
 		raw, _ := json.Marshal(anchors)
 		if err = metaSet(ctx, db, "reconnect/day", today); err != nil {
@@ -533,25 +743,9 @@ func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden 
 			return nil, err
 		}
 	}
-	loc := now.Location()
-	var out []Card
-	for _, p := range picks {
-		r := all[p.ID]
-		last := time.UnixMilli(r.LastTS).In(loc)
-		silence := now.Sub(last)
-		line := fmt.Sprintf("You used to talk %s; last %s ago", every(r.Rhythm), span(silence))
-		detail := "You wrote last"
-		if d, ok := birthdaySoon[p.ID]; ok {
-			detail = "Birthday " + relDay(day0, d)
-		} else if r.LastFromThem {
-			detail = fmt.Sprintf("Their message from %d %s is unanswered", last.Day(), last.Month().String()[:3])
-		}
-		out = append(out, Card{Key: KindFading + ":" + p.anchor(), Kind: KindFading, Day: today, TS: r.LastTS, Person: p,
-			Title: p.Name, Line: line, Detail: detail, Source: "From your message history",
-			Why: []Evidence{{Source: SourceHistory, Label: "Your message history", TS: r.LastTS,
-				Note: fmt.Sprintf("%d conversations in %d years, usually %s; last %d %s %d", r.Sessions, historyYears,
-					every(r.Rhythm), last.Day(), last.Month().String()[:3], last.Year())}},
-			Actions: []string{"message", "snooze", "fine", "hide_person"}, LastTS: r.LastTS})
+	out := make([]Card, 0, len(picks))
+	for _, c := range picks {
+		out = append(out, reconnectCard(c, now, day0, birthdaySoon))
 	}
 	return out, nil
 }
@@ -597,7 +791,7 @@ func span(d time.Duration) string {
 			return "1 week"
 		}
 		return plural(n, "day")
-	case d < 60*day:
+	case d < 28*day:
 		return plural(int((d+3*day)/(7*day)), "week")
 	case d < 730*day:
 		return plural(int((d+15*day)/(30*day)), "month")

@@ -833,7 +833,8 @@ group chat.
   [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **About.** While Graph is on, an About section lists the person's facts with their sources (see
-  [graph.md](graph.md#profile)). It is absent while Graph is off.
+  [graph.md](graph.md#profile)), Star and Keep in touch, and the person's **Connections** (see
+  [graph.md](graph.md#on-the-profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -946,7 +947,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
   the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
   and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
-  receipt for this chat now; **Mark as read** also clears the chat's unread count.
+  receipt for this chat now; **Mark as read** also clears the chat's unread count. While the receipt
+  goes out the button reads "Sending…"; then the banner says "Read receipt sent" and the button
+  reads "Sent" for a few seconds, or it shows "Read receipt not sent: <reason>" in the error color.
 
 ### Message actions
 
@@ -958,8 +961,13 @@ user taps an action.
   already the user's reaction.
 - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
   button. The next message sent is a reply to it.
-- **Edit** (own text messages, within the network's time limit) puts the text into the composer
-  with an "Editing" bar; sending saves the edit.
+- **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
+  saves the edit. Where the network takes no edits, or the message is past the network's time limit
+  or edit count, Edit stays in the menu, greyed out, with the reason under it ("WhatsApp allows
+  edits for 15 minutes", "Messenger allows 5 edits", "Google Messages does not support editing",
+  "Not connected to Signal"). In the person view and merged groups it applies to that message's
+  conversation. The menu follows the network's connection: what the chat supports is read again
+  when an account connects or disconnects.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
   then deletes the message on the network.
 - **Copy** copies the message text.
@@ -1299,8 +1307,14 @@ all people** opens the People directory.
 - **Today** opens from the rail's Today entry while Graph is on. It is described in
   [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
   person, one line, its source, **Why do I see this?** and its actions.
-- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
-  in, with a search field.
+- **Reconnect** opens from the row of views at the top of Today (see [graph.md](graph.md#the-reconnect-screen)):
+  Fading, Waiting on you and Starred.
+- **Places** opens from the row of views at the top of Today (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field, and a Map view.
+- **Circles** opens from the row of views at the top of Today (see [graph.md](graph.md#circles)):
+  circles, bridges and Who do I know at….
+- **Nearby** opens from the row of views at the top of Today (see [graph.md](graph.md#nearby)): your city, who lives
+  there or near, and who is in town.
 - **Graph** in Settings (its own section) opens the Graph settings screen:
   - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
@@ -1308,7 +1322,12 @@ all people** opens the People directory.
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
   - the people hidden from Graph, each with **Show again**;
+  - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
+    **Remove**;
+  - **Notify me of birthdays**, off by default (see [graph.md](graph.md#birthday-notifications));
   - **Delete Graph's data**, which asks for confirmation.
+- While Graph is on, hub rows can be **lifted** by a moment and the filter chips gain **Moments**,
+  and the person view shows moments in its timeline (see [graph.md](graph.md#moments)).
 
 ## People directory
 

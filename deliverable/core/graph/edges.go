@@ -1,0 +1,688 @@
+package graph
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"most/core/graph/geo"
+)
+
+// Connections (graph.md "Connections"): edges between the user's people from shared group chats,
+// emails, meetings, employers and introductions, the circles they form, and bridges between them.
+
+// Edge kinds.
+const (
+	EdgeGroup      = "group"
+	EdgeThread     = "thread"
+	EdgeMeeting    = "meeting"
+	EdgeOrg        = "org"
+	EdgeIntroduced = "introduced"
+)
+
+const (
+	maxGroupSize   = 50
+	maxEmailPeople = 20
+	maxEvidence    = 5
+	edgeTTL        = time.Hour
+	minCircle      = 3
+	maxConnections = 12
+)
+
+// EdgeKind is one kind of link between two people.
+type EdgeKind struct {
+	Kind     string   `json:"kind"`
+	Weight   float64  `json:"weight"`
+	Count    int      `json:"count"`
+	Evidence []string `json:"evidence"`
+}
+
+type edge struct {
+	a, b   int64
+	weight float64
+	kinds  map[string]*EdgeKind
+}
+
+func (e *edge) add(kind string, w float64, max float64, evidence string) {
+	k := e.kinds[kind]
+	if k == nil {
+		k = &EdgeKind{Kind: kind}
+		e.kinds[kind] = k
+	}
+	k.Count++
+	before := k.Weight
+	k.Weight = math.Min(max, k.Weight+w)
+	e.weight += k.Weight - before
+	if evidence != "" && len(k.Evidence) < maxEvidence {
+		for _, x := range k.Evidence {
+			if x == evidence {
+				return
+			}
+		}
+		k.Evidence = append(k.Evidence, evidence)
+	}
+}
+
+type pair struct{ a, b int64 }
+
+func pairOf(x, y int64) pair {
+	if x < y {
+		return pair{x, y}
+	}
+	return pair{y, x}
+}
+
+// network is the computed edges, kept for an hour.
+type network struct {
+	at      time.Time
+	gen     int64
+	persons map[int64]*Person
+	edges   map[pair]*edge
+	adj     map[int64][]*edge
+	// groups are the group chats that link people: their title and members.
+	groups []groupInfo
+	orgs   map[string][]int64 // org name → persons
+}
+
+type groupInfo struct {
+	title   string
+	members []int64
+}
+
+var (
+	introSubject = regexp.MustCompile(`(?i)(^|\W)(intro|introduction|introducing|meet\s|connecting you|zozn[aá]menie|predstavujem)`)
+)
+
+type edgeCache struct {
+	mu sync.Mutex
+	n  *network
+}
+
+// networkOf computes (or returns the recent) edges.
+func (g *Graph) networkOf(ctx context.Context) (*network, error) {
+	g.edges.mu.Lock()
+	defer g.edges.mu.Unlock()
+	now := g.now()
+	gen := g.gen.Load()
+	if n := g.edges.n; n != nil && n.gen == gen && now.Sub(n.at) < edgeTTL && !now.Before(n.at) {
+		return n, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
+		orgs: map[string][]int64{}}
+	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE tier IN ('engaged', 'card') AND is_self = 0`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	ps, err := g.loadPeople(ctx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	for id, p := range ps.byID {
+		if p.shown(hidden) {
+			n.persons[id] = p
+		}
+	}
+	link := func(x, y int64, kind string, w, max float64, ev string) {
+		if x == y || n.persons[x] == nil || n.persons[y] == nil {
+			return
+		}
+		k := pairOf(x, y)
+		e := n.edges[k]
+		if e == nil {
+			e = &edge{a: k.a, b: k.b, kinds: map[string]*EdgeKind{}}
+			n.edges[k] = e
+		}
+		e.add(kind, w, max, ev)
+	}
+	// Group chats the user has not archived, at most 50 members; a merged group counts once.
+	if err = g.scanMembers(ctx, `SELECT COALESCE(c.thread_group_id, c.id), c.title, pi.person_id
+		FROM most_conversation c JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
+		WHERE c.kind = 'group' AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
+		ORDER BY 1`, nil, func(title string, members []int64) {
+		if len(members) < 2 || len(members)+1 > maxGroupSize {
+			return
+		}
+		w := 2 / math.Log2(float64(len(members)+1)+1)
+		n.groups = append(n.groups, groupInfo{title: title, members: members})
+		for i := range members {
+			for j := i + 1; j < len(members); j++ {
+				link(members[i], members[j], EdgeGroup, w, 99, title)
+			}
+		}
+	}); err != nil {
+		return nil, err
+	}
+	since := now.AddDate(-historyYears, 0, 0).UnixMilli()
+	// Emails addressed to people together, and introductions.
+	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id FROM most_item it
+		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
+		WHERE it.kind = 'email' AND it.relation_type = '' AND ii.role IN ('from', 'to', 'cc') AND it.ts >= ?
+		ORDER BY 1`, []any{since}, func(subject string, members []int64) {
+		if len(members) < 2 || len(members) > maxEmailPeople {
+			return
+		}
+		intro := introSubject.MatchString(subject)
+		for i := range members {
+			for j := i + 1; j < len(members); j++ {
+				link(members[i], members[j], EdgeThread, 0.5, 3, subject)
+				if intro {
+					link(members[i], members[j], EdgeIntroduced, 1, 1, subject)
+				}
+			}
+		}
+	}); err != nil {
+		return nil, err
+	}
+	// Meetings: the same phone calendar event.
+	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id FROM most_item it
+		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
+		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
+		ORDER BY 1`, []any{since}, func(title string, members []int64) {
+		if len(members) < 2 || len(members) > maxEmailPeople {
+			return
+		}
+		for i := range members {
+			for j := i + 1; j < len(members); j++ {
+				link(members[i], members[j], EdgeMeeting, 1, 4, title)
+			}
+		}
+	}); err != nil {
+		return nil, err
+	}
+	// Employers: the same org entity.
+	if g.SourceOn(ctx, SourceContacts) {
+		claims, err := g.activeClaims(ctx, []string{PredWorksAt}, nil)
+		if err != nil {
+			return nil, err
+		}
+		byOrg := map[string]map[int64]bool{}
+		display := map[string]string{} // org key → the name first seen, shortest wins
+		for _, c := range claims {
+			p := ps.byAnchor[c.subject]
+			if p == nil || n.persons[p.ID] == nil {
+				continue
+			}
+			org := c.str("org")
+			key := NormalizeOrg(org)
+			if key == "" {
+				continue
+			}
+			if byOrg[key] == nil {
+				byOrg[key] = map[int64]bool{}
+			}
+			if d, ok := display[key]; !ok || len(org) < len(d) {
+				display[key] = org
+			}
+			byOrg[key][p.ID] = true
+		}
+		for key, members := range byOrg {
+			var ids []int64
+			for id := range members {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			n.orgs[display[key]] = ids
+		}
+		for org, members := range n.orgs {
+			for i := range members {
+				for j := i + 1; j < len(members); j++ {
+					link(members[i], members[j], EdgeOrg, 1.5, 1.5, org)
+				}
+			}
+		}
+	}
+	for _, e := range n.edges {
+		n.adj[e.a] = append(n.adj[e.a], e)
+		n.adj[e.b] = append(n.adj[e.b], e)
+	}
+	g.edges.n = n
+	return n, nil
+}
+
+// scanMembers reads (key, title, person) rows ordered by key and calls f once per key with the
+// distinct persons.
+func (g *Graph) scanMembers(ctx context.Context, q string, args []any, f func(title string, members []int64)) error {
+	rows, err := g.main.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var cur int64 = -1
+	var title string
+	var members []int64
+	seen := map[int64]bool{}
+	flush := func() {
+		if cur >= 0 {
+			f(title, members)
+		}
+	}
+	for rows.Next() {
+		var key, pid int64
+		var t string
+		if err = rows.Scan(&key, &t, &pid); err != nil {
+			return err
+		}
+		if key != cur {
+			flush()
+			cur, title, members, seen = key, t, nil, map[int64]bool{}
+		}
+		if !seen[pid] {
+			seen[pid] = true
+			members = append(members, pid)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	flush()
+	return nil
+}
+
+// Connection is one of a person's links, for the profile.
+type Connection struct {
+	Person Person     `json:"person"`
+	Weight float64    `json:"weight"`
+	Line   string     `json:"line"`
+	Kinds  []EdgeKind `json:"kinds"`
+	Why    []Evidence `json:"why"`
+}
+
+var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgeOrg, EdgeThread}
+
+func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
+	var parts []string
+	var kinds []EdgeKind
+	var why []Evidence
+	plural := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	for _, kind := range kindOrderEdge {
+		k := e.kinds[kind]
+		if k == nil {
+			continue
+		}
+		kinds = append(kinds, *k)
+		switch kind {
+		case EdgeGroup:
+			parts = append(parts, plural(k.Count, "group", "groups")+": "+strings.Join(firstN(k.Evidence, 2), ", "))
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: "groups", Label: "Both in the group '" + ev + "'"})
+			}
+		case EdgeThread:
+			parts = append(parts, plural(k.Count, "email", "emails")+" together")
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: "email", Label: "Both on the email '" + ev + "'"})
+			}
+		case EdgeMeeting:
+			parts = append(parts, plural(k.Count, "meeting", "meetings"))
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceCalendar, Label: "Both at the event '" + ev + "'"})
+			}
+		case EdgeOrg:
+			parts = append(parts, "both at "+strings.Join(k.Evidence, ", "))
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceContacts, Label: "Both work at " + ev + " (their contact cards)"})
+			}
+		case EdgeIntroduced:
+			parts = append(parts, "introduced by email")
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: "email", Label: "Introduced on the email '" + ev + "'"})
+			}
+		}
+	}
+	return strings.Join(parts, " · "), kinds, why
+}
+
+func firstN(s []string, n int) []string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// Connections are a person's strongest links.
+func (g *Graph) Connections(ctx context.Context, personID int64) ([]Connection, error) {
+	out := []Connection{}
+	if g.State() != StateOn {
+		return out, nil
+	}
+	n, err := g.networkOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	es := append([]*edge(nil), n.adj[personID]...)
+	sort.SliceStable(es, func(i, j int) bool {
+		if es[i].weight != es[j].weight {
+			return es[i].weight > es[j].weight
+		}
+		return es[i].a+es[i].b < es[j].a+es[j].b
+	})
+	for _, e := range firstEdges(es, maxConnections) {
+		other := e.a
+		if other == personID {
+			other = e.b
+		}
+		line, kinds, why := describeEdge(e)
+		out = append(out, Connection{Person: *n.persons[other], Weight: math.Round(e.weight*10) / 10, Line: line, Kinds: kinds, Why: why})
+	}
+	return out, nil
+}
+
+func firstEdges(es []*edge, n int) []*edge {
+	if len(es) > n {
+		return es[:n]
+	}
+	return es
+}
+
+// Circle is one cluster of linked people.
+type Circle struct {
+	Key     string   `json:"key"`
+	Name    string   `json:"name"`
+	Members []Person `json:"members"`
+}
+
+// Bridge is a person linked into several circles.
+type Bridge struct {
+	Person  Person   `json:"person"`
+	Circles []string `json:"circles"`
+}
+
+// CirclesResult is the Circles screen.
+type CirclesResult struct {
+	State   string   `json:"state"`
+	Circles []Circle `json:"circles"`
+	Bridges []Bridge `json:"bridges"`
+}
+
+// Circles finds circles by greedy modularity merging, in a fixed order, and bridges between them.
+func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
+	res := &CirclesResult{State: g.State(), Circles: []Circle{}, Bridges: []Bridge{}}
+	if res.State != StateOn {
+		return res, nil
+	}
+	n, err := g.networkOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []int64
+	for id := range n.adj {
+		nodes = append(nodes, id)
+	}
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i] < nodes[j] })
+	label := communities(nodes, n.edges)
+	byLabel := map[int64][]int64{}
+	for _, id := range nodes {
+		byLabel[label[id]] = append(byLabel[label[id]], id)
+	}
+	strength := func(id int64) float64 {
+		s := 0.0
+		for _, e := range n.adj[id] {
+			s += e.weight
+		}
+		return s
+	}
+	var labels []int64
+	for l, members := range byLabel {
+		if len(members) >= minCircle {
+			labels = append(labels, l)
+		}
+	}
+	sort.Slice(labels, func(i, j int) bool {
+		if len(byLabel[labels[i]]) != len(byLabel[labels[j]]) {
+			return len(byLabel[labels[i]]) > len(byLabel[labels[j]])
+		}
+		return labels[i] < labels[j]
+	})
+	names := map[int64]string{}
+	hidden, _ := g.hiddenAnchors(ctx)
+	hs, _, _ := g.homes(ctx, hidden)
+	for _, l := range labels {
+		members := byLabel[l]
+		sort.SliceStable(members, func(i, j int) bool { return strength(members[i]) > strength(members[j]) })
+		in := map[int64]bool{}
+		for _, m := range members {
+			in[m] = true
+		}
+		name := ""
+		bestN := 1
+		for _, gr := range n.groups {
+			c := 0
+			for _, m := range gr.members {
+				if in[m] {
+					c++
+				}
+			}
+			if c > bestN && gr.title != "" {
+				name, bestN = gr.title, c
+			}
+		}
+		if name == "" {
+			bestN = 1
+			for org, ms := range n.orgs {
+				c := 0
+				for _, m := range ms {
+					if in[m] {
+						c++
+					}
+				}
+				if c > bestN || (c == bestN && c > 1 && org < name) {
+					name, bestN = org, c
+				}
+			}
+		}
+		if name == "" {
+			count := map[string]int{}
+			for _, h := range hs {
+				if in[h.person.ID] {
+					count[h.place.Name]++
+				}
+			}
+			bestN = 1
+			for city, c := range count {
+				if c > bestN || (c == bestN && c > 1 && city < name) {
+					name, bestN = city, c
+				}
+			}
+		}
+		if name == "" {
+			name = firstName(n.persons[members[0]].Name) + "'s circle"
+		}
+		names[l] = name
+		c := Circle{Key: fmt.Sprintf("circle:%s", n.persons[l].anchor()), Name: name}
+		for _, m := range members {
+			c.Members = append(c.Members, *n.persons[m])
+		}
+		res.Circles = append(res.Circles, c)
+	}
+	for _, id := range nodes {
+		seen := map[int64]bool{}
+		var circles []string
+		for _, e := range n.adj[id] {
+			other := e.a
+			if other == id {
+				other = e.b
+			}
+			l := label[other]
+			if _, ok := names[l]; ok && !seen[l] {
+				seen[l] = true
+				circles = append(circles, names[l])
+			}
+		}
+		if l := label[id]; names[l] != "" && !seen[l] {
+			circles = append(circles, names[l])
+		}
+		if len(circles) >= 2 {
+			sort.Strings(circles)
+			res.Bridges = append(res.Bridges, Bridge{Person: *n.persons[id], Circles: circles})
+		}
+	}
+	sort.SliceStable(res.Bridges, func(i, j int) bool { return len(res.Bridges[i].Circles) > len(res.Bridges[j].Circles) })
+	return res, nil
+}
+
+func firstName(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return s
+}
+
+// KnowAt is one answer of Who do I know at….
+type KnowAt struct {
+	Person Person `json:"person"`
+	Reason string `json:"reason"`
+}
+
+// WhoAt answers Who do I know at…: employers, cities and group chat titles.
+func (g *Graph) WhoAt(ctx context.Context, query string) ([]KnowAt, error) {
+	out := []KnowAt{}
+	q := geo.Fold(query)
+	if g.State() != StateOn || q == "" {
+		return out, nil
+	}
+	n, err := g.networkOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	add := func(id int64, reason string) {
+		p := n.persons[id]
+		if p == nil || seen[fmt.Sprint(id, reason)] {
+			return
+		}
+		seen[fmt.Sprint(id, reason)] = true
+		out = append(out, KnowAt{Person: *p, Reason: reason})
+	}
+	var orgs []string
+	for org := range n.orgs {
+		orgs = append(orgs, org)
+	}
+	sort.Strings(orgs)
+	for _, org := range orgs {
+		if strings.Contains(geo.Fold(org), q) {
+			for _, id := range n.orgs[org] {
+				add(id, "Works at "+org)
+			}
+		}
+	}
+	places, err := g.Places(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	for _, pl := range places.Places {
+		for _, pp := range pl.People {
+			add(pp.Person.ID, "Lives in "+pl.City)
+		}
+	}
+	for _, gr := range n.groups {
+		if strings.Contains(geo.Fold(gr.title), q) {
+			for _, id := range gr.members {
+				add(id, "In the group '"+gr.title+"'")
+			}
+		}
+	}
+	return out, nil
+}
+
+// communities clusters nodes by greedy modularity merging (Clauset–Newman–Moore): every node starts
+// alone, and the two linked communities whose merge raises modularity most are merged until no
+// merge raises it. Ties go to the lowest IDs, so the result is the same for the same data. It
+// returns each node's community, named by its lowest member.
+func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
+	total := 0.0
+	for _, e := range edges {
+		total += e.weight
+	}
+	label := map[int64]int64{}
+	for _, id := range nodes {
+		label[id] = id
+	}
+	if total == 0 {
+		return label
+	}
+	// e[i][j] is the share of edge weight between communities i and j; a[i] the share at i.
+	ew := map[int64]map[int64]float64{}
+	a := map[int64]float64{}
+	for _, id := range nodes {
+		ew[id] = map[int64]float64{}
+	}
+	for _, e := range edges {
+		w := e.weight / (2 * total)
+		ew[e.a][e.b] += w
+		ew[e.b][e.a] += w
+		a[e.a] += w
+		a[e.b] += w
+	}
+	members := map[int64][]int64{}
+	for _, id := range nodes {
+		members[id] = []int64{id}
+	}
+	for {
+		bi, bj, best := int64(0), int64(0), 0.0
+		for i, row := range ew {
+			for j, w := range row {
+				if j <= i {
+					continue
+				}
+				dq := 2 * (w - a[i]*a[j])
+				if dq > best+1e-12 || (dq > 1e-12 && dq >= best-1e-12 && (i < bi || (i == bi && j < bj))) {
+					bi, bj, best = i, j, dq
+				}
+			}
+		}
+		if best <= 1e-12 {
+			break
+		}
+		// Merge bj into bi.
+		for k, w := range ew[bj] {
+			if k == bi {
+				continue
+			}
+			ew[bi][k] += w
+			ew[k][bi] += w
+			delete(ew[k], bj)
+		}
+		delete(ew[bi], bj)
+		delete(ew, bj)
+		a[bi] += a[bj]
+		delete(a, bj)
+		members[bi] = append(members[bi], members[bj]...)
+		delete(members, bj)
+	}
+	for root, ms := range members {
+		low := root
+		for _, m := range ms {
+			if m < low {
+				low = m
+			}
+		}
+		for _, m := range ms {
+			label[m] = low
+		}
+	}
+	return label
+}

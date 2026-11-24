@@ -566,7 +566,9 @@ type Item struct {
 	SendError        string          `json:"send_error,omitempty"`
 
 	// Aggregated from related items when listing a timeline.
-	Edited    bool       `json:"edited,omitempty"`
+	Edited bool `json:"edited,omitempty"`
+	// EditCount is how many times the user edited it, for networks that limit edits.
+	EditCount int        `json:"edit_count,omitempty"`
 	Redacted  bool       `json:"redacted,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
@@ -764,14 +766,14 @@ func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (
 	return newest, rows.Err()
 }
 
-// LatestItemNativeID returns the newest timeline item of a conversation, used for read receipts.
-func (s *Store) LatestItemNativeID(ctx context.Context, convID int64) (string, error) {
-	var nativeID string
-	err := s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND relation_type = '' AND kind <> 'pending' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID)
+// LatestIncomingItem returns the newest message of a conversation that someone else sent, and its
+// time in milliseconds: what a read receipt points at. nativeID is "" when there is none.
+func (s *Store) LatestIncomingItem(ctx context.Context, convID int64) (nativeID string, ts int64, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT native_id, ts FROM most_item WHERE conversation_id = ? AND relation_type = '' AND kind <> 'pending' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID, &ts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", 0, nil
 	}
-	return nativeID, err
+	return nativeID, ts, err
 }
 
 // RefreshCardSummaries recomputes the summary of every stored message whose payload holds a Meta
@@ -956,6 +958,7 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 		return err
 	}
 	defer rows.Close()
+	lastOwnEdit := map[string]string{}
 	for rows.Next() {
 		var target, relType, summary, nativeID string
 		var fromMe, redacted, quiet bool
@@ -973,6 +976,11 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			if !redacted {
 				it.Summary = summary
 				it.Edited = it.Edited || !quiet
+				// A network that echoes the user's edit back stores it twice, with the same text.
+				if fromMe && lastOwnEdit[target] != summary {
+					it.EditCount++
+					lastOwnEdit[target] = summary
+				}
 			}
 		case "redaction":
 			it.Redacted = true

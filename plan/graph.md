@@ -4,9 +4,11 @@ Research and design in `plan/`, not the contract. Nothing here is intended behav
 into the root docs. Several parts need Matus's explicit decision first; they are collected in
 [Decisions needed](#13-decisions-needed).
 
-**Moved into the docs.** The principles, the knowledge model, the source registry, on, paused and
-delete, card facts, events with people, Reconnect and the Today feed (parts of rollout steps 1–4)
-are now intended behavior in [graph.md](../graph.md). The rest stays a plan.
+**Moved into the docs.** Rollout steps 1–11 (the green steps) are now intended behavior in
+[graph.md](../graph.md), with these differences from this plan: edges are computed in memory
+rather than stored, the map is OpenStreetMap raster tiles with bubbles, and the Android
+notification listener and Telegram's stories and birthdays are not built. Step 12 (metadata-only
+presence), the LinkedIn DMA API and step 13 stay a plan.
 
 **What Matus asked for.** A feature called **Graph**, on-device like the rest of `most`, inspired by
 Mesh (me.sh) but better: a feed of what is happening around you (birthdays, events, stories and

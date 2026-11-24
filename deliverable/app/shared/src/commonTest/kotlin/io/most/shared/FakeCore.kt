@@ -18,6 +18,9 @@ class FakeCore : CoreClient {
     val prefs = mutableMapOf<Long, MutableMap<String, String>>()
     val media = mutableMapOf<String, String>()
     val sent = mutableListOf<Pair<Long, String>>()
+    /** Conversations an explicit read receipt went to; [receiptErrors] fail with their message. */
+    val receipts = mutableListOf<Long>()
+    val receiptErrors = mutableMapOf<Long, String>()
     var conversationItems = mutableMapOf<Long, List<Item>>()
     private var nextItem = 1000L
 
@@ -51,6 +54,12 @@ class FakeCore : CoreClient {
             val conv = params.num("conversation_id")
             sent += conv to params.str("text")
             MostJson.encodeToJsonElement(Item(id = nextItem++, conversationId = conv, fromMe = true, summary = params.str("text")))
+        }
+        "channel.send_receipt" -> {
+            val conv = params.num("conversation_id")
+            receiptErrors[conv]?.let { throw CoreError(it) }
+            receipts += conv
+            JsonNull
         }
         else -> throw CoreError("unknown method $method")
     }
