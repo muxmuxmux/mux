@@ -101,6 +101,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
+    /** Opens the merge suggestion cards (views.md "Top bar"). */
+    onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
     onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
@@ -388,15 +390,15 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    IncognitoMenuItem(api) { overflow = false }
-                    if (scheduledCount > 0) {
-                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
+                        HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                        HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
+                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
+                            text = { Text(mergeSuggestionsLabel(suggestionCount)) }, onClick = { overflow = false; leaveSearchFor(onSuggestions) })
+                        HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
+                            onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
-                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), 
-                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
-                        onClick = { overflow = false; leaveSearchFor(onSettings) },
-                    )
                 }
             }
         })
@@ -813,3 +815,21 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         trailing?.invoke()
     }
 }
+
+/** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Settings }
+
+/**
+ * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
+ * Merge suggestions only while suggestion cards are open.
+ */
+fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
+    add(HubMenuItem.Search)
+    add(HubMenuItem.Incognito)
+    if (scheduledCount > 0) add(HubMenuItem.Scheduled)
+    if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
+    add(HubMenuItem.Settings)
+}
+
+/** "Merge suggestions · 3". */
+fun mergeSuggestionsLabel(count: Int): String = "Merge suggestions · $count"
