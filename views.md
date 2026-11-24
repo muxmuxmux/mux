@@ -176,6 +176,10 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+- While Graph is on (see [graph.md](graph.md#today)), a **Today** entry follows (below Drafts when
+  it shows). It is a destination, not a filter: tapping it opens the Today screen. It has a dot,
+  not a count, while Today has a card the user has not seen. It is absent while Graph is off or
+  paused.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
@@ -773,6 +777,8 @@ group chat.
     "In your contacts".
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
+- **About.** While Graph is on, an About section lists the person's facts with their sources (see
+  [graph.md](graph.md#profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -1104,6 +1110,7 @@ action. It is organised into sections.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+- **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is.
 
@@ -1127,6 +1134,22 @@ action. It is organised into sections.
 The other entry points stay: the rail's **+** opens Accounts, the profile switcher opens Edit
 profiles…, a hub row's long-press **Edit…** opens the Edit screen, and New conversation's **Browse
 all people** opens the People directory.
+
+## Today and Graph settings
+
+- **Today** opens from the rail's Today entry while Graph is on. It is described in
+  [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
+  person, one line, its source, **Why do I see this?** and its actions.
+- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field.
+- **Graph** in Settings (its own section) opens the Graph settings screen:
+  - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
+    and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
+    Graph's data**;
+  - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
+    contacts, what it needs, its switch, and **Forget** (what was learned from it);
+  - the people hidden from Graph, each with **Show again**;
+  - **Delete Graph's data**, which asks for confirmation.
 
 ## People directory
 

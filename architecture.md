@@ -53,6 +53,10 @@ The core consists of these packages:
 - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
   [chat-networks.md](chat-networks.md).
 - The bridgev2 network connectors provide the chat networks.
+- `graph/` is Graph (see [graph.md](graph.md)), the optional layer of facts about people. It is
+  the only reader and writer of its own database, `graph.db`. It reads the main store, never the
+  other way round: no other component imports `graph` or reads `graph.db` to decide anything, and
+  the API asks it for Today only when the UI does.
 - `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth

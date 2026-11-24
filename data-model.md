@@ -311,6 +311,33 @@ they can later sync between devices (see [sync.md](sync.md)).
 
 [outbound.md](outbound.md) describes these features.
 
+## Graph database
+
+Graph (see [graph.md](graph.md)) keeps everything it holds in its own SQLite file, `graph.db`,
+beside `most.db`. It is not part of the main store's schema or its upgrades: the main store has no
+Graph table, and deleting `graph.db` is a complete "off". It names identities by
+`<network>/<native_id>` and items by native ID, never by a row ID of `most.db`, and has no foreign
+key into it.
+
+- `g_meta(key, value)`: Graph's own schema version, its state (`on` or `paused`), each source's
+  switch (`source/<id>` = `on` or `off`) and the day's Reconnect picks.
+- `g_entity(id, type, key, label, attrs)`: one row per entity, unique by type and key (see
+  [graph.md](graph.md#entities)).
+- `g_observation(id, source, account_id, source_ref, pointer_url, handling, observed_ts, extractor,
+  extractor_version, raw, raw_hash)`: one row per sighting; `raw` is the minimal extracted fields as
+  JSON, never media. Unique by source, `source_ref`, extractor and `raw_hash`.
+- `g_claim(id, subject, predicate, object, value, qualifiers, valid_from, valid_to, method,
+  confidence, status, created_ts)`: `subject` and `object` are `g_entity` rows; `value` and
+  `qualifiers` are JSON.
+- `g_claim_evidence(claim_id, observation_id, role)`, `role` `supports` or `contradicts`, and
+  `g_claim_link(from_claim, to_claim, kind)`, `kind` `supersedes`, `derived_from`, `contradicts`,
+  `corroborates` or `part_of`.
+- `g_user_op(op_id, ts, kind, args)`: the user's decisions, append-only (see
+  [graph.md](graph.md#the-users-word)).
+- `g_signal(key, kind, subject, state, until_ts, ref_ts, updated_ts)`: the state of one card the
+  user saw or acted on, keyed by a stable signal key such as
+  `birthday:<network>/<native_id>:<year>`. `state` is `seen`, `dismissed`, `snoozed` or `fine`.
+
 ## Storage layout
 
 Each device has one SQLite database in WAL mode, plus a blob directory:
@@ -327,6 +354,7 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
     keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and
     each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
     `gh/thread/<owner>/<repo>/<type>/<number>`
+- `graph.db` holds Graph's data, only while Graph is on or paused (see [Graph database](#graph-database)).
 - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
   Raw email stays on the server, so local MIME is only a cache.
 

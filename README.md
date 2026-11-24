@@ -47,6 +47,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
+- [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
+  and the Today feed of birthdays, events and reconnect picks.
 - [outbound.md](outbound.md): message blasts, incognito mode and send later.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.

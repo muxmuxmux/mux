@@ -40,6 +40,9 @@ sealed interface Screen {
     data class Blast(val blastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
+    data object Today : Screen
+    data object GraphSettings : Screen
+    data object Places : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -63,6 +66,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Graph (graph.md): its rail entry and settings show only while the core says it is on.
+    val graph = rememberGraphState(api)
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->
@@ -97,6 +102,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onSettings = { push(Screen.Settings) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
+                    railTopContent = { TodayRailEntry(graph) { push(Screen.Today) } },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -169,6 +175,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) },
                     header = { SuggestionsLine(api) { push(Screen.Suggestions) } })
+                Screen.Today -> TodayScreen(api, onBack = { pop() },
+                    onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onSettings = { push(Screen.GraphSettings) },
+                    onPlaces = { push(Screen.Places) })
+                Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
+                Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })

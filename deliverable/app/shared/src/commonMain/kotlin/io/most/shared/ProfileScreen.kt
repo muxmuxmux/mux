@@ -149,6 +149,7 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
                 // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val d = p.defaultChannel

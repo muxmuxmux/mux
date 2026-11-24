@@ -4,6 +4,10 @@ Research and design in `plan/`, not the contract. Nothing here is intended behav
 into the root docs. Several parts need Matus's explicit decision first; they are collected in
 [Decisions needed](#13-decisions-needed).
 
+**Moved into the docs.** The principles, the knowledge model, the source registry, on, paused and
+delete, card facts, events with people, Reconnect and the Today feed (parts of rollout steps 1–4)
+are now intended behavior in [graph.md](../graph.md). The rest stays a plan.
+
 **What Matus asked for.** A feature called **Graph**, on-device like the rest of `most`, inspired by
 Mesh (me.sh) but better: a feed of what is happening around you (birthdays, events, stories and
 posts from every network, job changes, promotions, lost jobs, weddings, reconnect nudges for
