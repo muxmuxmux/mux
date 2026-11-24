@@ -40,6 +40,11 @@ data class ChatFeatures(
     val networkMarkUnread: Boolean = false,
     val networkDeleteChat: Boolean = false,
     val chat: Boolean = false,
+    /** The chat's receipt policy (chat-networks.md "Incognito"): "normal", "never" or "manual". */
+    val receiptMode: String = "normal",
+    val receiptOverride: String = "",
+    val sendTyping: Boolean = true,
+    val receiptBanner: Boolean = true,
     val media: MediaFeatures? = null,
 )
 
