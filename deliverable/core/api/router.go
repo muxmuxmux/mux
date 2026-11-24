@@ -305,15 +305,22 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			ConversationID int64  `json:"conversation_id"`
 			Text           string `json:"text"`
 			ReplyTo        string `json:"reply_to"`
+			Original       string `json:"original"`
 			DueTS          int64  `json:"due_ts"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.DueTS)
+		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.Original, p.DueTS)
 
 	case "scheduled.list":
-		return c.scheduleList()
+		p, err := parse[struct {
+			ConversationIDs []int64 `json:"conversation_ids"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleList(p.ConversationIDs...)
 
 	case "scheduled.update":
 		p, err := parse[struct {

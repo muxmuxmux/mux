@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 15
+const schemaVersion = 16
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -480,6 +480,15 @@ CREATE TABLE IF NOT EXISTS most_sender_logo (
 	detail     TEXT NOT NULL DEFAULT '',
 	checked_ts INTEGER NOT NULL,
 	PRIMARY KEY (org_domain, kind)
+);
+`,
+	// v16: a scheduled message remembers the draft it was translated from (outbound.md "Send
+	// later"), for the pending bubble's translate badge. A new table only, IF NOT EXISTS, so it may
+	// be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_scheduled_original (
+	scheduled_id INTEGER PRIMARY KEY REFERENCES most_scheduled_send(id) ON DELETE CASCADE,
+	original     TEXT NOT NULL
 );
 `,
 }

@@ -149,6 +149,9 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
+- A row with a pending scheduled message shows a small clock mark at the start of its preview
+  line, where a draft's "Draft:" sits, in the same colour as the reminder line (see
+  [Pending scheduled messages](#pending-scheduled-messages)).
 - Archived rows are hidden from the hub and listed under the rail's [Archived](#archive) filter. A row whose
   snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
@@ -1107,17 +1110,24 @@ The same composer serves the channel view, the person view and the merged group 
 - **Translate and send later together.** The two modes combine: with both bars showing, Send
   schedules the translation (only a ready preview, as in translate mode) for the chosen time, and
   never the original. Turning one mode on leaves the other as it is.
+- **After scheduling**, the composer clears and a brief snackbar reads "Scheduled for Tomorrow
+  9:00" with **Undo**, which cancels that scheduled message. The message shows at once as a
+  pending bubble (see [Pending scheduled messages](#pending-scheduled-messages)). Saving an edit of
+  a pending message reads "Rescheduled for …", with no Undo.
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
   later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- **Suggested replies.** In the channel view, when learned suggestions are on for chats and the
-  last message is someone else's, a row of small chips sits above the toolbar, one per suggestion
-  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). Tapping a
-  chip puts its text in the field; long-pressing it sends it at once. The row hides while the field
-  has text, while replying to or editing a message, and in email and GitHub threads.
+- **Suggested replies.** When learned suggestions are on for chats and the last message in the
+  target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
+  channel view the target chat is the channel; in the person and merged group views it is the chat
+  the Send dropdown targets, and only that chat's messages count. Tapping a chip puts its text in
+  the field; long-pressing it sends it at once to that chat. The row hides while the field has
+  text, while replying to or editing a message, for a new chat or an email address, and in email
+  and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 
@@ -1319,6 +1329,29 @@ user taps an action.
   Normal mode, reopening the chat) clears it.
 - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
   and the network and account it is on. It is the only place that shows an exact time.
+
+### Pending scheduled messages
+
+Every message scheduled with Send later (see [outbound.md](outbound.md#send-later)) shows in its
+chat until it goes out, so the user can see that it worked.
+
+- In the channel view, the person view and the merged group view, each pending scheduled message
+  of the shown conversations sits at the bottom of the timeline, after the newest message, soonest
+  first. It is an outgoing bubble drawn outlined and dimmed, with a clock icon and "Sends Tomorrow
+  9:00" (the Snooze sheet's time format: "Today 15:40", "Tomorrow 9:00", "Sat 9:00", "Mon 7 Dec
+  9:00"). A translated one carries the translate badge. In a person or group view whose
+  conversations span several networks, it shows its network's icon. While it is going out it
+  reads "Sending…".
+- The bubbles follow the queue live: one that is sent disappears as its normal sent message
+  arrives, and cancelling or editing one, here or on the Scheduled screen, updates it at once.
+- Tapping or long-pressing a pending bubble opens a menu with the Scheduled screen's actions:
+  - **Send now** sends it at once;
+  - **Edit** puts its text back in the composer in send-later mode at its time, on its
+    conversation; Send then saves the change in place of the scheduled message, and closing the
+    send-later bar abandons the edit;
+  - **Change time** opens the composer's presets (In 1 hour, This evening, Tomorrow 9:00, Monday
+    9:00, Custom…); a time in the past is refused;
+  - **Cancel** asks "Cancel this scheduled message?" first, and never sends it.
 
 ### Attachments and emoji
 
