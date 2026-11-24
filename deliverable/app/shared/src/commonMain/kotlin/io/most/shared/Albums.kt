@@ -151,7 +151,7 @@ fun AlbumGridHost(api: Api) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { AlbumState.open = null }) { Text("✕") }
+                    CloseIconButton({ AlbumState.open = null })
                     Column(Modifier.weight(1f)) {
                         Text(if (album.first.fromMe) "You" else album.first.senderName.ifBlank { "Album" }, fontWeight = FontWeight.SemiBold)
                         Text("${album.items.size} items · " + friendlyTime(album.first.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall)

@@ -132,7 +132,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
     val fileName = media.name.takeIf { '.' in it } ?: (media.name + "." + media.mime.substringAfter('/').substringBefore(';').replace("*", "jpg"))
     Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { MediaViewerState.close() }) { Text("✕", color = Color.White) }
+            CloseIconButton({ MediaViewerState.close() }, tint = Color.White)
             Column(Modifier.weight(1f)) {
                 if (media.sender.isNotBlank()) Text(media.sender, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (media.ts > 0) Text(friendlyTime(media.ts, MinuteClock.now), color = Color.White.copy(alpha = 0.7f),
