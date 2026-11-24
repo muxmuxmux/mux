@@ -385,6 +385,7 @@ fun GroupProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                TranslationSettingsSection(api, g.conversations.map { it.id })
                 HorizontalDivider()
                 SectionLabel("Conversations")
             }
