@@ -21,7 +21,8 @@ until the user turns it on in Accounts.
   the alias, "Visible to nearby devices as <alias>" while it runs, how many devices are nearby, and
   the device's fingerprint, with the same privacy notes. They can be changed there at any time.
 - **Modes:**
-  - **Only while the app is open** (the default): LocalSend runs while `most` is on screen.
+  - **Only while the app is open** (the default): LocalSend runs while `most` is on screen, and for
+    the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
   - **Always**: LocalSend runs in the foreground service, like the chat networks.
 - **Each device is its own thread.** A device that sent or received something is an identity of
   network `localsend`, keyed by its fingerprint and named by its alias, so it joins a person like any

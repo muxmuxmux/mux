@@ -72,7 +72,7 @@ type Graph struct {
 
 	// netMu guards the Graph page's cached network (edges.go).
 	netMu sync.Mutex
-	netC  *networkCache
+	netU  map[int]*networkCache // the Graph page's networks by limit and whether unlinked people are in
 
 	// noticeMu guards which days have a notification to announce (moments.go).
 	noticeMu sync.Mutex

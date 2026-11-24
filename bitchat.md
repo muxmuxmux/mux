@@ -20,7 +20,8 @@ Accounts.
   nickname, how many peers are in range, the peer ID and **Forget identity**, with the same privacy
   and battery notes. They can be changed there at any time.
 - **Modes:**
-  - **Only while the app is open** (the default): the radio runs while `most` is on screen.
+  - **Only while the app is open** (the default): the radio runs while `most` is on screen, and for
+    the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
   - **Always**: the radio runs in the foreground service, with duty-cycled scanning.
 - Once on, Bitchat is one account (network `bitchat`) named after the user's nickname.
 - **Public mesh chat** is one group conversation, "Bitchat nearby", holding every public message

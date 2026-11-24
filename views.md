@@ -113,13 +113,13 @@ own keep their words.
 
 The hub list is the first screen.
 
-- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); then every
+- It shows one row per thread. Pinned chats come first, as the pin strip of avatars (see [Pinning](#pinning)); then every
   unmuted row by the time of its last message, whether it has unread messages or not; then every
   muted row, also by the time of its last message. The core sorts, so paging stays consistent.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
-  muted profile. A pinned row stays with the pinned rows even when muted.
+  muted profile. A pinned chat stays in the pin strip even when muted.
 - Until the first hub list arrives after the app starts, a slim progress bar sits at the top of
   the list, with no words.
 - An empty list says what is empty: "No drafts", "Nothing snoozed", "Nothing archived" or "No muted
@@ -199,14 +199,16 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
-  - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
-    some.
+  - **Merge suggestions**, with their number ("Merge suggestions · 3"), only while there are open
+    merge suggestions (the same count as the suggestion cards on the [People page](#people-page)).
+    Its icon is two lines joining into one. It opens the suggestion cards on their own page;
+  - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot while suggestions are open.
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
-  (see [Incognito](#incognito)), with a check mark while it is on. Under its name a short note says
-  what the chosen mode does and what networks still reveal ("No read receipts or typing. WhatsApp
-  still marks read when you send."). While it is on, the top bar shows a small "Incognito" or
-  "Manual" label.
+  (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
+  figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
+  explained in Settings → Privacy, not in the menu. While it is on, the top bar shows a small
+  "Incognito" or "Manual" label.
 
 ### Incognito
 
@@ -504,7 +506,7 @@ Network identity is shown by each network's icon:
 
 Long-pressing a hub row opens its menu:
 
-- **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
+- **Pin to top** or **Unpin**, and **Move left** and **Move right** for pinned chats (see
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
@@ -600,10 +602,24 @@ The user pins the chats and groups they care about to the top of the hub.
   a standalone thread. The channel view's, person view's and group view's headers offer **Pin** or
   **Unpin** in their "…" menu, not as a separate button; in a channel view it pins the thread the
   conversation belongs to.
-- Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
-  "move down". A newly pinned row goes to the end of the pinned rows.
-- Pinned rows are visibly pinned by a small pin icon. There are no section headers: the pinned rows
-  simply come first.
+- Pinned chats sit above all other rows as a **pin strip**: one row of avatars side by side,
+  left-aligned, in the order the user sets with "Move left" and "Move right" on their long-press
+  menu. A newly pinned chat goes to the end.
+  - Each pin is the chat's avatar with its network badge (or the several-channels badge), its
+    unread count as a small pill on the avatar's top corner ("99+" above 99), and under it the first
+    name (a group's or standalone chat's title) in small text, cut to one line. A muted pin is
+    dimmed like a muted row.
+  - Tapping a pin opens the chat as its row would. Long-pressing it opens the row's menu (Unpin,
+    Move left and Move right, Edit…, Mute, Snooze…, Labels…, and the rest). During multi-select a
+    tap selects it instead.
+  - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
+    among the hub's current rows, and is absent when none is pinned.
+  - The strip is laid out for the width the hub has with the channel rail open: the rail's width
+    is always kept free at its right edge, so opening, closing or sliding the rail never changes
+    how many avatars fit or where they sit. Each pin takes a fixed 72 dp slot.
+  - With more pins than fit, the strip scrolls sideways, with a fade at the edge where more pins
+    are hidden; it never wraps to a second row, so its height never changes and the pins read in
+    one order left to right.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with

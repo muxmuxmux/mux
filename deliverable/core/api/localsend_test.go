@@ -266,7 +266,9 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		return errMsg == "Declined on Bob's phone"
 	})
 
-	// Off with the app in the background in the default mode; the account stays.
+	// Off with the app in the background in the default mode, once the nearby grace ends (here Off);
+	// the account stays.
+	call(t, c, "battery.set", map[string]any{"nearby_minutes": 0})
 	call(t, c, "app.visible", map[string]any{"visible": false})
 	if st = localsendStatusOf(t, c); st.Running || !st.Enabled {
 		t.Fatalf("app in the background: %+v", st)
