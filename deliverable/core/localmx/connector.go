@@ -376,6 +376,11 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	if senderID != nil {
 		_ = c.Store.AddConversationIdentity(ctx, convID, *senderID)
 	}
+	if mapped.RelationType == "edit" {
+		if resolved, err := c.resolvePending(ctx, evt, convID, mapped.RelatesTo, NewContentOf(raw), notify, bumpUnread); err != nil || resolved {
+			return resolved, err
+		}
+	}
 	it := &store.Item{
 		AccountID: accountID, ConversationID: convID, Kind: mapped.Kind, NativeID: string(evt.ID),
 		EventType: evt.Type.Type, SenderIdentityID: senderID, FromMe: fromMe, TS: evt.Timestamp,
@@ -392,21 +397,51 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		c.Sink.ItemChanged(ctx, convID, mapped.RelatesTo)
 		return true, nil
 	}
-	if fromMe {
-		notify = false
+	if it.Kind == store.KindPending {
+		// A placeholder stays silent until its message arrives (chat-networks.md "WhatsApp messages
+		// waiting for decryption").
+		c.Sink.ItemAdded(ctx, it, false)
+		return true, nil
 	}
-	// A chat the network had deleted or moved away (bridgev2 DeleteRoom) comes back with its next
-	// message; the portal is re-created under the same room ID.
-	if conv, err := c.Store.GetConversation(ctx, convID); err == nil && conv != nil && conv.Archived {
-		if err = c.Store.SetConversationArchived(ctx, convID, false); err == nil {
-			c.Sink.ConversationChanged(ctx, convID)
-		}
-	}
-	full, err := c.Store.GetItem(ctx, it.ID)
-	if err == nil && full != nil {
+	if full, err := c.Store.GetItem(ctx, it.ID); err == nil && full != nil {
 		it = full
 	}
+	c.announce(ctx, it, notify && !fromMe)
+	return true, nil
+}
+
+// announce tells the UI about a new timeline item. A chat the network had deleted or moved away
+// (bridgev2 DeleteRoom) comes back with its next message; the portal is re-created under the same
+// room ID.
+func (c *Connector) announce(ctx context.Context, it *store.Item, notify bool) {
+	if conv, err := c.Store.GetConversation(ctx, it.ConversationID); err == nil && conv != nil && conv.Archived {
+		if err = c.Store.SetConversationArchived(ctx, it.ConversationID, false); err == nil {
+			c.Sink.ConversationChanged(ctx, it.ConversationID)
+		}
+	}
 	c.Sink.ItemAdded(ctx, it, notify)
+}
+
+// resolvePending applies the edit that carries the message a pending placeholder was waiting for: the
+// content replaces the placeholder in place, and the message is then a new incoming message. It
+// notifies when it arrives live (bumpUnread), whatever the message's age, because the user has not
+// seen it yet (chat-networks.md "WhatsApp messages waiting for decryption"). It reports false when
+// the edit's target is not a pending placeholder of this conversation.
+func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID int64, targetID string, newContent json.RawMessage, notify, bumpUnread bool) (bool, error) {
+	target, err := c.Store.ItemByNativeID(ctx, targetID)
+	if err != nil || len(newContent) == 0 || target == nil || target.Kind != store.KindPending || target.ConversationID != convID {
+		return false, err
+	}
+	// The new content maps as it would have as a message of its own (a call, a card).
+	m, ok := MapEvent(evt.Type.Type, newContent, "")
+	if !ok || m.RelationType != "" || m.Kind == store.KindPending {
+		return false, nil
+	}
+	it, err := c.Store.ResolvePending(ctx, target.NativeID, m.Kind, evt.Type.Type, m.Summary, newContent, blobHash(m.MediaURL), bumpUnread)
+	if err != nil || it == nil {
+		return false, err
+	}
+	c.announce(ctx, it, (notify || bumpUnread) && !it.FromMe)
 	return true, nil
 }
 
