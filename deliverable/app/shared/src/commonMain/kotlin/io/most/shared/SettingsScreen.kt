@@ -53,7 +53,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Privacy("Privacy", "Incognito and remote images"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
     Storage("Storage and diagnostics", "Logs and the debug level"),
-    About("About", "What most is"),
+    About("About", "Version, licences and source code"),
 }
 
 /** Where a Settings page's rows lead; the app wires each to its screen. */
@@ -233,10 +233,10 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
                 }
-                SettingsSection.About -> {
-                    PageRow("most", "A personal, on-device unified inbox. Chats, email, contacts and calendars in one list, " +
-                        "grouped by person. Everything stays on your devices.")
-                }
+                SettingsSection.About -> AboutRows(
+                    onLicence = { nav.open(Screen.LicenceText(-1)) },
+                    onOpenSource = { nav.open(Screen.Licences) },
+                ) { title, summary, onClick -> PageRow(title, summary, onClick = onClick) }
                 else -> {
                     // Sections with their own screen never open this page.
                     section.screen?.let { PageRow(section.title, section.summary, onClick = { nav.open(it) }) }

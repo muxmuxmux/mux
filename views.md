@@ -1305,7 +1305,36 @@ action. It is organised into sections.
   across restarts.
 - **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
-- **About:** the app's name and what it is.
+- **About:** the app's name and what it is, and its licences (see [About](#about)).
+
+### About
+
+The About page says what `most` is and meets the AGPL's offer of source. It shows:
+
+- **most**, the one-line description, and the version: the version name, the build number
+  (versionCode) and the git commit the APK was built from, when the build knows it
+  ("0.1.0 (build 1, 802c6d9)").
+- **Licence:** "most is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
+  in the app.
+- **Source code on GitHub:** opens https://github.com/smotanacom/most in the browser.
+- **Report an issue:** opens https://github.com/smotanacom/most/issues in the browser.
+- **Open-source licences:** opens the list of every third-party component bundled in the APK.
+
+The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
+core (the mautrix bridges, mautrix-go, gotd, whatsmeow, signalmeow and the rest), the Android and
+Kotlin libraries, the native libraries (libsignal-ffi, whisper.cpp), and the data, models and
+artwork (the speech and translation models, ML Kit, the GeoNames gazetteer, OpenStreetMap tiles and
+the Simple Icons network marks with their trademark note). Each row shows the component's name,
+version and licence; tapping it shows its link (opened in the browser) and its full licence text.
+A search field filters the list by name or licence.
+
+- The list is generated at build time, never maintained by hand: the Go modules from `go list` over
+  the packages linked into `libmost.so` with each module's own licence files, the Android libraries
+  from their Maven metadata (the AboutLibraries Gradle plugin), and the native, data and model
+  entries from a short checked-in list beside `deliverable/NOTICE`. `deliverable/NOTICE` carries
+  the same attributions in text.
+- The list and the texts ship inside the APK as one compressed file, so both screens work offline.
+  Only the GitHub links need the network.
 
 ### Where the old menu items went
 

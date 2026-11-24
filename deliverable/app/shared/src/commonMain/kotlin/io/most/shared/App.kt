@@ -50,6 +50,10 @@ sealed interface Screen {
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
     data class SettingsPage(val section: SettingsSection) : Screen
+    /** Open-source licences (views.md "About"). */
+    data object Licences : Screen
+    /** One component's licence by its index in the list, or -1 for most's own GNU AGPL-3.0. */
+    data class LicenceText(val component: Int) : Screen
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     data class Connect(val sharePersonId: Long? = null) : Screen
 }
@@ -215,6 +219,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenThread = { push(threadScreen(it)) })
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
+                Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
+                is Screen.LicenceText -> LicenceTextScreen(s.component, onBack = { pop() })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
