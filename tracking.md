@@ -281,11 +281,18 @@ the timeline scrolls underneath it, with room at its top so the first message is
 - **Collapsed** (the default): a slim pill of **one line** that never wraps and ends in "…" when it
   does not fit (at 360 dp with the rail open too):
   - **Delivery:** the store or item · the stage · the expected or delivered day ("Amazon: Wool
-    socks · In transit · ETA Tue 9 Dec"), with a thin progress bar under it for the stage reached.
-  - **Flight:** flight and route · departure · status, and the gate or delay when known ("AC 856
-    YYZ→LHR · Fri 9:40 · On time · Gate D41").
-  - **Other bookings:** name · when · status.
-  - **Trip:** name · dates · the next leg ("Trip to Vienna · 1–15 Aug · Next: OS 71 Sat 15 Aug").
+    socks · In transit · ETA Tue 9 Dec"), and under it a **mini stage graph**: tiny dots for
+    Ordered, Shipped, In transit, Out for delivery and Delivered joined by the line, the stages
+    reached filled and the current one larger in its colour, no labels. Like the full stage bar, the
+    dots and line sit in one fixed-height row, so nothing can shift the line.
+  - **Flight:** flight and route · departure · gate ("AC 856 YYZ→LHR · Fri 09:40 · Gate C32"), and
+    under it a **status chip** with its colour, and a **mini progress line** from the departure to
+    the arrival airport, with a plane moving along it by elapsed time while in the air. The chip is,
+    first match wins: Cancelled (red); Landed; In the air (between departure and arrival); Boarding;
+    Delayed +45 min (amber, at 15 minutes or more); Gate change (highlighted); Check-in open (inside
+    the airline's window); else On time or Scheduled.
+  - **Other bookings:** name · when, and the status as a chip.
+  - **Trip:** name · dates, and the next leg as a chip ("Next: OS 71 VIE→YYZ Sat 15 Aug 10:30").
   - On its right, small icon buttons where they fit: **Copy** the tracking number or booking code,
     and **Track on <carrier>**.
 - **Expanded:** tapping the pill opens the full card below with every detail and action described
@@ -293,7 +300,9 @@ the timeline scrolls underneath it, with room at its top so the first message is
   collapses it again. Opening and closing animate, and are instant under the system's reduced
   motion.
 - The core words the collapsed line's parts (`brief`: `lead`, `status`, `when`, `extra`,
-  `progress`, `copy_value`, `copy_label`, `track_url`, `track_label`); the app joins them per kind.
+  `progress`, `stage`, `copy_value`, `copy_label`, `track_url`, `track_label`, and for flights
+  `depart_ts`, `arrive_ts`, `delay_min`, `gate_changed`, `checkin_hours`); the app joins them per
+  kind and picks the flight chip from them at the current time.
 
 ### Delivery
 

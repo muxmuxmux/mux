@@ -158,6 +158,8 @@ type Details struct {
 	Depart      Times  `json:"depart,omitempty"`
 	Arrive      Times  `json:"arrive,omitempty"`
 	DelayMin    int    `json:"delay_min,omitempty"`
+	// GateChanged is set once a later message names another departure gate.
+	GateChanged bool   `json:"gate_changed,omitempty"`
 	PNR         string `json:"pnr,omitempty"`
 
 	Passengers    []string `json:"passengers,omitempty"`

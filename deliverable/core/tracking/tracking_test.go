@@ -645,6 +645,21 @@ func TestRideKeysMeetWithinMinutes(t *testing.T) {
 	}
 }
 
+func TestFlightBriefForTheChip(t *testing.T) {
+	f1 := Finding{}
+	f1.Kind, f1.Airline, f1.Number, f1.Status = KindFlight, "AC", "856", FlightScheduled
+	f1.From = Place{Code: "YYZ", Gate: "D41"}
+	f1.Depart = Times{Local: "2026-12-11T09:40", TS: 1}
+	f1.Arrive = Times{Local: "2026-12-11T21:40", TS: 2}
+	f2 := f1
+	f2.From = Place{Code: "YYZ", Gate: "C32"}
+	d := Fold([]Evidence{{TS: 1, Finding: f1}, {TS: 2, Finding: f2}})
+	b := BuildCard(1, &d, toronto).Brief
+	if !b.GateChanged || b.Extra != "Gate C32" || b.DepartTS != 1 || b.ArriveTS != 2 || b.CheckinHours != 24 {
+		t.Fatalf("flight brief: %+v", b)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")
