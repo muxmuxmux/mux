@@ -63,7 +63,10 @@ The core consists of these packages:
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
-  only carries its frames. `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
+  only carries its frames. `localsend` is the LocalSend peer on the local network (see
+  [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the
+  platform only holds Android's multicast lock while it runs.
+  `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
   discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
   multicast lock while it runs.
 

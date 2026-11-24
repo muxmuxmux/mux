@@ -25,9 +25,9 @@ import java.net.NetworkInterface
  * The local-network hook for Bonjour chat (xmpp.md "Bonjour chat"). Android drops multicast
  * packets unless an app holds a WifiManager.MulticastLock, and Go can't list interfaces on Android
  * 11 and later. So while a network wants it (lan.status), the phone is on Wi-Fi, and the app is on
- * screen (or the network runs Always), this holds Bonjour's own tagged lock ([MulticastLocks], beside
- * KDE Connect's) and hands the core the Wi-Fi interface and its IPv4 addresses (lan.link); otherwise
- * it takes the link away and releases only that lock.
+ * screen (or the network runs Always), this holds the shared multicast lock under the name "bonjour"
+ * ([MulticastLocks], with KDE Connect and LocalSend) and hands the core the Wi-Fi interface and its
+ * IPv4 addresses (lan.link); otherwise it takes the link away and lets go of Bonjour's hold only.
  */
 object LocalNetwork {
     private const val TAG = "most"
@@ -138,7 +138,7 @@ object LocalNetwork {
         }
     }
 
-    private fun acquire() = MulticastLocks.hold(app, "bonjour")
+    private fun acquire() = MulticastLocks.hold(app, "bonjour", true)
 
-    private fun release() = MulticastLocks.release("bonjour")
+    private fun release() = MulticastLocks.hold(app, "bonjour", false)
 }

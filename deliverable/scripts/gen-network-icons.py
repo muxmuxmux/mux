@@ -33,6 +33,7 @@ NETWORKS = {
     "line": "line",
     "github": "github",
     "bitchat": "bitchat",
+    "localsend": "localsend",
     "kdeconnect": "kdeconnect",
     "irc": "irc",
     "bonjour": "bonjour",

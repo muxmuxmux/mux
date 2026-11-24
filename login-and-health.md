@@ -237,6 +237,9 @@ Each account has a settings screen with:
   [matrix.md](matrix.md#verification-and-key-backup)).
 - **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
   **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
+- **LocalSend** (the LocalSend account only): LocalSend's switch, mode, alias, "Visible to nearby
+  devices as <alias>", devices nearby and fingerprint (see
+  [localsend.md](localsend.md#what-the-user-sees)).
 - **KDE Connect** (the KDE Connect account only): its switch, mode, device name, devices with Pair,
   Accept, Reject, Ping and Unpair, Add by IP address and **Forget identity** (see
   [kdeconnect.md](kdeconnect.md#what-the-user-sees)).

@@ -175,6 +175,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             // Bitchat's Nearby indicator (bitchat.md).
                             if (it.network == "bitchat") { Text(" "); BitchatNearbyChip(api) }
                         }
+                        // LocalSend: visible as <alias>, and a send in progress (localsend.md).
+                        if (it.network == "localsend") LocalSendHeaderChip(api, it.id, it.nativeId)
                     }
                 }
             },
@@ -292,7 +294,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 },
                 leading = {
                     if (editing == null) {
-                        ComposerMediaButtons(api, conversationId.takeIf { features.chat }, features,
+                        ComposerMediaButtons(api, conversationId.takeIf { features.attachable }, features,
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
                             onError = { error = it })

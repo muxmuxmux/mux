@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
             Arrivals.start(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
+            // LocalSend needs no runtime permission (localsend.md "Protocol").
+            io.most.shared.LocalSendHook.available = true
             io.most.shared.KdeConnectHook.available = true
             io.most.shared.BitchatHook.requestPermissions = { onResult ->
                 if (BitchatRadio.granted(this)) onResult(true)
@@ -86,6 +88,8 @@ class MainActivity : ComponentActivity() {
         }
         // A cold start from a notification opens its conversation (or profile hub).
         if (startError == null) route(intent)
+        // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
+        if (startError == null && savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
         setContent {
             if (startError != null) Text("most could not start: $startError") else App(AndroidCore)
         }
@@ -126,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (LocalSendAndroid.onShareIntent(this, intent)) return
         route(intent)
     }
 

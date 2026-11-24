@@ -408,7 +408,7 @@ fun PersonScreen(
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
                         val f = targetConv?.let { timeline.featuresFor(it) } ?: ChatFeatures()
-                        ComposerMediaButtons(api, targetConv?.takeIf { f.chat }, f, onInsertText = { draft += it },
+                        ComposerMediaButtons(api, targetConv?.takeIf { f.attachable }, f, onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },

@@ -180,6 +180,7 @@ func (c *Core) startSources() {
 	c.startOutlookAccounts()
 	c.startGitHubAccounts()
 	c.startBitchat()
+	c.startLocalSend()
 	c.startKDEConnect()
 }
 

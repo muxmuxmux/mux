@@ -70,6 +70,7 @@ fun AccountsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<NetworkInfo?>(null) }
     var addingBitchat by remember { mutableStateOf(false) }
+    var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -151,9 +152,11 @@ fun AccountsScreen(
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
+            // LocalSend has one account at most too (localsend.md).
+            val localsendAddable = LocalSendHook.available && accounts.none { it.network == "localsend" }
             // KDE Connect has one account at most, like Bitchat (kdeconnect.md).
             val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
-            if (unused.isNotEmpty() || bitchatAddable || kdeAddable) {
+            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable) {
                 Spacer(Modifier.height(16.dp))
                 Text("Add a network", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -162,6 +165,10 @@ fun AccountsScreen(
                         if (bitchatAddable) AddNetworkRow(
                             NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
                             onClick = { addingBitchat = true },
+                        )
+                        if (localsendAddable) AddNetworkRow(
+                            NetworkInfo(id = "localsend", displayName = "LocalSend (nearby sharing)", running = true),
+                            onClick = { addingLocalSend = true },
                         )
                         if (kdeAddable) AddNetworkRow(
                             NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
@@ -179,6 +186,7 @@ fun AccountsScreen(
         })
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
+    if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 

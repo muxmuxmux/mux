@@ -5,39 +5,33 @@ import android.net.wifi.WifiManager
 import android.util.Log
 
 /**
- * The Wi-Fi multicast locks of most's local-network features (KDE Connect, Bonjour chat, and later
- * LocalSend). Each feature holds its own tagged lock, so one releasing never drops another's:
- * Android keeps receiving multicast while any of them is held.
+ * The one Wi-Fi multicast lock every local-network source shares (KDE Connect, LocalSend, and any
+ * later one). Each source holds it under its own name; the lock is held while any name holds it
+ * and released when the last one lets go, so one source turning off never takes it from another.
  */
 object MulticastLocks {
     private const val TAG = "most"
-    private val locks = HashMap<String, WifiManager.MulticastLock>()
+    private val holders = mutableSetOf<String>()
+    private var lock: WifiManager.MulticastLock? = null
 
-    /** Holds the lock of [owner] (a short feature name); holding it again does nothing. */
+    /** Holds the lock for [owner] while [on], or lets go of [owner]'s hold. */
     @Synchronized
-    fun hold(context: Context, owner: String) {
-        if (locks[owner]?.isHeld == true) return
-        try {
-            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-            locks[owner] = wifi.createMulticastLock("most-$owner").apply {
-                setReferenceCounted(false)
-                acquire()
+    fun hold(context: Context, owner: String, on: Boolean) {
+        if (on) holders.add(owner) else holders.remove(owner)
+        if (holders.isNotEmpty() && lock?.isHeld != true) {
+            try {
+                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+                lock = wifi.createMulticastLock("most-local").apply { setReferenceCounted(false); acquire() }
+            } catch (e: Exception) {
+                Log.w(TAG, "No multicast lock for $owner", e)
             }
-            Log.i(TAG, "Multicast lock held for $owner")
-        } catch (e: Exception) {
-            Log.w(TAG, "No multicast lock for $owner", e)
+        } else if (holders.isEmpty()) {
+            lock?.let { runCatching { if (it.isHeld) it.release() } }
+            lock = null
         }
     }
 
-    /** Releases the lock of [owner] only. */
+    /** Whether [owner] holds the lock now. */
     @Synchronized
-    fun release(owner: String) {
-        val lock = locks.remove(owner) ?: return
-        if (lock.isHeld) lock.release()
-        Log.i(TAG, "Multicast lock released for $owner")
-    }
-
-    /** Whether [owner] holds its lock. */
-    @Synchronized
-    fun held(owner: String): Boolean = locks[owner]?.isHeld == true
+    fun holds(owner: String): Boolean = owner in holders && lock?.isHeld == true
 }

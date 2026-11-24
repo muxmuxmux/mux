@@ -34,6 +34,7 @@ object NotificationIcons {
         "bitchat" -> R.drawable.ic_net_bitchat
         "bonjour" -> R.drawable.ic_net_bonjour
         "xmpp" -> R.drawable.ic_net_xmpp
+        "localsend" -> R.drawable.ic_net_localsend
         "kdeconnect" -> R.drawable.ic_net_kdeconnect
         "irc" -> R.drawable.ic_net_irc
         "gmail" -> R.drawable.ic_net_gmail

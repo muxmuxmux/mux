@@ -37,7 +37,8 @@ object KdeConnectLock {
     }
 
     private fun acquire(app: Context) {
-        MulticastLocks.hold(app, "kdeconnect")
+        // The lock is shared with the other local-network sources (MulticastLocks).
+        MulticastLocks.hold(app, "kdeconnect", true)
         if (callback == null) {
             val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
             val cb = object : ConnectivityManager.NetworkCallback() {
@@ -55,7 +56,7 @@ object KdeConnectLock {
     }
 
     private fun release(app: Context) {
-        MulticastLocks.release("kdeconnect")
+        MulticastLocks.hold(app, "kdeconnect", false)
         callback?.let { cb -> runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         callback = null
     }
