@@ -77,7 +77,7 @@ fun MergeScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Merge contacts") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            navigationIcon = { BackIconButton(onBack) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {

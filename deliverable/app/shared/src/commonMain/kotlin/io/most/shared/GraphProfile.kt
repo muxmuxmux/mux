@@ -198,7 +198,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     NetworkIcon(s.network, 16)
                     Text("  $name · " + friendlyTime(s.ts), color = Color.White, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("Close", color = Color.White) }
+                    CloseIconButton(onDismiss, tint = Color.White)
                 }
             }
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.35f)).padding(12.dp),

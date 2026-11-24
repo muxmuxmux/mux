@@ -302,7 +302,8 @@ actual fun rememberFileOpener(onError: (String) -> Unit): (path: String, mime: S
     val context = LocalContext.current
     return { path, mime ->
         try {
-            val uri = FileProvider.getUriForFile(context, context.fileAuthority(), File(path))
+            // A Quick Share arrival is opened where it is, with most's read grant passed on (nearby-share.md).
+            val uri = if (isContentUri(path)) Uri.parse(path) else FileProvider.getUriForFile(context, context.fileAuthority(), File(path))
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime.substringBefore(';').ifBlank { "*/*" })
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
@@ -369,7 +370,7 @@ actual fun rememberAudioPlayer(): AudioPlayer {
     return player
 }
 
-actual fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap? = runCatching {
+actual fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap? = if (isContentUri(path)) loadContentThumbnail(path, maxSize, video = true) else runCatching {
     val r = MediaMetadataRetriever()
     try {
         r.setDataSource(path)

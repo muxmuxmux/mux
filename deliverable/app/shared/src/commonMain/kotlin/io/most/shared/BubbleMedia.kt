@@ -72,6 +72,8 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
         Modifier.fillMaxWidth().clickable(enabled = path != null) {
             if (item.opensInViewer()) MediaViewerState.open(item)
             else if (item.isVideo()) path?.let { open(it, item.mime().ifBlank { "video/mp4" }) }
+            // A Quick Share arrival opens in the app for its type (nearby-share.md).
+            else if (item.isArrival()) path?.let { open(it, item.mime().ifBlank { "image/*" }) }
         },
         contentAlignment = Alignment.Center,
     ) {

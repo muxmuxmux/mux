@@ -1,6 +1,6 @@
-// Package outbound sends confirmed message blasts (outbound.md "Message blasts"): one recipient at a
+// Package outbound sends confirmed message broadcasts (outbound.md "Broadcasts"): one recipient at a
 // time per network, throttled with random delays and an hourly cap, from a queue that survives
-// restarts. It never creates a blast; the API does that only after the user's confirmation.
+// restarts. It never creates a broadcast; the API does that only after the user's confirmation.
 package outbound
 
 import (
@@ -29,8 +29,8 @@ type Sender interface {
 const (
 	MinDelay   = 20 * time.Second
 	MaxDelay   = 60 * time.Second
-	MetaCap    = 30 // blast sends per hour on a Meta network
-	DefaultCap = 60 // blast sends per hour on any other network
+	MetaCap    = 30 // broadcast sends per hour on a Meta network
+	DefaultCap = 60 // broadcast sends per hour on any other network
 	// OfflineRetry is how often a recipient waiting for its account is checked again.
 	OfflineRetry = 30 * time.Second
 )
@@ -38,7 +38,7 @@ const (
 // MetaNetworks are the networks with Meta's bulk-send detection.
 var MetaNetworks = map[string]bool{"whatsapp": true, "messenger": true, "instagram": true}
 
-// HourlyCap is the hard cap of blast sends per hour on a network.
+// HourlyCap is the hard cap of broadcast sends per hour on a network.
 func HourlyCap(network string) int {
 	if MetaNetworks[network] {
 		return MetaCap
@@ -46,7 +46,7 @@ func HourlyCap(network string) int {
 	return DefaultCap
 }
 
-// Runner sends queued blast recipients.
+// Runner sends queued broadcast recipients.
 type Runner struct {
 	Store  *store.Store
 	Sender Sender
@@ -55,7 +55,7 @@ type Runner struct {
 	Delay func() time.Duration
 
 	mu     sync.Mutex
-	nextAt map[string]time.Time // per network: no blast send before this time
+	nextAt map[string]time.Time // per network: no broadcast send before this time
 	inited map[string]bool
 }
 
@@ -99,7 +99,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		if !r.inited[rc.Network] {
 			r.inited[rc.Network] = true
 			// After a restart the throttle continues from the last send on each network.
-			if last, err := r.Store.LastBlastSend(ctx, rc.Network); err == nil && last > 0 {
+			if last, err := r.Store.LastBroadcastSend(ctx, rc.Network); err == nil && last > 0 {
 				if t := time.UnixMilli(last).Add(MinDelay); t.After(r.nextAt[rc.Network]) {
 					r.nextAt[rc.Network] = t
 				}
@@ -109,7 +109,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(at)
 			continue
 		}
-		n, oldest, err := r.Store.BlastSendsSince(ctx, rc.Network, now.Add(-time.Hour).UnixMilli())
+		n, oldest, err := r.Store.BroadcastSendsSince(ctx, rc.Network, now.Add(-time.Hour).UnixMilli())
 		if err != nil {
 			return next, err
 		}

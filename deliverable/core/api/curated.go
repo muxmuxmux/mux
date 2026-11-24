@@ -331,6 +331,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			c.fireProfileSummaries()
 			c.fireCalendar()
 			c.fireGraph()
+			c.pollRequests()
 		}
 		next, err := c.nextTimerDue()
 		return map[string]int64{"due_ts": next}, ok, err
@@ -364,7 +365,7 @@ func (c *Core) nextTimerDue() (int64, error) {
 	// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications");
 	// directory steps at their scheduled times (directory.md "Scheduler").
 	// Event starts move event threads in the hub; event reminders (calendar-meetings.md).
-	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge(), c.nextDirectoryDue(), c.nextGitHubDue(), c.nextCalendarDue(), c.nextGraphDue()} {
+	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge(), c.nextDirectoryDue(), c.nextGitHubDue(), c.nextCalendarDue(), c.nextGraphDue(), c.nextRequestsDue()} {
 		if s > 0 && (next == 0 || s < next) {
 			next = s
 		}
@@ -408,6 +409,7 @@ func (c *Core) reminderLoop() {
 			c.fireProfileSummaries()
 			c.fireCalendar()
 			c.fireGraph()
+			c.pollRequests()
 		}
 	}
 }

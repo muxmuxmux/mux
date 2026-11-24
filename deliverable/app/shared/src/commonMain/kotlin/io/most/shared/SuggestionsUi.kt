@@ -165,7 +165,7 @@ fun SuggestionsScreen(
 ) {
     val s = rememberSuggestions(api)
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Suggestions") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Suggestions") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PhoneContactsCard(showWhenOn = false)

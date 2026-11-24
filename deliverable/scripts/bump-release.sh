@@ -4,13 +4,15 @@
 # still matches mautrix-signal's, rebuild, test, and rewrite deps.lock. mautrix-discord is a
 # branch-commit pin outside the release set: it keeps its pinned megadiscord commit, or moves to
 # DISCORD_COMMIT when given, and is rebuilt and tested with the rest. mautrix-twitter (X) is a
-# main-commit pin the same way: it keeps its pinned commit, or moves to TWITTER_COMMIT when given.
-# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] bump-release.sh v0.2612.0
+# main-commit pin the same way: it keeps its pinned commit, or moves to TWITTER_COMMIT when given, and
+# so is Beeper's LINE connector (github.com/beeper/line), with LINE_COMMIT.
+# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] [LINE_COMMIT=<main commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
+LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/beeper/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
 for r in whatsapp telegram meta gmessages linkedin slack signal; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
@@ -35,6 +37,10 @@ fi
 if [ -n "$TWITTER" ]; then
   go get "go.mau.fi/mautrix-twitter@$TWITTER"
 fi
+# And Beeper's LINE connector's pinned main commit.
+if [ -n "$LINE" ]; then
+  go get "github.com/beeper/line@$LINE"
+fi
 go mod tidy
 # mautrix-signal pins an exact libsignal release; build-libsignal.sh and the native section of
 # deps.lock must follow it (new version, commit, tarball SHA-256 and Rust toolchain).
@@ -46,7 +52,7 @@ if [ "$WANT" != "$HAVE" ]; then
   exit 1
 fi
 "$ROOT/scripts/build-libsignal.sh" host
-go vet ./... && go test ./... && go build ./...
+go vet -tags goolm ./... && go test -tags goolm ./... && go build -tags goolm ./...
 
 lock="$ROOT/deps.lock"
 # Pins of native libraries (whisper.cpp) are not Go modules; carry them over unchanged.
@@ -89,6 +95,16 @@ info() {
   echo "# TWITTER_COMMIT names another."
   echo "# branch_pin: go.mau.fi/mautrix-twitter main"
   info go.mau.fi/mautrix-twitter
+  echo
+  echo "# Main-commit pin, outside the monthly release set (chat-networks.md \"LINE\"): Beeper's LINE connector"
+  echo "# has no Go module tags, so one commit of main is pinned. bump-release.sh keeps it unless LINE_COMMIT"
+  echo "# names another."
+  echo "# branch_pin: github.com/beeper/line main"
+  info github.com/beeper/line
+  echo
+  echo "# Community connector, outside the release set (xmpp.md \"XMPP\"): keplersj/mautrix-xmpp, kept at its"
+  echo "# go.mod version; moving it is a deliberate step with its own build and tests. Its XMPP stack:"
+  for m in github.com/keplersj/mautrix-xmpp mellium.im/xmpp mellium.im/sasl mellium.im/xmlstream; do info "$m"; done
   echo
   echo "# Toolchain: $(go env GOVERSION), build tags goolm,sqlite_fts5."
   if [ -n "$native" ]; then echo; echo "$native"; fi

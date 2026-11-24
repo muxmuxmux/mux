@@ -236,7 +236,7 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
             Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { fullScreen = false }) { Text("Close") }
+                        CloseIconButton({ fullScreen = false })
                         Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
                     }
                     val whole = if (p.quoted != null && showQuoted) {

@@ -1,0 +1,172 @@
+# LocalSend (nearby file sharing)
+
+`most` is a native peer of [LocalSend](https://localsend.org), the open-source AirDrop alternative
+for Android, iOS, macOS, Windows and Linux. Phones and computers on the same Wi-Fi send files and
+short text to `most`, and `most` sends files back, with no account, server or internet. The user
+asked for it, so it is **P1**, built beside the MVP (see [roadmap.md](roadmap.md#pulled-forward)).
+Android comes first; the macOS app gets it later from the same Go code.
+
+LocalSend is **opt-in and off by default**. Nothing listens on the network or announces the device
+until the user turns it on in Accounts.
+
+## What the user sees
+
+- **Accounts** lists LocalSend like any other network. While it has no account it is a row under
+  **Add a network**; its **Add account** opens a setup step that explains what nearby devices can see
+  (see [Privacy](#privacy)), then asks for the name to show (the alias) and the mode, and ends with
+  **Add**, which turns LocalSend on.
+- LocalSend has at most one account (network `localsend`), named after the alias. Once it exists its
+  card has no **Add account**.
+- The LocalSend account's settings page holds LocalSend's own settings: the on/off switch, the mode,
+  the alias, "Visible to nearby devices as <alias>" while it runs, how many devices are nearby, and
+  the device's fingerprint, with the same privacy notes. They can be changed there at any time.
+- **Modes:**
+  - **Only while the app is open** (the default): LocalSend runs while `most` is on screen.
+  - **Always**: LocalSend runs in the foreground service, like the chat networks.
+- **Each device is its own thread.** A device that sent or received something is an identity of
+  network `localsend`, keyed by its fingerprint and named by its alias, so it joins a person like any
+  other identity. Its transfers form one DM conversation titled with its alias.
+- A device's alias is a claim, not a verified name. Its fingerprint is what identifies it (see
+  [Identity](#identity)).
+- The header of every LocalSend conversation says "Visible to nearby devices as <alias>", or that
+  LocalSend is off, and whether the device is nearby now.
+- Received files are file bubbles in the device's thread, with the same rendering as files from any
+  chat network: photos and videos inline, other files as a file row that opens in the viewer or
+  another app. Received text is a text bubble.
+
+### Receiving
+
+- Every incoming transfer asks first. A prompt, **Accept files from <alias>?**, lists each file's
+  name and size (or the text, for a text message) with **Accept** and **Decline**. It shows over
+  any screen while the app is open; in Always mode with the app closed, a notification in the
+  "LocalSend" channel says the same and opens the prompt.
+- Nothing is accepted without the user's tap. `most` has no auto-accept.
+- **Accept** receives every file into the app's own storage (the blob store, see
+  [data-model.md](data-model.md)) and adds it to the device's thread when it is complete. A file whose
+  SHA-256 the sender gave is checked against it, and a file that does not match is dropped.
+- **Decline** answers the sender with a refusal and leaves nothing behind. A prompt nobody answers
+  within 2 minutes is declined.
+- One incoming transfer runs at a time; a second sender meanwhile is told the receiver is busy.
+- A transfer the sender cancels removes its prompt; files not yet complete are dropped.
+- An offer is refused before the prompt when it lists more than 1000 files, or more than 4 GiB in
+  all.
+
+### Sending
+
+- **From a LocalSend thread:** the composer's attachment buttons (camera, gallery, file) and the text
+  field send to that thread's device, on the user's **Send**. The device must be nearby; otherwise
+  the composer says it is not.
+- **From the share sheet (Android):** sharing files or text from another app to `most` opens
+  **Send with LocalSend**. It lists the devices nearby, with **Refresh**; the user picks one, then
+  confirms **Send <n> files to <alias>?**. Nothing is sent before that confirmation.
+- `most` never sends a file by itself: every transfer starts from one of those two actions.
+- A sent file shows in the device's thread as the user's own file bubble: pending while the other
+  device decides, then sent, or failed with the reason (declined, busy, not reachable, cancelled).
+- **PIN:** when the receiving device requires a PIN, `most` asks for it (**Enter the PIN shown on
+  <alias>**) and sends again with it. A wrong PIN asks again; after the receiver's limit of wrong
+  tries the send fails.
+- While a send waits or runs, the thread's header shows it with **Cancel**, which tells the receiver.
+- One send runs at a time.
+
+## Identity
+
+- Turning LocalSend on the first time creates a self-signed RSA-2048 certificate, its key and a
+  fingerprint: the SHA-256 of the certificate in DER form, as uppercase hex. They live only in the
+  secret store ([data-model.md](data-model.md)) and are unrelated to every other account.
+- The fingerprint stays the same for as long as the identity exists. Turning LocalSend off keeps it
+  and the threads; removing the account deletes the threads and keeps the identity.
+- The alias is the user's choice, 1 to 64 characters. It is sent in clear text in every
+  announcement.
+
+## Protocol
+
+`most` follows LocalSend protocol v2 (https://github.com/localsend/protocol, v2.2 at the time of
+writing) and announces version "2.1". It is written from the protocol document; nothing is copied
+from the LocalSend app.
+
+- **Transport:** HTTPS on TCP port 53317 with the certificate above. When 53317 is taken, a free port
+  is used and announced instead. Only the upload API is served (`register`, `info`, `prepare-upload`,
+  `upload`, `cancel` under `/api/localsend/v2/`); the download API (a browser fetching files from
+  `most`) and the v1 routes are not.
+- **Device identity on the wire:** as a client, `most` presents its own certificate, so a receiver
+  that checks client certificates sees `most`'s real fingerprint. As a server it asks for a client
+  certificate: when one is given, its fingerprint is the sender's identity and a `fingerprint` claim
+  that differs from it is refused with 403. A sender without a certificate is identified by the
+  fingerprint it claims **[unverified: which released LocalSend versions present a client
+  certificate]**. When sending to a device whose fingerprint is known, `most` checks that the
+  server's certificate has that fingerprint and refuses to send otherwise.
+- **Discovery (multicast):** UDP to `224.0.0.167:53317`. When LocalSend starts, and on every
+  **Refresh**, `most` sends its announcement (`alias`, `version`, `deviceModel`, `deviceType`
+  "mobile" on Android and "desktop" on macOS, `fingerprint`, `port`, `protocol` "https",
+  `download` false, `announce` true). On hearing another device's announcement with `announce`
+  true, it answers with `POST /register` to that device and, if that fails, with a multicast reply
+  (`announce` false). Its own announcements, recognised by the fingerprint, are ignored.
+- **Discovery (HTTP fallback):** when **Refresh** has found no device after 3 seconds, `most` sends
+  `POST /register` to every address of the phone's own IPv4 subnets (at most a /24 each, 32 at a
+  time, 2 seconds each). It runs only on the user's Refresh.
+- When the group cannot be joined (no Wi-Fi when LocalSend starts), LocalSend still serves, and the
+  next **Refresh** joins it.
+- A device stays nearby for 5 minutes after it was last heard.
+- **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
+  with a session ID and a token per file; a text-only offer (every file `text/plain` with its text in
+  `preview`) is stored as text and answered with 204, as LocalSend senders expect for messages
+  **[unverified: that every sender treats 204 as delivered]**. `upload` checks the session, the
+  token and the sender's address, stores the body (at most the declared size) and verifies the
+  SHA-256 when given (422 on a mismatch). `cancel` ends the session.
+- **Sending:** `prepare-upload` with `most`'s own device info and the files' metadata (ID, name,
+  size, type, SHA-256), then one `upload` per accepted file, in turn. 401 means a PIN is needed or
+  was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload (sent). Text from
+  the composer goes as one `text/plain` file with the text in `preview`.
+- **Android:** receiving multicast needs a `WifiManager.MulticastLock`; the app holds it only while
+  LocalSend runs. The lock is one the app shares with the other local-network sources (KDE Connect):
+  each holds it under its own name, and it is released only when none of them runs. LocalSend needs `INTERNET`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`,
+  all granted at install, so turning it on asks for nothing.
+- **macOS (later):** the same Go code; the first listen triggers the system's Local Network privacy
+  prompt.
+
+## Privacy
+
+The setup step and the account's settings state these before LocalSend is turned on:
+
+- While LocalSend runs, every device on the same Wi-Fi can see the alias, the device type and the
+  fingerprint, and can offer files. Use a Wi-Fi you trust, or the "Only while the app is open" mode.
+- The fingerprint is stable, so a device that saw `most` once recognises it again.
+- Transfers are encrypted (HTTPS), but who sends to whom, when and how much is visible on the
+  network.
+
+## Not built
+
+- `most`'s own receive PIN, auto-accept and a "Visible for 10 minutes" timer.
+- The download API (sharing a link a browser opens) and LocalSend protocol v1.
+- Choosing a subset of an offer's files; an offer is accepted or declined whole.
+- The macOS app's LocalSend.
+
+## Tests
+
+- Go tests run two in-process peers over loopback: discovery through an in-memory multicast bus
+  and through the HTTP fallback, the register answer, an offer accepted and declined, a text
+  message, a PIN required and given, a busy receiver, a checksum mismatch, a cancel, a fingerprint
+  claim that does not match the client certificate, and a server whose certificate does not match
+  the fingerprint the sender expects.
+- A core test sends from a peer to the core and back: the prompt event, Accept, the file in the
+  device's thread with its blob, and a file sent from the composer to the peer.
+- Shared UI tests check LocalSend's branding, the state and offer events, the prompt's text and the
+  share-sheet confirmation.
+- Interoperability with the official LocalSend app is checked by hand on a real network, as below.
+
+## Checking against the official app
+
+On one Wi-Fi, with the official LocalSend app on a second device (any platform):
+
+1. Turn LocalSend on in `most` (Accounts → Add a network → LocalSend). The account's settings say
+   "Visible to nearby devices as <alias>".
+2. In the official app's Send tab, `most`'s alias appears under nearby devices. If it does not, tap
+   the official app's refresh, then **Refresh** in `most`'s share sheet.
+3. Send a photo and a document from the official app. `most` asks **Accept files from <alias>?**
+   with both files; Accept, and both land in the device's thread. Send again and Decline: the
+   official app reports the refusal and nothing is added.
+4. Send a text message from the official app; it lands as a text bubble.
+5. From another app's share sheet on the phone, share a photo to `most`, pick the official app's
+   device and confirm; the official app asks to accept. Turn on its "Require PIN" setting and send
+   again: `most` asks for the PIN.
+6. Send from the LocalSend thread's composer: a file and a line of text.

@@ -34,16 +34,19 @@ sealed interface Screen {
     data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Archived : Screen
+    /** Requests (requests.md "Requests view"). */
+    data object Requests : Screen
+    /** The chats with a pending snooze (views.md "Reminders and snooze"). */
+    data object Snoozed : Screen
     data object Labels : Screen
-    data object Blasts : Screen
-    data object NewBlast : Screen
-    data class Blast(val blastId: Long) : Screen
+    data object Broadcasts : Screen
+    data object NewBroadcast : Screen
+    data class Broadcast(val broadcastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
     data object PeopleDirectory : Screen
     data object GraphSettings : Screen
-    data object Circles : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     data class GraphMap(val query: String? = null) : Screen
     data object Profiles : Screen
@@ -66,6 +69,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
+    KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -117,7 +121,16 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
-                    railGraphContent = { GraphRailSection(graph, onMap = { push(Screen.GraphMap()) }, onConnections = { push(Screen.Circles) }) },
+                    onRailView = { v ->
+                        when (v) {
+                            RailView.Map -> push(Screen.GraphMap())
+                            RailView.SendLater -> push(Screen.Scheduled)
+                            RailView.Snoozed -> push(Screen.Snoozed)
+                            RailView.Archived -> push(Screen.Archived)
+                            RailView.Requests -> push(Screen.Requests)
+                            else -> {} // Inbox, Drafts and Muted are filters
+                        }
+                    },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -150,7 +163,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { replace(Screen.Profile(it)) },
-                    onBrowsePeople = { replace(Screen.PeopleDirectory) })
+                    onBrowsePeople = { replace(Screen.PeopleDirectory) },
+                    onNewBroadcast = { replace(Screen.NewBroadcast) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
@@ -179,10 +193,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
-                Screen.Blasts -> BlastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBlast) }, onOpen = { push(Screen.Blast(it)) })
-                Screen.NewBlast -> NewBlastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Blast(it)) })
-                is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
+                Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
+                is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                Screen.Requests -> RequestsScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
+                Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 // The People page: suggestions, with Search everyone on its own page (views.md "People page").
                 Screen.People -> PeoplePage(api, onBack = { pop() },
@@ -195,7 +211,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
-                Screen.Circles -> CirclesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -213,6 +228,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
+                LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
         }
     } }
@@ -238,12 +255,20 @@ fun networkColor(network: String): Color = when (network) {
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
     "reddit" -> Color(0xFFFF4500)
+    "matrix" -> Color(0xFF000000)
     "instagram" -> Color(0xFFD62976)
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
+    "line" -> Color(0xFF00C300)
     "bitchat" -> Color(0xFF2FB872)
+    "localsend" -> Color(0xFF008080)
+    "kdeconnect" -> Color(0xFF1D99F3)
+    "irc" -> Color(0xFF00897B)
+    "xmpp" -> Color(0xFF002B5C)
+    "bonjour" -> Color(0xFF8E24AA)
     "gmail" -> Color(0xFFD93025)
+    "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)
 }
 
