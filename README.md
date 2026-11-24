@@ -39,6 +39,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
   including Google Messages.
 - [email.md](email.md): Gmail, and later generic IMAP and POP3.
 - [contacts.md](contacts.md): Google Contacts and device address books.
+- [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
