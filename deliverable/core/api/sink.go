@@ -48,9 +48,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if reason := c.githubReason(conv); reason != "" {
 		evt["github_reason"] = reason
 	}
-	// The sender's picture, for the notification (apps.md).
+	// The sender's picture, for the notification (apps.md): the person's, which honours a chosen
+	// photo (people.md "Person name and picture"), else the identity's.
 	if it.SenderIdentityID != nil && !it.FromMe {
-		if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
+		if avatar, err := c.Store.PersonAvatarOfIdentity(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
+			evt["sender_avatar"] = avatar
+		} else if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
 			evt["sender_avatar"] = ident.Avatar
 		}
 	}

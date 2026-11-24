@@ -30,6 +30,8 @@ type GroupDetail struct {
 	Conversations       []*GroupChannel         `json:"conversations"`
 	ReplyConversationID int64                   `json:"reply_conversation_id,omitempty"`
 	Members             []*people.PersonSummary `json:"members"`
+	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
+	Photo *store.PhotoChoice `json:"photo,omitempty"`
 }
 
 // GroupSuggestionView is a group suggestion with both conversations.
@@ -79,6 +81,15 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 		return nil, err
 	}
 	_, d.Pinned = pins[d.ThreadID]
+	// The chosen photo wins over the conversations' pictures (views.md "Choose photo").
+	natives := make([]string, 0, len(convs))
+	for _, cv := range convs {
+		natives = append(natives, cv.NativeID)
+	}
+	if d.Photo, err = c.Store.GroupPhoto(ctx, natives); err != nil {
+		return nil, err
+	}
+	d.Avatar = store.GroupAvatar(d.Photo, convs, d.Avatar)
 	rows, err := c.Store.DB.QueryContext(ctx, `
 		SELECT DISTINCT pi.person_id FROM most_conversation_identity ci
 		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
@@ -141,6 +152,9 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		ConversationID  int64   `json:"conversation_id"`
 		ConversationIDs []int64 `json:"conversation_ids"`
 		SuggestionID    string  `json:"suggestion_id"`
+		// group.set_photo: a conversation's picture by native ID, or the app's cropped image file.
+		Conversation string `json:"conversation"`
+		Path         string `json:"path"`
 		store.TimelineQuery
 	}
 	p, err := parse[groupParams](params)
@@ -151,6 +165,27 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	case "group.get":
 		d, err := c.groupDetail(p.ConversationID)
 		return d, ok, err
+	case "group.set_photo":
+		convs, _, err := c.Store.GroupConversations(c.ctx, p.ConversationID)
+		if err != nil {
+			return nil, ok, err
+		} else if len(convs) == 0 {
+			return nil, ok, errors.New("no such group")
+		}
+		natives := make([]string, 0, len(convs))
+		for _, cv := range convs {
+			natives = append(natives, cv.NativeID)
+		}
+		ch, err := c.photoChoice(photoParams{Conversation: p.Conversation, Path: p.Path})
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.SetGroupPhoto(c.ctx, natives, ch); err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
+		return nil, ok, nil
 	case "group.timeline":
 		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)
 		return entries, ok, err
