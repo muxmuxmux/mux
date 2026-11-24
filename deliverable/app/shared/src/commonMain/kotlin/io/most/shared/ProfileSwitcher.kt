@@ -73,7 +73,7 @@ fun profileRailChannels(all: List<RailChannel>, threads: List<Thread>, profileId
 
 /** Whether an account behind [c] belongs to the profile: a member of it, or for Global, of no custom profile. */
 private fun ownsChannel(profileId: String, c: RailChannel, accounts: List<Account>, custom: List<Profile>?): Boolean {
-    if (custom == null || c.labelId != null || c.repo != null || c.drafts || c.kind != null) return false
+    if (custom == null || c.labelId != null || c.repo != null || c.filter != null || c.kind != null) return false
     val ids = c.accountId?.let { listOf(it) } ?: accounts.filter { it.network == c.network }.map { it.id }
     if (ids.isEmpty()) return false
     val claimed = custom.flatMap { it.accountIds }.toSet()
@@ -115,7 +115,7 @@ fun ProfileMenu(state: ProfileState, expanded: Boolean, onDismiss: () -> Unit) {
         HorizontalDivider()
         ProfileMenuEntry(Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = state.everythingUnread),
             state.active == EverythingProfileId) { onDismiss(); state.select(EverythingProfileId) }
-        DropdownMenuItem(text = { Text("Edit profiles…") }, onClick = { onDismiss(); state.onEditProfiles(null) })
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit profiles…") }, onClick = { onDismiss(); state.onEditProfiles(null) })
     }
 }
 
@@ -205,7 +205,7 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
     @Composable
     fun MenuItem(threadId: String, dismiss: () -> Unit) {
         if (state == null || state.custom.isEmpty()) return
-        DropdownMenuItem(text = { Text("Profile…") }, onClick = {
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Layers), text = { Text("Profile…") }, onClick = {
             dismiss()
             current = null
             picking = threadId

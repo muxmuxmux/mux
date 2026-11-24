@@ -19,7 +19,7 @@ class NetworkColoursTest {
         val expected = mapOf(
             "whatsapp" to 0xFF25D366, "telegram" to 0xFF26A5E4, "messenger" to 0xFF0866FF, "instagram" to 0xFFFF0069,
             "gmessages" to 0xFF1A73E8, "signal" to 0xFF3B45FD, "discord" to 0xFF5865F2, "reddit" to 0xFFFF4500,
-            "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335, "matrix" to 0xFF000000,
+            "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335, "matrix" to 0xFF000000, "xmpp" to 0xFF002B5C,
         )
         for ((network, argb) in expected) assertEquals(Color(argb), networkColours(network)?.background, network)
         for (network in listOf("whatsapp", "signal", "discord", "x", "instagram", "matrix")) {
@@ -91,7 +91,16 @@ class NetworkColoursTest {
         assertNull(simpleIconsSlug("irc"))
         assertEquals(Color(0xFF00897B), networkColours("irc")?.background)
         assertEquals(Color.White, networkColours("irc")?.mark)
-        for (n in listOf("bitchat", "email", "androidcontacts", "maccalendar", "marketplace")) assertNotNull(networkColours(n), n)
+        // Bonjour: the supplied bitmap mark on white in colour mode, amber (clear of Reddit's
+        // #FF4500); the one-colour icons keep the app's own glyph.
+        val bonjour = networkColours("bonjour")!!
+        assertEquals(Color(0xFFF57C00), bonjour.background)
+        assertEquals(Backdrop.White, bonjour.backdrop)
+        assertEquals("bonjour", bonjour.bitmapMark)
+        assertNull(bonjour.official)
+        assertNull(simpleIconsSlug("bonjour"))
+        assertNotEquals(networkColours("reddit")?.background, bonjour.background)
+        for (n in listOf("bitchat", "bonjour", "email", "androidcontacts", "maccalendar", "marketplace")) assertNotNull(networkColours(n), n)
         // The generic glyph has no brand and stays neutral.
         assertNull(networkColours("somethingelse"))
         assertNull(networkColours(""))

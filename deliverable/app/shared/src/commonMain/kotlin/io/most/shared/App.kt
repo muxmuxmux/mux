@@ -33,11 +33,6 @@ sealed interface Screen {
     data class AccountSettings(val accountId: String) : Screen
     data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
-    data object Archived : Screen
-    /** Requests (requests.md "Requests view"). */
-    data object Requests : Screen
-    /** The chats with a pending snooze (views.md "Reminders and snooze"). */
-    data object Snoozed : Screen
     data object Labels : Screen
     data object Broadcasts : Screen
     data object NewBroadcast : Screen
@@ -49,6 +44,7 @@ sealed interface Screen {
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     data class GraphMap(val query: String? = null) : Screen
+    data object GraphNetwork : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -92,11 +88,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             if (r == null) return@collect
             applyNavRequest(stack, r)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
+            // A request's notification: the hub on the Requests filter (requests.md "Notifications").
+            if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
             AppNavigation.consumed(r)
         }
     }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
+            LinkSheetHost(api) // every link's tap and long-press (links.md)
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
@@ -116,7 +115,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
-                    onArchived = { push(Screen.Archived) },
                     onSettings = { push(Screen.Settings) },
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
@@ -124,11 +122,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onRailView = { v ->
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
+                            RailView.Network -> push(Screen.GraphNetwork)
                             RailView.SendLater -> push(Screen.Scheduled)
-                            RailView.Snoozed -> push(Screen.Snoozed)
-                            RailView.Archived -> push(Screen.Archived)
-                            RailView.Requests -> push(Screen.Requests)
-                            else -> {} // Inbox, Drafts and Muted are filters
+                            else -> {} // Inbox and the rail filters narrow the hub in place
                         }
                     },
                     profileSwipe = profiles.swipe())
@@ -172,7 +168,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) },
-                    onOpenGroup = { push(Screen.GroupProfile(it)) })
+                    onOpenGroup = { push(Screen.GroupProfile(it)) },
+                    onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
@@ -196,9 +193,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
                 Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.Requests -> RequestsScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
-                Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 // The People page: suggestions, with Search everyone on its own page (views.md "People page").
                 Screen.People -> PeoplePage(api, onBack = { pop() },
@@ -211,6 +205,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
+                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -265,6 +260,8 @@ fun networkColor(network: String): Color = when (network) {
     "localsend" -> Color(0xFF008080)
     "kdeconnect" -> Color(0xFF1D99F3)
     "irc" -> Color(0xFF00897B)
+    "xmpp" -> Color(0xFF002B5C)
+    "bonjour" -> Color(0xFFF57C00)
     "gmail" -> Color(0xFFD93025)
     "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)

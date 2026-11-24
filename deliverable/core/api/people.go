@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"most/core/logos"
 	"most/core/people"
 	"most/core/store"
 )
@@ -184,21 +185,35 @@ func (c *Core) fillGitHubReasons(threads []*store.Thread) {
 	}
 }
 
+// logFirstHub logs, once per core start, how long after the start the hub list itself (not a
+// count or picker built on hub.threads) was first answered and
+// how long that answer took, so start-up speed can be read from the log. Counts only.
+func (c *Core) logFirstHub(start time.Time, rows int) {
+	if !c.firstHub.CompareAndSwap(false, true) {
+		return
+	}
+	c.mu.Lock()
+	ready := c.ready
+	c.mu.Unlock()
+	c.log.Info().Int("rows", rows).Dur("took", time.Since(start)).Dur("since_start", time.Since(c.startedAt)).
+		Bool("networks_started", ready).Msg("Answered the first hub list")
+}
+
 // fillHubMutes adds the mutes beyond a chat's own flag to a hub filter (views.md "Hub list"):
 // accounts muted in their settings, and the conversations and persons of muted profiles.
 func (c *Core) fillHubMutes(f *store.HubFilter) error {
-	ctx := c.ctx
-	accounts, err := c.Store.ListAccounts(ctx)
+	ctx, st := c.ctx, c.reads
+	accounts, err := st.ListAccounts(ctx)
 	if err != nil {
 		return err
 	}
 	f.MutedAccounts = map[string]bool{}
 	for _, a := range accounts {
-		if c.accountMuted(ctx, a.ID) {
+		if accountPrefsIn(ctx, st, a.ID).Muted {
 			f.MutedAccounts[a.ID] = true
 		}
 	}
-	profiles, err := c.Store.ListProfiles(ctx)
+	profiles, err := st.ListProfiles(ctx)
 	if err != nil {
 		return err
 	}
@@ -209,7 +224,7 @@ func (c *Core) fillHubMutes(f *store.HubFilter) error {
 		if p.Builtin() || !muted {
 			continue
 		}
-		convs, persons, err := c.Store.ProfileScope(ctx, p.ID)
+		convs, persons, err := st.ProfileScope(ctx, p.ID)
 		if err != nil {
 			return err
 		}
@@ -235,6 +250,9 @@ type personView struct {
 	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
 	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
 	Photo *store.PhotoChoice `json:"photo,omitempty"`
+	// LogoVerified is true when the picture is a BIMI logo from a Verified Mark Certificate
+	// (views.md "Contact profile").
+	LogoVerified bool `json:"logo_verified,omitempty"`
 }
 
 // photoParams names a chosen photo: an identity's (person) or a conversation's (group) picture, a
@@ -246,6 +264,8 @@ type photoParams struct {
 	Conversation   string `json:"conversation"`
 	// Path is the app's cropped image; the core copies it into the blob store.
 	Path string `json:"path"`
+	// Logo pins a person's sender logo or initials: "bimi", "favicon" or "initials".
+	Logo string `json:"logo"`
 }
 
 // photoChoice turns photo params into a choice, storing an own photo as a local blob (never uploaded).
@@ -261,6 +281,12 @@ func (c *Core) photoChoice(p photoParams) (*store.PhotoChoice, error) {
 		return &store.PhotoChoice{Identity: p.Identity}, nil
 	case p.Conversation != "":
 		return &store.PhotoChoice{Conversation: p.Conversation}, nil
+	case p.Logo != "":
+		switch p.Logo {
+		case logos.PinBIMI, logos.PinFavicon, logos.PinInitials:
+			return &store.PhotoChoice{Logo: p.Logo}, nil
+		}
+		return nil, errors.New("unknown logo choice")
 	}
 	return nil, nil
 }
@@ -288,9 +314,15 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err = c.fillHubMutes(&f); err != nil {
 			return nil, ok, err
 		}
-		threads, err := c.Store.ListThreads(ctx, f)
+		// The hub reads from the read pool, so it is answered while bridges start and catch up
+		// (architecture.md "The UI's reads").
+		start := time.Now()
+		threads, err := c.reads.ListThreads(ctx, f)
 		if err == nil {
 			c.fillGitHubReasons(threads)
+			if f.IsHubList() {
+				c.logFirstHub(start, len(threads))
+			}
 		}
 		return threads, ok, err
 
@@ -359,7 +391,11 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo}, ok, nil
+		verified, err := c.Store.LogoVerifiedByBlob(ctx, d.Avatar)
+		if err != nil {
+			return nil, ok, err
+		}
+		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
 		p, err := parse[photoParams](params)

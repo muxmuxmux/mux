@@ -55,6 +55,13 @@ type Settings struct {
 	// automatically is off unless OTPAutoCopy.
 	OTPOff      bool `json:"otp_off,omitempty"`
 	OTPAutoCopy bool `json:"otp_auto_copy,omitempty"`
+	// Links (links.md "Settings"): the warning sheet is on unless LinkWarnOff; links open in the
+	// in-app browser unless LinkOpenBrowser; the sheets show unwrapped redirects unless
+	// LinkUnwrapOff; the Safe Browsing check is off unless SafeBrowsing.
+	LinkWarnOff     bool `json:"link_warn_off,omitempty"`
+	LinkOpenBrowser bool `json:"link_open_browser,omitempty"`
+	LinkUnwrapOff   bool `json:"link_unwrap_off,omitempty"`
+	SafeBrowsing    bool `json:"safe_browsing,omitempty"`
 }
 
 // Network is one linked chat network.
@@ -108,10 +115,17 @@ type Network struct {
 	Requests func(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error)
 	// AnswerRequest, when set, accepts or declines one of them, only on the user's tap.
 	AnswerRequest func(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error
+	// AcceptMessageRequest, when set, accepts a pending message request whose connector has no
+	// accept call of its own (requests.md), only on the user's tap.
+	AcceptMessageRequest func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) error
 	// OwnHandle, when set, reads the account's own public handle that the connector's remote
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.
 	OwnHandle func(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error)
+	// LAN, when set, marks a network that runs on the local network's multicast, such as Bonjour
+	// chat (xmpp.md "Bonjour chat"): the app holds Android's multicast lock and hands it the Wi-Fi
+	// link only while it wants one.
+	LAN *LANHooks
 	// BenignErrors are error lines the connector logs that are expected in most, each given as the
 	// texts the line must all contain; the core logs them at debug level instead.
 	BenignErrors [][]string
@@ -132,6 +146,23 @@ func BenignErrors() [][]string {
 		}
 	}
 	return out
+}
+
+// LANHooks connect a local-network connector to the app's Wi-Fi link (xmpp.md "Bonjour chat").
+type LANHooks struct {
+	// Want reports whether the connector wants the link (it has an account) and its mode: "open"
+	// runs only while the app is on screen, "always" also in the background.
+	Want func(connector bridgev2.NetworkConnector) (want bool, mode string)
+	// SetLink hands the connector the Wi-Fi link to use, or nil to stop it.
+	SetLink func(connector bridgev2.NetworkConnector, link *LANLink)
+}
+
+// LANLink is the Wi-Fi link the app found: its interface name and index and its IPv4 addresses.
+// The app supplies them because Go can't list interfaces on Android 11 and later.
+type LANLink struct {
+	Interface string   `json:"interface,omitempty"`
+	Index     int      `json:"index,omitempty"`
+	IPv4      []string `json:"ipv4,omitempty"`
 }
 
 // OwnHandle is an account's own public handle: the username others look it up by, and the

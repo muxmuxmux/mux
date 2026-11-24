@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -150,12 +151,11 @@ fun momentsBetween(moments: List<GraphMoment>, afterTs: Long, beforeTs: Long?): 
     moments.filter { it.ts > afterTs && (beforeTs == null || it.ts <= beforeTs) }
 
 /** Moments in a thread (graph.md "Moments in threads"): system lines, not bubbles. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MomentLines(api: Api, moments: List<GraphMoment>) {
     if (moments.isEmpty()) return
     val scope = rememberCoroutineScope()
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val openUrl = { u: String -> runCatching { uri.openUri(u) }; Unit }
     var why by remember { mutableStateOf<GraphMoment?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -163,7 +163,8 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
             var menu by remember(m.key) { mutableStateOf(false) }
             Box {
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .clickable { if (m.pointerUrl.isNotBlank()) openUrl(m.pointerUrl) else why = m }
+                    .combinedClickable(onClick = { if (m.pointerUrl.isNotBlank()) Links.tap(m.pointerUrl) else why = m },
+                        onLongClick = { if (m.pointerUrl.isNotBlank()) Links.longPress(m.pointerUrl) else menu = true })
                     .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(MomentGlyph, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
@@ -174,10 +175,10 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
                     MoreIconButton({ menu = true })
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Help), text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
                     for (a in m.actions) {
                         val label = when (a) { "dismiss" -> "Dismiss"; "confirm" -> "Confirm"; "reject" -> "Not right"; else -> a }
-                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                        DropdownMenuItem(leadingIcon = menuIcon(when (a) { "confirm" -> Glyphs.Check; "reject" -> MenuGlyphs.Block; else -> Glyphs.Close }), text = { Text(label) }, onClick = {
                             menu = false
                             scope.launch { runCatching { api.graphAct(m.key, a) } }
                         })
@@ -225,7 +226,7 @@ fun GraphKeepRow(api: Api, personId: Long) {
                 Text("Keep in touch: " + (cadences.firstOrNull { it.first == k.cadenceDays }?.second ?: "Every ${k.cadenceDays} days"))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((days, label) in cadences) DropdownMenuItem(text = { Text(label) }, onClick = {
+                for ((days, label) in cadences) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text(label) }, onClick = {
                     menu = false
                     scope.launch { keep = runCatching { api.graphCadence(personId, days) }.getOrDefault(k) }
                 })

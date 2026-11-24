@@ -25,6 +25,8 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | X (Twitter) DMs and X Chat, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#x-p1)) | chat |
 | **P1** | LINE through Beeper's connector, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#line-p1)) | chat |
 | **P1** | Instagram DMs, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#instagram-p1)) | chat |
+| **P1** | XMPP (Jabber), several accounts, at the user's request; unencrypted, OMEMO later ([xmpp.md](xmpp.md)) | chat |
+| **P1** | Bonjour chat (link-local XMPP) with nearby clients on the same Wi-Fi, opt-in, at the user's request ([xmpp.md](xmpp.md#bonjour-chat)) | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Phone call history on Android, in each person's timeline (at the user's request) | calls |
 | **P1** | Quick Share arrivals on Android (AirDrop too, through Quick Share's interoperability), a thread per sending device, at the user's request ([nearby-share.md](nearby-share.md)); AirDrop arrivals on the Mac later | files |
@@ -33,7 +35,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
 | **P1** | Drafts in every composer, kept on the device | feature |
 | **P1** | Chat snooze: hide a chat until a time, then notify | feature |
-| **P1** | Archive and the Archived view (local only) | feature |
+| **P1** | Archive and the Archived filter (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
 | **P1** | Broadcasts, throttled, with review and confirm | feature |
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
@@ -47,6 +49,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; circles and Who do I know at… in hub search; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
 | P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
+| **P1** | Tracking: deliveries, flights and bookings from emails (schema.org markup and known senders, DMARC-gated) and texts, one chat each with a status card, reminders, optional live updates with the user's own keys, a 180-day backfill and a targeted server lookback for older bookings, at the user's request ([tracking.md](tracking.md)) | tracking |
 | **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
@@ -157,6 +160,13 @@ Direct connections stay open only while `most` is open, because IRC needs a live
 user's own bouncer (soju or ZNC) is recommended for history while the phone sleeps. Its battery cost
 with Always on is measured on the test phone before that choice is recommended for direct
 connections.
+
+The user also asked for XMPP and Bonjour chat (see [xmpp.md](xmpp.md)). XMPP is one more
+connector, the community mautrix-xmpp on the shared release set, logged in with a JID and password;
+it ships without OMEMO, which waits for a maintained Go implementation. Bonjour chat is `most`'s own
+small connector on the same XMPP stack, with no account or server; it reaches only the few clients
+that still speak it, such as Pidgin, and says so. Neither needs a measurement gate; Bonjour's Always
+mode is measured on the test phone before it is recommended.
 
 The user also asked for Graph (see [graph.md](graph.md)), and for all of its green steps. They are
 built now and shown where the person already is (the profile, the thread, the hub row, a

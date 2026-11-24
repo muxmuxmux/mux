@@ -3,7 +3,7 @@
 Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
 the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
 `most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
-IRC's (see [irc.md](irc.md)) and Matrix's (see [matrix.md](matrix.md)).
+IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
 ## `localmx`
 
@@ -129,6 +129,11 @@ takes it. Each is sent only after the user picks or records it and taps Send.
   only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
   kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
   fails gets an error and is not sent; it never appears as a failed message.
+- A chat with no conversation yet (a "new chat" channel, see
+  [views.md](views.md#reply-channel)) offers what the network takes in a 1:1: the room features of
+  one of the account's existing 1:1s, or the connector's 1:1 features when it has none. The same
+  applies to a chat whose own features are unavailable (its account is not connected) or list
+  nothing. Sending there first starts the 1:1, then sends the file.
 
 | Kind | Matrix event | Sent as |
 |---|---|---|
@@ -268,6 +273,8 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
 | **P1** | IRC | `most`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
 | **P1** | LINE | Beeper's `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user's request. One desktop-class session, unofficial-client risk. See below |
+| **P1** | XMPP (Jabber) | keplersj/mautrix-xmpp (community, one pinned release) | Pure Go on mellium.im/xmpp; P1 at the user's request. No OMEMO yet. See [xmpp.md](xmpp.md) |
+| **P1** | Bonjour chat (link-local XMPP) | `most`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
 | P3 | Google Chat | — (not built) | No maintained connector; the account risk is too high. See below |
 | P3 | Teams | beeper/teams | Personal accounts only |
@@ -384,6 +391,11 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A pending message request (bridgev2's message-request flag on the portal) never notifies as a
   message; its first message is announced once, quietly, as a new request (see
   [requests.md](requests.md#notifications)).
+- A message that notifies carries the reply suggestions for its notification (see
+  [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
+  and actions (on by default), the learned suggestions that clear the confidence threshold (also
+  on by default), and the Reply action's note when replying would reveal a read in Incognito or
+  Manual mode. Suggestions are computed only then, never in the background.
 
 ### Profiles and notifications
 
@@ -724,9 +736,9 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   muted**, like Slack channels; the user can unmute them. Whether Reddit still offers community
   chat channels, and the exact state Reddit uses to mark them, is **[unverified]** until the first
   login.
-- **Chat requests** (invites from people the user has not chatted with) are not accepted by `most`.
-  They stay in Reddit until the user accepts or declines them there; an accepted request then
-  appears like any other chat.
+- **Chat requests** (invites from people the user has not chatted with) are listed in Requests (see
+  [requests.md](requests.md)). They are accepted (joined) or declined (left) only on the user's tap
+  there, or in Reddit; an accepted request then appears like any other chat.
 - **Identities** are Reddit users, keyed by their `t2_` ID, named by their Reddit username without a
   prefix, with their chat avatar. They carry no keys, so they join persons only by a name suggestion
   or a manual merge (see [people.md](people.md#merge-rules)). Reddit's system account is named
@@ -1175,7 +1187,12 @@ So `most` keeps Telegram's connection itself:
   connection that is reconnecting, as after a network change, is left to gotd, so the two never
   race (see [apps.md](apps.md#background-connection-android)). This replaces gotd's own
   dead-connection detection, which its ping loop did before.
-- While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
+- How often the keepalive runs while the phone is unused is set by the wake policy (see
+  [battery.md](battery.md)): 60 s while the phone is in use or charging, stretched up to 10 minutes
+  with the screen off, at night, under Do Not Disturb or Battery Saver, or when a network is muted.
+  Past about 115 s Telegram's connection drops between checks and reconnects and catches up at the
+  next one (see [battery.md](battery.md#stretched-checks-and-telegram)).
+- While the CPU sleeps, the keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
   the pings are answered.

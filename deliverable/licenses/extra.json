@@ -92,6 +92,15 @@
     },
     {
       "group": "data",
+      "name": "MVARCS mark-certificate roots",
+      "version": "482fffe",
+      "license": "Unlicense",
+      "url": "https://github.com/markcerts/mvarcs",
+      "note": "The root certificates the BIMI Mark Verifying Authorities (DigiCert, Entrust, GlobalSign, SSL.com) publish, embedded in libmost.so to validate senders' brand logos.",
+      "texts": ["licenses/texts/Unlicense.txt"]
+    },
+    {
+      "group": "data",
       "name": "OpenStreetMap map tiles",
       "version": "tile.openstreetmap.org",
       "license": "ODbL-1.0 (data), CC-BY-SA-2.0 (cartography)",
@@ -105,8 +114,17 @@
       "version": "16.38.1",
       "license": "CC0-1.0 (trademarks of their owners)",
       "url": "https://simpleicons.org",
-      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.) and Matrix (The Matrix.org Foundation C.I.C.). most is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat and IRC are shown with most's own glyphs.",
+      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). most is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with most's own glyphs.",
       "texts": ["licenses/texts/CC0-1.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Bonjour network mark",
+      "version": "supplied",
+      "license": "Not licensed (trademark of Apple Inc.)",
+      "url": "https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff",
+      "note": "Apple's Bonjour mark, a bitmap supplied by the project owner and bundled unaltered for the colour network icon only. Wikipedia lists the file as non-free (fair use). Bonjour and the Bonjour logo are trademarks of Apple Inc.; used to identify the network.",
+      "texts": ["licenses/texts/Bonjour-mark.txt"]
     }
   ],
   "go_overrides": {

@@ -36,6 +36,8 @@ NETWORKS = {
     "localsend": "localsend",
     "kdeconnect": "kdeconnect",
     "irc": "irc",
+    "bonjour": "bonjour",
+    "xmpp": "xmpp",
     "gmail": "gmail",
     "outlook": "outlook",
     "mail": "mail",

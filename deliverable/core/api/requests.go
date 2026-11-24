@@ -49,27 +49,15 @@ var polledKinds = map[string][]string{
 }
 
 // Message requests most may accept, and delete, through the connector (requests.md "What each
-// network offers"); the other networks are listed with Open in app.
+// network offers"): wherever the network's own client can. Discord has no delete call.
 var (
-	acceptMessageRequest = map[string]bool{"signal": true, "x": true, "discord": true}
-	deleteMessageRequest = map[string]bool{"signal": true, "x": true}
+	acceptMessageRequest = map[string]bool{"signal": true, "x": true, "discord": true, "messenger": true, "instagram": true, "linkedin": true}
+	deleteMessageRequest = map[string]bool{"signal": true, "x": true, "messenger": true, "instagram": true, "linkedin": true}
 )
 
 // notInContactsNetworks are the networks without a request concept whose unknown senders are
 // pointed out (requests.md "Requests view").
 var notInContactsNetworks = []string{"whatsapp", "telegram"}
-
-// requestOpenURL is each network's web address for its requests, which the phone hands to the
-// network's app when it is installed (requests.md: [unverified] for the apps).
-var requestOpenURL = map[string]string{
-	"messenger": "https://www.messenger.com/requests/",
-	"instagram": "https://www.instagram.com/direct/requests/",
-	"linkedin":  "https://www.linkedin.com/messaging/",
-	"x":         "https://x.com/messages/requests",
-	"discord":   "https://discord.com/message-requests",
-	"reddit":    "https://chat.reddit.com/",
-	"slack":     "https://app.slack.com/",
-}
 
 // RequestView is one row of the Requests view.
 type RequestView struct {
@@ -116,7 +104,7 @@ func (c *Core) requestsNotify() bool { return c.requestPrefs()["notify"] != "off
 func (c *Core) messageRequestView(conv *store.Conversation) *RequestView {
 	v := &RequestView{ID: "conv:" + strconv.FormatInt(conv.ID, 10), Kind: requestKindMessage, Network: conv.Network,
 		AccountID: conv.AccountID, ConversationID: conv.ID, Name: conv.Title, Avatar: conv.Avatar, TS: conv.LastActivityTS,
-		Context: "Message request", OpenChat: true, OpenURL: requestOpenURL[conv.Network]}
+		Context: "Message request", OpenChat: true, OpenURL: c.conversationRequestLink(conv)}
 	if p, err := c.Store.FirstIncomingSummary(c.ctx, conv.ID); err == nil && p != "" {
 		v.Preview = p
 	} else {
@@ -127,9 +115,6 @@ func (c *Core) messageRequestView(conv *store.Conversation) *RequestView {
 	}
 	if deleteMessageRequest[conv.Network] {
 		v.Decline = "Delete"
-	}
-	if conv.Network == "linkedin" {
-		v.Context = "Message request: reply to accept"
 	}
 	return v
 }
@@ -151,21 +136,54 @@ func storedRequestView(r *store.StoredRequest) *RequestView {
 	return v
 }
 
-// listRequests answers requests.list: pending requests newest first, then Not in contacts.
-func (c *Core) listRequests() (map[string]any, error) {
+// scopedRequests is the active profile's share of the requests (requests.md "In the hub and the
+// rail"), by the same membership the hub's threads use: a chat request by its conversation, a
+// stored one by its account (and a GitHub invitation's repository or organization). "" or
+// Everything keeps them all.
+type scopedRequests struct {
+	convs  []*store.Conversation
+	stored []*store.StoredRequest
+}
+
+func (c *Core) requestsIn(profileID string) (*scopedRequests, *store.Membership, error) {
 	convs, err := c.Store.RequestConversations(c.ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stored, err := c.Store.ListRequests(c.ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	pending := make([]*RequestView, 0, len(convs)+len(stored))
+	m, err := c.Store.LoadMembership(c.ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := &scopedRequests{}
 	for _, conv := range convs {
-		pending = append(pending, c.messageRequestView(conv))
+		if m.In(conv, profileID) {
+			out.convs = append(out.convs, conv)
+		}
 	}
 	for _, r := range stored {
+		if m.In(r.ScopeConversation(), profileID) {
+			out.stored = append(out.stored, r)
+		}
+	}
+	return out, m, nil
+}
+
+// listRequests answers requests.list: the profile's pending requests newest first, then its Not in
+// contacts chats.
+func (c *Core) listRequests(profileID string) (map[string]any, error) {
+	sc, m, err := c.requestsIn(profileID)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]*RequestView, 0, len(sc.convs)+len(sc.stored))
+	for _, conv := range sc.convs {
+		pending = append(pending, c.messageRequestView(conv))
+	}
+	for _, r := range sc.stored {
 		pending = append(pending, storedRequestView(r))
 	}
 	sort.SliceStable(pending, func(i, j int) bool { return pending[i].TS > pending[j].TS })
@@ -176,32 +194,47 @@ func (c *Core) listRequests() (map[string]any, error) {
 	}
 	others := []*RequestView{}
 	for _, conv := range contacts {
-		if prefs["dismissed/"+strconv.FormatInt(conv.ID, 10)] != "" {
+		if prefs["dismissed/"+strconv.FormatInt(conv.ID, 10)] != "" || !m.In(conv, profileID) {
 			continue
 		}
 		others = append(others, &RequestView{ID: "conv:" + strconv.FormatInt(conv.ID, 10), Kind: requestKindContact,
 			Network: conv.Network, AccountID: conv.AccountID, ConversationID: conv.ID, Name: conv.Title, Avatar: conv.Avatar,
-			Context: "Not in your contacts", Preview: conv.Preview, TS: conv.LastActivityTS, OpenChat: true, Dismiss: true})
+			Context: "Not in your contacts", Preview: conv.Preview, TS: conv.LastActivityTS, OpenChat: true, Dismiss: true,
+			OpenURL: c.conversationRequestLink(conv)})
 	}
 	return map[string]any{"requests": pending, "not_in_contacts": others, "count": len(pending),
 		"notify": prefs["notify"] != "off"}, nil
 }
 
-// requestCount is the rail badge: pending requests, without Not in contacts.
-func (c *Core) requestCount() int {
-	convs, err := c.Store.RequestConversations(c.ctx)
+// requestCount is the rail badge in a profile: its pending requests, without Not in contacts.
+func (c *Core) requestCount(profileID string) int {
+	sc, _, err := c.requestsIn(profileID)
 	if err != nil {
 		return 0
 	}
-	stored, err := c.Store.ListRequests(c.ctx)
-	if err != nil {
-		return len(convs)
-	}
-	return len(convs) + len(stored)
+	return len(sc.convs) + len(sc.stored)
 }
 
+// publishRequestsChanged tells the UI the requests changed; it reads the count of the profile it
+// shows. The event's count is Everything's.
 func (c *Core) publishRequestsChanged() {
-	c.publish(map[string]any{"type": "requests.changed", "count": c.requestCount()})
+	c.publish(map[string]any{"type": "requests.changed", "count": c.requestCount("")})
+}
+
+// announceRequest publishes request.new. It notifies when the switch is on and the profiles the
+// request belongs to deliver it now, as a message in that conversation would be (views.md "Profile
+// notifications"); the event carries the same profile fields as item.added.
+func (c *Core) announceRequest(v *RequestView, scope *store.Conversation) {
+	evt := map[string]any{"type": "request.new", "request": v, "notify": false}
+	if c.requestsNotify() {
+		d, m, err := c.deliveryOf(c.ctx, scope, time.Now(), false)
+		fields, deliver := c.deliveryFieldsOf(d, m, err)
+		for k, val := range fields {
+			evt[k] = val
+		}
+		evt["notify"] = deliver
+	}
+	c.publish(evt)
 }
 
 // requestChanged follows a chat becoming, or no longer being, a pending message request.
@@ -222,7 +255,7 @@ func (c *Core) noteMessageRequestItem(conv *store.Conversation) {
 	if err := c.Store.SetPref(c.ctx, requestsScope, key, "1"); err != nil {
 		return
 	}
-	c.publish(map[string]any{"type": "request.new", "request": c.messageRequestView(conv), "notify": prefs["notify"] != "off"})
+	c.announceRequest(c.messageRequestView(conv), conv)
 }
 
 // ---- reading the polled sources ----
@@ -327,11 +360,10 @@ func (c *Core) readRequests() {
 		c.log.Info().Str("account", acc.ID).Int("requests", len(reqs)).Int("new", len(fresh)).Bool("changed", ch).
 			Dur("took", time.Since(now)).Msg("Read requests")
 		changed = changed || ch
-		notify := c.requestsNotify()
 		for _, f := range fresh {
 			f.Network = acc.Network
 			_ = c.Store.MarkRequestNotified(c.ctx, f.ID)
-			c.publish(map[string]any{"type": "request.new", "request": storedRequestView(f), "notify": notify})
+			c.announceRequest(storedRequestView(f), f.ScopeConversation())
 		}
 	}
 	if read {
@@ -509,10 +541,25 @@ func (c *Core) answerMessageRequest(convID int64, accept bool) error {
 		return errors.New("this network is not connected right now")
 	}
 	if accept {
-		if _, ok := room.login.Client.(bridgev2.MessageRequestAcceptingNetworkAPI); !ok {
+		if room.h.net.AcceptMessageRequest != nil {
+			// A connector without an accept call (LinkedIn): most's own call, then the portal's flag
+			// is cleared as bridgev2 does after an accept.
+			ctx, cancel := context.WithTimeout(c.ctx, requestsTimeout)
+			err := room.h.net.AcceptMessageRequest(ctx, room.login, room.portal)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if room.portal.MessageRequest {
+				room.portal.MessageRequest = false
+				room.portal.UpdateBridgeInfo(c.ctx)
+				if err = room.portal.Save(c.ctx); err != nil {
+					c.log.Err(err).Msg("Failed to save the portal after accepting a message request")
+				}
+			}
+		} else if _, ok := room.login.Client.(bridgev2.MessageRequestAcceptingNetworkAPI); !ok {
 			return errors.New("open this request in the network's app")
-		}
-		if res := room.h.br.QueueMatrixEvent(c.ctx, localmx.AcceptMessageRequestEvent(room.roomID)); res.Error != nil {
+		} else if res := room.h.br.QueueMatrixEvent(c.ctx, localmx.AcceptMessageRequestEvent(room.roomID)); res.Error != nil {
 			return res.Error
 		}
 		c.log.Info().Int64("conversation", convID).Str("network", conv.Network).Msg("Accepted a message request")
@@ -559,17 +606,19 @@ func (c *Core) handleRequests(method string, params json.RawMessage) (any, bool,
 	}
 	p, err := parse[struct {
 		ID string `json:"id"`
-		On bool   `json:"on"`
+		// ProfileID scopes the list and the count to a profile, as the hub's (requests.md).
+		ProfileID string `json:"profile_id"`
+		On        bool   `json:"on"`
 	}](params)
 	if err != nil {
 		return nil, true, err
 	}
 	switch method {
 	case "requests.list":
-		res, err := c.listRequests()
+		res, err := c.listRequests(p.ProfileID)
 		return res, true, err
 	case "requests.count":
-		return map[string]int{"count": c.requestCount()}, true, nil
+		return map[string]int{"count": c.requestCount(p.ProfileID)}, true, nil
 	case "requests.accept", "requests.decline":
 		return nil, true, c.answerRequest(p.ID, method == "requests.accept")
 	case "requests.dismiss":

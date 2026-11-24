@@ -49,9 +49,11 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
     Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
+    Replies("Suggested replies", "Smart replies in notifications, and replies learned on this device"),
     Appearance("Appearance", "Colour network icons"),
-    Privacy("Privacy", "Incognito and remote images"),
+    Privacy("Privacy", "Incognito, remote images, sender logos and links"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
+    Battery("Battery", "How often most wakes the phone, and every background feature"),
     Storage("Storage and diagnostics", "Logs and the debug level"),
     About("About", "Version, licences and source code"),
 }
@@ -228,9 +230,15 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         })
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
+                    // Sender logos (sender-logos.md "Settings").
+                    SenderLogosSettings(api)
+                    // Links (links.md "Settings").
+                    LinkSettingsSection(api)
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                     PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
+                SettingsSection.Battery -> BatteryPage(api, nav)
+                SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
                 }

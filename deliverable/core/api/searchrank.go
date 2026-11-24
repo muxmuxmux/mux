@@ -26,10 +26,10 @@ const (
 
 // Field weights: where the match was.
 const (
-	fieldName  = 1.0 // a person's name or a chat's title
+	fieldName   = 1.0 // a person's name or a chat's title
 	fieldHandle = 0.8 // a handle, email address, phone number or another identity name
-	fieldGraph = 0.7 // a Graph fact: city, employer, group, circle
-	fieldText  = 0.5 // message text, file name or transcript
+	fieldGraph  = 0.7 // a Graph fact: city, employer, group, circle
+	fieldText   = 0.5 // message text, file name or transcript
 )
 
 // Result type weights.
@@ -67,8 +67,10 @@ const (
 	diversityDecay   = 0.6  // each further message of one conversation counts this much of the one before
 	maxPerConv       = 5    // at most this many messages of one conversation
 	maxHubResults    = 60
-	typoMinLen       = 4 // query words shorter than this never match by typo
-	typoTwoEditsFrom = 8 // query words this long allow two edits
+	liveWeight       = 0.5 // a live network result scores this much of the same local match…
+	liveCap          = 45  // …and never more, below a decent local person or group (66 or more)
+	typoMinLen       = 4   // query words shorter than this never match by typo
+	typoTwoEditsFrom = 8   // query words this long allow two edits
 )
 
 // closenessIn are the facts closeness is computed from.
@@ -127,6 +129,12 @@ func recency(ts, nowMS int64) float64 { return decay(nowMS-ts, recencyDays) }
 // score combines the factors into one number.
 func score(kind string, match, field, close, recent float64) float64 {
 	return 100 * typeWeight[kind] * match * field * (1 + closeWeight*close + recentWeight*recent)
+}
+
+// liveScore is a live network result's score: the local score scaled down and capped, so it
+// never ranks above a local person or group matching at a word's start.
+func liveScore(match, field, close float64) float64 {
+	return math.Round(math.Min(liveCap, liveWeight*score("person", match, field, close, 0))*100) / 100
 }
 
 // nameMatch rates how well a folded query matches a folded name: exact, prefix, word prefix, typo

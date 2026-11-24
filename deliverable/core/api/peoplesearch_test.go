@@ -196,6 +196,7 @@ func TestAccountContactsSyncIsDirectoryMode(t *testing.T) {
 	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"})
 	var views []AccountView
 	_ = json.Unmarshal(call(t, c, "accounts.list", nil), &views)
+	views = withoutTracking(views)
 	if len(views) != 1 || views[0].Prefs.ContactsSync != "weekly" {
 		t.Fatalf("default: %+v", views)
 	}

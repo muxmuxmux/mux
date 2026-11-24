@@ -50,7 +50,8 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
 
     /**
      * Call after every load, before marking read. [loadOlder] loads one older page and returns false
-     * when there is none; [rowOf] is the list row of the divider (or of the row that holds it).
+     * when there is none; [rowOf] is the list row of the divider (or of the row that holds it), found
+     * by its key, or -1 until the list shows it.
      */
     suspend fun onLoaded(
         listState: LazyListState,
@@ -70,14 +71,14 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
             items().firstOrNull { it.nativeId == unreadFrom }?.let { start ->
                 val m = UnreadMark(start.id, total)
                 mark = m
-                scope.launch { listState.openAtRow(rowOf(m)) }
+                scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
                 return
             }
         }
         while (unreadBeyondPage(items(), unreadBy) && pages < 20 && loadOlder()) pages++
         val m = unreadMarkOf(items(), unreadBy) ?: return
         mark = m
-        scope.launch { listState.openAtRow(rowOf(m)) }
+        scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
     }
 
     /** Moves the divider to a message the user just marked the chat unread from. */

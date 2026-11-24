@@ -44,7 +44,7 @@ fun ThreadPinMenuItem(api: Api, conversationId: Long = 0, threadId: String? = nu
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
     val i = info ?: return
-    androidx.compose.material3.DropdownMenuItem(text = { Text(if (i.pinned) "Unpin" else "Pin to top") }, onClick = {
+    androidx.compose.material3.DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (i.pinned) "Unpin" else "Pin to top") }, onClick = {
         dismiss()
         scope.launch { try { if (i.pinned) api.unpin(i.threadId) else api.pin(i.threadId) } catch (e: Exception) { e.rethrowCancellation() } }
     })

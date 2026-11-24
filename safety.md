@@ -8,7 +8,14 @@ those accounts.
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
-  scheduled sends the user created (see [outbound.md](outbound.md)).
+  scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
+  by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
+  itself (see [suggested-replies.md](suggested-replies.md)).
+- The learned reply bank is on by default. It is built on the device, in the background, from the
+  user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
+  It only suggests; a suggestion shows only when the model is confident, and nothing is sent until
+  the user taps or long-presses it. The user can turn it off and clear it in Settings → Suggested
+  replies.
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.
@@ -37,8 +44,8 @@ those accounts.
   [matrix.md](matrix.md#safety)).
 - Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
   only the session cookies and the chat token the connector keeps, never a password. It never
-  creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
-  never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
+  creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
+  user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
@@ -89,16 +96,20 @@ those accounts.
   signing in on the page. `most` keeps Instagram human-paced: every send, reaction, edit and delete
   is a tap or a send later the user scheduled, broadcasts keep the Meta cap (see
   [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
-  never accepts message requests, follows, blocks or reports anyone, never touches posts or
+  accepts or deletes a message request only on the user's tap in Requests, never follows, blocks
+  or reports anyone, never touches posts or
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
 - Requests (see [requests.md](requests.md)) are accepted, declined or deleted only by the user's
-  tap on that one request, never automatically and never in bulk. Each uses the connector's own
-  call, the one the network's own client makes: Signal's message-request response, Discord's
-  message-request accept and friend-request accept or ignore, X's accept, and GitHub's invitation
-  calls. Messenger, Instagram, LinkedIn and Reddit requests are listed only, with **Open in app**.
-  Reading a message request in `most` sends no read receipt and no typing.
+  tap on that one request, never automatically and never in bulk. The user chose Accept wherever
+  the network's own client can accept. Each action is the call the network's own client makes when
+  its user taps the same button, sent through the connector's existing session with its headers:
+  Messenger's Lightspeed accept and delete-thread tasks, Instagram's web accept and delete-thread
+  mutations, LinkedIn's conversation-state update and delete, Signal's message-request response,
+  Discord's message-request accept and friend-request accept or ignore, X's accept and delete,
+  Reddit's join or leave of the invited room, and GitHub's invitation calls. Reading a message
+  request in `most` sends no read receipt and no typing.
 - LINE is logged in only by the user: with the QR code scanned in LINE on the phone, or with the
   email and password, each confirmed by a PIN the user types into the LINE app (see
   [chat-networks.md](chat-networks.md#line-p1)). `most` is an unofficial client, presented to LINE
@@ -183,17 +194,54 @@ those accounts.
   what the user typed, attached or pinged; it never sends a URL share, which would open a browser
   on the computer. It never sends the phone's notifications, SMS or calls. Tests use in-process
   devices over loopback only.
+- XMPP (see [xmpp.md](xmpp.md)) is logged in only by the user, with the account's JID and password.
+  The password is kept in the login's metadata in the core's database, sent only to the server
+  during SASL over verified TLS, and never logged. `most` never registers accounts, never changes the
+  roster, answers no subscription requests, joins only the group chats the user's bookmarks mark
+  autojoin, and never removes anything from the server when the account is removed.
+- Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)) is off until the user sets it up, and runs only
+  while `most` is open on Wi-Fi unless the user picks Always. It creates no account and sends only
+  what the user typed, plus the delivery receipts peers ask for. The setup step states its privacy
+  cost first: the name and the phone's presence are visible to everyone on the Wi-Fi, and messages
+  are unencrypted on the local network.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
-  every 7 hours) on the Telegram connection the account already has, stopping at the first
-  flood-wait until it passes; the hosts of the ICS links the user added; and OpenStreetMap tiles,
+  every 7 hours, spacing kept across restarts so starting the app never calls) on the Telegram
+  connection the account already has, with no call per contact, and none at all for 1.5 times any
+  FLOOD_WAIT Telegram asks for; the hosts of the ICS links the user added; and OpenStreetMap tiles,
   as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
   LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
 - Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups only for the
+  organisational domains of senders Gmail authenticated, at most once a day per domain, in the
+  background and never because a message was opened: the domain's `default._bimi` and `_dmarc` TXT
+  records through the system resolver, then the logo and certificate URLs the BIMI record names.
+  Website icons, off by default, fetch only from the sender's own domain (its home page,
+  `/apple-touch-icon.png`, `/favicon.ico`), automatically only while the switch is on, and on demand
+  when the user opens a person's photo picker. No third-party favicon or logo service is used, and no
+  request carries anything about the user. Each lookup reveals to the resolver and to the domain that
+  this phone knows the domain, as opening its website would.
+- Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
+  never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC
+  for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
+  or business sender can create a tracking chat or change its card, so a phishing email cannot
+  plant a parcel or a flight; its card links are built by `most` or come from the authenticated
+  sender's own domain. Its server lookback for older bookings opens the mailbox read-only
+  (`EXAMINE`, `BODY.PEEK`), so it never marks, moves or labels anything, and fetches at most 300
+  messages per account, once. Live updates are off by default; with them on, only tracking numbers and
+  carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
+  own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
+  codes, names or text.
+- Links (see [links.md](links.md)) are checked on the device with no request: the suspicious-link
+  checks and redirect unwrapping never fetch the link or its target. `most` never opens a link by
+  itself; only the user's tap does. The optional Safe Browsing check, off by default, sends only
+  4-byte prefixes of SHA-256 hashes of the link's host and path expressions to
+  `safebrowsing.googleapis.com` with the user's own key; `most` never creates the key. Logs never
+  carry link addresses.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or
@@ -218,6 +266,8 @@ those accounts.
 | LocalSend | No account; one local certificate per device, kept when the account is removed |
 | KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
 | IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
+| XMPP | No session limit; each `most` login is one more resource (`most.<random>`) of the account, beside the user's other clients |
+| Bonjour chat | No account; one local instance name per device |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Matrix | No session limit; each `most` login is one more device in the account's session list, named "most". Logging the same account in again reuses it. Signing it out in another client ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
@@ -268,4 +318,6 @@ Beeper keeps running in parallel until the user decides to switch.
 | IRC battery use on a direct connection | A busy channel wakes the phone often | Direct connections stay open only while `most` is open by default; a bouncer is recommended and keeps history (see [irc.md](irc.md#battery-and-connection)) |
 | IRC network bans (K-lines) | The user's address or nick is banned from the network | No automation, no broadcasts, no CTCP replies, channels joined only by the user, and a reconnect no faster than once a minute |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
+| The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
+| XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

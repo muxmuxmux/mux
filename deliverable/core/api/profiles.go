@@ -26,10 +26,13 @@ const quietPref = "notify.quiet"
 func (c *Core) location() *time.Location {
 	c.profiles.mu.Lock()
 	defer c.profiles.mu.Unlock()
-	if c.profiles.loc == nil {
-		return time.Local
+	if c.profiles.loc != nil {
+		return c.profiles.loc
 	}
-	return c.profiles.loc
+	if c.cfg.Location != nil {
+		return c.cfg.Location
+	}
+	return time.Local
 }
 
 func (c *Core) quiet(ctx context.Context) (*store.Quiet, error) {
@@ -47,22 +50,24 @@ type profileList struct {
 	Quiet            *store.Quiet     `json:"quiet"`
 }
 
+// listProfiles answers profiles.list from the read pool (architecture.md "The UI's reads").
 func (c *Core) listProfiles(ctx context.Context) (*profileList, error) {
-	ps, err := c.Store.ListProfiles(ctx)
+	ps, err := c.reads.ListProfiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	unread, err := c.Store.ProfileUnread(ctx)
+	unread, err := c.reads.ProfileUnread(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range ps {
 		p.UnreadThreads = unread[p.ID]
 	}
-	q, err := c.quiet(ctx)
+	prefs, err := c.reads.Prefs(ctx, "")
 	if err != nil {
 		return nil, err
 	}
+	q := store.ParseQuiet(prefs[quietPref])
 	return &profileList{Profiles: ps, EverythingUnread: unread[store.EverythingProfile], Quiet: q}, nil
 }
 
@@ -297,13 +302,20 @@ func (c *Core) threadIDOf(p threadParams) (string, error) {
 // delivery decides how a message that the notification policy lets through is delivered, by the
 // profiles of its conversation (chat-networks.md "Profiles and notifications").
 func (c *Core) delivery(ctx context.Context, convID int64, at time.Time, call bool) (store.Delivery, *store.Membership, error) {
+	conv, err := c.Store.ConversationLite(ctx, convID)
+	if err != nil || conv == nil {
+		m, _ := c.Store.LoadMembership(ctx)
+		return store.Delivery{Level: store.LevelLoud, ProfileID: store.GlobalProfile}, m, err
+	}
+	return c.deliveryOf(ctx, conv, at, call)
+}
+
+// deliveryOf is delivery for a conversation already loaded, or one a request stands for
+// (requests.md "Notifications").
+func (c *Core) deliveryOf(ctx context.Context, conv *store.Conversation, at time.Time, call bool) (store.Delivery, *store.Membership, error) {
 	m, err := c.Store.LoadMembership(ctx)
 	if err != nil {
 		return store.Delivery{}, nil, err
-	}
-	conv, err := c.Store.ConversationLite(ctx, convID)
-	if err != nil || conv == nil {
-		return store.Delivery{Level: store.LevelLoud, ProfileID: store.GlobalProfile}, m, err
 	}
 	q, err := c.quiet(ctx)
 	if err != nil {
@@ -316,8 +328,13 @@ func (c *Core) delivery(ctx context.Context, convID int64, at time.Time, call bo
 // name and colour (empty for Global), and every profile of the conversation.
 func (c *Core) deliveryFields(ctx context.Context, convID int64, call bool) (map[string]any, bool) {
 	d, m, err := c.delivery(ctx, convID, time.Now(), call)
+	return c.deliveryFieldsOf(d, m, err)
+}
+
+// deliveryFieldsOf formats a delivery decision as deliveryFields does.
+func (c *Core) deliveryFieldsOf(d store.Delivery, m *store.Membership, err error) (map[string]any, bool) {
 	if err != nil || m == nil {
-		c.log.Warn().Err(err).Int64("conversation_id", convID).Msg("Profile delivery failed; notifying normally")
+		c.log.Warn().Err(err).Msg("Profile delivery failed; notifying normally")
 		return map[string]any{"delivery": "loud"}, true
 	}
 	out := map[string]any{"delivery": d.Level.String(), "profiles": d.Profiles}
