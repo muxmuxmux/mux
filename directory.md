@@ -102,8 +102,8 @@ Rules for every network:
   unhealthy, nor within 2 minutes of its connect or of the user's last send on it.
 - **One at a time.** At most one directory request is in flight per network.
 - **Budgets** count per account per local day.
-- The connection doctor shows each account's directory: its mode, count, last full pass, the next
-  step, today's budget use and the last error.
+- Each account's settings show its directory: its mode, count, last full pass, the next step,
+  today's budget use and the last error. Settings → Contacts shows one status line per account.
 
 ## Triggers
 
