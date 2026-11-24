@@ -105,6 +105,13 @@ The hub list is the first screen.
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
   muted profile. A pinned row stays with the pinned rows even when muted.
+- Until the first hub list arrives after the app starts, a slim progress bar sits at the top of
+  the list, with no words.
+- An empty list says what is empty: "No drafts", "Nothing snoozed", "Nothing archived" or "No muted
+  chats" under those rail filters, "No chats on <name>" under a network, account or label, "No
+  results" for a search, and "Nothing matches these filters." under the filter chips. With no filter,
+  "Waiting for chats to sync…" shows only while an account is still connecting or syncing its
+  history; otherwise "No chats yet". With no account at all, the hub offers to add one.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
@@ -121,7 +128,7 @@ The hub list is the first screen.
   accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
-- Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
+- Rows have no divider lines between them, in the hub and search results; spacing
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
@@ -131,7 +138,7 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
-- Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
+- Archived rows are hidden from the hub and listed under the rail's [Archived](#archive) filter. A row whose
   snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
 - Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
@@ -152,7 +159,6 @@ The hub list is the first screen.
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
   - **Incognito**, a toggle (below);
-  - **Archived** (see [Archive](#archive));
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
   - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
@@ -207,17 +213,25 @@ list) is narrowed to the space beside it.
      map. It is absent while Graph is off or paused.
   4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  5. **Snoozed**, while any snooze is pending, with their number: opens the Snoozed list (see
-     [Reminders and snooze](#reminders-and-snooze)).
-  6. **Archived**: opens the [Archived](#archive) view.
+  5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+     a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
+  6. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+     unread badge.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
-     [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
+     [Hub list](#hub-list)). It has no unread badge.
   8. **Requests**, while there is something in Requests, with a count badge of pending requests:
      filters the hub to the pending requests, shown in place of the hub's rows with the rail still
      open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
-  Drafts, Muted and Requests are filters, like the channels below; Map, Send later, Snoozed and
-  Archived are destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts, Snoozed, Archived, Muted and Requests are filters, like the channels below: tapping one
+  narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
+  name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
+  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
+  Requests the rows are the pending requests with their own actions. While Snoozed or Archived is
+  selected, a search query narrows its own rows by name or last message instead of searching
+  everything. Map and Send later are destinations: tapping one opens its screen and leaves the
+  hub's filter as it was. Send later stays a screen because it lists scheduled messages, not
+  threads.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
   **Quick Share** while Quick Share arrivals are in use (see
@@ -388,7 +402,7 @@ Long-pressing a hub row opens its menu:
   group. Standalone and Marketplace rows have no Edit action.
 - **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
   snooze is pending or **Clear** once it has come due.
-- **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
+- **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
@@ -526,12 +540,13 @@ Archive hides a chat from the hub without leaving or deleting it.
   WhatsApp, Telegram or Gmail.
 - A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
   activity. Messages older than the archive (history arriving later) do not.
-- The **Archived** view, from the hub's overflow menu, lists the archived threads newest first,
-  each with **Unarchive** on its long-press menu. Opening one works as from the hub.
+- The channel rail's **Archived** filter (see [Channel rail](#channel-rail)) lists the archived
+  threads in the hub list itself, sorted as the hub, each with **Unarchive** on its long-press menu.
+  Opening one works as from the hub.
 - Archived threads are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
-  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed in the
-  Archived view.
+  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed under the
+  Archived filter.
 
 ### Labels
 
@@ -574,12 +589,12 @@ only reminder action; there is no separate "Remind me".
   change. A minus button is disabled when its step would put the time in the past.
 - Tapping a preset selects it; **Snooze** confirms the selected time. Long-pressing a preset
   snoozes to it at once.
-- The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
-  Archived view with its "Snoozed until …" mark.
-- The **Snoozed** list, from the channel rail's **Snoozed** entry (see
-  [Channel rail](#channel-rail)), lists every chat with a pending snooze, the soonest first, each
-  with its "Snoozed until …" mark and **Unsnooze** on its long-press menu. Opening one works as from
-  the hub. A chat leaves the list when its snooze comes due or is cancelled.
+- The chat is hidden from the hub until the time comes, like an archived chat, and listed under the
+  Archived filter with its "Snoozed until …" mark.
+- The channel rail's **Snoozed** filter (see [Channel rail](#channel-rail)) lists every chat with a
+  pending snooze in the hub list itself, whether it is hidden or came back early, each with its
+  "Snoozed until …" mark and **Unsnooze** on its long-press menu. Opening one works as from the hub.
+  A chat leaves it when its snooze comes due or is cancelled.
 - A new message brings the chat back early, like any archived chat, still marked "Snoozed until
   …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
   notification still comes at the set time.
@@ -694,7 +709,7 @@ Membership is decided per conversation:
 | | In a profile |
 |---|---|
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
-| Archived view | The profile's archived threads |
+| Archived and Snoozed filters | The profile's archived or snoozed threads |
 | Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
@@ -1603,7 +1618,7 @@ A search field filters the list by name or licence.
 |---|---|
 | Search | Overflow menu |
 | Incognito | Overflow menu, and Settings → Privacy |
-| Archived | Overflow menu, and the channel rail |
+| Archived | The channel rail's Archived filter |
 | Scheduled | Overflow menu and the channel rail's **Send later** while non-empty, and Settings → Messaging |
 | People | Settings → People |
 | Suggestions | Settings → People (the People page) |

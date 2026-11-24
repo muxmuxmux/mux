@@ -40,19 +40,19 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     val labelId: Long? = null, val color: String? = null, val tag: String? = null,
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
     val repo: String? = null,
-    /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
-    val drafts: Boolean = false,
     /** A Discord guild's filter key, space:<account>/<guild> (views.md "Channel rail"). */
     val space: String? = null,
-    /** The Muted entry: the muted threads, as the Muted filter chip (views.md "Channel rail"). */
-    val muted: Boolean = false,
+    /** A filter of the rail's top section, such as Drafts or Archived (views.md "Channel rail"). */
+    val filter: RailFilter? = null) {
+    /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
+    val drafts: Boolean get() = filter == RailFilter.Drafts
+
     /** The Requests entry: pending requests in place of the threads (requests.md "Requests view"). */
-    val requests: Boolean = false) {
+    val requests: Boolean get() = filter == RailFilter.Requests
+
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (requests) f
-        else if (drafts) f.copy(hasDraft = true)
-        else if (muted) f.copy(mutedOnly = true)
+        if (filter != null) filter.apply(f)
         else if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
         else if (space != null) f.copy(spaces = listOf(space), networks = emptyList(), accountIds = emptyList())
         else if (labelId != null) f.copy(labelIds = listOf(labelId))
@@ -61,9 +61,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
-        requests -> false // pending requests are not hub threads
-        drafts -> t.draft.isNotBlank()
-        muted -> t.muted
+        filter != null -> filter.matches(t)
         repo != null -> repoMatches(repo, t)
         space != null -> t.spaces.any { spaceKey(it.accountId, it.id) == space }
         labelId != null -> labelId in t.labels
@@ -73,14 +71,61 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     }
 }
 
+/**
+ * A filter of the rail's top section (views.md "Channel rail"). Selecting one narrows the hub list in
+ * place, like a network: the rail stays open, the top bar shows [label], and the list shows [emptyText]
+ * when nothing matches. [key] is what the selected channel is remembered by (data-model.md
+ * "Preferences"), so it never changes. A filter with [scopesSearch] keeps the search inside it: a
+ * query narrows its own rows instead of searching everything. A new filter (such as Requests) adds an
+ * entry here and its [RailView].
+ */
+enum class RailFilter(val key: String, val label: String, val emptyText: String, val scopesSearch: Boolean = false) {
+    Drafts("drafts", "Drafts", "No drafts"),
+    Snoozed("snoozed", "Snoozed", "Nothing snoozed", scopesSearch = true),
+    Archived("archived", "Archived", "Nothing archived", scopesSearch = true),
+    Muted("muted", "Muted", "No muted chats"),
+    /** Pending requests, shown in place of the threads (requests.md "Requests view"). */
+    Requests("requests", "Requests", "No requests");
+
+    /** The hub filter it applies on top of the user's other filters. */
+    fun apply(f: HubFilter): HubFilter = when (this) {
+        Drafts -> f.copy(hasDraft = true)
+        Snoozed -> f.copy(snoozedOnly = true)
+        Archived -> f.copy(archivedOnly = true)
+        Muted -> f.copy(mutedOnly = true)
+        Requests -> f // its rows are the requests, not threads
+    }
+
+    /** Whether a thread the core listed belongs to it. */
+    fun matches(t: Thread): Boolean = when (this) {
+        Drafts -> t.draft.isNotBlank()
+        Snoozed -> snoozePending(t)
+        Archived -> t.archived
+        Muted -> t.muted
+        Requests -> false
+    }
+
+    /** Its rail channel. */
+    val channel: RailChannel get() = RailChannel(key, label, network = "", filter = this)
+}
+
 /** The rail's Drafts entry (views.md "Drafts"). */
-val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
+val DraftsChannel = RailFilter.Drafts.channel
 
 /** The rail's Requests entry: a filter whose rows are the pending requests (requests.md). */
-val RequestsChannel = RailChannel("requests", "Requests", network = "", requests = true)
+val RequestsChannel = RailFilter.Requests.channel
 
 /** The rail's Muted entry: a filter, like Drafts (views.md "Channel rail"). */
-val MutedChannel = RailChannel("muted", "Muted", network = "", muted = true)
+val MutedChannel = RailFilter.Muted.channel
+
+/** The rail's Archived entry (views.md "Archive"). */
+val ArchivedChannel = RailFilter.Archived.channel
+
+/** The rail's Snoozed entry (views.md "Reminders and snooze"). */
+val SnoozedChannel = RailFilter.Snoozed.channel
+
+/** The rail's filters as channels, for restoring the remembered one. */
+val railFilterChannels: List<RailChannel> get() = RailFilter.entries.map { it.channel }
 
 /** The phone's call history as a network (phone.md "In the hub"). */
 const val PhoneNetwork = "androidcalllog"
@@ -92,14 +137,14 @@ val PhoneChannel = RailChannel("net:$PhoneNetwork", "Phone", PhoneNetwork)
 fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
 
 /**
- * The entries of the rail's top section, in their order (views.md "Channel rail"). Drafts and Muted
- * are filters; Map, Send later, Snoozed and Archived open their screens.
+ * The entries of the rail's top section, in their order (views.md "Channel rail"). Those with a
+ * [filter] narrow the hub in place; Map, Send later and Requests open their screens.
  */
-enum class RailView(val label: String) {
-    Inbox("Inbox"), Drafts("Drafts"), Map("Map"), SendLater("Send later"), Snoozed("Snoozed"),
-    Archived("Archived"), Muted("Muted"),
+enum class RailView(val label: String, val filter: RailFilter? = null) {
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), SendLater("Send later"),
+    Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
-    Requests("Requests"),
+    Requests("Requests", RailFilter.Requests),
 }
 
 /** What decides which of the rail's top entries show. */
@@ -129,19 +174,35 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
 }
 
 /** The filter a top entry applies, for the entries that are filters; null for Inbox and destinations. */
-fun RailView.channel(): RailChannel? = when (this) {
-    RailView.Drafts -> DraftsChannel
-    RailView.Muted -> MutedChannel
-    RailView.Requests -> RequestsChannel
-    else -> null
-}
+fun RailView.channel(): RailChannel? = filter?.channel
 
 /** A snooze that has not come due yet (views.md "Reminders and snooze"). */
 fun snoozePending(t: Thread): Boolean = t.reminder?.let { it.dueTs > 0 && it.firedTs == 0L } == true
 
-/** The Snoozed list: the threads with a pending snooze, the soonest first. */
-fun snoozedThreads(threads: List<Thread>): List<Thread> =
-    threads.filter(::snoozePending).sortedBy { it.reminder?.dueTs ?: 0 }
+/** Whether a row matches a query typed while a search-scoping filter is selected: its name or last message. */
+fun rowMatchesQuery(t: Thread, query: String): Boolean {
+    val q = query.trim()
+    return q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.preview.contains(q, ignoreCase = true)
+}
+
+/**
+ * What the hub says when its list is empty (views.md "Hub list"): each filter its own words, "No
+ * results" for a search, and the first-sync wait only while the whole hub is empty and an account is
+ * still on its first sync. Null when there are no accounts, where the hub offers to add one instead.
+ */
+fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmpty: Boolean, accounts: List<Account>): String? = when {
+    query.isNotBlank() -> "No results"
+    channel?.filter != null -> channel.filter.emptyText
+    channel != null -> "No chats on ${channel.label}"
+    filter != HubFilter() -> "Nothing matches these filters."
+    accounts.isEmpty() -> null
+    hubEmpty && accounts.any(::firstSyncing) -> "Waiting for chats to sync…"
+    else -> "No chats yet"
+}
+
+/** An account still connecting or syncing its history, so its chats may not have arrived yet. */
+fun firstSyncing(a: Account): Boolean =
+    a.kind in setOf("chat", "email") && a.state in setOf("", "STARTING", "CONNECTING", "BACKFILLING")
 
 private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
 
@@ -228,7 +289,7 @@ fun ChannelRail(
     bottomContent: @Composable ColumnScope.() -> Unit = {},
     /** What decides the top section's entries and their badges. */
     views: RailViewState = RailViewState(),
-    /** Opens a top entry that is a destination (Map, Send later, Snoozed, Archived, Requests). */
+    /** Opens a top entry that is a destination (Map, Send later, Requests); the others are filters. */
     onOpenView: (RailView) -> Unit = {},
 ) {
     Column(
@@ -251,7 +312,7 @@ fun ChannelRail(
                     RailView.SendLater -> views.scheduled
                     RailView.Snoozed -> views.snoozed
                     RailView.Requests -> views.requestCount
-                    else -> 0 // muted threads never badge the rail
+                    else -> 0 // Archived and Muted never badge the rail
                 }
                 RailEntry(v.label, null, isSelected, badge, icon = railViewIcon(v)) {
                     when {
@@ -338,9 +399,8 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
 @Composable
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (channel.drafts) Icon(Glyphs.Compose, contentDescription = null, modifier = Modifier.size(22.dp))
-        else if (channel.muted) Icon(Glyphs.BellOff, contentDescription = null, modifier = Modifier.size(22.dp))
-        else if (channel.requests) Icon(Glyphs.PersonAdd, contentDescription = null, modifier = Modifier.size(22.dp))
+        val view = channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
+        if (view != null) Icon(railViewIcon(view), contentDescription = null, modifier = Modifier.size(22.dp))
         else if (channel.color != null) LabelDot(channel.color, 14)
         else NetworkIcon(channel.network, 22)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
