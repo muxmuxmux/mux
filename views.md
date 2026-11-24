@@ -253,14 +253,20 @@ list) is narrowed to the space beside it.
   [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
   opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
   lists scheduled messages, not threads.
-- Under a divider, the channels: one entry per chat network the user has an account on, then
-  **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  **Quick Share** while Quick Share arrivals are in use (see
-  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
-  come from the accounts themselves, so every connected network shows, including ones added later
-  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
-  Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
-  gets one entry per account. Marketplace chats have no entry of their own; they are under
+- Below the top section come the channels, in four groups, each under a thin divider:
+  1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
+     history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
+     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), then the
+     on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
+  2. **Email**: one entry per Gmail or Outlook account, Gmail first.
+  3. **GitHub**: one entry per account, with its organizations and repositories (below).
+  4. **Chat networks**: one entry per chat network the user has an account on, the known networks
+     first (WhatsApp, Messenger, Instagram, Telegram, Signal), then any other (Discord, IRC,
+     LinkedIn, LINE, Matrix, Reddit, Slack, X, XMPP, …) in alphabetical order.
+
+  A group with no entries is left out, with its divider. The entries come from the accounts
+  themselves, so every connected network shows, including ones added later. A network with several
+  accounts gets one entry per account. Marketplace chats have no entry of their own; they are under
   Messenger.
 - While a custom profile exists, the rail lists the active profile's channels: those with at least
   one conversation in the profile, plus every account that belongs to it even before it has any
