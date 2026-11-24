@@ -132,6 +132,9 @@ log means the same after a merge or split. Kinds so far:
   learned about them. Undone by `show_person`.
 - `signal`: the state of one card: dismissed, snoozed until a time, or "fine as it is" (see
   [Reconnect](#reconnect)).
+- `star` and `unstar`: **Star** a person (see [Starred and cadence](#starred-and-cadence)).
+- `cadence`: the person's hand-set **Keep in touch** cadence in days, `0` for automatic or `-1`
+  for never.
 
 ### Registries
 
@@ -155,6 +158,7 @@ any host.
 |---|---|---|---|---|---|
 | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
 | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
+| **Your city** (`nearby`) | Location | The city you set for Nearby, typed or from one on-demand coarse location read | Who is here, in town, trips | Nothing, or location once when you tap Use my location | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -250,6 +254,68 @@ Fading relationships, found from history alone (the `history` source):
 - **Actions.** **Message**; **Snooze a month** hides the person from Reconnect for 30 days; **Fine
   as it is** hides them until their silence doubles from what it was then.
 
+### Starred and cadence
+
+- The contact profile's About section has **Star** (or **Unstar**) and **Keep in touch**:
+  Automatic, every week, 2 weeks, month, 3 months, 6 months, year, or Never. Both are the user's
+  ops, kept by identity, so they follow the person through merges.
+- A **starred** person counts as someone who mattered whatever their peak: they are fading once
+  their silence passes 2.5 times their rhythm and 60 days, with at least 2 conversations.
+- A hand-set cadence replaces the rhythm rule: the person is due once their silence passes the
+  cadence, whatever their peak or number of conversations, with at least 1 conversation. Never
+  keeps them out of Reconnect.
+- Due people are Reconnect candidates like fading ones; a starred or hand-set person ranks above
+  one found only from history.
+
+### The Reconnect screen
+
+Today's top bar opens **Reconnect**, with every candidate rather than the day's three:
+
+- **Fading**: everyone fading or due, with their rhythm (or cadence), silence and reason to write.
+- **Waiting on you**: people whose last message, in the last 30 days, the user has not answered,
+  newest first.
+- **Starred**: every starred person with their cadence and when they last talked.
+
+Each row opens the person view, and fading rows carry Snooze a month and Fine as it is.
+
+### Birthday notifications
+
+- **Settings → Graph → Notify me of birthdays** is off by default. While it and Graph are on, at
+  9:00 each morning (the phone's time) the core announces today's birthdays of people shown in
+  Today, once per day, as one notification per person: "Nadja's birthday · turns 38". Tapping it
+  opens Today.
+- A dismissed birthday card is not notified. Nothing is notified at night: after 21:00 the day's
+  notification is skipped.
+
+## Moments
+
+A **moment** is a fact about a person that has a date and is worth showing where the person
+already is: today's birthday or anniversary, and (from later sources) a new job, a move, a life
+event, a story or post pointer, or being in town. Moments are read from Graph when a view is drawn;
+they are never items in the main store.
+
+### Moments in threads
+
+- The person view shows the person's moments in the timeline at their time, styled like system
+  lines, not bubbles: an icon, one line ("Birthday today · turns 38") and the source in small type.
+  A moment newer than the last message sits at the bottom, just above the composer.
+- Tapping a moment opens Why do I see this?; its menu offers **Dismiss** and, for an inferred
+  fact, **Confirm** and **Not right** (see [Facts from text](plan/graph.md#6-reading-text-on-the-device)
+  once that source exists).
+
+### Inbox lifts and the Moments filter
+
+- Only two kinds **lift** a person's row in the hub: their birthday today, and their being in town
+  (see [plan/graph.md](plan/graph.md#8-nearby) for Nearby). A lifted row moves up to just below the
+  pinned rows and shows the moment ("Birthday today") as a line above its preview, with a small
+  mark. It never gets an unread count and its unread state is unchanged.
+- A row lifts at most once per person per day, and never when it is muted or archived, or the
+  person is in the `directory` tier or hidden from Graph. People with no thread get no row.
+- Lifts follow the active profile: they only reorder rows the hub already shows.
+- The hub's filter chips gain **Moments** while Graph is on: it shows only the threads whose person
+  has a moment today.
+- With Graph off, the hub has no lifts, no moment lines and no Moments chip.
+
 ## Places
 
 **Places** answers "who lives in Lisbon" from the addresses on contact cards (`lives_at`). It opens
@@ -265,8 +331,57 @@ from the Today screen's top bar.
   city).
 - People are shown under the same rules as Today: never the user's own person, `directory`-tier
   people or people hidden from Graph. A person with addresses in several cities is listed in each.
-- Nothing is geocoded and no map is drawn yet: placing people on a map needs an on-device
-  gazetteer (see [plan/graph.md](plan/graph.md#36-where-people-are)), which is a later step.
+- Each place is matched to the on-device [gazetteer](#the-gazetteer) and, when it matches, gets
+  coordinates: those places are drawn on the [Map](#map).
+
+### The gazetteer
+
+- Graph carries an on-device gazetteer built from GeoNames `cities15000` (every place with at least
+  15,000 people, about 34,000 places; CC-BY 4.0, credited in `deliverable/NOTICE` and pinned in
+  `deliverable/deps.lock`): each place's name, Latin-script alternate names (so "Lisboa" and "Wien"
+  match), coordinates, country, region and population, and the country names and codes.
+- **Matching a city.** The city, folded (case, spacing and diacritics ignored), is looked up among
+  names and alternate names; with a country written on the card (its name, or its two- or
+  three-letter code) only places in that country count; the most populous match wins. A free-text
+  place, such as a calendar event's location, is tried part by part from its last comma-separated
+  part to its first.
+- **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
+- Geocoding never leaves the device. A city the gazetteer does not know stays in Places by name,
+  without a pin.
+
+### Map
+
+- **Places** has a **Map** view beside its list: one bubble per matched city at its coordinates,
+  sized by how many people live there, with the count. Tapping a bubble selects that city's people
+  in the list below the map. Pinch and drag move the map.
+- The map draws OpenStreetMap raster tiles the way location messages do (see
+  [chat-networks.md](chat-networks.md#maps)): tiles only for what is on screen, cached, with the
+  attribution shown. The tile request carries only the tile's coordinates, never who is there.
+- With no matched city, the map says so and the list is shown.
+
+## Nearby
+
+**Nearby** answers "who is in this city" and notices people coming to town. It is opt-in and
+city-level only.
+
+- **Your city.** Nearby opens from Today's top bar. The first time, it asks for **your city**:
+  typed and matched to the gazetteer, or **Use my location**, which asks the phone once for its
+  location (coarse is enough), matches it to the nearest gazetteer city and keeps only that city.
+  Coordinates are never stored. The city can be changed or cleared at any time; `most` never asks
+  for location in the background and never shares it.
+- **Who is here.** People who live in your city (their card address), sorted by name, and people
+  whose city is within 100 km ("near Bratislava"), each with the address's source.
+- **In town.** A person is **in town** when a phone calendar event in the coming 7 days (or now)
+  has them as an attendee or organizer and a location that matches your city, while their home (a
+  card address) is elsewhere. The card says when and where it learned it: "In Bratislava on
+  Thursday · from your phone calendar". Today shows it in its day, the person's thread shows it as
+  a moment, and on the day itself it **lifts** their hub row (see
+  [Inbox lifts](#inbox-lifts-and-the-moments-filter)).
+- **Your trips.** A calendar event of yours in the coming 7 days whose location matches a city
+  other than yours is a **trip**: Today shows "Lisbon on Friday: Sofia and 2 others live there",
+  listing the people whose home is there or within 100 km.
+- The Graph source **Your city** (`nearby`) holds the chosen city; forgetting it clears the city.
+  It contacts nothing.
 
 ## Profile
 

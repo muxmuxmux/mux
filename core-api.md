@@ -119,7 +119,10 @@ It also offers the actions the hub, person view and merge screens need:
   source registry with each source's switch, turning it on, pausing it or turning it off with its
   data deleted, switching a source and forgetting what a source gave; the Today feed (its day
   sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
-  fine as it is); the places people live, filtered by a query; hiding a person from Graph and showing them again; and a person's facts with
+  fine as it is); the places people live, filtered by a query, with coordinates from the on-device gazetteer;
+  Nearby (setting the user's city from a name or a point, who is there, in town and trips); the Reconnect screen; the moments of one person, and
+  the hub's lifts and moment lines; starring a person and setting their cadence; the birthday
+  notification switch, with a `graph.notify` event per birthday announced; hiding a person from Graph and showing them again; and a person's facts with
   their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
   changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
   Every Graph request answers "off" (or empty) while Graph is off
