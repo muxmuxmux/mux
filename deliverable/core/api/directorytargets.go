@@ -55,6 +55,7 @@ var resolvable = map[string][]string{
 	"telegram":  {"phone", "username"},
 	"gmessages": {"phone", "email"},
 	"slack":     {"email"},
+	"x":         {"username"}, // an @handle (chat-networks.md "X")
 }
 
 func (t *bridgeTarget) CanResolve(identifier string) bool {
@@ -159,6 +160,10 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 		e.Keys = append(e.Keys, people.KeysFromNativeID(t.network, e.NativeID)...)
 		for _, id := range identifiers {
 			if u, ok := strings.CutPrefix(id, "telegram:"); ok && e.Extra["handle"] == "" {
+				e.Extra["handle"] = u
+			}
+			// X reports a user's @handle as twitter:<handle> (chat-networks.md "X").
+			if u, ok := strings.CutPrefix(id, "twitter:"); ok && u != "" && e.Extra["handle"] == "" {
 				e.Extra["handle"] = u
 			}
 		}
