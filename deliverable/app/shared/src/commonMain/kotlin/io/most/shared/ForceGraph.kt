@@ -85,23 +85,15 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         val maxW = ls.maxOfOrNull { it.third }?.coerceAtLeast(0.01f) ?: 1f
         linkW = FloatArray(ls.size) { (ls[it].third / maxW).coerceIn(0.05f, 1f) }
         for (i in ls.indices) { degree[linkA[i]]++; degree[linkB[i]]++ }
-        // Everyone starts next to their own circle: each circle gets a spot on a wide spiral (the
-        // biggest in the middle) and its people a small spiral around it, so the picture settles
-        // into its circles on its own instead of untangling from a random start.
-        val groups = nodes.indices.groupBy { nodes[it].group }.values.sortedByDescending { it.size }
-        var placed = 0
-        for ((g, members) in groups.withIndex()) {
-            val gr = 22f * sqrt(placed + members.size / 2f)
-            val ga = g * 2.39996f
-            val cx = if (g == 0) 0f else gr * cos(ga)
-            val cy = if (g == 0) 0f else gr * sin(ga)
-            members.forEachIndexed { k, i ->
-                val r = 10f * sqrt(k + 0.5f)
-                val a = k * 2.39996f
-                x[i] = cx + r * cos(a)
-                y[i] = cy + r * sin(a)
-            }
-            placed += members.size
+        // Everyone starts at a random place in a disc, a tangle the picture visibly untangles into
+        // its circles (graph.md "Graph page"). The same people always start the same way.
+        val rnd = kotlin.random.Random(nodes.fold(n.toLong()) { h, node -> h * 31 + node.id }.toInt())
+        val disc = StartSpread * sqrt(n.toFloat()) + 20f
+        for (i in 0 until n) {
+            val r = disc * sqrt(rnd.nextFloat())
+            val a = rnd.nextFloat() * 2f * PI.toFloat()
+            x[i] = r * cos(a)
+            y[i] = r * sin(a)
         }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
     }
@@ -143,6 +135,9 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
                 pinnedId != null && nodes[i].id == pinnedId -> { x[i] = 0f; y[i] = 0f; vx[i] = 0f; vy[i] = 0f }
                 else -> {
                     vx[i] *= Friction; vy[i] *= Friction
+                    // A speed limit keeps the first steps of a tangle from flinging people away.
+                    val sp2 = vx[i] * vx[i] + vy[i] * vy[i]
+                    if (sp2 > MaxSpeed * MaxSpeed) { val k = MaxSpeed / sqrt(sp2); vx[i] *= k; vy[i] *= k }
                     x[i] += vx[i]; y[i] += vy[i]
                 }
             }
@@ -151,9 +146,9 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     }
 
     /** Runs the picture until it settles, for tests and reduced motion. */
-    fun settle(maxTicks: Int = 400) { var t = 0; while (alpha > AlphaMin && t++ < maxTicks) tick() }
+    fun settle(maxTicks: Int = SettleTicks + 20) { var t = 0; while (alpha > AlphaMin && t++ < maxTicks) tick() }
 
-    /** Warm-up before the picture is shown: the rough arranging, leaving the last part to watch. */
+    /** Warm-up before the picture is shown: none for most pictures, a few steps for very big ones. */
     fun warmUp(ticks: Int = warmUpTicks(n)) { repeat(ticks) { if (alpha > WarmUpStop) tick() } }
 
     /** The bounds of everyone: min x, min y, max x, max y. */
@@ -168,14 +163,22 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         const val LinkLength = 70f
         const val Charge = 900f
         const val Gravity = 0.03f
-        const val Friction = 0.6f
-        const val Cooling = 0.0228f
+        /** The share of speed kept from one step to the next: high, so the picture moves like a liquid. */
+        const val Friction = 0.82f
+        /** How fast the picture cools: slowly, so the untangling is visible for several seconds. */
+        const val Cooling = 0.011f
         const val AlphaMin = 0.004f
-        /** Warm-up stops here, so the last stretch of the settle is animated. */
-        const val WarmUpStop = 0.25f
+        /** The most a person moves in one step, in world units. */
+        const val MaxSpeed = 40f
+        /** The random start's disc radius per square root of the number of people. */
+        const val StartSpread = 34f
+        /** Steps from a fresh start until the picture stops (about 500, some 8 seconds at 60 fps). */
+        val SettleTicks: Int = kotlin.math.ceil(kotlin.math.ln(AlphaMin.toDouble()) / kotlin.math.ln(1.0 - Cooling)).toInt()
+        /** Warm-up stops here at the latest. */
+        const val WarmUpStop = 0.8f
 
-        /** Fewer warm-up steps for more people, so opening stays quick. */
-        fun warmUpTicks(n: Int): Int = when { n <= 300 -> 60; n <= 1500 -> 45; else -> 30 }
+        /** No hidden warm-up, so the tangle is seen untangling; very big pictures get a few steps. */
+        fun warmUpTicks(n: Int): Int = if (n <= 1500) 0 else 20
     }
 }
 
@@ -370,15 +373,29 @@ class ForceGraphController {
     internal var sim: ForceSim? = null
     internal var viewSize: Size = Size.Zero
 
+    /**
+     * Whether the camera keeps the whole picture in view while it settles; the user's own pan or
+     * zoom turns it off, Fit all turns it back on.
+     */
+    var follow = true
+
     /** Shows everyone: the picture's bounds fit the view, with a margin. */
     fun fitAll() {
+        follow = true
+        easeToFit(1f)
+    }
+
+    /** Moves the camera [t] of the way to showing everyone. */
+    internal fun easeToFit(t: Float) {
         val s = sim ?: return
         if (viewSize.width <= 0f) return
         val b = s.bounds()
         val w = (b[2] - b[0]).coerceAtLeast(1f) + 80f
         val h = (b[3] - b[1]).coerceAtLeast(1f) + 80f
-        scale = min(viewSize.width / w, viewSize.height / h).coerceIn(0.05f, 4f)
-        pan = Offset(-(b[0] + b[2]) / 2f * scale, -(b[1] + b[3]) / 2f * scale)
+        val ts = min(viewSize.width / w, viewSize.height / h).coerceIn(0.05f, 4f)
+        val tp = Offset(-(b[0] + b[2]) / 2f * ts, -(b[1] + b[3]) / 2f * ts)
+        scale += (ts - scale) * t
+        pan += (tp - pan) * t
     }
 
     /** Moves the picture to a person and zooms in on them. */
@@ -386,6 +403,7 @@ class ForceGraphController {
         val s = sim ?: return
         val i = s.indexOf(id)
         if (i < 0) return
+        follow = false
         scale = max(scale, zoom)
         pan = Offset(-s.x[i] * scale, -s.y[i] * scale)
     }
@@ -415,7 +433,7 @@ fun forceRadius(weight: Float, picked: Boolean): Float = if (picked) 40f else 26
 @Composable
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
-    hideNames: Boolean = false, onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    hideNames: Boolean = false, matchIds: Set<Long>? = null, onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId) }
     var frame by remember { mutableIntStateOf(0) }
     var ready by remember(sim) { mutableStateOf(false) }
@@ -425,7 +443,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val labelColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
-    val prominent = remember(links, highlightId) { neighbourhood(links, highlightId) }
+    // While searching, only the matches stay prominent (not their links); otherwise the selection
+    // and its first-level neighbours.
+    val prominent = remember(links, highlightId, matchIds) { matchIds ?: neighbourhood(links, highlightId) }
+    val searching = matchIds != null
     controller.sim = sim
     LaunchedEffect(sim, spacing) { if (sim.spacing != spacing) { sim.spacing = spacing; if (ready) sim.reheat(0.5f) } }
     LaunchedEffect(nodes) {
@@ -437,9 +458,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     }
     LaunchedEffect(sim) {
         sim.spacing = spacing
-        // The rough arranging happens before the picture shows; the last part of the settle is
-        // animated, so the picture visibly pulls into its circles (graph.md "Graph page"). With
-        // reduced motion it is laid out at once and only moves when dragged.
+        // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
+        // stays in view until the user moves it. With reduced motion it is laid out at once and
+        // only moves when dragged. Once settled, nothing is drawn until something changes.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { if (reducedMotion) sim.settle() else sim.warmUp() }
         ready = true
         withFrameNanos { }
@@ -447,7 +468,11 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         frame++
         while (true) {
             withFrameNanos { }
-            if (sim.active) { sim.tick(); frame++ }
+            if (sim.active) {
+                sim.tick()
+                if (controller.follow && sim.held < 0) controller.easeToFit(0.12f)
+                frame++
+            }
         }
     }
     Canvas(modifier.pointerInput(sim) {
@@ -489,6 +514,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                     val c = ev.calculateCentroid(useCurrent = true)
                     val p = ev.calculatePan()
                     moved += p.getDistance()
+                    if (moved >= 12f || z != 1f) controller.follow = false
                     val ns = (controller.scale * z).coerceIn(0.05f, 4f)
                     // Zoom around the fingers, then follow the pan.
                     if (c != Offset.Unspecified) controller.pan = (controller.pan + centre - c) * (ns / controller.scale) - centre + c
@@ -506,12 +532,12 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         val scale = controller.scale
         val centre = Offset(size.width / 2f, size.height / 2f) + controller.pan
         fun at(i: Int) = Offset(centre.x + sim.x[i] * scale, centre.y + sim.y[i] * scale)
-        val selecting = prominent.isNotEmpty()
+        val selecting = searching || prominent.isNotEmpty()
         for (k in sim.linkA.indices) {
             val a = sim.linkA[k]
             val b = sim.linkB[k]
             val na = sim.nodes[a]; val nb = sim.nodes[b]
-            val mine = selecting && (na.id == highlightId || nb.id == highlightId)
+            val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
             val same = na.group == nb.group
             var c = if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
             var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
@@ -522,7 +548,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         val showNames = !hideNames && scale >= 0.9f && sim.n <= 400
         for (i in 0 until sim.n) {
             val node = sim.nodes[i]
-            val big = node.id == pinnedId || node.id == highlightId
+            val big = node.id == pinnedId || (!searching && node.id == highlightId)
             val r = forceRadius(node.weight, big) * scale
             val p = at(i)
             if (p.x < -r || p.y < -r || p.x > size.width + r || p.y > size.height + r) continue

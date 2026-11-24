@@ -453,20 +453,26 @@ A world map of where people live.
   then asked for again on the next move; the map never leaves a level blank for good.
 - **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
-  Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
-  their city (spread in a small circle when several share it). The core builds the four
+  Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
+  city form one blob at that city, in which each face is that person. The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
-- **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
-  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
-  name and a "+N" circle for the rest, placed at the bottom of the ring. A cluster of one is that person's picture alone. A person with no photo shows the usual initials
-  picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
-  screen are drawn, and pictures are loaded once and kept while the map is open.
-- **Tapping a cluster zooms into it.** Tapping a country, region or city ring moves the map so all
+- **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
+  blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
+  packed in concentric rings: one in the middle, then rings outward, each ring as full as its
+  circumference allows without two pictures overlapping, the outermost ring spread evenly, so the
+  blob reads as a compact disc of faces whose radius grows with the square root of its size.
+  Pictures are 30 dp for up to 8 people and shrink a little for bigger clusters, never below 16 dp.
+  Where neighbouring blobs would overlap, both are scaled down to fit (to no less than half their
+  size); what still overlaps is left to the next zoom level. A cluster of one is that person's
+  picture alone. A person with no photo shows their initial on a coloured disc. The place's name
+  sits under the blob while few clusters are on screen. Only blobs on screen are drawn, and
+  pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
+  people stays smooth.
+- **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
   its people fit on screen, at least one level closer than now (never past 19), with the same
-  glide. Only a single person, or any ring
-  while the map is already at its closest zoom (19), opens a sheet instead: a person's picture
-  opens their profile; at 19 a ring lists its people (name, city, the address's source), and a
-  person there opens their profile.
+  glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
+  blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
+  (name, city, the address's source), and a person there opens their profile.
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
   - **Search**: shows the place search field at the top of the map; it finds a city, region or
@@ -526,16 +532,21 @@ picture, for fun and for seeing one's circles at a glance.
   colour, links across circles are faint grey, and a stronger link is thicker. Names show under
   people once they are big enough on screen. There is no caption over the picture.
 - **The colours are circles**, not networks: each colour is one circle, a group of people found
-  from how they are linked (see [Circles](#circles)). A **Colours = circles** chip at the top left
-  opens the legend: every circle's colour, name and size, each a filter.
+  from how they are linked (see [Circles](#circles)). The filter sheet says so and lists every
+  circle's colour, name and size, each a filter; nothing over the picture labels the colours.
 - **It is alive.** The picture is a force simulation: people push each other apart and links pull
   them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
-  so separate circles stay in view. Everyone starts next to their own circle and the first moments
-  are spent warm, so the picture **settles into its circles on its own** in a short animated
-  settle when the page opens (no tug needed). Dragging a person pulls them and, through their
-  links, their neighbours along; letting go lets the picture settle again. Dragging the background
-  pans, and a pinch zooms around the fingers. With the system's reduced-motion setting on, the
-  picture is laid out at once and only moves while dragged.
+  so separate circles stay in view. Everyone **starts at a random place**, a tangle, and the page
+  shows the picture **untangling** into its circles on its own (no tug needed). The motion is
+  liquid: speed is mostly kept from step to step and the simulation cools slowly, so the settle is
+  visible for several seconds (about 500 steps, some 8 seconds at 60 frames a second); there is no
+  hidden warm-up, except a short one (20 steps) for more than 1,500 people. It always cools to a
+  stop and then draws nothing new, so a settled picture costs no battery. While it settles the
+  view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
+  again). Dragging a person pulls
+  them and, through their links, their neighbours along; letting go lets the picture settle again.
+  Dragging the background pans, and a pinch zooms around the fingers. With the system's
+  reduced-motion setting on, the picture is laid out at once and only moves while dragged.
 - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
   groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
 - **Selection.** Tapping a person selects them: they and the people they are linked to (first
@@ -544,13 +555,18 @@ picture, for fun and for seeing one's circles at a glance.
   their picture, name, how many connections they have on the page, and **Open profile**; Back
   from the profile returns to the page. Tapping the background clears the selection.
 - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
-  - **Search**: a field that finds people on the page by name; picking one selects them, moves the
-    picture to them and zooms in;
+  - **Search**: a field that finds people on the page by name. **As the user types**, the picture
+    highlights exactly the people whose name contains the text (case and accents ignored) and dims
+    everyone else, their links included; the matches' connections are not highlighted. Picking a
+    result from the list selects that one person, moves the picture to them and zooms in, and
+    closes the search. Clearing the text or closing the search restores the picture;
   - **Filters**: a sheet (below);
   - **Share**: see [Sharing a picture](#sharing-a-picture);
   - **Fit all**: shows the whole picture again.
 - **Filters** (the sheet), each narrowing who is drawn; links are kept only between people still
-  drawn:
+  drawn. Each group of choices (circles, networks, profiles, people, places) is **one row of chips
+  that scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
+  edge, hinting there is more:
   - **Networks**: people reachable on any of the chosen networks (WhatsApp, Telegram, email, …);
   - **Circles**: the chosen circles, each with its colour and name;
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
@@ -571,15 +587,27 @@ picture, for fun and for seeing one's circles at a glance.
 
 ## Sharing a picture
 
-The Graph page and the Map each have **Share**:
+The Graph page and the Map each have **Share**. It opens a **framing mode** over the live view:
 
-- The share step shows a preview of the picture as it is on screen now, with a **Hide names**
-  switch, and says plainly that the picture shows people's pictures and, unless hidden, their
-  names.
-- **Share** renders the current view to an image with the `most` logo mark and wordmark in the
-  top left corner and a small footer ("Made with most · on-device"), and opens the phone's share
-  sheet with it. The image is written to one cache file, overwritten on each share, and handed to
-  the receiving app the way Connect's codes are (a `content://` link with read permission only).
+- **The frame.** A frame over the view marks what will be shared. It starts square, as wide as
+  the view allows (with a margin) and centred in the space above the controls; dragging the handle
+  on its top or bottom edge changes its height (from a third of its width up to the space
+  available). Under the frame the view stays live: the user pans and pinch-zooms the graph or the
+  map to choose what is inside. Outside the frame is slightly dimmed, and a camera badge on the
+  frame's top left corner shows that this area is the picture. A line at the top says the picture
+  shows people's pictures and, unless hidden, their names.
+- **Floating controls** at the bottom: **Hide names** (a toggle that hides people's names on the
+  Graph page and place names on the Map, applied live while framing), **Cancel** (also the system
+  Back) and **Share**. The page's usual floating controls hide while framing.
+- **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
+  (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
+  on each share, and handed to the receiving app the way Connect's codes are (a `content://` link
+  with read permission only).
+- **Branding**, only in the shared image (never while framing): the `most` logo mark and the
+  wordmark "most" in the bottom right corner, sized to the picture (the mark about a fifteenth of
+  its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
+  readable on any picture. There is no other footer. A shared Map picture also carries the small
+  "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks.
 - Nothing is uploaded by `most`; what the user shares it with is up to them.
 
 ## Connections
