@@ -1110,11 +1110,14 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- **Suggested replies.** In the channel view, when learned suggestions are on for chats and the
-  last message is someone else's, a row of small chips sits above the toolbar, one per suggestion
-  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). Tapping a
-  chip puts its text in the field; long-pressing it sends it at once. The row hides while the field
-  has text, while replying to or editing a message, and in email and GitHub threads.
+- **Suggested replies.** When learned suggestions are on for chats and the last message in the
+  target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
+  channel view the target chat is the channel; in the person and merged group views it is the chat
+  the Send dropdown targets, and only that chat's messages count. Tapping a chip puts its text in
+  the field; long-pressing it sends it at once to that chat. The row hides while the field has
+  text, while replying to or editing a message, for a new chat or an email address, and in email
+  and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 

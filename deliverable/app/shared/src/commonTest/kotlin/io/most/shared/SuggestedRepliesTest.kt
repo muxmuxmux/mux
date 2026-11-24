@@ -41,6 +41,28 @@ class SuggestedRepliesTest {
         assertFalse(replyChipsShown(on, dm.copy(network = "github"), theirs, "", false, false), "GitHub")
     }
 
+    /** The person view: the chips follow the chat the Send dropdown targets, and only its messages. */
+    @Test
+    fun personViewChipsFollowTheTargetChat() {
+        val wa = PersonChannel(id = 10, network = "whatsapp", kind = "dm", title = "Alice")
+        val tg = PersonChannel(id = 20, network = "telegram", kind = "dm", title = "Alice")
+        // Alice asked on WhatsApp; the user's latest message is on Telegram, after it.
+        val timeline = listOf(
+            Item(id = 1, conversationId = 10, summary = "Are you free tonight?"),
+            Item(id = 2, conversationId = 20, summary = "Sent the file", fromMe = true),
+        )
+        assertEquals(10L, replyChipsTarget(on, ReplyTarget.Existing(wa), timeline, "", false, false))
+        assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(tg), timeline, "", false, false), "Telegram's last message is the user's")
+        // Typing, a reply in progress, or learned suggestions off hide them.
+        assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(wa), timeline, "Sure", false, false))
+        assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(wa), timeline, "", replying = true, editing = false))
+        assertEquals(null, replyChipsTarget(ReplySettings(), ReplyTarget.Existing(wa), timeline, "", false, false))
+        // No chips for a target that is not an existing chat, or an email thread.
+        assertEquals(null, replyChipsTarget(on, null, timeline, "", false, false))
+        val mail = PersonChannel(id = 30, network = "gmail", kind = "email_thread")
+        assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(mail), timeline + Item(id = 3, conversationId = 30, summary = "Hi"), "", false, false))
+    }
+
     @Test
     fun settingsDecodeWithTheDocumentedDefaults() {
         val defaults = MostJson.decodeFromString(ReplySettings.serializer(), "{}")

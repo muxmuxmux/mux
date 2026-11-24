@@ -139,8 +139,10 @@ about ten features, from an in-memory copy of the bank that is re-read after eac
 
 ### Where learned suggestions appear
 
-- **In a chat:** when the last message in the channel view is someone else's, a row of chips sits
-  above the composer, one per suggestion. Tapping a chip puts its text in the composer; a
+- **In a chat:** when the last message of the target chat is someone else's, a row of chips sits
+  above the composer, one per suggestion. The target chat is the channel in the channel view, and
+  the chat the Send dropdown targets in the person and merged group views; the suggestions are
+  ranked for that chat, with its language and contact. Tapping a chip puts its text in the composer; a
   long-press sends it at once, as the user's explicit action. The row hides while the user types,
   replies to or edits a message, and once the user sends. **Show in chats** turns it off.
 - **In notifications:** the suggestions become the Reply action's choices
