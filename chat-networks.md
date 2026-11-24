@@ -2,7 +2,8 @@
 
 Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
 the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
-`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)).
+`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
+Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
 ## `localmx`
 
@@ -262,6 +263,8 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
 | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
+| **P1** | XMPP (Jabber) | keplersj/mautrix-xmpp (community, one pinned release) | Pure Go on mellium.im/xmpp; P1 at the user's request. No OMEMO yet. See [xmpp.md](xmpp.md) |
+| **P1** | Bonjour chat (link-local XMPP) | `most`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
 | P3 | LINE | beeper/line | Single session |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
 | P3 | Google Chat | — | The bridge is stale Python |

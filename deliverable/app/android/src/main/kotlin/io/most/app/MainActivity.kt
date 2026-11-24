@@ -89,12 +89,14 @@ class MainActivity : ComponentActivity() {
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         BitchatRadio.setAppVisible(this, true)
+        LocalNetwork.setAppVisible(this, true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
         tellAppVisible(false)
         BitchatRadio.setAppVisible(this, false)
+        LocalNetwork.setAppVisible(this, false)
         super.onPause()
     }
 

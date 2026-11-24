@@ -91,7 +91,7 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "github", "gmail" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "github", "gmail", "xmpp" -> network
     else -> null
 }
 
@@ -120,6 +120,8 @@ fun networkColours(network: String): NetworkColours? {
         "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
+        // Bonjour chat has no brand of its own in most: a teal for the local network.
+        "bonjour" -> NetworkColours(Color(0xFF00897B))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))

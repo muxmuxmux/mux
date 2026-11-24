@@ -166,7 +166,7 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		}
 	}
 	for _, a := range accounts {
-		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network ||
+		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network || a.Network == "bonjour" ||
 			a.State == "LOGGED_OUT" || a.State == "BAD_CREDENTIALS" || a.LoginID == "" {
 			continue
 		}
@@ -183,6 +183,9 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		case "gmail":
 			sa.Email = a.LoginID
 		case "github":
+			sa.Username = a.LoginID
+		case "xmpp":
+			// The login ID is the account's bare JID, which others add as user@server.
 			sa.Username = a.LoginID
 		case "reddit":
 			if sa.Username == "" {

@@ -104,6 +104,9 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
+  and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
+  index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked

@@ -45,6 +45,17 @@ github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-202611121555
 # branch_pin: go.mau.fi/mautrix-twitter main
 go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370cf77186e495270085bec61523fa5f  https://github.com/mautrix/twitter
 
+# Community connector, outside the release set (xmpp.md "XMPP"): keplersj/mautrix-xmpp (MIT), a
+# bridgev2 connector on mellium.im/xmpp. Its release requires mautrix-go v0.32.0 and builds
+# unmodified on the release set's v0.33.0; it raises github.com/mattn/go-isatty to v0.0.24 and pulls
+# in github.com/prometheus/client_golang v1.25.0 (Apache-2.0) for its metrics, which most leaves off.
+# Moving it is a deliberate step with its own build and tests. Its XMPP stack (BSD-2-Clause), which
+# most's own Bonjour chat connector shares:
+github.com/keplersj/mautrix-xmpp  v0.2.1   cda32ecf1718d6a390981ebf148e3842aece5875  https://github.com/keplersj/mautrix-xmpp
+mellium.im/xmpp                   v0.23.0  d5a1c5e32dde38485f4350c823192c76798a635d  https://codeberg.org/mellium/xmpp
+mellium.im/sasl                   v0.3.2   33407e95e7ed512504470747a1d2d34af6c07edf  https://codeberg.org/mellium/sasl
+mellium.im/xmlstream              v0.15.4  815d0dd1c3cd6f7e01356174837c34e1bfb9a9c1  https://codeberg.org/mellium/xmlstream
+
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----
@@ -81,9 +92,9 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
-#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
+#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail xmpp
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
-#   owners' request), bitchat
+#   owners' request), bitchat, bonjour (most's own local-network chat glyph, not Apple's logo)
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by
 # the same script. Trademarks of their owners, not licensed; W = https://commons.wikimedia.org/wiki/File:
 #   gmail           W/Gmail_icon_(2020).svg                sha256 de129dff939c341be6bb561765719c95362f021db936e88a7455762e6887fb05

@@ -125,6 +125,17 @@ those accounts.
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
 
+- XMPP (see [xmpp.md](xmpp.md)) is logged in only by the user, with the account's JID and password.
+  The password is kept in the login's metadata in the core's database, sent only to the server
+  during SASL over verified TLS, and never logged. `most` never registers accounts, never changes the
+  roster, answers no subscription requests, joins only the group chats the user's bookmarks mark
+  autojoin, and never removes anything from the server when the account is removed.
+- Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)) is off until the user sets it up, and runs only
+  while `most` is open on Wi-Fi unless the user picks Always. It creates no account and sends only
+  what the user typed, plus the delivery receipts peers ask for. The setup step states its privacy
+  cost first: the name and the phone's presence are visible to everyone on the Wi-Fi, and messages
+  are unencrypted on the local network.
+
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
   every 7 hours) on the Telegram connection the account already has, stopping at the first
@@ -149,6 +160,8 @@ those accounts.
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
+| XMPP | No session limit; each `most` login is one more resource (`most.<random>`) of the account, beside the user's other clients |
+| Bonjour chat | No account; one local instance name per device |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
@@ -193,4 +206,6 @@ Beeper keeps running in parallel until the user decides to switch.
 | libsignal moves with every Signal release | A monthly bump needs a new Rust build | Build `libsignal-ffi` from source at the exact version mautrix-signal pins, with its pinned toolchain; the bump script stops when the pin moves |
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
 | GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
+| The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
+| XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

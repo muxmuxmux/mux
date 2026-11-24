@@ -54,6 +54,7 @@ class MostService : Service() {
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
         BitchatRadio.init(this)
+        LocalNetwork.init(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -61,7 +62,11 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
-                        "account.changed" -> Notifications.onAccountsChanged()
+                        "account.changed" -> {
+                            Notifications.onAccountsChanged()
+                            LocalNetwork.refresh()
+                        }
+                        "core.ready", "account.removed" -> LocalNetwork.refresh()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
