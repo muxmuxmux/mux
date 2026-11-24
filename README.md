@@ -61,6 +61,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   battery cost of a live connection.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
+- [battery.md](battery.md): the wake policy (how often the phone wakes, and why), Settings → Battery
+  and the wake history.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.

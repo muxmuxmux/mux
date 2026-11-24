@@ -280,6 +280,38 @@ private const val CONTACTS_CHECK = "contacts"
 
 private fun needsAttention(c: BackgroundCheck) = c.id != CONTACTS_CHECK && (c.state == CheckState.Fail || c.state == CheckState.Manual)
 
+/** Every check with its state (Settings → Battery, battery.md); a failing one has its fix button. */
+@Composable
+actual fun BackgroundCheckList() {
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val checks = remember(tick) { backgroundChecks(context) }.filter { it.id != CONTACTS_CHECK }
+    Column(Modifier.fillMaxWidth()) {
+        for (c in checks) key(c.id) {
+            val ok = c.state == CheckState.Pass || c.state == CheckState.ManualDone
+            val color = when (c.state) {
+                CheckState.Pass, CheckState.ManualDone -> Color(0xFF2E9D57)
+                CheckState.Fail -> Color(0xFFD03A2F)
+                CheckState.Manual -> Color(0xFFE0A100)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(10.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (ok) c.title else c.issue, style = MaterialTheme.typography.bodyMedium)
+                    Text(when (c.state) {
+                        CheckState.Pass -> "OK"
+                        CheckState.ManualDone -> "Marked done"
+                        CheckState.Manual -> "Check by hand"
+                        CheckState.Fail -> "Needs fixing"
+                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!ok) TextButton(onClick = { c.fix(context) }) { Text(c.fixLabel) }
+            }
+        }
+    }
+}
+
 /** Re-reads the settings each time the screen resumes, i.e. on return from a settings page. */
 @Composable
 private fun rememberResumeTick(): Int {

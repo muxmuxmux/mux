@@ -81,7 +81,7 @@ func (c *Core) startGitHub(accountID, login, token string) {
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	acc := github.New(github.Options{AccountID: accountID, Login: login, Token: token, Store: c.Store, Sink: (*sink)(c), Log: c.log, API: testGitHub.api,
-		Polled: c.publishNextTimer})
+		Polled: c.publishNextTimer, Hold: func() bool { return !c.pollsAllowed() }})
 	acc.SetForeground(fg)
 	h := &githubHandle{acc: acc, cancel: cancel, done: make(chan struct{})}
 	g.mu.Lock()
@@ -441,6 +441,7 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 			return nil, true, err
 		}
 		c.setAppVisible(p.Visible)
+		c.batteryChanged()
 		c.localsendSetVisible(p.Visible)
 		if p.Visible {
 			c.requestsOnOpen()

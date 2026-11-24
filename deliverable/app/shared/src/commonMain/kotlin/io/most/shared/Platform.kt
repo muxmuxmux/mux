@@ -28,6 +28,13 @@ expect fun BackgroundHealthCard()
 @Composable
 expect fun BackgroundIssues(title: String? = null)
 
+/**
+ * Every background check with its state, passing ones included, for Settings → Battery's System
+ * part (battery.md); a failing one has its fix.
+ */
+@Composable
+expect fun BackgroundCheckList()
+
 /** Shared UI state that platform code (notifications) reads. */
 object UiState {
     /** The conversation open on screen, so its messages don't raise notifications. */

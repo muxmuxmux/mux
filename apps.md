@@ -86,6 +86,9 @@ disclaimer.
 - A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
   automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects. A
   sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.
+- The app also reports the last unlock (`ACTION_USER_PRESENT`), Do Not Disturb changes, the
+  battery level, whether the network is metered and which message notification channels are off,
+  for the wake policy (see [battery.md](battery.md#inputs)).
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
@@ -177,11 +180,13 @@ disclaimer.
 ### Reminders and alarms (Android)
 
 - The core tells the app its next exact due time: the earliest snooze, send-later message,
-  connection keepalive (about every minute while a connection needs one; see
-  [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
+  connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets;
+  see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
   [architecture.md](architecture.md#timers-and-wake-ups)). The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
-  then asks the core to fire what is due.
+  then asks the core to fire what is due. When the core marks the wake-up not exact (a stretched
+  connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
+  `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
   If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
 - A snooze that comes due posts a notification on the "Reminders" channel, naming the chat
