@@ -407,6 +407,16 @@ type Conversation struct {
 	// Request is set while the chat is a pending message request (requests.md): it is not in the hub
 	// and does not notify as a message.
 	Request bool `json:"request,omitempty"`
+	// PreviewCall describes the preview item when it is a call (views.md "Hub list").
+	PreviewCall *CallPreview `json:"preview_call,omitempty"`
+}
+
+// CallPreview is a call item's direction, state, type and duration, for a hub row's preview line.
+type CallPreview struct {
+	State       string `json:"state,omitempty"`
+	Direction   string `json:"direction"`
+	Video       bool   `json:"video,omitempty"`
+	DurationSec int    `json:"duration_sec,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -564,7 +574,13 @@ const conversationSelect = `
 				COALESCE(json_extract(st.content, '$.network.displayname'), '') END
 			FROM most_mx_state st WHERE st.room_id = c.native_id AND st.type = 'm.bridge' AND st.state_key = ''
 		), '') ELSE '' END,
-		EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+		EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id),
+		CASE WHEN p.kind = 'call' AND json_valid(p.payload) THEN json_object(
+			'state', COALESCE(json_extract(p.payload, '$."most.call_state"'), ''),
+			'direction', COALESCE(json_extract(p.payload, '$."most.call_direction"'), ''),
+			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
+			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
+			WHEN p.kind = 'call' THEN '{}' ELSE '' END
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
@@ -576,11 +592,14 @@ const conversationSelect = `
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
 	var personID, groupID sql.NullInt64
-	var space string
+	var space, call string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space, &c.Request)
+		&space, &c.Request, &call)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
+	if call != "" {
+		c.PreviewCall = callPreviewOf(call, c.PreviewFromMe)
+	}
 	if groupID.Valid {
 		c.ThreadGroupID = &groupID.Int64
 	}
@@ -589,6 +608,26 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	}
 	c.GitHubRepo = GitHubRepoOf(&c)
 	return &c, err
+}
+
+// callPreviewOf reads conversationSelect's call column. A call without a recorded direction is
+// outgoing when it is from the user, as the timeline's call rows read it.
+func callPreviewOf(raw string, fromMe bool) *CallPreview {
+	var v struct {
+		State     string  `json:"state"`
+		Direction string  `json:"direction"`
+		Type      string  `json:"type"`
+		Duration  float64 `json:"duration"`
+	}
+	_ = json.Unmarshal([]byte(raw), &v)
+	p := &CallPreview{State: v.State, Direction: v.Direction, Video: v.Type == "video", DurationSec: int(v.Duration)}
+	if p.Direction == "" {
+		p.Direction = "incoming"
+		if fromMe {
+			p.Direction = "outgoing"
+		}
+	}
+	return p
 }
 
 func (s *Store) GetConversation(ctx context.Context, id int64) (*Conversation, error) {

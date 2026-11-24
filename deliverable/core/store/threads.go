@@ -31,6 +31,12 @@ type Thread struct {
 	PreviewNetwork   string   `json:"preview_network,omitempty"`
 	Pinned           bool     `json:"pinned"`
 	PinPosition      int      `json:"pin_position,omitempty"`
+
+	// RecentNetworks are Networks ordered by each network's latest activity, most recent first
+	// (views.md "Network branding", the avatar's network cluster).
+	RecentNetworks []string `json:"recent_networks,omitempty"`
+	// PreviewCall is set when the preview item is a call (views.md "Hub list").
+	PreviewCall *CallPreview `json:"preview_call,omitempty"`
 	// User-curated state (views.md "Drafts", "Archive", "Reminders and snooze").
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
@@ -230,7 +236,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind,
 				Title: c.Title, Avatar: c.Avatar, LastActivityTS: c.LastActivityTS, Muted: true,
 				Preview: c.Preview, PreviewFromMe: c.PreviewFromMe, PreviewSender: c.PreviewSender,
-				PreviewNetwork: c.Network, Networks: []string{}, AccountIDs: []string{}}
+				PreviewNetwork: c.Network, PreviewCall: c.PreviewCall, Networks: []string{}, AccountIDs: []string{}}
 			if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 				pid := *c.ThreadPersonID
 				t.PersonID = &pid
@@ -310,6 +316,8 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if f.HasDraft && t.Draft == "" {
 			continue
 		}
+		// Conversations arrived newest first, so Networks is in recency order until sorted.
+		t.RecentNetworks = append([]string(nil), t.Networks...)
 		sort.Strings(t.Networks)
 		out = append(out, t)
 	}
