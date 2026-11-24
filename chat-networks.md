@@ -54,6 +54,13 @@ Inbound, `localmx` keeps what the connectors report:
   reports them only in 1:1 chats, and Google Messages groups only approximately.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
+- **Edits from the network** arrive as `m.replace` events that name the edited message's part as
+  their message meta. `localmx` gives each one an event ID of its own, from the edited message, the
+  part and the edit's time, so it never collides with the message it edits and a re-delivered edit
+  is stored once.
+- **`com.beeper.dont_render_edited`** at the top level of an edit means the connector replaced the
+  content for a technical reason (a message that decrypted late, an HD photo replacing its preview).
+  The new content is shown, but the message is not marked "edited".
 
 ## Chat actions
 
@@ -274,6 +281,38 @@ WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID
 account can appear as two identities. The connector's `whatsmeow_lid_map` table pairs each LID with
 its phone number. The core reads it, without writing, to give a LID identity the phone key of its
 pair (see [people.md](people.md#keys)), so the two identities auto-merge and show as one.
+
+## WhatsApp messages waiting for decryption
+
+When WhatsApp cannot decrypt a message yet, mautrix-whatsapp bridges a placeholder: an `m.notice`
+whose content carries `"fi.mau.whatsapp.undecryptable": true`, with the body "Decrypting message
+from WhatsApp failed, waiting for sender to re-send…" and a "learn more" link. The sender's phone
+re-sends the message on its own, and the connector then replaces the placeholder with an `m.replace`
+edit that carries `com.beeper.dont_render_edited`.
+
+- **A pending placeholder** is stored as an item of kind `pending` with the text "Waiting for this
+  message from WhatsApp". The timeline shows it as a quiet system line where the message will be,
+  not as a bubble from the sender, and never shows the connector's notice or its link.
+- **It stays silent while pending.** It does not notify, does not count as unread, does not move the
+  thread's last activity, is not the hub preview, and is not the message a read receipt is sent for.
+  It cannot be replied to, reacted to, forwarded or translated.
+- **When the real message arrives** (the `m.replace` edit of a pending item), its content replaces
+  the placeholder in place: the item becomes a normal `message` with the real content, media and
+  text, at the placeholder's position in the timeline. It is then handled as a new incoming message:
+  it counts as unread, moves the thread's last activity to the message's time, becomes the hub
+  preview when it is the newest, and notifies when it arrives live, whatever its age, because the
+  user has not seen it yet. It is not marked "edited". The user's own message decrypted late (sent
+  from another device) is shown the same way but never notifies or counts as unread.
+- **View-once messages** use the same marker with a different body ("You received a view once
+  message…"). `localmx` tells them apart by the body: one that mentions "view once" is a view-once
+  notice, anything else with the marker is a pending placeholder. A view-once message can only be
+  opened on the phone and never arrives as content, so it is a final `message` item shown as a quiet
+  system line, "View once message: open WhatsApp on your phone to see it". It is a real message
+  from that person, so it notifies, counts as unread, bumps the thread and is the preview like any
+  other message. One the user sent from another device reads "View once message sent from another
+  device".
+- Placeholders stored before `localmx` knew the marker are converted when the core starts: their
+  kind and text change, but the unread count they already added stays.
 
 ## Facebook Marketplace
 
