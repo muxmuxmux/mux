@@ -184,7 +184,8 @@ func (c *Core) fillGitHubReasons(threads []*store.Thread) {
 	}
 }
 
-// logFirstHub logs, once per core start, how long after the start the hub was first answered and
+// logFirstHub logs, once per core start, how long after the start the hub list itself (not a
+// count or picker built on hub.threads) was first answered and
 // how long that answer took, so start-up speed can be read from the log. Counts only.
 func (c *Core) logFirstHub(start time.Time, rows int) {
 	if !c.firstHub.CompareAndSwap(false, true) {
@@ -307,7 +308,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		threads, err := c.reads.ListThreads(ctx, f)
 		if err == nil {
 			c.fillGitHubReasons(threads)
-			c.logFirstHub(start, len(threads))
+			if f.IsHubList() {
+				c.logFirstHub(start, len(threads))
+			}
 		}
 		return threads, ok, err
 
