@@ -48,6 +48,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
     Messaging("Messaging", "Scheduled messages, blasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
+    Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
     Storage("Storage and diagnostics", "Logs and the debug level"),
@@ -198,6 +199,14 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         1 -> "1 thread has a draft"
                         else -> "$drafts threads have a draft"
                     }, onClick = if ((drafts ?: 0) > 0) nav.openDrafts else null)
+                }
+                SettingsSection.Appearance -> {
+                    val scope = rememberCoroutineScope()
+                    // One switch between the colour and one-colour network icons (views.md "Network branding").
+                    PageRow("Colour network icons", if (NetworkLogos.colour) "Each network's mark in white on its brand colour"
+                        else "Each network's mark in the text colour", trailing = {
+                        Switch(checked = NetworkLogos.colour, onCheckedChange = { want -> scope.launch { NetworkLogos.set(api, want) } })
+                    })
                 }
                 SettingsSection.Privacy -> {
                     IncognitoSync(api)

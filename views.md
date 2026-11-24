@@ -97,9 +97,14 @@ The hub list is the first screen.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
-- Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
-  time come only from that network's or account's conversations.
+- Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
+  item with the unread count. There is no line listing the row's networks or accounts. While the hub
+  is filtered to a network or account, a row's preview, unread count and time come only from that
+  network's or account's conversations.
+- The avatar's badge says where the row lives. A row on one channel shows that network's icon. A row
+  that spans more than one channel or network (several conversations) shows one **several channels**
+  badge instead: a stack-of-layers glyph in a neutral circle, described as "N channels" for
+  accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
@@ -284,27 +289,45 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown quietly:
+Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
-  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
-  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
-  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
-  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
-  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
-  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
-  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
-  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
+  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks removed
+  from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph. Things that
+  are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email,
+  and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the
+  Send dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters
+  and search results all use it.
+- **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
+  mark in white on a shape filled with the network's brand colour: a circle for avatar badges and
+  inline icons, a rounded square for the rail's tiles. The brand colours are Simple Icons' official
+  colours ("hex") for the marks that come from there: WhatsApp #25D366, Telegram #26A5E4, Messenger
+  #0866FF, Instagram #FF0069 (drawn as its yellow-to-purple gradient), Google Messages #1A73E8,
+  Signal #3B45FD, Discord #5865F2, Reddit #FF4500, X black, GitHub #181717 and Gmail #EA4335. The
+  others: LinkedIn #0A66C2, Slack #4A154B, Bitchat green on black, generic email #EA4335, phone and
+  calls green #34A853, calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF.
+  The generic glyph has no brand and stays in a neutral circle.
+  - Telegram, Google Messages and GitHub, whose marks are already a filled disc, show the disc in
+    the brand colour on white inside a circle, which is the brand's own logo.
+  - On a dark theme, near-black brands (X, GitHub, Slack, Bitchat) are lightened slightly, so the
+    shape stays visible on the dark surface.
+  - An avatar's badge has a thin ring in the surface colour around it, separating it from the
+    picture.
+  - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
+- **One-colour network icons** (colour icons off): each icon is the mark alone, in one colour, drawn
+  in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
+  reads the same in light and dark themes.
 - Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
 - Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
   holding a heart, never Instagram's camera logo.
-- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
-  surface, such as the Send button, it sits in the same neutral circle.
+- With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
+  on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
-  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
-  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
+  view's header, the Send dropdown's entries and the channel rail, which then has one
   entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
@@ -432,7 +455,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
   labels.
-- A labelled row shows its labels as small coloured dots after its network glyphs.
+- A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
 - A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
@@ -512,7 +535,7 @@ Membership is decided per conversation:
   when both accounts see them. A repository member and an account member that point at different
   profiles make the thread ambiguous, like a person member on another profile's account.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
-  row's preview, unread count, time and network glyphs come only from its conversations in that
+  row's preview, unread count, time and avatar badge come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
   work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
 - A person member covers the person through merges and splits (see
@@ -1275,6 +1298,9 @@ action. It is organised into sections.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+- **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
+  icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
+  across restarts.
 - **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is.

@@ -469,6 +469,17 @@ object Glyphs {
         }
     }
 
+    /** Several channels: a stack of layers, the avatar badge of a row on more than one channel. */
+    val Layers: ImageVector = glyph("layers") {
+        filled {
+            moveTo(12f, 2.5f); lineTo(22f, 8f); lineTo(12f, 13.5f); lineTo(2f, 8f); close()
+        }
+        stroked(2.2f) {
+            moveTo(3f, 12.5f); lineTo(12f, 17.5f); lineTo(21f, 12.5f)
+            moveTo(3f, 16.5f); lineTo(12f, 21.5f); lineTo(21f, 16.5f)
+        }
+    }
+
     val ArrowDown: ImageVector = glyph("arrow_down") {
         filled {
             moveTo(7f, 9.5f); lineTo(17f, 9.5f); lineTo(12f, 15f); close()
@@ -556,20 +567,29 @@ fun networkGlyph(network: String): ImageVector = when (network) {
 }
 
 /**
- * A network's icon, the one style used everywhere (views.md "Network branding"): the app's glyph in
- * the theme's main text colour, as in the channel rail, never a brand colour.
+ * A network's icon, the one style used everywhere (views.md "Network branding"). With the colour
+ * icons on ([NetworkLogos]) it is the white mark on a circle of the brand colour; otherwise the mark
+ * alone in the theme's main text colour, as it was in the channel rail.
  */
 @Composable
 fun NetworkIcon(network: String, size: Int = 14) {
-    Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(size.dp))
+    if (NetworkLogos.colour) {
+        NetworkTile(network, size.dp)
+    } else {
+        Icon(networkGlyph(network), contentDescription = networkLabel(network), tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(size.dp))
+    }
 }
 
-/** [NetworkIcon] in a small neutral circle, for avatar badges and icons on coloured surfaces. */
+/** [NetworkIcon] as a small circle, for icons on coloured surfaces such as the Send button. */
 @Composable
 fun NetworkIconChip(network: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+    if (NetworkLogos.colour) {
+        NetworkTile(network, size.dp)
+    } else {
+        Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            NetworkIcon(network, (size * 0.62f).toInt().coerceAtLeast(8))
+        }
     }
 }
 
