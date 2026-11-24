@@ -23,6 +23,8 @@ var (
 	baggageRe     = regexp.MustCompile(`(?i)\b(\d\s+(?:checked\s+)?bags?(?:\s+checked)?|(?:baggage|bags?)\s*:\s*[^\n]{2,40})`)
 	routeRe       = regexp.MustCompile(`\b([A-Z]{3})\s*(?:→|->|–|-|—|to|>)\s*([A-Z]{3})\b`)
 	parenCodeRe   = regexp.MustCompile(`\(([A-Z]{3})\)`)
+	referenceRe   = regexp.MustCompile(`(?i)\breference\s*(?:number|no\.?|#)?\s*(?:\(s\))?\s*[:#]?\s*#?([A-Z0-9][A-Z0-9-]{3,29})\b`)
+	shipperRe     = regexp.MustCompile(`(?im)^\s*(?:shipper|shipped by|shipped from|sender|from)\s*:?\s*\n?\s*([^\n:]{2,60})$`)
 	arrivingRe    = regexp.MustCompile(`(?i)\b(?:arriving|arrives|estimated delivery(?: date)?|expected delivery(?: date)?|delivery estimate|delivery by|guaranteed delivery)\s*:?\s*(?:on\s+|by\s+)?(today|tomorrow|[^\n.]{3,40})`)
 )
 
@@ -102,6 +104,14 @@ func deliveryRules(in *Input) []Finding {
 		f.Order = m[1]
 	} else if links.Order != "" && f.StoreKey != "" {
 		f.Order = links.Order
+	}
+	if carrier != nil {
+		if m := referenceRe.FindStringSubmatch(text); m != nil {
+			f.Reference = strings.TrimSpace(m[1])
+		}
+		if m := shipperRe.FindStringSubmatch(text); m != nil {
+			f.Shipper = strings.Trim(strings.TrimSpace(m[1]), ".,")
+		}
 	}
 	if m := quotedItemRe.FindStringSubmatch(strings.TrimSpace(in.Subject)); m != nil {
 		f.Item = strings.TrimRight(strings.TrimSpace(m[1]), ".…")

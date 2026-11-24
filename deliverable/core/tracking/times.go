@@ -251,6 +251,9 @@ func ClockLabel(local string) string {
 	return t.Format("15:04")
 }
 
+// LocalTime reads a local wall-clock time or date as kept on a card.
+func LocalTime(local string) (time.Time, bool) { return parseLocal(local) }
+
 func parseLocal(local string) (time.Time, bool) {
 	for _, layout := range []string{localLayout, "2006-01-02"} {
 		if t, err := time.Parse(layout, local); err == nil {

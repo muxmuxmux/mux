@@ -259,4 +259,69 @@ class TrackingTest {
         // The line's row has a fixed height, whatever the labels below.
         assertEquals(16f, StageBarDotRow.value)
     }
+
+    @Test
+    fun theCollapsedLinePerKind() {
+        val delivery = TrackingCard(kind = "delivery", title = "📦 Amazon: Wool Socks",
+            brief = TrackingBrief(lead = "Amazon: Wool Socks", status = "In transit", `when` = "ETA Tue 8 Dec", progress = 0.6))
+        assertEquals("Amazon: Wool Socks · In transit · ETA Tue 8 Dec", collapsedLine(delivery))
+        val flight = TrackingCard(kind = "flight", brief = TrackingBrief(lead = "AC 856 YYZ→LHR", `when` = "Fri 09:40", status = "On time", extra = "Gate D41"))
+        assertEquals("AC 856 YYZ→LHR · Fri 09:40 · On time · Gate D41", collapsedLine(flight))
+        val delayed = TrackingCard(kind = "flight", brief = TrackingBrief(lead = "AC 856 YYZ→LHR", `when` = "Fri 10:15", status = "Delayed 35 min"))
+        assertEquals("AC 856 YYZ→LHR · Fri 10:15 · Delayed 35 min", collapsedLine(delayed))
+        val trip = TrackingCard(kind = "trip", brief = TrackingBrief(lead = "Trip to Vienna", `when` = "1–15 Aug", extra = "Next: OS 71 VIE→YYZ Sat 15 Aug 10:30"))
+        assertEquals("Trip to Vienna · 1–15 Aug · Next: OS 71 VIE→YYZ Sat 15 Aug 10:30", collapsedLine(trip))
+        val hotel = TrackingCard(kind = "lodging", brief = TrackingBrief(lead = "Hotel Example", `when` = "1–15 Aug", status = "Confirmed"))
+        assertEquals("Hotel Example · 1–15 Aug · Confirmed", collapsedLine(hotel))
+        // Empty parts are dropped, never a dangling separator; with nothing, the title.
+        assertEquals("📦 Delivery", collapsedLine(TrackingCard(kind = "delivery", title = "📦 Delivery")))
+        // One line: no line breaks, whatever the width (the text itself ends in … when it does not fit).
+        assertFalse('\n' in collapsedLine(flight))
+    }
+
+    @Test
+    fun thePinnedCardStartsCollapsedAndBackClosesIt() {
+        val state = TrackingPillState()
+        assertFalse(state.expanded)
+        assertFalse(state.collapse(), "Back is not used up while collapsed")
+        state.toggle()
+        assertTrue(state.expanded)
+        assertTrue(state.collapse(), "Back collapses an open card")
+        assertFalse(state.expanded)
+        state.toggle(); state.toggle()
+        assertFalse(state.expanded)
+        assertEquals(64f, TrackingPillClearance.value)
+    }
+
+    @Test
+    fun theBriefDecodes() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","brief":{"lead":"Amazon","status":"Shipped","progress":0.4,
+            "copy_value":"1Z999AA10123456784","copy_label":"Tracking number","track_url":"https://www.ups.com/track?tracknum=1Z999AA10123456784","track_label":"Track on UPS"}}""")
+        assertEquals("1Z999AA10123456784", card.brief.copyValue)
+        assertEquals("Track on UPS", card.brief.trackLabel)
+        assertEquals(0.4, card.brief.progress)
+    }
+
+    @Test
+    fun groupingAndFoldingSettingsDecode() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","grouped_automatically":true}""")
+        assertTrue(card.groupedAutomatically)
+        assertFalse(MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery"}""").groupedAutomatically)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true}""")
+        assertFalse(st.showTrackedSeparately, "tracked emails fold into their chat by default")
+        assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"show_tracked_separately":true}""").showTrackedSeparately)
+    }
+
+    @Test
+    fun ridesAreATrackingKind() {
+        val ride = TrackingCard(kind = "ride", brief = TrackingBrief(lead = "Uber · 100 Example Street → Toronto Pearson", `when` = "Fri 19:41",
+            status = "Completed", extra = "CA$23.45"))
+        assertEquals("Uber · 100 Example Street → Toronto Pearson · Fri 19:41 · Completed · CA$23.45", collapsedLine(ride))
+        assertEquals("🚕", tripLegIcon("ride"))
+        assertTrue(TrackingSearchTypes.any { it.first == "rides" && it.second == "Rides" })
+        assertSame(SearchGlyphs.Taxi, SearchGlyphs.of("rides"))
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"rides":2,"ride_reminder":false}""")
+        assertEquals(2, st.rides)
+        assertFalse(st.rideReminder)
+    }
 }

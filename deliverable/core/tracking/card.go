@@ -27,9 +27,14 @@ type Card struct {
 	// TripConversationID is that trip's own chat, 0 for none.
 	TripConversationID int64 `json:"trip_conversation_id"`
 	// Legs are a trip card's itinerary rows.
-	Legs        []TripLeg `json:"legs"`
-	CanRefresh  bool      `json:"can_refresh"`
-	ServiceNote string    `json:"service_note"`
+	Legs []TripLeg `json:"legs"`
+	// GroupedAutomatically marks a delivery that took in a carrier's notice by weak signals; the
+	// card offers Split (tracking.md "Merging").
+	GroupedAutomatically bool `json:"grouped_automatically"`
+	// Brief is the collapsed card's one line, in parts (tracking.md "Collapsed and expanded").
+	Brief       Brief  `json:"brief"`
+	CanRefresh  bool   `json:"can_refresh"`
+	ServiceNote string `json:"service_note"`
 }
 
 // CardRow is one labelled value, with Copy when it is a number or code.
@@ -64,6 +69,20 @@ type CardSegment struct {
 type Barcode struct {
 	Format string `json:"format"`
 	Data   string `json:"data"`
+}
+
+// Brief is the collapsed card's parts: the app joins lead, status, when and extra per kind, draws
+// progress (0 to 1, a delivery's stage) under it and offers Copy and Track beside it.
+type Brief struct {
+	Lead       string  `json:"lead"`
+	Status     string  `json:"status"`
+	When       string  `json:"when"`
+	Extra      string  `json:"extra"`
+	Progress   float64 `json:"progress"`
+	CopyValue  string  `json:"copy_value"`
+	CopyLabel  string  `json:"copy_label"`
+	TrackURL   string  `json:"track_url"`
+	TrackLabel string  `json:"track_label"`
 }
 
 // TripLeg is one row of a trip's itinerary: a flight, stay or rental, tappable to its own chat.
@@ -267,6 +286,13 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Event", d.Name, false)
 			row("Place", d.Address, false)
 			row("Starts", TimeLabel(d.Start.Local), false)
+		case KindRide:
+			row("Service", d.Company, false)
+			row("Pick-up", strings.Trim(ClockLabel(d.Start.Local)+" · "+d.From.Name, " ·"), false)
+			row("Drop-off", strings.Trim(ClockLabel(d.End.Local)+" · "+d.To.Name, " ·"), false)
+			row("Date", DayLabel(d.Start.Local), false)
+			row("Fare", d.Fare, false)
+			row("Driver", strings.Trim(d.Driver+" · "+d.Name, " ·"), false)
 		case KindRestaurant:
 			row("Restaurant", d.Name, false)
 			row("Address", d.Address, false)
@@ -276,11 +302,14 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			}
 		}
 		row("Name", strings.Join(d.Passengers, ", "), false)
-		if d.ManageURL != "" {
+		if d.ManageURL != "" && d.Kind == KindRide {
+			c.Links = append(c.Links, CardLink{"Receipt", d.ManageURL, "other"})
+		} else if d.ManageURL != "" {
 			c.Links = append(c.Links, CardLink{"Manage booking", d.ManageURL, "manage"})
 		}
 	}
 	c.Barcode = ParseTicketToken(d.TicketToken)
+	c.Brief = BriefOf(d, c, loc)
 	for i := range c.Rows {
 		c.Rows[i].Value = strings.TrimSuffix(strings.TrimPrefix(c.Rows[i].Value, " · "), " · ")
 	}
@@ -351,4 +380,71 @@ func rentalEndLabel(t Times, p Place) string {
 		}
 	}
 	return strings.Trim(strings.TrimSpace(TimeLabel(t.Local)+" · "+place), " ·")
+}
+
+// BriefOf words a card's collapsed line (tracking.md "Collapsed and expanded").
+func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
+	b := Brief{Status: c.StatusLabel}
+	switch d.Kind {
+	case KindDelivery:
+		b.Lead = firstNonEmpty(strings.TrimSpace(strings.TrimPrefix(c.Title, "📦 ")), d.Store, d.Item)
+		switch {
+		case d.Status == StageDelivered && d.DeliveredTS > 0:
+			b.When = dayOf(d.DeliveredTS, loc)
+		case d.ExpectedTS > 0:
+			b.When = "ETA " + expectedLabel(d.ExpectedTS, d.ExpectedEnd, loc)
+		}
+		if r := StageRank(d.Status); r >= 0 {
+			b.Progress = float64(r+1) / float64(len(Stages))
+		}
+		if len(d.Parcels) > 0 {
+			b.CopyValue, b.CopyLabel = d.Parcels[0].Number, "Tracking number"
+			if u := TrackURL(d.Parcels[0].Carrier, d.Parcels[0].Number); u != "" {
+				b.TrackURL = u
+				for _, l := range c.Links {
+					if l.Kind == "track" {
+						b.TrackLabel = l.Label
+						break
+					}
+				}
+			}
+		} else if d.Order != "" {
+			b.CopyValue, b.CopyLabel = d.Order, "Order number"
+		}
+	case KindFlight, KindTrain, KindBus:
+		b.Lead = LegWhat(d)
+		t := firstNonEmpty(d.Depart.EstLocal, d.Depart.Local, d.Date)
+		if len(t) > 10 {
+			if tt, ok := parseLocal(t); ok {
+				b.When = tt.Format("Mon 15:04")
+			}
+		} else {
+			b.When = DayLabel(t)
+		}
+		switch {
+		case d.From.Gate != "" && d.Kind == KindFlight:
+			b.Extra = "Gate " + d.From.Gate
+		case d.From.Gate != "":
+			b.Extra = "Platform " + d.From.Gate
+		}
+		b.CopyValue, b.CopyLabel = firstNonEmpty(d.PNR, d.Confirmation), "Booking code"
+	case KindRide:
+		b.Lead = strings.Trim(d.Company+" · "+RideRoute(d), " ·")
+		if t, ok := parseLocal(d.Start.Local); ok && len(d.Start.Local) > 10 {
+			b.When = t.Format("Mon 15:04")
+		}
+		b.Extra = d.Fare
+		b.CopyValue, b.CopyLabel = d.Confirmation, "Trip ID"
+	default:
+		b.Lead = strings.TrimSpace(firstNonEmpty(d.Name, d.Company, c.Title))
+		if d.Kind == KindCar {
+			b.Lead = firstNonEmpty(d.Company, d.Name)
+		}
+		b.When = LegWhen(d)
+		b.CopyValue, b.CopyLabel = d.Confirmation, "Confirmation"
+	}
+	if b.CopyValue == "" {
+		b.CopyLabel = ""
+	}
+	return b
 }
