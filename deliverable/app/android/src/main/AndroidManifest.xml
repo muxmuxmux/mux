@@ -99,6 +99,16 @@
             android:name=".CallDismissReceiver"
             android:exported="false" />
 
+        <!-- A notification's Copy for a one-time code: copies and finishes, with no UI. -->
+        <activity
+            android:name=".CopyCodeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".IncomingCallActivity"
             android:exported="false"
