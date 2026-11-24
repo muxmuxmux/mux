@@ -109,7 +109,7 @@ internal fun TranslationSettings(api: Api) {
             TextButton(onClick = { pick = true }) { Text(languageName(st.translationTarget())) }
             DropdownMenu(expanded = pick, onDismissRequest = { pick = false }, modifier = Modifier.heightIn(max = 360.dp)) {
                 for (l in tr.languages.sortedBy { languageName(it) }) {
-                    DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pick = false; st.setGlobal(TranslatePrefs.TARGET, l) })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(languageName(l)) }, onClick = { pick = false; st.setGlobal(TranslatePrefs.TARGET, l) })
                 }
             }
         }

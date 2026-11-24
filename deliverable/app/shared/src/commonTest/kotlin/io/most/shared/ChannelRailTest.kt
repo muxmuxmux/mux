@@ -21,6 +21,36 @@ class ChannelRailTest {
     }
 
     @Test
+    fun theChannelsComeInGroupsDeviceEmailGitHubChats() {
+        val accounts = listOf(
+            Account("x:1", "chat", "x"),
+            Account("github:alice", "code", "github", loginId = "alice"),
+            Account("outlook:alice@example.com", "email", "outlook", remoteName = "alice@example.com"),
+            Account("bonjour:device", "chat", "bonjour"),
+            Account("telegram:5", "chat", "telegram"),
+            Account("quickshare:device", "files", "quickshare"),
+            Account("gmail:alice@example.com", "email", "gmail", remoteName = "alice@example.com"),
+            Account("localsend:device", "chat", "localsend"),
+            Account("androidcalllog:device", "calls", "androidcalllog"),
+            Account("bitchat:device", "chat", "bitchat"),
+            Account("gmessages:1", "chat", "gmessages"),
+            Account("kdeconnect:device", "chat", "kdeconnect"),
+            whatsapp, discord,
+        )
+        val rail = railChannels(accounts)
+        assertEquals(listOf("gmessages", "androidcalllog", "quickshare", "bitchat", "localsend", "kdeconnect", "bonjour",
+            "gmail", "outlook", "github", "whatsapp", "telegram", "discord", "x"), rail.map { it.network })
+        assertEquals(listOf(RailGroup.Device, RailGroup.Email, RailGroup.GitHub, RailGroup.Chat),
+            rail.map(::railGroupOf).distinct())
+        // Each group is one run, so a divider sits only between groups.
+        assertEquals(rail.map(::railGroupOf).distinct(), rail.map(::railGroupOf).zipWithNext().filter { (a, b) -> a != b }
+            .map { it.second }.let { listOf(railGroupOf(rail.first())) + it })
+        // A Discord guild and a GitHub organization stay in their network's group.
+        assertEquals(RailGroup.Chat, railGroupOf(RailChannel("space:discord:9/1", "Guild", "discord", space = "space:discord:9/1")))
+        assertEquals(RailGroup.GitHub, railGroupOf(RailChannel("repo:github:alice/acme/*", "acme", "github", repo = "repo:github:alice/acme/*")))
+    }
+
+    @Test
     fun instagramSitsWithTheMetaNetworks() {
         val instagram = Account("instagram:1784", "chat", "instagram")
         val messenger = Account("messenger:1000", "chat", "messenger")
@@ -143,11 +173,11 @@ class ChannelRailTest {
     }
 
     @Test
-    fun phoneIsAChannelAfterTheChatsAndBeforeGmail() {
+    fun phoneIsADeviceChannelBeforeEmailAndTheChats() {
         val phone = Account("androidcalllog:device", "calls", "androidcalllog", remoteName = "Phone calls")
         val gmail = Account("gmail:alice@example.com", "email", "gmail", remoteName = "alice@example.com")
         val keys = railChannels(listOf(gmail, phone, signal, whatsapp)).map { it.key }
-        assertEquals(listOf("net:whatsapp", "net:signal", "net:androidcalllog", "acct:gmail:alice@example.com"), keys)
+        assertEquals(listOf("net:androidcalllog", "acct:gmail:alice@example.com", "net:whatsapp", "net:signal"), keys)
         assertEquals("Phone", PhoneChannel.label)
         assertEquals("Phone", networkLabel(PhoneNetwork))
         // No call history account, no Phone entry.

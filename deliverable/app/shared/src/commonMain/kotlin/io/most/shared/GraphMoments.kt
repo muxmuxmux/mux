@@ -174,10 +174,10 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
                     MoreIconButton({ menu = true })
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Help), text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
                     for (a in m.actions) {
                         val label = when (a) { "dismiss" -> "Dismiss"; "confirm" -> "Confirm"; "reject" -> "Not right"; else -> a }
-                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                        DropdownMenuItem(leadingIcon = menuIcon(when (a) { "confirm" -> Glyphs.Check; "reject" -> MenuGlyphs.Block; else -> Glyphs.Close }), text = { Text(label) }, onClick = {
                             menu = false
                             scope.launch { runCatching { api.graphAct(m.key, a) } }
                         })
@@ -225,7 +225,7 @@ fun GraphKeepRow(api: Api, personId: Long) {
                 Text("Keep in touch: " + (cadences.firstOrNull { it.first == k.cadenceDays }?.second ?: "Every ${k.cadenceDays} days"))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((days, label) in cadences) DropdownMenuItem(text = { Text(label) }, onClick = {
+                for ((days, label) in cadences) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text(label) }, onClick = {
                     menu = false
                     scope.launch { keep = runCatching { api.graphCadence(personId, days) }.getOrDefault(k) }
                 })

@@ -256,6 +256,7 @@ class SendLaterState {
     /** Only an existing conversation can be scheduled to; a new chat is started by Send itself. */
     fun entry(draft: String, conversationId: Long?) = ComposerEntry(
         label = "Send later…",
+        icon = Glyphs.Clock,
         enabled = draft.isNotBlank() && conversationId != null,
         onClick = { this.conversationId = conversationId },
     )

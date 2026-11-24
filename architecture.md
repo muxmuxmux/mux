@@ -89,15 +89,21 @@ the exact alarm:
 - **Exact:** work the user expects at its time, or a connection that drops without it. These are
   snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph's 9:00
   announcement on a day with something to announce, and the connection keepalive while a
-  connection needs one (see [chat-networks.md](chat-networks.md#telegram-keepalive)). The core's
-  next exact due time is what it reports as `timers.next`.
-- **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests and the contact
-  directory's steps. They never set the exact alarm. They run when the core is awake anyway: while
-  the app is open, at a keepalive pass, or when the device wakes. A poll that came due while the
-  phone slept runs at the next of these.
+  connection needs one (see [chat-networks.md](chat-networks.md#telegram-keepalive)), at the
+  interval the wake policy sets. The core's next due time is what it reports as `timers.next`; a
+  stretched keepalive may use an inexact alarm (see [battery.md](battery.md#alarms-on-android)).
+- **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests, the contact
+  directory's steps and Graph's Telegram polls. They never set the exact alarm. They run when the
+  core is awake anyway: while the app is open, at a keepalive pass the wake policy allows, or when
+  the device wakes. A poll that came due while the phone slept runs at the next of these.
 - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
   so it never kicks a poll early.
 - The core logs the owner of the next exact wake-up at debug level.
+- How often the connection keepalive wakes the phone, and whether polls run at keepalive passes, is
+  decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
+  depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
+  muted networks. Exact schedules are never deferred. Each wake-up is recorded in an in-memory
+  history that Settings → Battery shows.
 
 ## Two ingestion paths into one store
 

@@ -52,6 +52,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
+    Battery("Battery", "How often most wakes the phone, and every background feature"),
     Storage("Storage and diagnostics", "Logs and the debug level"),
     About("About", "Version, licences and source code"),
 }
@@ -231,6 +232,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                     PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
+                SettingsSection.Battery -> BatteryPage(api, nav)
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
                 }
