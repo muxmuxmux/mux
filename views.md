@@ -199,14 +199,16 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
-  - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
-    some.
+  - **Merge suggestions**, with their number ("Merge suggestions · 3"), only while there are open
+    merge suggestions (the same count as the suggestion cards on the [People page](#people-page)).
+    Its icon is two lines joining into one. It opens the suggestion cards on their own page;
+  - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot while suggestions are open.
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
-  (see [Incognito](#incognito)), with a check mark while it is on. Under its name a short note says
-  what the chosen mode does and what networks still reveal ("No read receipts or typing. WhatsApp
-  still marks read when you send."). While it is on, the top bar shows a small "Incognito" or
-  "Manual" label.
+  (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
+  figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
+  explained in Settings → Privacy, not in the menu. While it is on, the top bar shows a small
+  "Incognito" or "Manual" label.
 
 ### Incognito
 

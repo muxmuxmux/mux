@@ -41,6 +41,26 @@ fun MenuItem(text: String, icon: ImageVector?, onClick: () -> Unit, enabled: Boo
 
 /** The glyphs of menu actions that have none in [Glyphs]. 24×24, stroked like the rest. */
 object MenuGlyphs {
+    /** Incognito: a figure's brimmed hat over round glasses. */
+    val Incognito: ImageVector = glyph("incognito") {
+        stroked(1.8f) {
+            moveTo(3f, 10.5f); lineTo(21f, 10.5f)
+            moveTo(5.8f, 10.5f); lineTo(7.6f, 4.5f); lineTo(16.4f, 4.5f); lineTo(18.2f, 10.5f)
+            circle(7.5f, 16f, 2.8f)
+            circle(16.5f, 16f, 2.8f)
+            moveTo(10.3f, 16f); curveTo(11.2f, 15f, 12.8f, 15f, 13.7f, 16f)
+        }
+    }
+
+    /** Merge suggestions: two lines joining into one, with an arrowhead. */
+    val Merge: ImageVector = glyph("merge") {
+        stroked(1.8f) {
+            moveTo(6f, 3.5f); lineTo(6f, 7.5f); curveTo(6f, 11.5f, 12f, 11.5f, 12f, 15.5f); lineTo(12f, 20.5f)
+            moveTo(18f, 3.5f); lineTo(18f, 7.5f); curveTo(18f, 11.5f, 12f, 11.5f, 12f, 15.5f)
+            moveTo(8.5f, 17.5f); lineTo(12f, 20.8f); lineTo(15.5f, 17.5f)
+        }
+    }
+
     /** Delete: a bin with a lid. */
     val Delete: ImageVector = glyph("delete") {
         stroked(1.8f) {
