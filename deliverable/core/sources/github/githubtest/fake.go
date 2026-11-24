@@ -273,7 +273,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		out := []any{}
 		for _, inv := range s.RepoInvites {
 			out = append(out, map[string]any{"id": inv.ID, "permissions": "write", "created_at": "2026-01-02T03:04:05Z",
-				"html_url": "https://github.com/" + inv.Repo + "/invitations",
+				"html_url":   "https://github.com/" + inv.Repo + "/invitations",
 				"repository": map[string]any{"full_name": inv.Repo, "html_url": "https://github.com/" + inv.Repo},
 				"inviter":    user(inv.Inviter)})
 		}

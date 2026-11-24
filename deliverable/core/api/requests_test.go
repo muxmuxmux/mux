@@ -119,3 +119,15 @@ func TestRequestsListAndActions(t *testing.T) {
 		t.Fatal("a stored request was dismissed; only Not in contacts chats can be")
 	}
 }
+
+// TestReadingARequestSendsNoReceipt checks requests.md "Requests view": opening a message request
+// marks it read here only.
+func TestReadingARequestSendsNoReceipt(t *testing.T) {
+	c, _ := newBareCore(t)
+	if m := c.chatMode(&store.Conversation{ID: 1, Network: "signal", Request: true}); m != ModeNever {
+		t.Fatalf("mode of a message request = %s, want never", m)
+	}
+	if m := c.chatMode(&store.Conversation{ID: 1, Network: "signal"}); m != ModeNormal {
+		t.Fatalf("mode of an accepted chat = %s, want normal", m)
+	}
+}

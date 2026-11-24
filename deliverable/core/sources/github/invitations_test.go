@@ -61,4 +61,3 @@ func TestInvitationsConditionalAndAnswers(t *testing.T) {
 		t.Fatalf("after answering = %+v, %v", left, err)
 	}
 }
-
