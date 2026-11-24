@@ -131,11 +131,25 @@ The hub list is the first screen.
   [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
   **Logs** and **Incognito**. The overflow button shows a small dot while suggestions are open.
-- **Incognito** toggles the global Incognito setting (see
-  [chat-networks.md](chat-networks.md#incognito)), with a check mark while it is on. Under its name
-  a short note says what it withholds and what networks still reveal ("No read receipts or typing.
-  WhatsApp still marks read when you send."). While it is on, the top bar shows a small "Incognito"
-  label.
+- **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
+  (see [Incognito](#incognito)), with a check mark while it is on. Under its name a short note says
+  what the chosen mode does and what networks still reveal ("No read receipts or typing. WhatsApp
+  still marks read when you send."). While it is on, the top bar shows a small "Incognito" or
+  "Manual" label.
+
+### Incognito
+
+The Incognito page is part of Settings' Privacy section. It sets the receipt policy of
+[chat-networks.md](chat-networks.md#incognito):
+
+- **Read receipts:** **Normal**, **Incognito** (never send receipts or typing) or **Manual** (opening
+  a chat leaves it unread; **Mark as read** marks it read and sends the receipt). Each option says
+  what it does in one line.
+- **Send typing:** on or off. Off while Incognito is chosen.
+- **Per network:** each connected network has **Follow the setting**, **Normal**, **Incognito** or
+  **Manual**, with a note on what that network reveals anyway ("WhatsApp marks the chat read when you
+  send").
+- **Show the receipts banner in chats:** on by default.
 
 ### Channel rail
 
@@ -843,8 +857,10 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
   error when it failed.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
   newest message, until they stop or the indicator times out.
-- While Incognito is on, a small "Incognito: no read receipts or typing" line shows above the
-  composer.
+- In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
+  the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
+  and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
+  receipt for this chat now; **Mark as read** also clears the chat's unread count.
 
 ### Message actions
 
@@ -918,10 +934,14 @@ group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 
-- Opening a channel view marks the conversation read, which sends a read receipt unless Incognito
-  is on.
+- Opening a channel view marks the conversation read the way its receipt mode says (see
+  [chat-networks.md](chat-networks.md#incognito)): in Normal it is marked read and the receipt goes
+  out; in Incognito it is marked read on this device only; in Manual it stays unread until **Mark as
+  read**. The person view and merged groups follow each conversation's own mode.
+- The chat menu has **Read receipts here**: **Follow settings**, **Always send** or **Never send**.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
-  seconds without typing or when the message is sent, unless Incognito is on.
+  seconds without typing or when the message is sent, when the typing switch is on and the chat's
+  mode is not Incognito.
 
 ## Voice notes and translation
 

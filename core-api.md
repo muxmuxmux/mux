@@ -126,9 +126,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
-- mark a conversation read (the read receipt goes out unless Incognito is on);
-- typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- mark a conversation read, as opening the chat (the receipt policy decides whether it is marked
+  read and whether a receipt goes out) or as the user's **Mark as read** (marked read, and the
+  receipt goes out unless the chat's mode is Incognito);
+- send a read receipt for a conversation now, as an explicit user action;
+- typing started and stopped (dropped when the typing switch is off or the chat's mode is
+  Incognito);
+- get and set the receipt policy: the quick Incognito toggle, the chosen mode, the typing switch,
+  per-network modes and the banner switch, and a chat's own override (see
+  [chat-networks.md](chat-networks.md#incognito)); the features of a conversation include its
+  effective mode;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach

@@ -145,20 +145,42 @@ copies its key; the free tier is enough for one person. The core never creates o
 
 ## Incognito
 
-Incognito is a global setting, off by default, stored in the core's settings. While it is on:
+The core's receipt policy decides, for every chat, whether opening it marks it read and whether a
+read receipt goes to the network. It is set on the Incognito page (see [views.md](views.md#incognito))
+and kept in the core's settings.
 
-- the core never sends a read receipt or a typing notification to any network;
-- opening a chat still clears its unread count locally, and email is still marked `\Seen`;
-- the core never uses bridgev2's `ChatViewing`, whether Incognito is on or off.
+**Read receipt modes:**
 
-Some networks still reveal activity on their own, and the UI says so next to the toggle:
+| Mode | Opening a chat | Read receipt |
+|---|---|---|
+| **Normal** | marks it read | sent |
+| **Incognito** | marks it read on this device only | never sent |
+| **Manual** | leaves it unread | sent only with **Mark as read** |
 
-- **WhatsApp** marks a chat read whenever the user sends anything in it: a message, a reaction, an
-  edit or a delete. bridgev2 sends this implicit receipt because the connector declares
-  `ImplicitReadReceipts`, and the connector has no option to turn it off.
+- In **Manual** mode a chat stays unread until the user taps **Mark as read**, which clears the
+  unread count and sends the receipt together.
+- The hub's **Incognito** toggle switches between the user's chosen mode (Incognito or Manual) and
+  Normal.
+- **Per network:** each network can follow the global mode or have its own.
+- **Per chat:** a chat can follow the policy, **Always send receipts here** or **Never send receipts
+  here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
+  re-created portal.
+- **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
+  mode. It is always an explicit tap.
+- **Typing** has its own switch, on by default. It is always off in Incognito mode.
+- Email is still marked `\Seen` whenever a thread is marked read, as before.
+- The core never uses bridgev2's `ChatViewing`, whatever the mode.
+- Nothing is ever sent automatically in Incognito or Manual mode: no receipt and no typing, except
+  for what the networks below send on their own.
+
+Some networks reveal activity on their own, and the Incognito page says so next to each one:
+
+- **WhatsApp**, **Signal** and **Instagram** mark a chat read whenever the user sends anything in
+  it: a message, a reaction, an edit or a delete. bridgev2 sends this implicit receipt because the
+  connector declares `ImplicitReadReceipts`, and the connector has no option to turn it off.
 - **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
 - **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
-- **Google Messages** sends reads only through receipts, so Incognito covers it fully.
+- **Google Messages** sends reads only through receipts, so the modes cover it fully.
 
 ## Networks and priorities
 
