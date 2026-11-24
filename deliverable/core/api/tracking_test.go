@@ -23,20 +23,31 @@ func withoutTracking(views []AccountView) []AccountView {
 	return out
 }
 
+// untilTracking waits for a condition the core reaches in the background. It has no deadline of its
+// own: only the test binary's -timeout ends a wait that never comes true, so a slow, loaded machine
+// only makes it slower.
+func untilTracking(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	for !cond() {
+		if ok && time.Until(deadline) < time.Second {
+			t.Fatalf("never reached: %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestTrackingThroughTheAPI: Tracking is on by default with its account, reads a new email a moment
 // after it arrives, and answers its card, status and settings (tracking.md "Core API").
 func TestTrackingThroughTheAPI(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
 	var st TrackingStatus
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	// The backfill runs in the background from the start; wait for it, not for a fixed time.
+	untilTracking(t, "the backfill", func() bool {
 		_ = json.Unmarshal(call(t, c, "tracking.status", nil), &st)
-		if st.Backfill.State == "done" || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return st.Backfill.State == "done"
+	})
 	if !st.Enabled || st.Backfill.State != "done" || len(st.Services) != 4 || st.DeliveryService != "off" {
 		t.Fatalf("status: %+v", st)
 	}
@@ -55,15 +66,10 @@ func TestTrackingThroughTheAPI(t *testing.T) {
 	}
 	(*sink)(c).ItemAdded(ctx, it, true)
 	var convID int64
-	for deadline = time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	untilTracking(t, "the tracking chat", func() bool {
 		_ = c.Store.DB.QueryRow(`SELECT conversation_id FROM most_tracking`).Scan(&convID)
-		if convID != 0 {
-			break
-		}
-	}
-	if convID == 0 {
-		t.Fatal("no tracking chat")
-	}
+		return convID != 0
+	})
 	var card struct {
 		Status string `json:"status"`
 		Title  string `json:"title"`

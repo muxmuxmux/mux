@@ -288,6 +288,8 @@ data class HubFilter(
     val spaces: List<String> = emptyList(),
     /** Only threads whose person has a Graph moment today; applied in the app (graph.md "Moments"). */
     val momentsOnly: Boolean = false,
+    /** Only conversations their source archived: Tracking's past trips (tracking.md "Past trips"). */
+    val pastOnly: Boolean = false,
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -304,6 +306,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.snoozedOnly) put("snoozed_only", true)
+        if (filter.pastOnly) put("past_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))

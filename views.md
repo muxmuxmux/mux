@@ -276,7 +276,9 @@ list) is narrowed to the space beside it.
      arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
      while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
-     Tracking's badge counts its active (not archived) chats rather than unread ones.
+     Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
+     Tracking, the hub lists the active chats, then a collapsed **Past (N)** section of past trips
+     (see [tracking.md](tracking.md#past-trips)).
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks

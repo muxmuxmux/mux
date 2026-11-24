@@ -69,7 +69,6 @@ func (c *Core) runTrackingScan() {
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
-		defer c.trk.scanning.Store(false)
 		for {
 			c.trk.again.Store(false)
 			changed := false
@@ -95,7 +94,17 @@ func (c *Core) runTrackingScan() {
 				c.tracking.UpdateAccountMessage(c.ctx)
 				c.trackingChanged()
 			}
-			if !c.trk.again.Load() || c.ctx.Err() != nil {
+			if c.ctx.Err() != nil {
+				c.trk.scanning.Store(false)
+				return
+			}
+			if c.trk.again.Load() {
+				continue
+			}
+			c.trk.scanning.Store(false)
+			// A kick between the check and the release found the scan still running and only set
+			// again: take the scan back for it, unless another run already has.
+			if !c.trk.again.Load() || !c.trk.scanning.CompareAndSwap(false, true) {
 				return
 			}
 		}
@@ -206,7 +215,7 @@ func (c *Core) runTrackingLookback() {
 				continue
 			}
 			started := time.Now()
-			res, err := h.acc.Lookback(c.ctx, srctracking.LookbackDays, srctracking.LookbackLimit)
+			res, err := h.acc.Lookback(c.ctx, c.tracking.Settings(c.ctx).LookbackDays, srctracking.LookbackLimit)
 			if err != nil {
 				failed = true
 				c.log.Warn().Err(err).Str("account", id).Msg("Tracking lookback failed; trying again later")
@@ -284,7 +293,11 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		if err = c.tracking.Set(c.ctx, p); err != nil {
 			return nil, ok, err
 		}
-		if p.Enabled != nil && *p.Enabled {
+		if p.LookbackDays != nil {
+			// A new window searches the servers and reads the mail again.
+			_ = c.tracking.Rescan(c.ctx)
+		}
+		if p.Enabled != nil && *p.Enabled || p.LookbackDays != nil {
 			c.runTrackingScan()
 		}
 		c.trackingChanged()

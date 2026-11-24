@@ -597,6 +597,10 @@ func (c *Core) Shutdown() {
 		br.StopWithTimeout(5 * time.Second)
 	}
 	c.peopleWG.Wait()
+	// A pending Tracking kick must not start a scan while the sources are being waited for.
+	if t := c.trk.kickTimer.Swap(nil); t != nil {
+		t.Stop()
+	}
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

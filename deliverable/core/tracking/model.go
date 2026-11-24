@@ -42,6 +42,8 @@ const (
 	FlightDeparted  = "departed"
 	FlightLanded    = "landed"
 	StatusConfirmed = "confirmed"
+	// StatusCompleted is a stay, rental, event or booking that is over.
+	StatusCompleted = "completed"
 )
 
 // Methods a finding came from.

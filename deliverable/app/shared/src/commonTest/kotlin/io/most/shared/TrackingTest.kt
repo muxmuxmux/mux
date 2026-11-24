@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -205,5 +206,17 @@ class TrackingTest {
     fun aCoreWithoutTrackingFails() = runTest {
         val api = Api(FakeCore())
         assertTrue(runCatching { api.trackingStatus() }.isFailure)
+    }
+
+    @Test
+    fun pastTripsAndTripHeadings() {
+        assertEquals("Part of Trip to Vienna, Aug 2026", tripHeading("Trip to Vienna, Aug 2026"))
+        assertEquals("Part of a trip", tripHeading(""))
+        assertEquals("Past (3)", pastTripsLabel(3))
+        assertEquals(listOf(180, 365, 730), TrackingLookbackChoices.map { it.first })
+        val card = MostJson.decodeFromString<TrackingCard>("""{"conversation_id":4,"kind":"flight","status":"landed","status_label":"Landed","trip_title":"Trip to Vienna, Aug 2026"}""")
+        assertEquals("Trip to Vienna, Aug 2026", card.tripTitle)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true,"lookback_days":365}""")
+        assertEquals(365, st.lookbackDays)
     }
 }
