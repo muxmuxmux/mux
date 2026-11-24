@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,9 @@ type Options struct {
 	Sink      sources.Sink
 	Log       zerolog.Logger
 
+	// Provider is the mail service; the zero value is Gmail.
+	Provider Provider
+
 	// IMAPAddr and SMTPAddr default to Gmail's servers. Plain turns TLS off, for tests against
 	// local fake servers only.
 	IMAPAddr string
@@ -90,6 +94,9 @@ type Account struct {
 }
 
 func New(opts Options) *Account {
+	if opts.Provider.Network == "" {
+		opts.Provider = GmailProvider
+	}
 	if opts.IMAPAddr == "" {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
@@ -102,7 +109,7 @@ func New(opts Options) *Account {
 	}
 	return &Account{
 		opts:   opts,
-		log:    opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger(),
+		log:    opts.Log.With().Str("source", opts.Provider.Network).Str("account", opts.AccountID).Logger(),
 		kick:   make(chan struct{}, 1),
 		wakeCh: make(chan wakeReq, 1),
 	}
@@ -167,15 +174,19 @@ func Verify(opts Options) error {
 	if opts.IMAPAddr == "" {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
+	if opts.Provider.Network == "" {
+		opts.Provider = GmailProvider
+	}
+	name := opts.Provider.Name
 	c, err := dialIMAP(opts.IMAPAddr, opts.Plain)
 	if err != nil {
-		return fmt.Errorf("could not reach Gmail: %w", err)
+		return fmt.Errorf("could not reach %s: %w", name, err)
 	}
 	defer func() { _ = c.Logout() }()
 	c.Timeout = time.Minute
 	if err = opts.Auth.LoginIMAP(c); err != nil {
 		if isNetworkError(err) {
-			return fmt.Errorf("could not reach Gmail: %w", err)
+			return fmt.Errorf("could not reach %s: %w", name, err)
 		}
 		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
 	}
@@ -211,8 +222,12 @@ func (a *Account) Run(ctx context.Context) {
 		wait := backoff
 		if errors.Is(err, ErrBadCredentials) {
 			// Google locks out logins that keep failing: wait long, or for a new login.
-			a.setState(ctx, sources.StateBadCreds, "Gmail rejected the app password; log in again")
-			a.log.Warn().Err(err).Msg("Gmail login rejected")
+			msg := "Gmail rejected the app password; log in again"
+			if !a.opts.Provider.GmailExtensions {
+				msg = a.opts.Provider.Name + " rejected the sign-in; log in again"
+			}
+			a.setState(ctx, sources.StateBadCreds, msg)
+			a.log.Warn().Err(err).Msg("Email login rejected")
 			wait = 30 * time.Minute
 		} else {
 			msg := "connection lost"
@@ -220,7 +235,7 @@ func (a *Account) Run(ctx context.Context) {
 				msg = err.Error()
 			}
 			a.setState(ctx, sources.StateTransient, msg)
-			a.log.Warn().Err(err).Dur("retry_in", wait).Msg("Gmail connection lost")
+			a.log.Warn().Err(err).Dur("retry_in", wait).Msg("Email connection lost")
 			backoff = min(backoff*2, 5*time.Minute)
 		}
 		t := time.NewTimer(wait)
@@ -304,7 +319,7 @@ func (a *Account) session(ctx context.Context) error {
 		}
 		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
 	}
-	boxes, err := listMailboxes(c)
+	boxes, err := a.listMailboxes(c)
 	if err != nil {
 		return err
 	}
@@ -315,7 +330,7 @@ func (a *Account) session(ctx context.Context) error {
 	if _, err = c.Select(mailbox, false); err != nil {
 		return fmt.Errorf("select %s: %w", mailbox, err)
 	}
-	a.log.Info().Str("mailbox", mailbox).Msg("Gmail connected")
+	a.log.Info().Str("mailbox", mailbox).Msg("Email connected")
 	a.lastAllFlags = time.Time{} // refresh everything once per connection
 	lastFull := time.Time{}
 	for {
@@ -324,6 +339,12 @@ func (a *Account) session(ctx context.Context) error {
 		full := time.Since(lastFull) > fullRefresh
 		if err = a.sync(ctx, c, full); err != nil {
 			return err
+		}
+		if full && !a.opts.Provider.GmailExtensions {
+			// Outlook keeps sent mail in a folder of its own (email.md, Outlook).
+			if err = a.syncSent(ctx, c, boxes); err != nil {
+				return err
+			}
 		}
 		if full {
 			lastFull = time.Now()
@@ -343,25 +364,50 @@ func (a *Account) session(ctx context.Context) error {
 
 // mailboxes are the special-use mailboxes and user labels of an account.
 type mailboxes struct {
-	all, trash, junk, drafts string
-	labels                   []string
+	all, trash, junk, drafts, sent, archive string
+	labels                                  []string
+}
+
+// listMailboxes lists the account's mailboxes; an account without Gmail's labels has none, and its
+// Inbox is the mailbox it follows (email.md, Outlook).
+func (a *Account) listMailboxes(c *client.Client) (mailboxes, error) {
+	boxes, err := listMailboxes(c, !a.opts.Provider.GmailExtensions)
+	if err != nil || a.opts.Provider.GmailExtensions {
+		return boxes, err
+	}
+	boxes.all, boxes.labels = "INBOX", nil
+	return boxes, nil
+}
+
+// outlookNames are the English names of Outlook's folders, for a server that does not mark them
+// with special-use attributes (email.md, Outlook, Mailboxes).
+var outlookNames = map[string]string{
+	"sent items": `\sent`, "sent": `\sent`, "deleted items": `\trash`, "deleted": `\trash`,
+	"junk email": `\junk`, "junk": `\junk`, "archive": `\archive`, "drafts": `\drafts`,
 }
 
 // listMailboxes finds All Mail, Trash and Spam by their special-use attributes ("[Gmail]/All Mail"
-// in English accounts) and the user's labels, which are the other selectable mailboxes.
-func listMailboxes(c *client.Client) (mailboxes, error) {
+// in English accounts) and the user's labels, which are the other selectable mailboxes. byNames also
+// finds Outlook's folders by their English names.
+func listMailboxes(c *client.Client, byNames bool) (mailboxes, error) {
 	ch := make(chan *imap.MailboxInfo, 64)
 	errc := make(chan error, 1)
 	go func() { errc <- c.List("", "*", ch) }()
 	var out mailboxes
+	byName := map[string]string{}
 	for m := range ch {
 		special, noselect := "", false
 		for _, attr := range m.Attributes {
 			switch strings.ToLower(attr) {
-			case `\all`, `\trash`, `\junk`, `\sent`, `\drafts`, `\important`, `\flagged`:
+			case `\all`, `\trash`, `\junk`, `\sent`, `\drafts`, `\important`, `\flagged`, `\archive`:
 				special = strings.ToLower(attr)
 			case `\noselect`:
 				noselect = true
+			}
+		}
+		if byNames && special == "" && !noselect {
+			if attr := outlookNames[strings.ToLower(m.Name)]; attr != "" && byName[attr] == "" {
+				byName[attr] = m.Name
 			}
 		}
 		switch {
@@ -373,12 +419,25 @@ func listMailboxes(c *client.Client) (mailboxes, error) {
 			out.junk = m.Name
 		case special == `\drafts`:
 			out.drafts = m.Name
+		case special == `\sent`:
+			out.sent = m.Name
+		case special == `\archive`:
+			out.archive = m.Name
 		case special == "" && !noselect && m.Name != "INBOX" && !strings.HasPrefix(m.Name, "[Gmail]") && !strings.HasPrefix(m.Name, "[Google Mail]"):
 			out.labels = append(out.labels, m.Name)
 		}
 	}
 	if err := <-errc; err != nil {
 		return out, fmt.Errorf("list mailboxes: %w", err)
+	}
+	for _, f := range []struct {
+		box  *string
+		attr string
+	}{{&out.sent, `\sent`}, {&out.trash, `\trash`}, {&out.junk, `\junk`}, {&out.archive, `\archive`}, {&out.drafts, `\drafts`}} {
+		if name := byName[f.attr]; *f.box == "" && name != "" {
+			*f.box = name
+			out.labels = slices.DeleteFunc(out.labels, func(l string) bool { return l == name })
+		}
 	}
 	if out.all == "" {
 		out.all = "INBOX"
@@ -431,7 +490,7 @@ func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct
 			}
 			return ctx.Err()
 		case <-t.C:
-			a.log.Warn().Msg("Gmail did not answer after the device woke; reconnecting")
+			a.log.Warn().Msg("The email server did not answer after the device woke; reconnecting")
 			_ = c.Terminate()
 			<-done
 			req.reset <- true

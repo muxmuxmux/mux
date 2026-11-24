@@ -48,6 +48,10 @@ It also offers the actions the hub, person view and merge screens need:
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
+- requests (see [requests.md](requests.md)): list the pending requests with their allowed actions
+  and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
+  notification switch. The core pushes `requests.changed` with the count when the set changes, and
+  `request.new` for each new request, with whether it notifies
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
@@ -109,6 +113,21 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- LocalSend (see [localsend.md](localsend.md)): its state (on or off, mode, alias, fingerprint,
+  port, devices nearby, running), turning it on or off and setting the mode and alias, the devices
+  nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
+  (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
+  PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
+  its end, and each send's progress (waiting, PIN required, sending, sent, failed)
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
+  device ID, the devices with their pairing state and verification key), turning it on or off, the
+  mode, the device name and the addresses to announce to, forgetting the identity, and per device
+  **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
+  any of these or a device's reachability changes, and a pair-request event the app turns into the
+  pair dialog or a notification. Sending text and files uses the usual send requests
+- The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
+  and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
+  index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked

@@ -34,6 +34,8 @@ sealed interface Screen {
     data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Archived : Screen
+    /** Requests (requests.md "Requests view"). */
+    data object Requests : Screen
     /** The chats with a pending snooze (views.md "Reminders and snooze"). */
     data object Snoozed : Screen
     data object Labels : Screen
@@ -67,6 +69,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
+    KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -124,7 +127,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                             RailView.SendLater -> push(Screen.Scheduled)
                             RailView.Snoozed -> push(Screen.Snoozed)
                             RailView.Archived -> push(Screen.Archived)
-                            else -> {} // Requests has no screen yet; Inbox, Drafts and Muted are filters
+                            RailView.Requests -> push(Screen.Requests)
+                            else -> {} // Inbox, Drafts and Muted are filters
                         }
                     },
                     profileSwipe = profiles.swipe())
@@ -192,6 +196,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
                 Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                Screen.Requests -> RequestsScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
@@ -223,6 +228,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
+                LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
         }
     } }
@@ -248,12 +255,20 @@ fun networkColor(network: String): Color = when (network) {
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
     "reddit" -> Color(0xFFFF4500)
+    "matrix" -> Color(0xFF000000)
     "instagram" -> Color(0xFFD62976)
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
+    "line" -> Color(0xFF00C300)
     "bitchat" -> Color(0xFF2FB872)
+    "localsend" -> Color(0xFF008080)
+    "kdeconnect" -> Color(0xFF1D99F3)
+    "irc" -> Color(0xFF00897B)
+    "xmpp" -> Color(0xFF002B5C)
+    "bonjour" -> Color(0xFF8E24AA)
     "gmail" -> Color(0xFFD93025)
+    "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)
 }
 

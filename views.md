@@ -212,13 +212,15 @@ list) is narrowed to the space beside it.
   6. **Archived**: opens the [Archived](#archive) view.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
-  8. **Requests**: a reserved place for message requests, not shown yet.
+  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
 
-  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed and Archived are
-  destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
+  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  one per Gmail account. The entries
+  **Quick Share** while Quick Share arrivals are in use (see
+  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -328,22 +330,27 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
-  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
-  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
-  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  and Bitchat, KDE Connect, IRC and Bonjour chat, which have none there, keep the app's own simple glyph (KDE
+  Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
+  chat's is a speech bubble with two radio arcs, not Apple's logo).
+  Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
+  envelope with an "O" tile) in both styles.
+  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
+  email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
   search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
-  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
-  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
-  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
+  #0078D4 (the app's Outlook glyph), Bitchat
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat purple #8E24AA, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
+  brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
     glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
   - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
@@ -354,7 +361,7 @@ Network identity is shown by each network's icon:
     gradient and a white lightning bolt (the 2020 logo).
   - Reddit's mark (the round bubble with the Snoo cut out) and GitHub's (the round Octocat disc) are
     drawn in the brand colour, Reddit #FF4500 and GitHub #181717, on white.
-  - On a dark theme, near-black brands (X, GitHub, Bitchat) are lightened slightly, so the shape
+  - On a dark theme, near-black brands (X, GitHub, Matrix, Bitchat) are lightened slightly, so the shape
     stays visible on the dark surface.
   - An avatar's badge has a thin ring in the surface colour around it, separating it from the
     picture.
@@ -838,6 +845,8 @@ that places it. `most` never places a call itself and never dials on its own.
   state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
+- A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
+  bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -1531,7 +1540,7 @@ action. It is organised into sections.
 ### Sections
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
-  among them), any inline issues, and the phone calendar and call history sources.
+  and LocalSend among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People page](#people-page): the merge suggestions (see
   [people.md](people.md#suggestions)), with **Search everyone** opening the
@@ -1550,7 +1559,7 @@ action. It is organised into sections.
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
@@ -1728,6 +1737,8 @@ in the hub's top bar, beside the "…" menu (one tap).
   - Discord: `https://discord.com/users/<id>`;
   - Reddit: `https://www.reddit.com/user/<username>`;
   - GitHub: `https://github.com/<login>`;
+  - XMPP: `xmpp:<bare JID>` (RFC 5122), which XMPP apps open as a chat; a group's anonymous occupant
+    has no code. Bonjour chat has none: its names are local to the Wi-Fi;
   - email: `mailto:<address>`, one chip per address;
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat

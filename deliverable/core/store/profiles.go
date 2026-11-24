@@ -835,7 +835,7 @@ func (s *Store) ProfileUnread(ctx context.Context) (map[string]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	convs, err := s.liteConversations(ctx, `c.last_activity_ts > 0`)
+	convs, err := s.liteConversations(ctx, `c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`)
 	if err != nil {
 		return nil, err
 	}
@@ -934,7 +934,7 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 	if m.Profile(profileID) == nil {
 		return nil, fmt.Errorf("no profile %q", profileID)
 	}
-	convs, err := s.liteConversations(ctx, `c.last_activity_ts > 0`)
+	convs, err := s.liteConversations(ctx, `c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`)
 	if err != nil {
 		return nil, err
 	}

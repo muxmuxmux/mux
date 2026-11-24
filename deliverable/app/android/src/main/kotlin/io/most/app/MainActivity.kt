@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
         val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
         CallHistory.start(this, blocked = blocked)
     }
+    // Quick Share arrivals: one folder, picked only after a "Use Quick Share arrivals" tap (nearby-share.md).
+    private val arrivalsFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> Arrivals.onFolderPicked(this, uri) }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
@@ -65,8 +67,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CallHistory.start(this)
+            io.most.shared.ArrivalsHook.chooseFolder = { runCatching { arrivalsFolder.launch(Arrivals.initialUri()) } }
+            io.most.shared.ArrivalsHook.openNotificationAccess = { Arrivals.openNotificationAccess(this) }
+            io.most.shared.ArrivalsHook.openAppSettings = io.most.shared.CallHistoryHook.openAppSettings
+            io.most.shared.ArrivalsHook.stop = { Arrivals.stop(this) }
+            io.most.shared.ArrivalsHook.showInFiles = { Arrivals.showInFiles(this) }
+            Arrivals.start(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
+            // LocalSend needs no runtime permission (localsend.md "Protocol").
+            io.most.shared.LocalSendHook.available = true
+            io.most.shared.KdeConnectHook.available = true
             io.most.shared.BitchatHook.requestPermissions = { onResult ->
                 if (BitchatRadio.granted(this)) onResult(true)
                 else {
@@ -77,6 +88,8 @@ class MainActivity : ComponentActivity() {
         }
         // A cold start from a notification opens its conversation (or profile hub).
         if (startError == null) route(intent)
+        // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
+        if (startError == null && savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
         setContent {
             if (startError != null) Text("most could not start: $startError") else App(AndroidCore)
         }
@@ -88,13 +101,17 @@ class MainActivity : ComponentActivity() {
         tellAppVisible(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
+        // Back from notification access or the files app: pick up device names and new files.
+        if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
         BitchatRadio.setAppVisible(this, true)
+        LocalNetwork.setAppVisible(this, true)
     }
 
     override fun onPause() {
         Notifications.appResumed = false
         tellAppVisible(false)
         BitchatRadio.setAppVisible(this, false)
+        LocalNetwork.setAppVisible(this, false)
         super.onPause()
     }
 
@@ -113,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (LocalSendAndroid.onShareIntent(this, intent)) return
         route(intent)
     }
 

@@ -125,10 +125,16 @@ type Core struct {
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
 	emailDrafts  emailDraftSync
+	// requests remembers when each account's requests are next read (requests.go).
+	requests requestsRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
 	bitchat bitchatRuntime
+	// localsend is the opt-in LocalSend peer on the local network (localsend.go).
+	localsend localsendRuntime
+	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
+	kdeconnect kdeconnectRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
@@ -388,6 +394,8 @@ func (c *Core) startAll() {
 	}()
 	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
 	c.pollGraphTelegram()
+	// Requests are read once at start, then on the timer (requests.md "Polling").
+	c.pollRequests()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -403,6 +411,7 @@ func (c *Core) startBridge(networkID string) error {
 	}
 	settings := c.settings
 	c.mu.Unlock()
+	settings.MatrixPickleKey = c.matrixPickleKey
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")
@@ -417,11 +426,16 @@ func (c *Core) startBridge(networkID string) error {
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
+	mx.RequestChanged = c.requestChanged
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
 	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
+	if h.net.AppVisible != nil {
+		// Before the logins connect, so While most is open connections know (irc.md).
+		h.net.AppVisible(br, c.appVisible())
+	}
 	if err = br.Start(c.ctx); err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)
@@ -517,6 +531,8 @@ func (c *Core) Shutdown() {
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()
 	c.bitchat.mu.Unlock()
+	c.localsendShutdown()
+	c.kdeconnectShutdown()
 	c.flushDrafts()
 	if c.graph != nil {
 		c.graph.Close()

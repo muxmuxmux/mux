@@ -272,7 +272,7 @@ fun GroupScreen(
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
                         val f = timeline.featuresFor(target.channel.id)
-                        ComposerMediaButtons(api, target.channel.id.takeIf { f.chat }, f, onInsertText = { draft += it },
+                        ComposerMediaButtons(api, target.channel.id.takeIf { f.attachable }, f, onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
@@ -325,6 +325,7 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(network, 12)
                 Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,

@@ -127,6 +127,10 @@ func (c *Core) chatOverride(convID int64) string {
 
 // chatMode is the effective receipt mode of a conversation.
 func (c *Core) chatMode(conv *store.Conversation) ReceiptMode {
+	// Reading a pending message request sends no receipt and no typing (requests.md).
+	if conv.Request {
+		return ModeNever
+	}
 	return c.receiptPolicy().ModeFor(conv.Network, c.chatOverride(conv.ID))
 }
 

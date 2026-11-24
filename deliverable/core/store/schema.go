@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 11
+const schemaVersion = 12
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -350,6 +350,31 @@ END;
 CREATE TRIGGER IF NOT EXISTS most_item_transcript_fts_ad AFTER DELETE ON most_item BEGIN
 	DELETE FROM most_fts WHERE rowid = 4611686018427387904 + old.id;
 END;
+`,
+	// v12: requests (requests.md, data-model.md "Conversation"): the chats that are pending message
+	// requests, filled from the stored m.bridge state, and the requests that are not chats. New
+	// tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_request_chat (
+	conversation_id INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+INSERT OR IGNORE INTO most_request_chat (conversation_id) SELECT c.id FROM most_conversation c WHERE c.native_id IN (
+	SELECT room_id FROM most_mx_state WHERE type = 'm.bridge' AND state_key = '' AND json_valid(content)
+		AND json_extract(content, '$.channel."com.beeper.message_request"') = 1);
+CREATE TABLE IF NOT EXISTS most_request (
+	id         INTEGER PRIMARY KEY,
+	account_id TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	native_id  TEXT NOT NULL,
+	name       TEXT NOT NULL DEFAULT '',
+	handle     TEXT NOT NULL DEFAULT '',
+	avatar     TEXT NOT NULL DEFAULT '',
+	context    TEXT NOT NULL DEFAULT '',
+	url        TEXT NOT NULL DEFAULT '',
+	ts         INTEGER NOT NULL,
+	notified   INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (account_id, kind, native_id)
+);
 `,
 }
 

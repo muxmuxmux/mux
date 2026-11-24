@@ -237,7 +237,8 @@ fun HubScreen(
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
             views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
-                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed),
+                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
+                requests = railCounts.requestsShown, requestCount = railCounts.requests),
             onOpenView = onRailView,
         )
     }, profileSwipe = profileSwipe) {

@@ -97,7 +97,7 @@ Legend:
 
 | Network | Category | Best path | Server? | Effort | Verdict |
 |---|---|---|---|---|---|
-| Matrix (native client) | chat | generalise the Reddit connector's mautrix-go client; goolm crypto | no (uses existing homeservers) | S–M (no E2EE) / L | Any homeserver |
+| Matrix (native client) | chat | **built** (see matrix.md): `most`'s own connector on mautrix-go's client; goolm crypto, recovery-key verification and key backup | no (uses existing homeservers) | done; SAS verification and OAuth login remain | Any homeserver |
 | IRC | chat | go-lib ergochat/irc-go with SASL (mautrix/irc is bv2 but "very early stage") | no; a user bouncer (soju/ZNC) helps | S–M | Cheap; low inbox value |
 | XMPP / Jabber | chat | community bv2 keplersj/mautrix-xmpp (MIT), or go-lib xmppo/go-xmpp / mellium.im/xmpp | no | S–M (bv2) / M; L–XL with OMEMO | Niche |
 | Bluesky DMs | chat | bv2 mautrix/bluesky | no | S | Cheap, official API |
@@ -106,7 +106,7 @@ Legend:
 | Steam chat | gaming chat | Go client generated from Steam protobufs; NL meanwhile (the community bridge needs a C# sidecar) | no | L | Section 4 |
 | Bitchat | local mesh | **shipped (phase 1)**: native peer, Kotlin radio + Go protocol core | no | later phases: files, voice, Nostr | Section 5 |
 | Berty, Meshtastic, Delta Chat, Bonjour, Tox | local / offline | section 5 (Meshtastic: community bv2 kabili207/matrix-meshtastic) | no (Meshtastic needs a radio) | S–L | Section 5 |
-| Nearby: LocalSend, Quick Share, KDE Connect, AirDrop arrivals, Bonjour chat | local network | a `nearby` source (section 6) | no | S–L | LocalSend first |
+| Nearby: LocalSend, Quick Share, KDE Connect, AirDrop arrivals, Bonjour chat | local network | LocalSend **built** (`sources/localsend`, see localsend.md); the rest a `nearby` source (section 6) | no | S–L | LocalSend first |
 | Reddit | social chat | **shipped**: `most`'s own Matrix-based connector | no | done | Data API closed to personal use |
 | Microsoft Teams (work/school) | work chat | community bv2 YourSandwich/mautrix-teams (client tokens, no Azure app); or Graph with the user's Entra app, polling | no (bv2) / user app + tenant consent (Graph) | M (bv2) / L | Depends on employer policy |
 | Skype | — | retired 5 May 2025 (moved to Teams Free) | — | — | Dead |
@@ -146,7 +146,7 @@ Matus's real conversations it brings in (Slovakia, Canada and Mongolia) and how 
 | 2 | **Instagram** | S–M | Pure Go and in the mautrix/meta module already linked. Since v26.07 it is its own connector (`pkg/igconnector` on `instameow`), registered separately from Messenger. Login is cookies, or username and password (v26.10+). Instagram DMs are a major channel in Canada. Same Meta checkpoint rules: add it alone, days apart. |
 | 3 | **NotificationListener fallback** (Android) | M | One feature brings in **Viber**, big in Mongolia and mid-tier in Slovakia, plus Snapchat (Canada), WeChat, KakaoTalk, Threads, TikTok, Steam and Pokec. Zero ban risk; the cost is no history or media. |
 | 4 | **iMessage on macOS** | M–L | Already P2; iMessage is big in Canada. The MIT Swift code exists. Mac-only by design. |
-| 5 | **Native Matrix client** | S–M (no E2EE) / L | Much cheaper now: the shipped Reddit connector *is* a mautrix-go Matrix client inside a bridgev2 connector. Generalising it to any homeserver (password, SSO or OAuth login instead of `com.reddit.token`), then adding goolm E2EE with verification and key backup, reaches Element and every Matrix user. |
+| 5 | **Native Matrix client** (built; see matrix.md) | S–M (no E2EE) / L | Much cheaper now: the shipped Reddit connector *is* a mautrix-go Matrix client inside a bridgev2 connector. Generalising it to any homeserver (password, SSO or OAuth login instead of `com.reddit.token`), then adding goolm E2EE with verification and key backup, reaches Element and every Matrix user. |
 | 6 | **LINE** | S–M | beeper/line is MIT, active and pure Go apart from an `ffmpeg` exec for media (bundle it, or skip media conversion on Android). Login by QR or email and password; Letter Sealing E2EE. A single session, and not big in Matus's regions; it ranks this high only because it is nearly free. |
 | 7 | **X / Twitter** | S–M | mautrix-twitter already handles XChat E2EE (Juicebox passcode recovery). Its last release is v0.2609.0, so it needs a commit that builds with the release set's mautrix-go, like Discord's branch pin. The official X Chat API is paid and webhook-based. |
 | 8 | **Bluesky DMs** | S–M | mautrix/bluesky is a bv2 DM bridge on the official chat API with an app password (no OAuth client). Its last release is v0.2510.0, so it also needs a pinned commit. Bluesky has group chats since June 2026; there is no media in DMs yet. |
@@ -285,6 +285,10 @@ Rule of thumb:
 
 ### LINE (P3)
 
+- **Now intended behaviour:** pulled forward to P1 and moved into
+  [chat-networks.md](../chat-networks.md#line-p1), which holds the research (pin, slot, ban risk,
+  fallback). The notes below are the original survey.
+
 - **Path:** bv2 beeper/line (MIT, active), pure Go except that it runs `ffmpeg` for media conversion.
   So Android needs a bundled ffmpeg, or media conversion is skipped.
 - **Login:** QR, or email and password, as the Chrome extension does. Supports Letter Sealing (E2EE).
@@ -421,6 +425,9 @@ Rule of thumb:
 
 ### IRC
 
+Now intended behavior: [irc.md](../irc.md) (P1, `most`'s own bridgev2 connector on ergochat/irc-go).
+The research below is kept for reference.
+
 Two paths:
 
 - **mautrix/irc** (bv2, AGPL, pushed 2026-11-16) has no release and calls itself "very early stage".
@@ -454,6 +461,9 @@ Details:
   markers); **M** for a robust direct connection without one.
 
 ### XMPP / Jabber
+
+Now intended behaviour: [xmpp.md](../xmpp.md) (mautrix-xmpp v0.2.1, and Bonjour chat on the same
+stack). The research below is kept as the evidence.
 
 Two paths:
 
@@ -755,7 +765,10 @@ carries no ban risk.
   like AirDrop's "Everyone for 10 minutes". On Android it runs in the existing foreground service
   while the switch is on.
 
-### LocalSend (recommended first)
+### LocalSend (built, see localsend.md)
+
+- **Built** as its own network `localsend` (not a shared `nearby` network), at the user's request:
+  see [localsend.md](../localsend.md). Each device is its own thread; transfers wait for Accept.
 
 - **What it is:** a popular open-source AirDrop alternative (Flutter app for Android, iOS, macOS,
   Windows and Linux) with an open protocol. https://github.com/localsend/localsend
@@ -846,6 +859,8 @@ carries no ban risk.
 - **Risk:** none; pairing is explicit on both sides.
 
 ### Bonjour / XEP-0174 LAN chat
+
+Now intended behaviour: [xmpp.md](../xmpp.md#bonjour-chat).
 
 - **What it is:** serverless "link-local" XMPP. Each client advertises `_presence._tcp` over mDNS, with
   TXT records for nick and status, and peers open direct XMPP streams over TCP to each other. It is
