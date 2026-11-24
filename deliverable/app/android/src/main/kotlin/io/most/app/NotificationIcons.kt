@@ -22,6 +22,7 @@ object NotificationIcons {
         "gmessages" -> R.drawable.ic_net_gmessages
         "linkedin" -> R.drawable.ic_net_linkedin
         "reddit" -> R.drawable.ic_net_reddit
+        "instagram" -> R.drawable.ic_net_instagram
         "signal" -> R.drawable.ic_net_signal
         "discord" -> R.drawable.ic_net_discord
         "bitchat" -> R.drawable.ic_net_bitchat
