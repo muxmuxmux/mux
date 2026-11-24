@@ -68,6 +68,9 @@ connector supports them; otherwise they stay on this device, and the UI says so.
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
+- Mark unread from a message keeps that message as the conversation's unread start and counts the
+  messages from others from it. It reaches the network where mark unread does (as the whole chat
+  marked unread; no network takes a start message), and stays on this device otherwise.
 - Delete chat deletes the conversation on the network, then removes it and its history from this
   device. In a group, the network also makes the user leave it (WhatsApp, Messenger, Telegram basic
   groups); the confirmation says so. If the network rejects it, nothing is removed and the UI shows

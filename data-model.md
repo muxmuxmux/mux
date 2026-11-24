@@ -304,6 +304,9 @@ they can later sync between devices (see [sync.md](sync.md)).
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
+- A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
+  `unread_from`, key the conversation id, value the message's native id. Marking the conversation
+  read removes it.
 - A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
   thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
   core's settings (see [chat-networks.md](chat-networks.md#incognito)).
