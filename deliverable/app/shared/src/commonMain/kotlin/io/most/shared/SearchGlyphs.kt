@@ -81,7 +81,16 @@ object SearchGlyphs {
         }
     }
 
-    /** The glyph of a type chip. */
+    /** Moments: a small sparkle. */
+    val Sparkle: ImageVector = glyph("sparkle") {
+        stroked(1.8f) {
+            moveTo(12f, 3f); curveTo(12.6f, 8f, 14f, 9.4f, 19f, 10f); curveTo(14f, 10.6f, 12.6f, 12f, 12f, 17f)
+            curveTo(11.4f, 12f, 10f, 10.6f, 5f, 10f); curveTo(10f, 9.4f, 11.4f, 8f, 12f, 3f); close()
+            moveTo(18f, 16f); lineTo(18f, 20f); moveTo(16f, 18f); lineTo(20f, 18f)
+        }
+    }
+
+    /** The glyph of a chip. */
     fun of(type: String): ImageVector = when (type) {
         "media" -> Glyphs.Gallery
         "file" -> Glyphs.Attach
@@ -97,6 +106,8 @@ object SearchGlyphs {
         "rides" -> Taxi
         "bookings" -> Ticket
         "trips" -> Suitcase
+        ChipUnread -> Glyphs.MarkUnread
+        ChipMoments -> Sparkle
         else -> Glyphs.Search
     }
 }
