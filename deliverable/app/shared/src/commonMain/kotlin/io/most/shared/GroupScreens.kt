@@ -91,6 +91,8 @@ fun GroupScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
@@ -119,7 +121,7 @@ fun GroupScreen(
                 merged?.let { entries = it }
                 merged != null
             },
-            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
+            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
@@ -213,12 +215,13 @@ fun GroupScreen(
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {
                             try {
+                                val since = rowKeys.version
                                 entries = jumpPage(hit, { q -> api.groupTimeline(conversationId, q) }, nets)
                                 hasOlder = true
                                 highlight = hit.id
                                 searchOpen = false; searchQuery = ""
-                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
-                                if (idx >= 0) listState.scrollToItem(idx)
+                                // By the row's key, so pending bubbles never shift it.
+                                rowKeys.awaitIndex(personRowKey(hit.id), since)?.let { listState.scrollToItem(it) }
                             } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                         }
                     }
@@ -231,7 +234,7 @@ fun GroupScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -242,7 +245,7 @@ fun GroupScreen(
                         pendingSends.startEdit(m)
                     }
                 }
-                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
@@ -272,7 +275,7 @@ fun GroupScreen(
                     }
                     }
                 }
-            }
+            } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)

@@ -63,6 +63,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
     var replyingTo by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -126,7 +128,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
                             older.isNotEmpty()
                         },
-                        rowOf = { m -> items.asReversed().indexOfFirst { it.id == m.firstUnreadId } + 2 })
+                        rowOf = { rowKeys.indexOf("unread") })
                 }
                 if (!keepUnread && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
@@ -227,7 +229,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
                 item(key = "typing") { TypingLine(typers, isGroup) }
                 // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
@@ -244,12 +246,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
                     onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
                     onQuoteTap = { nativeId ->
-                        val rev = items.asReversed()
-                        val index = rev.indexOfFirst { it.nativeId == nativeId }
-                        val dividerPos = rev.indexOfFirst { it.id == unread?.firstUnreadId }
-                        // Rows: the typing line, then the messages, with the divider after the first unread one.
-                        val row = index + 1 + if (dividerPos in 0 until index) 1 else 0
-                        if (index >= 0) scope.launch { listState.animateScrollToItem(row) }
+                        // The quoted message's row by its key, whatever rows sit below it.
+                        val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.id) } ?: -1
+                        if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                     onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
@@ -280,7 +279,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
-            }
+            } }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
             chatActions.Dialogs()
