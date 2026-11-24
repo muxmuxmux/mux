@@ -308,6 +308,13 @@ list) is narrowed to the space beside it.
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
   channel within the active profile, packed tightly, with no name under it. The tile's description
   names it for accessibility.
+- The rail's spacing is one even gap of 8 dp: the margin on the left and right of the tiles, at the
+  top and bottom of the rail, between two tiles, and on each side of a divider (which adds no gap
+  of its own).
+- Every count on the rail (unread on a channel or label, and the Drafts, Send later, Snoozed and
+  Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a neutral
+  pill with even padding and a thin ring in the rail's colour, never the accent fill. It reads
+  "99+" above 99. It stays legible in light and dark themes.
 - Only where a network has several accounts does a short tag (at most 8 characters) sit under the
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
@@ -315,8 +322,14 @@ list) is narrowed to the space beside it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
-- Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
-  the filter.
+- Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
+  filter.
+- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
+  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+  Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
+  selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
+  collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
+  channel name) open and close it.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -399,8 +412,8 @@ scrolling page.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
-  a narrow screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
+  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -623,10 +636,16 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - The **Labels** screen, in Settings → Labels, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
+- At the top of the Labels screen, a short explainer in the secondary text colour says what labels
+  are for: "Labels are your own tags for chats and people, like Family or Climbing. A label works
+  across every network, so labelling a person tags their WhatsApp, Telegram and email together. Use
+  them to filter the inbox from the sidebar, or as the recipient list for a broadcast. Labels stay
+  on this device and never reach the networks." With no labels yet, it adds: "Long-press a chat →
+  Labels… to add one, or tap New label."
 - **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
-  labels.
+  labels. With no labels yet, it shows "No labels yet." followed by the same explainer.
 - A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).

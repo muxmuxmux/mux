@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -193,6 +195,20 @@ fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmp
     else -> "No chats yet"
 }
 
+/** What system Back does on the hub (views.md "Channel rail"). It never opens or closes the rail. */
+enum class HubBack { HideKeyboard, ExitSearch, ToInbox, Exit }
+
+/**
+ * The hub's Back order: the keyboard while searching, then search, then a rail selection other than
+ * Inbox goes back to Inbox, and on Inbox Back leaves the app.
+ */
+fun hubBack(searching: Boolean, keyboardShown: Boolean, searchClosable: Boolean, channel: RailChannel?): HubBack = when {
+    searching && keyboardShown -> HubBack.HideKeyboard
+    searching || searchClosable -> HubBack.ExitSearch
+    channel != null -> HubBack.ToInbox
+    else -> HubBack.Exit
+}
+
 /** An account still connecting or syncing its history, so its chats may not have arrived yet. */
 fun firstSyncing(a: Account): Boolean =
     a.kind in setOf("chat", "email") && a.state in setOf("", "STARTING", "CONNECTING", "BACKFILLING")
@@ -272,24 +288,31 @@ fun railTag(a: Account): String {
     }
 }
 
-/** The channel rail's width (views.md "Channel rail"). */
-val RailWidth = 64.dp
+/** The one gap of the rail (views.md "Channel rail"): its side margins, its top and bottom, and between tiles. */
+val RailGap = 8.dp
+
+/** A rail tile's size. */
+private val RailTile = 40.dp
+
+/** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
+val RailWidth = RailTile + RailGap * 2
 
 /** The compact rail's column: tightly packed tiles on the surface container colour. */
 @Composable
 fun RailColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
-            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = RailGap),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(RailGap),
         content = content,
     )
 }
 
 @Composable
 private fun RailDivider() {
-    Box(Modifier.padding(vertical = 4.dp).width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    // No padding of its own: the column's gap sits on each side, like between two tiles.
+    Box(Modifier.width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
 /**
@@ -315,14 +338,15 @@ fun ChannelRail(
 ) {
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
-            .statusBarsPadding().navigationBarsPadding().padding(vertical = 8.dp),
+            .statusBarsPadding().navigationBarsPadding().padding(vertical = RailGap),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(RailGap),
     ) {
         // The channels and "+" scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RailGap),
         ) {
             for (v in railViews(views)) {
                 val c = v.channel()
@@ -359,7 +383,7 @@ fun ChannelRail(
                     tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
             }
             // A plain icon on the rail's background, without a tile, right after the last entry.
-            Box(Modifier.fillMaxWidth().clickable(onClick = onAddAccount).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(RailTile).clickable(onClick = onAddAccount), contentAlignment = Alignment.Center) {
                 Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp))
             }
@@ -389,16 +413,16 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
 fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
     icon: ImageVector? = null, tag: String? = null, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 3.dp)
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
             if (icon == null && color == null && network != null && NetworkLogos.colour) {
                 // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
-                NetworkTile(network, 40.dp, RoundedCornerShape(12.dp), markFraction = 0.55f, selected = selected, contentDescription = null)
+                NetworkTile(network, RailTile, RoundedCornerShape(12.dp), markFraction = 0.55f, selected = selected, contentDescription = null)
             } else Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.size(RailTile).clip(RoundedCornerShape(12.dp))
                     .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -407,12 +431,7 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 else if (network == null) Icon(Glyphs.Inbox, contentDescription = null, modifier = Modifier.size(22.dp))
                 else NetworkIcon(network, 22)
             }
-            if (unread > 0) {
-                Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 4.dp)) {
-                    Text(if (unread > 99) "99+" else "$unread", color = MaterialTheme.colorScheme.onPrimary, fontSize = 9.sp)
-                }
-            }
+            if (unread > 0) RailCount(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
         }
         if (tag != null) {
             Text(tag, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
@@ -421,6 +440,27 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
         }
     }
 }
+
+/**
+ * A rail tile's count (views.md "Channel rail"): small and quiet, the secondary text on a neutral pill
+ * with a thin ring in the rail's colour that sets it off the tile, never the accent fill. Over 99 it
+ * reads "99+".
+ */
+@Composable
+fun RailCount(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(1.dp)
+            .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .defaultMinSize(minWidth = 14.dp).padding(horizontal = 3.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(railCountText(count), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium)
+    }
+}
+
+/** A rail count as shown: the number, or "99+" above 99. */
+fun railCountText(count: Int): String = if (count > 99) "99+" else "$count"
 
 /** The top bar's title while a channel is selected: its glyph and name. */
 @Composable
