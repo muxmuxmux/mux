@@ -34,6 +34,9 @@ type MapCluster struct {
 // MapPerson is one person on the map.
 type MapPerson struct {
 	Person
+	// Lat and Lon are the person's city centroid, for fitting a cluster on screen.
+	Lat     float64    `json:"lat,omitempty"`
+	Lon     float64    `json:"lon,omitempty"`
 	City    string     `json:"city"`
 	Country string     `json:"country"`
 	Address string     `json:"address"`
@@ -105,7 +108,8 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		pid := h.person.ID
 		key := fmt.Sprint(pid)
 		if _, ok := res.People[key]; !ok {
-			res.People[key] = MapPerson{Person: *h.person, City: h.place.Name, Country: h.place.Country, Address: h.address, Why: h.why}
+			res.People[key] = MapPerson{Person: *h.person, Lat: h.place.Lat, Lon: h.place.Lon, City: h.place.Name, Country: h.place.Country,
+				Address: h.address, Why: h.why}
 		}
 		country := geo.CountryName(h.place.Country)
 		if country == "" {
