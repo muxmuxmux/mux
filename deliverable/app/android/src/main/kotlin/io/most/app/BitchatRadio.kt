@@ -144,7 +144,10 @@ object BitchatRadio {
         if (wasOn && !st.enabled) h.postDelayed({ update() }, 400) else h.post { update() }
     }
 
-    /** Whether the app is on screen; Only-while-open mode runs the radio only then. */
+    /**
+     * Whether the app is on screen, or within the nearby grace after leaving it (the core's
+     * nearby.visible); Only-while-open mode runs the radio only then.
+     */
     fun setAppVisible(context: Context, visible: Boolean) {
         init(context)
         appVisible = visible

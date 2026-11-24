@@ -154,6 +154,38 @@ func TestFactorsListEverySignal(t *testing.T) {
 	}
 }
 
+// TestNearbyGrace: the grace is reported, and never changes the connection check.
+func TestNearbyGrace(t *testing.T) {
+	in := idle(40 * time.Minute)
+	in.ScreenOn, in.ScreenOffSince = true, time.Time{}
+	in.NearbyOn, in.AppHiddenSince, in.NearbyUntil = true, now.Add(-time.Minute), now.Add(2*time.Minute)
+	d := Decide(DefaultSettings(), in)
+	if d.NearbyReason != "App closed 1 min ago → nearby features stop in 2 min" {
+		t.Fatalf("reason = %q", d.NearbyReason)
+	}
+	if d.Connection() != time.Minute || d.ConnectionReason != "Screen on → every 60 s" {
+		t.Fatalf("connection = %v %q", d.Connection(), d.ConnectionReason)
+	}
+	// The screen off for 40 min with a grace running: still stretched as before.
+	off := idle(40 * time.Minute)
+	off.NearbyOn, off.AppHiddenSince, off.NearbyUntil = true, now.Add(-40*time.Second), now.Add(20*time.Second)
+	d = Decide(DefaultSettings(), off)
+	if d.Connection() != 2*time.Minute || d.NearbyReason != "Screen off 40 s ago → nearby features stop in 20 s" {
+		t.Fatalf("%v %q", d.Connection(), d.NearbyReason)
+	}
+	open := idle(0)
+	open.AppVisible, open.NearbyOn = true, true
+	if d := Decide(DefaultSettings(), open); d.NearbyReason != "App open → nearby features on" {
+		t.Fatalf("%q", d.NearbyReason)
+	}
+	if d := Decide(Settings{NearbyMinutes: 0}, idle(time.Minute)); d.NearbyReason != "App closed → nearby features off (no grace)" {
+		t.Fatalf("%q", d.NearbyReason)
+	}
+	if FormatLeft(61*time.Second) != "2 min" || FormatLeft(59*time.Second) != "59 s" {
+		t.Fatal("FormatLeft")
+	}
+}
+
 func TestNoAccountsNoCheck(t *testing.T) {
 	in := idle(time.Hour)
 	in.Accounts = nil
@@ -173,7 +205,7 @@ func TestNight(t *testing.T) {
 	if !InNight("01:00-05:00", time.Date(2031, 1, 1, 3, 0, 0, 0, time.UTC)) || InNight("off", time.Date(2031, 1, 1, 3, 0, 0, 0, time.UTC)) {
 		t.Error("same-day window")
 	}
-	if s := (Settings{Night: "25:00-07:00", MaxMinutes: 30, Level: "x"}).Normalize(); s != DefaultSettings() {
+	if s := (Settings{Night: "25:00-07:00", MaxMinutes: 30, Level: "x", NearbyMinutes: 7}).Normalize(); s != DefaultSettings() {
 		t.Errorf("normalize = %+v", s)
 	}
 }

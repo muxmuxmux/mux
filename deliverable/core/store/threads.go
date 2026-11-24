@@ -142,7 +142,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	// A pending message request lives in Requests, not in the hub (requests.md).
 	where := []string{`c.last_activity_ts > 0`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`,
 		// A tracking chat that a trip gathers is listed as the trip (tracking.md "Trips").
-		`NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`}
+		`NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`,
+		// An email thread or text chat that only carries a tracking chat's sources is listed as
+		// that chat (tracking.md "Folded in the hub").
+		`NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`}
 	var args []any
 	if f.PastOnly {
 		where = append(where, `c.archived = 1`)

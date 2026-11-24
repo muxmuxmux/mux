@@ -296,7 +296,8 @@ deleting the Tracking account:
   text or service checkpoint that said something about it, with the finding as JSON. The card is
   the fold of the authenticated rows in time order, so it can always be rebuilt.
 
-`tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
+`tracking_folded(conversation_id)` lists the email threads and text chats folded into tracking
+chats in the hub. `tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
 conversation gathers; the hub lists the trip in their place, and the trip's preview is its items'
 newest. It is derived and rebuilt after every change.
 

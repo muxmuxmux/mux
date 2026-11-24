@@ -85,7 +85,7 @@ class SettingsRoutesTest {
 
     @Test
     fun deepLinksLandOnTheRightPage() {
-        // Battery's background features link by these keys (battery.md "Settings → Battery").
+        // Battery's background features link by these keys (battery.md "Settings → Battery & background").
         assertEquals(Screen.Accounts, settingsRouteScreen("accounts"))
         assertEquals(Screen.GraphSettings, settingsRouteScreen("graph"))
         assertEquals(Screen.VoiceSettings, settingsRouteScreen("language"))

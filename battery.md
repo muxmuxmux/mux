@@ -56,7 +56,8 @@ unknown until the next one.
 
 ## Settings
 
-All three are kept in the `battery` preference scope (keys `level`, `max_minutes`, `night`).
+They are kept in the `battery` preference scope (keys `level`, `max_minutes`, `night` and
+`nearby_minutes`).
 
 - **Wake-ups:** a slider with three stops.
   - **Instant**: every connection check every 60 s, always; polls run whenever due.
@@ -66,6 +67,8 @@ All three are kept in the `battery` preference scope (keys `level`, `max_minutes
     wakes for the user.
 - **Longest interval:** 1 to 10 minutes (default 10), the cap for Balanced and Battery saver.
 - **Night:** a start and end time (default 23:00–07:00), or off.
+- **Keep nearby features on after leaving the app:** Off, 1, 3, 5 or 10 minutes (default 3; see
+  [Nearby features after leaving the app](#nearby-features-after-leaving-the-app)).
 
 ## The policy
 
@@ -163,6 +166,28 @@ drops between checks; this is the accepted trade-off:
 - Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute
   interval that is 6 reconnects an hour, against 60 pings an hour at 60 s.
 
+## Nearby features after leaving the app
+
+Features with an **Only while the app is open** mode (LocalSend, KDE Connect, Bonjour and the
+Wi-Fi multicast lock they share, Bitchat's radio, and IRC direct connections) do not stop the
+moment the user switches to another app. They follow one shared signal, **nearby visible**, kept in
+the core:
+
+- The app becoming visible (`app.visible` true, with the screen on) turns it on at once.
+- The app leaving the screen, or the screen turning off, starts the grace period. Coming back
+  within it cancels the stop; when it ends, the signal turns off and the features stop.
+- The grace is the setting **Keep nearby features on after leaving the app**: Off, 1, 3, 5 or 10
+  minutes, default 3 (preference key `nearby_minutes` in the `battery` scope). Off stops them at
+  once.
+- No feature keeps its own timer. The core applies the signal to KDE Connect, LocalSend and IRC
+  itself, and publishes `nearby.visible` (`visible`) for the platform, which runs Bitchat's radio and
+  the multicast lock for Bonjour from it.
+- The grace is counted on the wall clock: if the CPU slept past its end, the next wake-up ends it.
+- It touches only these features. The wake policy's App open rule (the 60 s connection check) and
+  GitHub's on-screen cadence follow the app's real visibility.
+- The policy's decision carries the grace as `nearby_reason`, such as "App closed 1 min ago → nearby
+  features stop in 2 min", and as the `nearby` factor.
+
 ## Settings → Battery & background
 
 The page (see [views.md](views.md#settings)) has four parts, top to bottom. While it is open it
@@ -176,7 +201,10 @@ reads `battery.status` every 3 seconds, so it updates live.
    - **Active effects:** one row per signal with its state and effect, such as "Battery Saver on →
      ×4" or "Last unlock 14 min ago". Inactive signals are listed below the active ones, greyed out.
    - Per account that needs a check: its network, account and interval with its reason.
-   - The slider, **Longest interval** and **Night**.
+   - **Nearby features:** "App closed 1 min ago → nearby features stop in 2 min", or whether
+     they are on or off.
+   - The slider, **Longest interval**, **Night** and **Keep nearby features on after leaving the
+     app** (Off, 1, 3, 5, 10 minutes).
 2. **Background features**, one row each with its state, how often it runs, when it last ran and
    when it runs next, and a link to its settings:
    - Connection check (which networks need it);
@@ -215,7 +243,9 @@ reads `battery.status` every 3 seconds, so it updates live.
   kind and per account, each with reasons, and every factor with `active`, `label` and `effect`),
   the next due time of each schedule, and the background features.
 - `battery.history` answers the wake history, newest first.
-- `battery.set` changes `level`, `max_minutes` and `night`; it answers `battery.status`.
+- `battery.set` changes `level`, `max_minutes`, `night` and `nearby_minutes`; it answers
+  `battery.status`.
+- `nearby.visible` (event) carries the shared nearby signal.
 - `device.state` takes the inputs above: `screen_on`, `idle`, `power_save`, `charging`, `network`,
   `metered`, `battery_pct`, `dnd` (`off`, `priority`, `alarms`, `none`), `dnd_bypass`,
   `notifications_off`, `muted_channels` (network or account IDs whose channel is off) and `reason`

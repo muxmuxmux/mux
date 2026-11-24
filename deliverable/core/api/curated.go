@@ -515,6 +515,8 @@ func (c *Core) publishNextTimer() {
 // when the wake policy allows a poll pass (battery.md "Polls").
 func (c *Core) runDue(reason string) []string {
 	var ran []string
+	// A nearby grace that ran out while the CPU slept ends now.
+	c.nearbyCheck()
 	allowed := c.pollsAllowed()
 	soon := time.Now().Add(5 * time.Second).UnixMilli()
 	pollDue := false

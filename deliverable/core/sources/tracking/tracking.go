@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "3"
+	backfillVersion = "5"
 	scanBatch       = 400
 )
 
@@ -101,6 +101,11 @@ type Settings struct {
 	// PickupReminder and ReturnReminder remind of a car rental's pick-up and return, off by default.
 	PickupReminder bool `json:"pickup_reminder"`
 	ReturnReminder bool `json:"return_reminder"`
+	// ShowTrackedSeparately lists the emails and texts of tracking chats in the hub as well; off by
+	// default, so they fold into the tracking chat (tracking.md "Folded in the hub").
+	ShowTrackedSeparately bool `json:"show_tracked_separately"`
+	// RideReminder reminds 15 minutes before a scheduled ride, off by default.
+	RideReminder bool `json:"ride_reminder"`
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -118,6 +123,8 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 		s.LeaveMinutes = n
 	}
 	s.PickupReminder, s.ReturnReminder = p["pickup_reminder"] == "1", p["return_reminder"] == "1"
+	s.ShowTrackedSeparately = p["show_tracked_separately"] == "1"
+	s.RideReminder = p["ride_reminder"] == "1"
 	s.LookbackDays = LookbackDays
 	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
 		s.LookbackDays = n
@@ -133,16 +140,18 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 
 // Change is a settings change; nil fields stay.
 type Change struct {
-	Enabled         *bool          `json:"enabled"`
-	DeliveryService *string        `json:"delivery_service"`
-	FlightService   *string        `json:"flight_service"`
-	CheckinReminder *bool          `json:"checkin_reminder"`
-	LeaveReminder   *bool          `json:"leave_reminder"`
-	LeaveMinutes    *int           `json:"leave_minutes"`
-	Budgets         map[string]int `json:"budgets"`
-	LookbackDays    *int           `json:"lookback_days"`
-	PickupReminder  *bool          `json:"pickup_reminder"`
-	ReturnReminder  *bool          `json:"return_reminder"`
+	Enabled               *bool          `json:"enabled"`
+	DeliveryService       *string        `json:"delivery_service"`
+	FlightService         *string        `json:"flight_service"`
+	CheckinReminder       *bool          `json:"checkin_reminder"`
+	LeaveReminder         *bool          `json:"leave_reminder"`
+	LeaveMinutes          *int           `json:"leave_minutes"`
+	Budgets               map[string]int `json:"budgets"`
+	LookbackDays          *int           `json:"lookback_days"`
+	PickupReminder        *bool          `json:"pickup_reminder"`
+	ReturnReminder        *bool          `json:"return_reminder"`
+	ShowTrackedSeparately *bool          `json:"show_tracked_separately"`
+	RideReminder          *bool          `json:"ride_reminder"`
 }
 
 // Set applies a settings change.
@@ -184,6 +193,13 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.CheckinReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "checkin_reminder", b(*c.CheckinReminder))
+	}
+	if c.RideReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "ride_reminder", b(*c.RideReminder))
+	}
+	if c.ShowTrackedSeparately != nil {
+		_ = st.SetPref(ctx, prefScope, "show_tracked_separately", b(*c.ShowTrackedSeparately))
+		_ = e.syncFolded(ctx)
 	}
 	if c.PickupReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "pickup_reminder", b(*c.PickupReminder))
@@ -247,6 +263,7 @@ type Active struct {
 	Total      int `json:"active"`
 	Deliveries int `json:"deliveries"`
 	Flights    int `json:"flights"`
+	Rides      int `json:"rides"`
 	Other      int `json:"other"`
 }
 
@@ -271,6 +288,8 @@ func (e *Engine) CountActive(ctx context.Context) (Active, error) {
 			a.Deliveries += n
 		case trk.KindFlight:
 			a.Flights += n
+		case trk.KindRide:
+			a.Rides += n
 		default:
 			a.Other += n
 		}
@@ -372,8 +391,15 @@ func (e *Engine) read(s *source) Read {
 				if p.Auth == nil {
 					auth = parsed.Auth
 				}
-				if in.Text == "" {
-					in.Text, _ = gmail.Strip(parsed.PlainText, parsed.HTML)
+				// Detection reads the whole message: the stored text drops what looks like a
+				// signature or quoted history, where shops often put the tracking number.
+				full := strings.TrimSpace(parsed.PlainText)
+				if full == "" {
+					text, quoted := gmail.Strip("", parsed.HTML)
+					full = strings.TrimSpace(text + "\n" + quoted)
+				}
+				if full != "" && !strings.Contains(in.Text, full) {
+					in.Text = strings.TrimSpace(in.Text + "\n\n" + full)
 				}
 			}
 		}
@@ -472,6 +498,7 @@ type BackfillResult struct {
 	Rules      int            `json:"rules"`
 	FailedAuth int            `json:"failed_auth"`
 	ByCarrier  map[string]int `json:"by_carrier,omitempty"`
+	ByService  map[string]int `json:"by_service,omitempty"`
 	ByAirline  map[string]int `json:"by_airline,omitempty"`
 	ByStore    map[string]int `json:"-"`
 	// Past trips kept as archived chats (tracking.md "Past trips"), by kind and year, by airline,
@@ -600,14 +627,47 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 		return i
 	}
 	byKey := map[string]int{}
+	// Each group's tracking numbers, so two deliveries with different known numbers never join.
+	numbers := map[int]map[string]bool{}
+	for i, p := range all {
+		numbers[i] = map[string]bool{}
+		for _, pc := range p.f.Parcels {
+			numbers[i][pc.Number] = true
+		}
+	}
+	join := func(i, j int) {
+		ri, rj := find(i), find(j)
+		if ri == rj {
+			return
+		}
+		if len(numbers[ri]) > 0 && len(numbers[rj]) > 0 {
+			shared := false
+			for n := range numbers[ri] {
+				if numbers[rj][n] {
+					shared = true
+				}
+			}
+			if !shared {
+				return
+			}
+		}
+		parent[ri] = rj
+		for n := range numbers[ri] {
+			numbers[rj][n] = true
+		}
+	}
 	for i, p := range all {
 		for _, k := range p.f.Keys() {
 			if !k.Strong() {
 				continue
 			}
-			if j, ok := byKey[k.String()]; ok {
-				parent[find(i)] = find(j)
-			} else {
+			// A shop's order number and a carrier's reference meet as the same number.
+			for _, c := range trk.Counterparts(k) {
+				if j, ok := byKey[c.String()]; ok {
+					join(j, i)
+				}
+			}
+			if _, ok := byKey[k.String()]; !ok {
 				byKey[k.String()] = i
 			}
 		}
@@ -704,7 +764,7 @@ func (e *Engine) countTrackings(ctx context.Context) (int, error) {
 
 // tally fills the result's counts of what exists now, by kind, carrier and airline.
 func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
-	res.PastByYear, res.PastByAirline = map[string]int{}, map[string]int{}
+	res.PastByYear, res.PastByAirline, res.ByService = map[string]int{}, map[string]int{}, map[string]int{}
 	for _, g := range e.TripGroups(ctx) {
 		if g.Past {
 			res.PastTrips++
@@ -747,6 +807,9 @@ func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
 		case trk.KindFlight:
 			res.Flights++
 			res.ByAirline[firstNonEmpty(d.Airline, "unknown")]++
+		case trk.KindRide:
+			res.Others++
+			res.ByService[firstNonEmpty(d.Company, "unknown")]++
 		default:
 			res.Others++
 		}
@@ -840,7 +903,11 @@ func (e *Engine) RowOfConversation(ctx context.Context, convID int64) int64 {
 func (e *Engine) match(ctx context.Context, kind string, keys []trk.Key) ([]int64, error) {
 	seen := map[int64]bool{}
 	var out []int64
+	var all []trk.Key
 	for _, k := range keys {
+		all = append(all, trk.Counterparts(k)...)
+	}
+	for _, k := range all {
 		rows, err := e.st().DB.QueryContext(ctx, `SELECT k.tracking_id FROM most_tracking_key k JOIN most_tracking t ON t.id = k.tracking_id
 			WHERE k.type = ? AND k.value = ? AND t.kind = ? ORDER BY k.tracking_id`, k.Type, k.Value, kind)
 		if err != nil {
@@ -915,6 +982,25 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		}
 		return changed, nil
 	}
+	// Never join or merge two deliveries that both know tracking numbers and share none.
+	if f.Kind == trk.KindDelivery && len(ids) > 0 {
+		kept := ids[:0]
+		for _, id := range ids {
+			if r, err := e.loadRow(ctx, id); err == nil && r != nil && !trk.Conflict(&r.card, &f.Details) {
+				kept = append(kept, id)
+			}
+		}
+		ids = kept
+	}
+	auto := false
+	if len(ids) == 0 && authed && f.Kind == trk.KindDelivery {
+		// Weak signals, only together: a carrier's notice that names the shop as shipper, within
+		// five days after the shop's shipping notice, for the same expected day (tracking.md
+		// "Merging"). Grouped automatically, with Split to undo.
+		if id := e.weakMatch(ctx, s.ts, &f.Details); id != 0 {
+			ids, auto = []int64{id}, true
+		}
+	}
 	if len(ids) == 0 {
 		if !authed || !o.create {
 			return false, nil
@@ -934,12 +1020,19 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 	}
 	keep := ids[0]
 	if authed && len(ids) > 1 {
+		kr, _ := e.loadRow(ctx, keep)
 		for _, other := range ids[1:] {
+			if or, _ := e.loadRow(ctx, other); kr != nil && or != nil && trk.Conflict(&kr.card, &or.card) {
+				continue
+			}
 			if err = e.merge(ctx, keep, other); err != nil {
 				return false, err
 			}
 		}
 		ids = ids[:1]
+	}
+	if auto {
+		e.markAuto(ctx, keep, s.native)
 	}
 	changed := false
 	for _, id := range ids {
@@ -1322,6 +1415,7 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 	}
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
 	c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
+	c.GroupedAutomatically = len(e.autoSources(ctx, id)) > 0
 	set := e.Settings(ctx)
 	svc := set.DeliveryService
 	if r.kind == trk.KindFlight {
@@ -1365,4 +1459,151 @@ func ago(d time.Duration) string {
 // RemoveData deletes every tracking row (the account removal deletes the chats).
 func (e *Engine) RemoveData(ctx context.Context) {
 	_, _ = e.st().DB.ExecContext(ctx, `DELETE FROM most_tracking`)
+}
+
+// weakMatch finds the one shop delivery a carrier's notice belongs to by weak signals together:
+// the shipper it names is the shop, it comes within five days after the shop's shipping notice, the
+// expected days agree (or one is missing), and no tracking number conflicts. 0 when none or several.
+func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 {
+	if f.Shipper == "" || f.StoreKey != "" || len(f.Parcels) == 0 {
+		return 0
+	}
+	day := int64(24 * time.Hour / time.Millisecond)
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, c.native_id, t.card,
+			(SELECT MAX(s.ts) FROM most_tracking_source s WHERE s.tracking_id = t.id AND s.authenticated = 1)
+		FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
+		WHERE t.kind = 'delivery' AND t.archived_ts = 0`)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	prefs := mustPrefs(ctx, e.st())
+	var found int64
+	n := 0
+	for rows.Next() {
+		var id int64
+		var native, card string
+		var last sql.NullInt64
+		if rows.Scan(&id, &native, &card, &last) != nil {
+			continue
+		}
+		var d trk.Details
+		_ = json.Unmarshal([]byte(card), &d)
+		if d.StoreKey == "" || prefs["noauto."+native] == "1" || trk.Conflict(&d, f) || !trk.SameStore(f.Shipper, &d) {
+			continue
+		}
+		if !last.Valid || ts < last.Int64-day || ts > last.Int64+5*day {
+			continue
+		}
+		if d.ExpectedTS > 0 && f.ExpectedTS > 0 && time.UnixMilli(d.ExpectedTS).Format("2006-01-02") != time.UnixMilli(f.ExpectedTS).Format("2006-01-02") {
+			continue
+		}
+		found, n = id, n+1
+	}
+	if n != 1 {
+		return 0
+	}
+	return found
+}
+
+// markAuto records a source grouped by weak signals, so the card offers Split.
+func (e *Engine) markAuto(ctx context.Context, id int64, native string) {
+	var list []string
+	key := fmt.Sprintf("auto/%d", id)
+	_, _ = e.st().SourceStateJSON(ctx, AccountID, key, &list)
+	for _, n := range list {
+		if n == native {
+			return
+		}
+	}
+	_ = e.st().SetSourceStateJSON(ctx, AccountID, key, append(list, native))
+}
+
+// autoSources are the sources a tracking took in by weak signals.
+func (e *Engine) autoSources(ctx context.Context, id int64) []string {
+	var list []string
+	_, _ = e.st().SourceStateJSON(ctx, AccountID, fmt.Sprintf("auto/%d", id), &list)
+	return list
+}
+
+// SplitAuto undoes an automatic grouping: the sources grouped by weak signals leave the chat and are
+// read again on their own, and this chat is never grouped automatically again.
+func (e *Engine) SplitAuto(ctx context.Context, convID int64) error {
+	id := e.RowOfConversation(ctx, convID)
+	if id == 0 {
+		return errors.New("not a tracking chat")
+	}
+	natives := e.autoSources(ctx, id)
+	if len(natives) == 0 {
+		return errors.New("nothing was grouped automatically")
+	}
+	st := e.st()
+	native, err := e.nativeOf(ctx, convID)
+	if err != nil {
+		return err
+	}
+	_ = st.SetPref(ctx, prefScope, "noauto."+native, "1")
+	// The numbers only those sources brought go with them.
+	gone := map[string]bool{}
+	for _, n := range natives {
+		var fj string
+		if st.DB.QueryRowContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ? AND item_native_id = ?`, id, n).Scan(&fj) == nil {
+			var f trk.Finding
+			_ = json.Unmarshal([]byte(fj), &f)
+			for _, k := range f.Keys() {
+				gone[k.String()] = true
+			}
+		}
+		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_tracking_source WHERE tracking_id = ? AND item_native_id = ?`, id, n)
+		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_item WHERE native_id = ?`, fmt.Sprintf("trk/%d/%s", id, n))
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ?`, id)
+	if err == nil {
+		for rows.Next() {
+			var fj string
+			if rows.Scan(&fj) == nil {
+				var f trk.Finding
+				_ = json.Unmarshal([]byte(fj), &f)
+				for _, k := range f.Keys() {
+					delete(gone, k.String())
+				}
+			}
+		}
+		rows.Close()
+	}
+	for k := range gone {
+		t, v, _ := strings.Cut(k, ":")
+		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_tracking_key WHERE tracking_id = ? AND type = ? AND value = ?`, id, t, v)
+	}
+	_ = st.SetSourceState(ctx, AccountID, fmt.Sprintf("auto/%d", id), "")
+	if _, _, err = e.recompute(ctx, id); err != nil {
+		return err
+	}
+	// Read the split sources again: they make a chat of their own.
+	for _, n := range natives {
+		srcs, err := e.sourcesByNative(ctx, n)
+		if err != nil {
+			return err
+		}
+		for i := range srcs {
+			r := e.read(&srcs[i])
+			for _, f := range r.Findings {
+				if _, err = e.apply(ctx, &srcs[i], f, r.Authed, applyOpts{create: true, backfill: true}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	e.archivePass(ctx)
+	return e.SyncTrips(ctx)
+}
+
+// sourcesByNative reads one stored item as a source.
+func (e *Engine) sourcesByNative(ctx context.Context, native string) ([]source, error) {
+	it, err := e.st().ItemByNativeID(ctx, native)
+	if err != nil || it == nil {
+		return nil, err
+	}
+	batch, _, err := e.candidates(ctx, it.ID-1, it.ID, 0, 1)
+	return batch, err
 }

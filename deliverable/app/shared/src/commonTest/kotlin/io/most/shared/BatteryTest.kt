@@ -1,5 +1,12 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -109,5 +116,32 @@ class BatteryTest {
         assertEquals("", featureTimes(BatteryFeature(id = "x"), now))
         assertEquals("next when allowed", featureTimes(BatteryFeature(nextTs = now - 1), now))
         assertTrue(featureTimes(BatteryFeature(lastTs = now - 5 * 60_000, nextTs = now + 3 * 60_000), now).startsWith("Last 5 min ago · next in 3 min"))
+    }
+
+    /** Keep nearby features on after leaving the app: the choices, their labels, and what is sent. */
+    @Test
+    fun nearbyGraceSetting() = runTest {
+        assertEquals(listOf("Off", "1 min", "3 min", "5 min", "10 min"), NearbyGraceChoices.map { nearbyGraceLabel(it) })
+        assertEquals(3, WakeSettings().nearbyMinutes)
+        val sent = mutableListOf<Pair<String, JsonObject>>()
+        val core = object : CoreClient {
+            override val events: SharedFlow<JsonObject> = MutableSharedFlow()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                sent += method to params
+                return MostJson.encodeToJsonElement(BatteryStatus(settings = WakeSettings(nearbyMinutes = 5)))
+            }
+        }
+        val st = Api(core).setBattery(nearbyMinutes = 5)
+        assertEquals("battery.set", sent.single().first)
+        assertEquals(JsonObject(mapOf("nearby_minutes" to JsonPrimitive(5))), sent.single().second)
+        assertEquals(5, st.settings.nearbyMinutes)
+    }
+
+    /** The Right now panel shows the core's own grace reason. */
+    @Test
+    fun nearbyGraceReason() {
+        val panel = rightNow(decision("nearby_grace"))
+        assertEquals("Screen off 1 min ago → nearby features stop in 2 min", panel.nearby)
+        assertTrue(panel.effects.any { it.active && it.text == "Screen off 1 min ago → nearby features stop in 2 min" })
     }
 }
