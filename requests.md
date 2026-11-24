@@ -106,12 +106,23 @@ are grouped by network, newest first within a network, in the networks' usual or
 - The channel rail has a **Requests** filter with a count badge of pending requests (Not in
   contacts is not counted), after Archived and Muted (see [views.md](views.md#channel-rail)). It is
   shown only while there is at least one pending request or Not in contacts chat.
+- Requests follow the active profile (see [views.md](views.md#what-a-profile-scopes)), by the same
+  membership as the hub's threads: a message request or Not in contacts chat by its conversation
+  (its account, person and the thread's own assignment or exclusion), a friend request, chat
+  request or invitation by its account, and a GitHub invitation also by its repository or
+  organization, the most specific match winning. The list and the badge show only the profile's
+  requests; Global shows those no custom profile claims, and Everything shows all. Switching
+  profile, or changing a profile's members, updates both at once.
 
 ## Notifications
 
 - Each new request notifies once, quietly: no sound and no vibration, on its own Android channel
   **Requests**. A message request notifies at its first message; later messages in it do not
   notify. Tapping the notification opens the hub on the Requests filter.
+- A request's notification follows its profiles' notification settings, as a message in the same
+  conversation (or on the same account) would (see [views.md](views.md#profile-notifications)): it
+  is posted only when they would deliver that message now, loud or silent, and not while they
+  are off, muted, or holding messages for a summary. It never depends on the active profile.
 - The switch **Notify about new requests** (on by default) turns these off. Not in contacts chats
   notify as ordinary messages and are not announced again.
 - Requests that are already there when an account first syncs do not notify.

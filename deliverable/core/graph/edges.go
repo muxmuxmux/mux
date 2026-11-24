@@ -692,3 +692,92 @@ func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
 	}
 	return label
 }
+
+// NetworkNode is one person on the whole-network graph (graph.md "Graph page").
+type NetworkNode struct {
+	Person   Person  `json:"person"`
+	Circle   int64   `json:"circle"`
+	Strength float64 `json:"strength"`
+}
+
+// NetworkLink is one link between two people on the whole-network graph.
+type NetworkLink struct {
+	A      int64   `json:"a"`
+	B      int64   `json:"b"`
+	Weight float64 `json:"weight"`
+}
+
+// NetworkResult is everyone with at least one link, their circle, and the links between them.
+type NetworkResult struct {
+	State string        `json:"state"`
+	Nodes []NetworkNode `json:"nodes"`
+	Links []NetworkLink `json:"links"`
+	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
+	Total int `json:"total"`
+}
+
+// Network is the whole graph for the Graph page: the [limit] most connected people (0 for 250,
+// -1 for all) and every link between them, each person tagged with their circle.
+func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) {
+	if limit == 0 {
+		limit = 250
+	}
+	res := &NetworkResult{State: g.State(), Nodes: []NetworkNode{}, Links: []NetworkLink{}}
+	if res.State != StateOn {
+		return res, nil
+	}
+	n, err := g.networkOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	strength := map[int64]float64{}
+	for id, es := range n.adj {
+		if n.persons[id] == nil || len(es) == 0 {
+			continue
+		}
+		s := 0.0
+		for _, e := range es {
+			s += e.weight
+		}
+		strength[id] = s
+		ids = append(ids, id)
+	}
+	res.Total = len(ids)
+	sort.Slice(ids, func(i, j int) bool {
+		if strength[ids[i]] != strength[ids[j]] {
+			return strength[ids[i]] > strength[ids[j]]
+		}
+		return ids[i] < ids[j]
+	})
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	in := map[int64]bool{}
+	for _, id := range ids {
+		in[id] = true
+	}
+	sorted := append([]int64(nil), ids...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	// Circles are found among the people shown, so a limit never leaves a link to someone missing.
+	sub := map[pair]*edge{}
+	for k, e := range n.edges {
+		if in[e.a] && in[e.b] {
+			sub[k] = e
+		}
+	}
+	label := communities(sorted, sub)
+	for _, id := range ids {
+		res.Nodes = append(res.Nodes, NetworkNode{Person: *n.persons[id], Circle: label[id], Strength: math.Round(strength[id]*10) / 10})
+	}
+	for _, e := range sub {
+		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10})
+	}
+	sort.Slice(res.Links, func(i, j int) bool {
+		if res.Links[i].A != res.Links[j].A {
+			return res.Links[i].A < res.Links[j].A
+		}
+		return res.Links[i].B < res.Links[j].B
+	})
+	return res, nil
+}

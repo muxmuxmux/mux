@@ -136,21 +136,54 @@ func storedRequestView(r *store.StoredRequest) *RequestView {
 	return v
 }
 
-// listRequests answers requests.list: pending requests newest first, then Not in contacts.
-func (c *Core) listRequests() (map[string]any, error) {
+// scopedRequests is the active profile's share of the requests (requests.md "In the hub and the
+// rail"), by the same membership the hub's threads use: a chat request by its conversation, a
+// stored one by its account (and a GitHub invitation's repository or organization). "" or
+// Everything keeps them all.
+type scopedRequests struct {
+	convs  []*store.Conversation
+	stored []*store.StoredRequest
+}
+
+func (c *Core) requestsIn(profileID string) (*scopedRequests, *store.Membership, error) {
 	convs, err := c.Store.RequestConversations(c.ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stored, err := c.Store.ListRequests(c.ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	pending := make([]*RequestView, 0, len(convs)+len(stored))
+	m, err := c.Store.LoadMembership(c.ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := &scopedRequests{}
 	for _, conv := range convs {
-		pending = append(pending, c.messageRequestView(conv))
+		if m.In(conv, profileID) {
+			out.convs = append(out.convs, conv)
+		}
 	}
 	for _, r := range stored {
+		if m.In(r.ScopeConversation(), profileID) {
+			out.stored = append(out.stored, r)
+		}
+	}
+	return out, m, nil
+}
+
+// listRequests answers requests.list: the profile's pending requests newest first, then its Not in
+// contacts chats.
+func (c *Core) listRequests(profileID string) (map[string]any, error) {
+	sc, m, err := c.requestsIn(profileID)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]*RequestView, 0, len(sc.convs)+len(sc.stored))
+	for _, conv := range sc.convs {
+		pending = append(pending, c.messageRequestView(conv))
+	}
+	for _, r := range sc.stored {
 		pending = append(pending, storedRequestView(r))
 	}
 	sort.SliceStable(pending, func(i, j int) bool { return pending[i].TS > pending[j].TS })
@@ -161,7 +194,7 @@ func (c *Core) listRequests() (map[string]any, error) {
 	}
 	others := []*RequestView{}
 	for _, conv := range contacts {
-		if prefs["dismissed/"+strconv.FormatInt(conv.ID, 10)] != "" {
+		if prefs["dismissed/"+strconv.FormatInt(conv.ID, 10)] != "" || !m.In(conv, profileID) {
 			continue
 		}
 		others = append(others, &RequestView{ID: "conv:" + strconv.FormatInt(conv.ID, 10), Kind: requestKindContact,
@@ -173,21 +206,35 @@ func (c *Core) listRequests() (map[string]any, error) {
 		"notify": prefs["notify"] != "off"}, nil
 }
 
-// requestCount is the rail badge: pending requests, without Not in contacts.
-func (c *Core) requestCount() int {
-	convs, err := c.Store.RequestConversations(c.ctx)
+// requestCount is the rail badge in a profile: its pending requests, without Not in contacts.
+func (c *Core) requestCount(profileID string) int {
+	sc, _, err := c.requestsIn(profileID)
 	if err != nil {
 		return 0
 	}
-	stored, err := c.Store.ListRequests(c.ctx)
-	if err != nil {
-		return len(convs)
-	}
-	return len(convs) + len(stored)
+	return len(sc.convs) + len(sc.stored)
 }
 
+// publishRequestsChanged tells the UI the requests changed; it reads the count of the profile it
+// shows. The event's count is Everything's.
 func (c *Core) publishRequestsChanged() {
-	c.publish(map[string]any{"type": "requests.changed", "count": c.requestCount()})
+	c.publish(map[string]any{"type": "requests.changed", "count": c.requestCount("")})
+}
+
+// announceRequest publishes request.new. It notifies when the switch is on and the profiles the
+// request belongs to deliver it now, as a message in that conversation would be (views.md "Profile
+// notifications"); the event carries the same profile fields as item.added.
+func (c *Core) announceRequest(v *RequestView, scope *store.Conversation) {
+	evt := map[string]any{"type": "request.new", "request": v, "notify": false}
+	if c.requestsNotify() {
+		d, m, err := c.deliveryOf(c.ctx, scope, time.Now(), false)
+		fields, deliver := c.deliveryFieldsOf(d, m, err)
+		for k, val := range fields {
+			evt[k] = val
+		}
+		evt["notify"] = deliver
+	}
+	c.publish(evt)
 }
 
 // requestChanged follows a chat becoming, or no longer being, a pending message request.
@@ -208,7 +255,7 @@ func (c *Core) noteMessageRequestItem(conv *store.Conversation) {
 	if err := c.Store.SetPref(c.ctx, requestsScope, key, "1"); err != nil {
 		return
 	}
-	c.publish(map[string]any{"type": "request.new", "request": c.messageRequestView(conv), "notify": prefs["notify"] != "off"})
+	c.announceRequest(c.messageRequestView(conv), conv)
 }
 
 // ---- reading the polled sources ----
@@ -313,11 +360,10 @@ func (c *Core) readRequests() {
 		c.log.Info().Str("account", acc.ID).Int("requests", len(reqs)).Int("new", len(fresh)).Bool("changed", ch).
 			Dur("took", time.Since(now)).Msg("Read requests")
 		changed = changed || ch
-		notify := c.requestsNotify()
 		for _, f := range fresh {
 			f.Network = acc.Network
 			_ = c.Store.MarkRequestNotified(c.ctx, f.ID)
-			c.publish(map[string]any{"type": "request.new", "request": storedRequestView(f), "notify": notify})
+			c.announceRequest(storedRequestView(f), f.ScopeConversation())
 		}
 	}
 	if read {
@@ -560,17 +606,19 @@ func (c *Core) handleRequests(method string, params json.RawMessage) (any, bool,
 	}
 	p, err := parse[struct {
 		ID string `json:"id"`
-		On bool   `json:"on"`
+		// ProfileID scopes the list and the count to a profile, as the hub's (requests.md).
+		ProfileID string `json:"profile_id"`
+		On        bool   `json:"on"`
 	}](params)
 	if err != nil {
 		return nil, true, err
 	}
 	switch method {
 	case "requests.list":
-		res, err := c.listRequests()
+		res, err := c.listRequests(p.ProfileID)
 		return res, true, err
 	case "requests.count":
-		return map[string]int{"count": c.requestCount()}, true, nil
+		return map[string]int{"count": c.requestCount(p.ProfileID)}, true, nil
 	case "requests.accept", "requests.decline":
 		return nil, true, c.answerRequest(p.ID, method == "requests.accept")
 	case "requests.dismiss":

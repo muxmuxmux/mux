@@ -43,6 +43,9 @@ private object AvatarCache {
     }
 }
 
+/** A person's decoded picture, from the same cache the round avatars use; null with no picture. */
+suspend fun avatarBitmap(api: Api, uri: String, px: Int): ImageBitmap? = if (uri.isBlank()) null else AvatarCache.get(api, uri, px)
+
 /**
  * A round avatar: the picture the network provides when there is one, otherwise the first letter of
  * the title. The badge at its foot shows the network's icon (views.md "Network branding"), or, when
