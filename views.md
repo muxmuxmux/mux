@@ -760,6 +760,7 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo).
 - **Default send channel.** The profile shows the person's default send channel (or "last used")
   with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
   This is the only place it is set (see [Reply channel](#reply-channel)).
@@ -783,6 +784,23 @@ group chat.
   opens its channel view.
 - **Message** opens the person view.
 - **All activity** opens the [All activity](#all-activity) view.
+
+### Choose photo
+
+**Choose photo** picks the person's picture (see
+[people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
+and from the picture on a group's profile for that group.
+
+- A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
+  Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
+  current choice marked. For a group, the candidates are its conversations' pictures.
+- **Automatic** at the top restores the default, the best available network picture.
+- **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
+  simple crop screen: the photo with a square frame and a circle preview, dragged to move and
+  pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
+  local media file and never uploaded.
+- **Take photo** takes one with the camera, then the same crop screen.
+- Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity
 
@@ -1156,9 +1174,11 @@ all people** opens the People directory.
 The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
 from Settings → People and from New conversation's **Browse all people**.
 
-- While merge suggestions are open, a line at the top says how many ("3 suggested merges") and opens
-  the Suggestions list (see [people.md](people.md#suggestions)), where each is approved, edited or
-  dismissed.
+- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
+  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
+  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
+  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
+  still opens from links.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.

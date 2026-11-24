@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +105,7 @@ fun ProfileScreen(
     // The person's email addresses, for the default send channel's Change menu.
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var defaultMenu by remember { mutableStateOf(false) }
+    var choosingPhoto by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -136,7 +139,17 @@ fun ProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    // Tapping the picture opens Choose photo (views.md "Contact profile").
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                        Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    }
+                    if (choosingPhoto) {
+                        ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
+                            current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
+                            onPick = { key -> api.setPersonPhoto(p.id, identity = key); load() },
+                            onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
+                            onDismiss = { choosingPhoto = false })
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
