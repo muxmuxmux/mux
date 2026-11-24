@@ -1710,9 +1710,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
   and the handle it encodes under it. The user's own codes show the self person's picture and name.
   Under the card the network chips, in the [network icon](#network-branding) style, pick which
-  network's code the other person should scan. They wrap onto as many lines as they need, so every
-  option is visible without scrolling, and sit on a translucent dark backdrop so they stay readable
-  over the camera. The first chip is picked by default; the last picked one is remembered.
+  network's code the other person should scan. Every option is visible without scrolling: the chips
+  flow in a zig-zag wave, a few to a row, the rows aligned left, centre, right, centre, left and so
+  on down the screen. A row holds at most three chips, fewer when they don't fit, so a narrow
+  phone gets more, shorter rows and a wide window still zig-zags. Each chip keeps the full chip
+  height as its tap target and sits on its own translucent dark backdrop so it stays readable over
+  the camera; the picked chip is solid white with dark text. When the screen opens the chips drift
+  in one after another along the wave; with the system's animations turned off they simply appear.
+  The first chip is picked by default; the last picked one is remembered.
 - **Camera.** The camera permission is asked when the screen opens. Until it is granted the
   background is dark, the code card and chips show as usual, and under them a line says scanning
   needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
@@ -1747,12 +1752,11 @@ in the hub's top bar, beside the "…" menu (one tap).
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
-- **Captions.** A code that only works in some conditions, or opens a profile rather than a chat,
-  has one line under the handle on the card: "Works if they can find you by phone number" (a
-  Telegram phone link), "Works if your number is findable on Signal" (a Signal phone link), "Opens
-  your profile, not a chat" (LinkedIn, Instagram, X, GitHub, Reddit), "Opens your profile, not a
-  chat; some details only show to friends" (Discord) and "Scan with Bitchat to verify". A
-  contact's codes say "their" instead of "your".
+- **Captions.** A code that only works when the other person can do something about it has one
+  line under the handle on the card: "Works if they can find you by phone number" (a Telegram phone
+  link), "Works if your number is findable on Signal" (a Signal phone link) and "Scan with Bitchat
+  to verify" (a phone camera can't use it). A contact's codes say "their" instead of "your".
+  Profile links carry no caption.
 - **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
   **Copy address** or **Copy code** for a phone, email or Bitchat code).
   - **Share** opens the system share sheet with a picture and a text. The picture is the code
