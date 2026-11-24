@@ -237,6 +237,9 @@ fun GroupScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
+                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
+                })
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     val convs = g?.conversations.orEmpty()
                     PendingSendBubbles(pendingSends, convs.associate { it.id to it.network }) { m ->
@@ -254,6 +257,8 @@ fun GroupScreen(
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
+                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -266,12 +271,14 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                badge = { SourceBadge(e.network, onBadge) })
+                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
+                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) {
+                            GroupBubble(api, item, onSender = onSender)
+                        }
                     }
                     }
                 }
@@ -332,7 +339,7 @@ fun GroupScreen(
 }
 
 @Composable
-private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
+private fun GroupBubble(api: Api, item: Item, onSender: (Long) -> Unit) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -353,11 +360,8 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
-                NetworkIcon(network, 12)
-                Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

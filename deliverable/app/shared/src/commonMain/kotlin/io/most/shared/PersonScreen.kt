@@ -323,6 +323,9 @@ fun PersonScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
+                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
+                })
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -343,6 +346,8 @@ fun PersonScreen(
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
+                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -355,7 +360,7 @@ fun PersonScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
-                                badge = { SourceBadge(e.network, onBadge) })
+                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
@@ -365,7 +370,7 @@ fun PersonScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else PersonBubble(api, item, e.network, onBadge = onBadge)
+                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) { PersonBubble(api, item) }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
                     }
@@ -473,7 +478,7 @@ fun PersonScreen(
 }
 
 @Composable
-private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> Unit) {
+private fun PersonBubble(api: Api, item: Item) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -489,9 +494,6 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
             }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NetworkIcon(network, 12)
-                }
                 val meta = buildString {
                     append(friendlyTime(item.ts, MinuteClock.now))
                     if (item.edited) append(" · edited")
