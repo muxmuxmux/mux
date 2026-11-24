@@ -26,7 +26,7 @@ sealed interface Screen {
     data class GroupProfile(val conversationId: Long) : Screen
     data class EditGroup(val conversationId: Long) : Screen
     data class EditPerson(val personId: Long) : Screen
-    data class Merge(val preselect: List<Long> = emptyList(), val suggestionId: String? = null) : Screen
+    data class Merge(val preselect: List<Long> = emptyList()) : Screen
     data object Suggestions : Screen
     data object Logs : Screen
     data class LogsFor(val network: String) : Screen
@@ -42,6 +42,8 @@ sealed interface Screen {
     data class Broadcast(val broadcastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
+    /** Search everyone: the People directory on its own page (views.md "People directory"). */
+    data object PeopleDirectory : Screen
     data object GraphSettings : Screen
     data object Circles : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
@@ -158,12 +160,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { replace(Screen.Profile(it)) },
-                    onBrowsePeople = { replace(Screen.People) },
+                    onBrowsePeople = { replace(Screen.PeopleDirectory) },
                     onNewBroadcast = { replace(Screen.NewBroadcast) })
-                is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
+                is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
-                    onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
@@ -195,19 +196,17 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-                Screen.People -> PeopleDirectoryScreen(api, onBack = { pop() },
+                // The People page: suggestions, with Search everyone on its own page (views.md "People page").
+                Screen.People -> PeoplePage(api, onBack = { pop() },
+                    onSearchEveryone = { push(Screen.PeopleDirectory) },
+                    onOpenPerson = { push(Screen.Profile(it)) },
+                    onOpenGroup = { push(Screen.Channel(it, "")) })
+                Screen.PeopleDirectory -> PeopleDirectoryScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Profile(it)) },
                     onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
-                    onMerged = { push(Screen.Person(it)) },
-                    // The suggestion cards in place, collapsible (views.md "People directory").
-                    header = {
-                        SuggestionsSection(api,
-                            onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
-                            onOpenPerson = { push(Screen.Person(it)) },
-                            onOpenGroup = { push(Screen.Channel(it, "")) })
-                    })
+                    onMerged = { push(Screen.Person(it)) })
                 Screen.Circles -> CirclesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })

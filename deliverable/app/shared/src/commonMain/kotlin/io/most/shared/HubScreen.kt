@@ -143,7 +143,7 @@ fun HubScreen(
                 allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
-                suggestionCount = api.suggestions().size + api.groupSuggestions().size
+                suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
