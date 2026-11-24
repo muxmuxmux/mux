@@ -102,9 +102,9 @@ class ChannelRailTest {
     @Test
     fun railFiltersKeepTheirRememberedKeysLabelsAndEmptyTexts() {
         // The keys are stored as hub.channel, so Drafts and Muted keep theirs.
-        assertEquals(listOf("drafts", "snoozed", "archived", "muted"), railFilterChannels.map { it.key })
-        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted"), railFilterChannels.map { it.label })
-        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats"), RailFilter.entries.map { it.emptyText })
+        assertEquals(listOf("drafts", "snoozed", "archived", "muted", "requests"), railFilterChannels.map { it.key })
+        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted", "Requests"), railFilterChannels.map { it.label })
+        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats", "No requests"), RailFilter.entries.map { it.emptyText })
         assertTrue(DraftsChannel.drafts)
         assertFalse(ArchivedChannel.drafts)
         // Every filter is reachable from its rail entry.
