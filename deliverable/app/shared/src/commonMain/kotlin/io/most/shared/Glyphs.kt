@@ -486,54 +486,6 @@ object Glyphs {
         }
     }
 
-    /** A check mark, for a selected row's picture (views.md "Multi-select"). */
-    val Check: ImageVector = glyph("check") {
-        stroked(2.6f) {
-            moveTo(5.5f, 12.5f); lineTo(10f, 17f); lineTo(18.5f, 7.5f)
-        }
-    }
-
-    /** Select all: a ticked box over a second box. */
-    val SelectAll: ImageVector = glyph("select_all") {
-        stroked(1.8f) {
-            moveTo(8f, 4f); lineTo(20f, 4f); lineTo(20f, 16f); lineTo(8f, 16f); close()
-            moveTo(4f, 8f); lineTo(4f, 20f); lineTo(16f, 20f)
-            moveTo(11f, 10f); lineTo(13.2f, 12.3f); lineTo(17f, 8f)
-        }
-    }
-
-    /** Archive: a box with a lid and a slot. */
-    val Archive: ImageVector = glyph("archive") {
-        stroked(1.8f) {
-            moveTo(3.5f, 4.5f); lineTo(20.5f, 4.5f); lineTo(20.5f, 8.5f); lineTo(3.5f, 8.5f); close()
-            moveTo(5f, 8.5f); lineTo(5f, 19.5f); lineTo(19f, 19.5f); lineTo(19f, 8.5f)
-            moveTo(10f, 12.5f); lineTo(14f, 12.5f)
-        }
-    }
-
-    /** Mark read: an opened envelope. */
-    val MarkRead: ImageVector = glyph("mark_read") {
-        stroked(1.8f) {
-            moveTo(3.5f, 10f); lineTo(12f, 4f); lineTo(20.5f, 10f); lineTo(20.5f, 19.5f); lineTo(3.5f, 19.5f); close()
-            moveTo(3.5f, 10f); lineTo(12f, 15f); lineTo(20.5f, 10f)
-        }
-    }
-
-    /** Mark unread: a closed envelope with a dot. */
-    val MarkUnread: ImageVector = glyph("mark_unread") {
-        stroked(1.8f) {
-            moveTo(3.5f, 6.5f); lineTo(14f, 6.5f)
-            moveTo(20.5f, 11f); lineTo(20.5f, 18.5f); lineTo(3.5f, 18.5f); lineTo(3.5f, 6.5f)
-            moveTo(3.5f, 6.5f); lineTo(12f, 12.5f); lineTo(15f, 10.4f)
-        }
-        filled {
-            moveTo(19f, 3.5f)
-            arcTo(2.6f, 2.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 19f, 8.7f)
-            arcTo(2.6f, 2.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 19f, 3.5f)
-            close()
-        }
-    }
-
     val Back: ImageVector = glyph("back") {
         stroked(2.2f) {
             moveTo(20f, 12f); lineTo(5f, 12f)

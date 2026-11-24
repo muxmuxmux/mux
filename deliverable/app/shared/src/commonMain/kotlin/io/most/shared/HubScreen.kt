@@ -42,10 +42,6 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -159,33 +155,6 @@ fun HubScreen(
         }
     }
     val threadActions = rememberThreadActions(api) { refresh.trySend(Unit) }
-    // Multi-select (views.md "Multi-select"): the rows shown, the selected ones among them, and the
-    // snackbar that reports a bulk action and offers Undo.
-    var selection by remember { mutableStateOf(HubSelection.None) }
-    var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (query.isNotBlank()) emptyList()
-        else if (filter.mutedOnly) l
-        else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
-    }
-    val shownIds = shownRows.map { it.id }
-    LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
-    val selectedRows = selection.selected(shownRows)
-    /** Ends selection, runs [run], then reports it; [undo] gets the result's Undo when there is one. */
-    fun bulk(verb: String, run: suspend () -> BulkResult, undo: (suspend () -> Unit)? = null) {
-        selection = HubSelection.None
-        scope.launch {
-            val r = run()
-            refresh.trySend(Unit)
-            val res = snackbar.showSnackbar(bulkMessage(verb, r), actionLabel = if (undo != null && r.done > 0) "Undo" else null,
-                duration = SnackbarDuration.Short)
-            if (res == SnackbarResult.ActionPerformed && undo != null) {
-                try { undo() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                refresh.trySend(Unit)
-            }
-        }
-    }
     val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
@@ -223,8 +192,6 @@ fun HubScreen(
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
         if (searchClosable) closeSearch() else rail.animateTo(scope, false)
     }
-    // Back ends selection first (views.md "Multi-select").
-    PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
             channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
@@ -238,27 +205,8 @@ fun HubScreen(
             topContent = railTopContent,
         )
     }, profileSwipe = profileSwipe) {
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
-            hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
-            actions = BulkBarActions(
-                onExit = { selection = HubSelection.None },
-                onSelectAll = { selection = selection.selectAll(shownIds) },
-                onMarkRead = { val rows = selectedRows; bulk("Marked read") { HubBulk.markRead(api, rows) } },
-                onMarkUnread = { val rows = selectedRows; bulk("Marked unread") { HubBulk.markUnread(api, rows) } },
-                onArchive = { val rows = selectedRows
-                    bulk("Archived", { HubBulk.archive(api, rows, true) }) { HubBulk.archive(api, rows, false) } },
-                onMute = { muted -> val rows = selectedRows
-                    bulk(if (muted) "Muted" else "Unmuted", { HubBulk.mute(api, rows, muted) }) { HubBulk.restoreMute(api, rows) } },
-                onPin = { pinned -> val rows = selectedRows
-                    var changed = emptyList<Thread>()
-                    bulk(if (pinned) "Pinned" else "Unpinned", { HubBulk.pin(api, rows, pinned).also { changed = it.second }.first }) {
-                        HubBulk.pin(api, changed, !pinned)
-                    } },
-                onClearReminder = { val rows = selectedRows; bulk("Cleared the reminder of") { HubBulk.clearReminder(api, rows) } },
-                onDialog = { kind -> bulkDialog = BulkDialog(kind, selectedRows) },
-            ))
-        else TopAppBar(title = {
+    Scaffold(topBar = {
+        TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +253,7 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active) FloatingActionButton(onClick = onNewConversation) {
+        FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
@@ -366,9 +314,6 @@ fun HubScreen(
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
                                 thread, api,
-                                selecting = selection.active,
-                                selected = thread.id in selection,
-                                onToggle = { selection = selection.toggle(thread.id) },
                                 onClick = {
                                     // Opening a thread whose reminder came due clears its mark (views.md).
                                     if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
@@ -419,38 +364,6 @@ fun HubScreen(
     threadActions.Dialogs()
     chatActions.Dialogs()
     profileActions.Dialogs()
-    bulkDialog?.let { d ->
-        val rows = d.rows
-        val close = { bulkDialog = null }
-        fun done(verb: String, run: suspend () -> BulkResult, undo: (suspend () -> Unit)? = null) { close(); bulk(verb, run, undo) }
-        when (d.kind) {
-            BulkDialog.Kind.Remind, BulkDialog.Kind.Snooze -> {
-                val remind = d.kind == BulkDialog.Kind.Remind
-                ReminderDialog(if (remind) ReminderMode.Remind else ReminderMode.Snooze,
-                    onPick = { ts, archive -> done(if (remind) "Set a reminder on" else "Snoozed") { HubBulk.reminder(api, rows, ts, notify = remind, archive = archive) } },
-                    onUntilMessage = { done("Snoozed", { HubBulk.archive(api, rows, true) }) { HubBulk.archive(api, rows, false) } },
-                    onDismiss = close)
-            }
-            BulkDialog.Kind.Labels -> BulkLabelDialog(api, rows,
-                onSave = { checked, cleared -> done("Labelled", { HubBulk.setLabels(api, rows, checked, cleared) }) { HubBulk.restoreLabels(api, rows) } },
-                onDismiss = close)
-            BulkDialog.Kind.Profile -> {
-                val ps = profiles
-                if (ps != null) BulkProfileDialog(ps, rows.size, onPick = { id ->
-                    done("Moved") { HubBulk.assignProfile(api, rows, id).also { ps.refresh() } }
-                }, onDismiss = close)
-            }
-            BulkDialog.Kind.Delete -> BulkDeleteDialog(api, rows, onConfirm = { done("Deleted") { HubBulk.delete(api, rows) } }, onDismiss = close)
-        }
-    }
-    }
-}
-
-/** A selected row's picture: a check mark in a filled circle (views.md "Multi-select"). */
-@Composable
-private fun SelectedMark(size: Int = 44) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size / 2).dp))
     }
 }
 
@@ -578,10 +491,6 @@ private fun ThreadRow(
     canMoveDown: Boolean,
     menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
     labelColors: List<String> = emptyList(),
-    /** Multi-select (views.md "Multi-select"): the picture toggles; while selecting, so does the row. */
-    selecting: Boolean = false,
-    selected: Boolean = false,
-    onToggle: () -> Unit = {},
 ) {
     val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
     val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
@@ -589,8 +498,7 @@ private fun ThreadRow(
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
-                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true })
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
                 // Muted rows are dimmed (views.md "Hub list").
                 .alpha(if (thread.muted) 0.58f else 1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -598,10 +506,7 @@ private fun ThreadRow(
         ) {
             // One network's badge, or the several-channels badge (views.md "Hub list").
             val badge = avatarBadgeOf(thread)
-            Box(Modifier.clip(CircleShape).clickable(onClick = onToggle)) {
-                if (selected) SelectedMark()
-                else Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
-            }
+            Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
