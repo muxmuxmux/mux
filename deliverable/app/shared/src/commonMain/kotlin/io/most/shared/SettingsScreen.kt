@@ -47,7 +47,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Contacts("Contacts", "Phone contacts, each account's contact list and live search"),
     Labels("Labels", "Create, rename and recolour labels", Screen.Labels),
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
-    Messaging("Messaging", "Scheduled messages, blasts and drafts"),
+    Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
     Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
@@ -200,7 +200,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         drafts = try { api.threads(HubFilter(hasDraft = true)).size } catch (e: Exception) { e.rethrowCancellation(); null }
                     }
                     PageRow("Scheduled", "Messages waiting to be sent later", onClick = { nav.open(Screen.Scheduled) })
-                    PageRow("Blasts", "One message to many people, each sent separately", onClick = { nav.open(Screen.Blasts) })
+                    PageRow("Broadcasts", "One message to many people, each sent separately", onClick = { nav.open(Screen.Broadcasts) })
                     PageRow("Drafts", when (drafts) {
                         null -> "Unsent text is kept as a draft until it is sent"
                         0 -> "No drafts. Unsent text is kept as a draft until it is sent"

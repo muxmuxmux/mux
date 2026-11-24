@@ -46,10 +46,10 @@ It also offers the actions the hub, person view and merge screens need:
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
-- blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
-  and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
-  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's
-  queue itself, throttled, and never creates a blast on its own
+- broadcasts (see [outbound.md](outbound.md#broadcasts)): preview a broadcast's recipients, channels
+  and texts; create it, which needs the explicit confirmation flag; list broadcasts; get one with each
+  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed broadcast's
+  queue itself, throttled, and never creates a broadcast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
 - profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification

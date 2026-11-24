@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -56,38 +55,39 @@ suspend fun Api.setCallHistoryNotifyMissed(on: Boolean) {
     client.call("calllog.set_notify", buildJsonObject { put("on", on) })
 }
 
+/** Whether the Accounts Phone card has something to offer before or besides its account. */
+fun callHistoryPromptShown(access: CallHistoryAccess): Boolean =
+    access == CallHistoryAccess.NotGranted || access == CallHistoryAccess.Restricted
+
 /**
- * The Accounts card for the call history: "Use phone call history" while not granted, and the
- * restricted-settings steps when Android blocked the permission (phone.md "Access").
+ * The call history's prompt inside the Accounts Phone card: "Use phone call history" while not
+ * granted, and the restricted-settings steps when Android blocked the permission (phone.md "Access").
  */
 @Composable
-fun CallHistoryCard(modifier: Modifier = Modifier) {
+fun CallHistoryPrompt(modifier: Modifier = Modifier) {
     val access by CallHistoryHook.access.collectAsState()
-    if (access == CallHistoryAccess.Unavailable || access == CallHistoryAccess.On) return
-    Card(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Phone call history", style = MaterialTheme.typography.titleSmall)
-            if (access == CallHistoryAccess.Restricted) {
-                Text(
-                    "Android blocked call history access for most, because it was not installed from a store. To allow it:\n" +
-                        "1. Tap Open app settings.\n" +
-                        "2. Tap ⋮ at the top right, then Allow restricted settings, and confirm.\n" +
-                        "3. Tap Permissions → Call logs → Allow.\n" +
-                        "4. Come back here.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row {
-                    Button(onClick = { CallHistoryHook.openAppSettings?.invoke() }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) {
-                        Text("Open app settings")
-                    }
-                    TextButton(onClick = { CallHistoryHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) { Text("Try again") }
+    if (!callHistoryPromptShown(access)) return
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (access == CallHistoryAccess.Restricted) {
+            Text(
+                "Android blocked call history access for most, because it was not installed from a store. To allow it:\n" +
+                    "1. Tap Open app settings.\n" +
+                    "2. Tap ⋮ at the top right, then Allow restricted settings, and confirm.\n" +
+                    "3. Tap Permissions → Call logs → Allow.\n" +
+                    "4. Come back here.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row {
+                Button(onClick = { CallHistoryHook.openAppSettings?.invoke() }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) {
+                    Text("Open app settings")
                 }
-            } else {
-                Text("See who called and when in each person's timeline, beside their chats. The call history stays on this phone.",
-                    style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { CallHistoryHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) {
-                    Text("Use phone call history")
-                }
+                TextButton(onClick = { CallHistoryHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) { Text("Try again") }
+            }
+        } else {
+            Text("See who called and when in each person's timeline, beside their chats. The call history stays on this phone.",
+                style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { CallHistoryHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) {
+                Text("Use phone call history")
             }
         }
     }

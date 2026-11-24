@@ -34,10 +34,12 @@ sealed interface Screen {
     data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Archived : Screen
+    /** The chats with a pending snooze (views.md "Reminders and snooze"). */
+    data object Snoozed : Screen
     data object Labels : Screen
-    data object Blasts : Screen
-    data object NewBlast : Screen
-    data class Blast(val blastId: Long) : Screen
+    data object Broadcasts : Screen
+    data object NewBroadcast : Screen
+    data class Broadcast(val broadcastId: Long) : Screen
     data object VoiceSettings : Screen
     data object People : Screen
     data object GraphSettings : Screen
@@ -115,7 +117,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
-                    railGraphContent = { GraphRailSection(graph, onMap = { push(Screen.GraphMap()) }, onConnections = { push(Screen.Circles) }) },
+                    onRailView = { v ->
+                        when (v) {
+                            RailView.Map -> push(Screen.GraphMap())
+                            RailView.SendLater -> push(Screen.Scheduled)
+                            RailView.Snoozed -> push(Screen.Snoozed)
+                            RailView.Archived -> push(Screen.Archived)
+                            else -> {} // Requests has no screen yet; Inbox, Drafts and Muted are filters
+                        }
+                    },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -148,7 +158,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { replace(Screen.Profile(it)) },
-                    onBrowsePeople = { replace(Screen.People) })
+                    onBrowsePeople = { replace(Screen.People) },
+                    onNewBroadcast = { replace(Screen.NewBroadcast) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, s.suggestionId, onBack = { pop() },
                     onDone = { replace(Screen.Person(it)) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
@@ -178,10 +189,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
-                Screen.Blasts -> BlastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBlast) }, onOpen = { push(Screen.Blast(it)) })
-                Screen.NewBlast -> NewBlastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Blast(it)) })
-                is Screen.Blast -> BlastScreen(api, s.blastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
+                Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
+                is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
+                Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeopleDirectoryScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Profile(it)) },

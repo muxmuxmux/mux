@@ -6,13 +6,14 @@ import (
 	"errors"
 )
 
-// Message blasts (outbound.md "Message blasts"): one row per blast and one per recipient, in review
-// order. The queue lives in most_blast_recipient so it survives restarts.
+// Broadcasts (outbound.md "Broadcasts"): one row per broadcast and one per recipient, in review
+// order. The queue lives in most_blast_recipient so it survives restarts. The tables keep the
+// feature's earlier name, "blast", so existing databases need no migration.
 
-// BlastRecipient is one recipient of a blast.
-type BlastRecipient struct {
+// BroadcastRecipient is one recipient of a broadcast.
+type BroadcastRecipient struct {
 	ID             int64  `json:"id"`
-	BlastID        int64  `json:"blast_id"`
+	BroadcastID    int64  `json:"broadcast_id"`
 	Position       int    `json:"position"`
 	ThreadKey      string `json:"-"`
 	PersonID       *int64 `json:"person_id,omitempty"`
@@ -31,28 +32,28 @@ type BlastRecipient struct {
 }
 
 // Failed reports whether the recipient's send failed, either at the send or later on the network.
-func (r *BlastRecipient) Failed() bool {
+func (r *BroadcastRecipient) Failed() bool {
 	return r.Status == "failed" || (r.Status == "sent" && r.ItemStatus == "failed")
 }
 
-// Blast is one blast with its recipients' counts.
-type Blast struct {
-	ID           int64             `json:"id"`
-	BodyTemplate string            `json:"body_template"`
-	CreatedTS    int64             `json:"created_ts"`
-	Status       string            `json:"status"`
-	Total        int               `json:"total"`
-	Queued       int               `json:"queued"`
-	Sent         int               `json:"sent"`
-	Failed       int               `json:"failed"`
-	Cancelled    int               `json:"cancelled"`
-	Recipients   []*BlastRecipient `json:"recipients,omitempty"`
+// Broadcast is one broadcast with its recipients' counts.
+type Broadcast struct {
+	ID           int64                 `json:"id"`
+	BodyTemplate string                `json:"body_template"`
+	CreatedTS    int64                 `json:"created_ts"`
+	Status       string                `json:"status"`
+	Total        int                   `json:"total"`
+	Queued       int                   `json:"queued"`
+	Sent         int                   `json:"sent"`
+	Failed       int                   `json:"failed"`
+	Cancelled    int                   `json:"cancelled"`
+	Recipients   []*BroadcastRecipient `json:"recipients,omitempty"`
 }
 
-// CreateBlast stores a confirmed blast with every recipient queued.
-func (s *Store) CreateBlast(ctx context.Context, body string, recipients []*BlastRecipient) (int64, error) {
+// CreateBroadcast stores a confirmed broadcast with every recipient queued.
+func (s *Store) CreateBroadcast(ctx context.Context, body string, recipients []*BroadcastRecipient) (int64, error) {
 	if len(recipients) == 0 {
-		return 0, errors.New("a blast needs at least one recipient")
+		return 0, errors.New("a broadcast needs at least one recipient")
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -85,10 +86,10 @@ const recipientCols = `r.id, r.blast_id, r.position, r.thread_key, r.person_id, 
 
 const recipientFrom = ` FROM most_blast_recipient r LEFT JOIN most_item it ON r.item_native_id <> '' AND it.native_id = r.item_native_id `
 
-func scanRecipient(row interface{ Scan(...any) error }) (*BlastRecipient, error) {
-	var r BlastRecipient
+func scanRecipient(row interface{ Scan(...any) error }) (*BroadcastRecipient, error) {
+	var r BroadcastRecipient
 	var person sql.NullInt64
-	err := row.Scan(&r.ID, &r.BlastID, &r.Position, &r.ThreadKey, &person, &r.ConversationID, &r.Network, &r.Name, &r.Text,
+	err := row.Scan(&r.ID, &r.BroadcastID, &r.Position, &r.ThreadKey, &person, &r.ConversationID, &r.Network, &r.Name, &r.Text,
 		&r.Status, &r.Error, &r.ItemNativeID, &r.Attempts, &r.SentTS, &r.ItemStatus, &r.ItemError)
 	if person.Valid {
 		r.PersonID = &person.Int64
@@ -96,13 +97,13 @@ func scanRecipient(row interface{ Scan(...any) error }) (*BlastRecipient, error)
 	return &r, err
 }
 
-func (s *Store) queryRecipients(ctx context.Context, where string, args ...any) ([]*BlastRecipient, error) {
+func (s *Store) queryRecipients(ctx context.Context, where string, args ...any) ([]*BroadcastRecipient, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+recipientCols+recipientFrom+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []*BlastRecipient
+	var out []*BroadcastRecipient
 	for rows.Next() {
 		r, err := scanRecipient(rows)
 		if err != nil {
@@ -113,7 +114,7 @@ func (s *Store) queryRecipients(ctx context.Context, where string, args ...any) 
 	return out, rows.Err()
 }
 
-func countRecipients(b *Blast, rs []*BlastRecipient) {
+func countRecipients(b *Broadcast, rs []*BroadcastRecipient) {
 	b.Total = len(rs)
 	for _, r := range rs {
 		switch {
@@ -132,9 +133,9 @@ func countRecipients(b *Blast, rs []*BlastRecipient) {
 	}
 }
 
-// GetBlast returns a blast with its recipients in review order, or nil.
-func (s *Store) GetBlast(ctx context.Context, id int64) (*Blast, error) {
-	var b Blast
+// GetBroadcast returns a broadcast with its recipients in review order, or nil.
+func (s *Store) GetBroadcast(ctx context.Context, id int64) (*Broadcast, error) {
+	var b Broadcast
 	err := s.DB.QueryRowContext(ctx, `SELECT id, body_template, created_ts, status FROM most_blast WHERE id = ?`, id).
 		Scan(&b.ID, &b.BodyTemplate, &b.CreatedTS, &b.Status)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -149,8 +150,8 @@ func (s *Store) GetBlast(ctx context.Context, id int64) (*Blast, error) {
 	return &b, nil
 }
 
-// ListBlasts returns every blast, newest first, with counts but without recipients.
-func (s *Store) ListBlasts(ctx context.Context) ([]*Blast, error) {
+// ListBroadcasts returns every broadcast, newest first, with counts but without recipients.
+func (s *Store) ListBroadcasts(ctx context.Context) ([]*Broadcast, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_blast ORDER BY created_ts DESC, id DESC`)
 	if err != nil {
 		return nil, err
@@ -168,9 +169,9 @@ func (s *Store) ListBlasts(ctx context.Context) ([]*Blast, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	out := []*Blast{}
+	out := []*Broadcast{}
 	for _, id := range ids {
-		b, err := s.GetBlast(ctx, id)
+		b, err := s.GetBroadcast(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -182,8 +183,8 @@ func (s *Store) ListBlasts(ctx context.Context) ([]*Blast, error) {
 	return out, nil
 }
 
-// QueuedRecipients lists every queued recipient, oldest blast first, in review order.
-func (s *Store) QueuedRecipients(ctx context.Context) ([]*BlastRecipient, error) {
+// QueuedRecipients lists every queued recipient, oldest broadcast first, in review order.
+func (s *Store) QueuedRecipients(ctx context.Context) ([]*BroadcastRecipient, error) {
 	return s.queryRecipients(ctx, `WHERE r.status = 'queued' ORDER BY r.blast_id, r.position`)
 }
 
@@ -232,9 +233,9 @@ func (s *Store) RecoverInterruptedSends(ctx context.Context) (int64, error) {
 	return res.RowsAffected()
 }
 
-// RetryFailed puts only the blast's failed recipients back in the queue.
-func (s *Store) RetryFailed(ctx context.Context, blastID int64) (int, error) {
-	rs, err := s.queryRecipients(ctx, `WHERE r.blast_id = ?`, blastID)
+// RetryFailed puts only the broadcast's failed recipients back in the queue.
+func (s *Store) RetryFailed(ctx context.Context, broadcastID int64) (int, error) {
+	rs, err := s.queryRecipients(ctx, `WHERE r.blast_id = ?`, broadcastID)
 	if err != nil {
 		return 0, err
 	}
@@ -250,36 +251,36 @@ func (s *Store) RetryFailed(ctx context.Context, blastID int64) (int, error) {
 		n++
 	}
 	if n > 0 {
-		_, err = s.DB.ExecContext(ctx, `UPDATE most_blast SET status = 'sending' WHERE id = ?`, blastID)
+		_, err = s.DB.ExecContext(ctx, `UPDATE most_blast SET status = 'sending' WHERE id = ?`, broadcastID)
 	}
 	return n, err
 }
 
-// StopBlast cancels every recipient still queued.
-func (s *Store) StopBlast(ctx context.Context, blastID int64) (int64, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'cancelled', updated_ts = ? WHERE blast_id = ? AND status = 'queued'`, now(), blastID)
+// StopBroadcast cancels every recipient still queued.
+func (s *Store) StopBroadcast(ctx context.Context, broadcastID int64) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'cancelled', updated_ts = ? WHERE blast_id = ? AND status = 'queued'`, now(), broadcastID)
 	if err != nil {
 		return 0, err
 	}
 	return res.RowsAffected()
 }
 
-// BlastSendsSince counts blast sends on a network since ts, for the hourly cap.
-func (s *Store) BlastSendsSince(ctx context.Context, network string, ts int64) (int, int64, error) {
+// BroadcastSendsSince counts broadcast sends on a network since ts, for the hourly cap.
+func (s *Store) BroadcastSendsSince(ctx context.Context, network string, ts int64) (int, int64, error) {
 	var n int
 	var oldest sql.NullInt64
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*), MIN(sent_ts) FROM most_blast_recipient WHERE network = ? AND sent_ts >= ?`, network, ts).Scan(&n, &oldest)
 	return n, oldest.Int64, err
 }
 
-// LastBlastSend returns the time of the latest blast send on a network, or 0.
-func (s *Store) LastBlastSend(ctx context.Context, network string) (int64, error) {
+// LastBroadcastSend returns the time of the latest broadcast send on a network, or 0.
+func (s *Store) LastBroadcastSend(ctx context.Context, network string) (int64, error) {
 	var ts sql.NullInt64
 	err := s.DB.QueryRowContext(ctx, `SELECT MAX(sent_ts) FROM most_blast_recipient WHERE network = ?`, network).Scan(&ts)
 	return ts.Int64, err
 }
 
-// MessageCount counts a conversation's messages (not edits or reactions), for the rule that a blast
+// MessageCount counts a conversation's messages (not edits or reactions), for the rule that a broadcast
 // only goes to conversations that already hold a message.
 func (s *Store) MessageCount(ctx context.Context, convID int64) (int, error) {
 	var n int
