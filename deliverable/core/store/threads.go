@@ -81,6 +81,13 @@ type HubFilter struct {
 	MutedPersons  map[int64]bool  `json:"-"`
 }
 
+// IsHubList reports whether f asks for the hub list itself, narrowed or not by the rail's channel
+// or the filter chips, rather than for the Archived or Snoozed lists and the rail's counts of
+// them, which also use hub.threads.
+func (f HubFilter) IsHubList() bool {
+	return !f.ArchivedOnly && !f.SnoozedOnly && !f.IncludeArchived
+}
+
 // ThreadSpace is a Discord guild a thread's conversation belongs to.
 type ThreadSpace struct {
 	AccountID string `json:"account_id"`

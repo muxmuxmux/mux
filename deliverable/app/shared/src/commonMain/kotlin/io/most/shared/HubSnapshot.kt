@@ -26,7 +26,16 @@ object HubSnapshot {
         val allThreads: List<Thread> = emptyList(),
         val accounts: List<Account> = emptyList(),
         val labels: List<Label> = emptyList(),
-    )
+    ) {
+        companion object {
+            /** Keeps only the first screen of each list: a start needs no more, and the file stays small. */
+            fun firstScreen(threads: List<Thread>, allThreads: List<Thread>, accounts: List<Account>, labels: List<Label>) =
+                Entry(threads.take(FIRST_SCREEN_ROWS), allThreads.take(FIRST_SCREEN_ROWS), accounts, labels)
+        }
+    }
+
+    /** How many rows a start shows from the snapshot and asks the core for first: more than a tall screen holds. */
+    const val FIRST_SCREEN_ROWS = 40
 
     /** Reads and writes the snapshot file; set by the platform. Null keeps the snapshot in memory only. */
     interface Storage {
