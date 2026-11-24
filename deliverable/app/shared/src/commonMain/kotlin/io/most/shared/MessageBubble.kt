@@ -391,6 +391,14 @@ fun UnreadDivider(count: Int) {
     }
 }
 
+/** A network system line: small centred muted text, without a bubble, sender or actions (views.md). */
+@Composable
+fun SystemLine(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp))
+}
+
 /** "Replying to Nadja" or "Editing" above the composer, with a close button. */
 @Composable
 fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {

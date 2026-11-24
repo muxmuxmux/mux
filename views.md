@@ -889,6 +889,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
+- A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
+  view-once message, shows as a small centred line of muted text without a bubble, sender or
+  actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
