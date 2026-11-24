@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 12
+const schemaVersion = 13
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -376,6 +376,44 @@ CREATE TABLE IF NOT EXISTS most_request (
 	notified   INTEGER NOT NULL DEFAULT 0,
 	UNIQUE (account_id, kind, native_id)
 );
+`,
+	// v13: the learned reply bank (suggested-replies.md, data-model.md "Reply bank"). New tables
+	// only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_reply_group (
+	id         INTEGER PRIMARY KEY,
+	norm       TEXT NOT NULL UNIQUE,
+	intent     TEXT NOT NULL DEFAULT '',
+	lang       TEXT NOT NULL DEFAULT '',
+	uses       INTEGER NOT NULL DEFAULT 0,
+	score      REAL NOT NULL DEFAULT 0,
+	score_ts   INTEGER NOT NULL DEFAULT 0,
+	last_ts    INTEGER NOT NULL DEFAULT 0,
+	pinned     INTEGER NOT NULL DEFAULT 0,
+	pin_text   TEXT NOT NULL DEFAULT '',
+	suppressed INTEGER NOT NULL DEFAULT 0,
+	updated_ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_reply_variant (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	text     TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	last_ts  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, text)
+);
+CREATE TABLE IF NOT EXISTS most_reply_stat (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	kind     TEXT NOT NULL,
+	key      TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, kind, key)
+);
+CREATE TABLE IF NOT EXISTS most_reply_use (
+	item_native_id TEXT PRIMARY KEY,
+	group_id       INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	ts             INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_reply_use_group_idx ON most_reply_use(group_id);
 `,
 }
 

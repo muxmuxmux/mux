@@ -92,6 +92,8 @@ object Notifications {
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
+    /** Each conversation's Reply action offer from its latest message's event (suggested-replies.md). */
+    private val replySpecs = HashMap<Long, io.most.shared.NotificationReplySpec>()
     /** Conversations just replied to: the read that follows the reply keeps their notification. */
     private val keepOnNextRead = HashSet<Long>()
     private val avatars = object : LinkedHashMap<String, Bitmap?>(32, 0.75f, true) {
@@ -286,6 +288,7 @@ object Notifications {
             lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
+            replySpecs[conv.id] = io.most.shared.notificationReplySpec(evt)
             val owner = ownerOf(evt)
             owners[conv.id] = owner
             // A renamed Global renames every Global notification, so they stay in one stack.
@@ -373,7 +376,10 @@ object Notifications {
 
     /** Read here or on another device: the notification goes away. */
     fun dismiss(context: Context, conversationId: Long) {
-        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); history.remove(conversationId) != null }
+        val removed = synchronized(this) {
+            keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); replySpecs.remove(conversationId)
+            history.remove(conversationId) != null
+        }
         NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
         if (removed) postSummary(context)
     }
@@ -618,6 +624,9 @@ object Notifications {
     private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
+        // After the user's own reply, the choices go: they answered the message they were for.
+        val spec = synchronized(this) { replySpecs[conversationId] }?.let { if (lines?.lastOrNull()?.sender == null) it.copy(choices = emptyList()) else it }
+            ?: io.most.shared.NotificationReplySpec(emptyList(), allowGenerated = true, label = "Reply")
         if (conv == null || lines.isNullOrEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val profile = profileFor(conv)
@@ -656,17 +665,21 @@ object Notifications {
         val requestCode = conversationId.toInt()
         val openPi = PendingIntent.getActivity(context, requestCode, openIntent(context, conv),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed and
-        // only when the user taps send; generated (smart) replies are off.
+        // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed or the
+        // choice the user tapped, never by itself. The choices are the learned suggestions; the system
+        // may add its own smart replies and actions unless the user turned them off
+        // (suggested-replies.md).
         val replyPi = PendingIntent.getBroadcast(
             context, requestCode,
             Intent(context, ReplyReceiver::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_CONVERSATION, conversationId),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val reply = NotificationCompat.Action.Builder(0, "Reply", replyPi)
-            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build())
+        val reply = NotificationCompat.Action.Builder(0, spec.label, replyPi)
+            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(spec.label)
+                .apply { if (spec.choices.isNotEmpty()) setChoices(spec.choices.toTypedArray()) }
+                .build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
-            .setAllowGeneratedReplies(false)
+            .setAllowGeneratedReplies(spec.allowGenerated)
             .setShowsUserInterface(false)
             .build()
         val markReadPi = PendingIntent.getBroadcast(
@@ -703,6 +716,7 @@ object Notifications {
             .setSilent(silent)
             .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
             .setSubText(header)
             .setShortcutId(shortcut.id)
             .setGroup(profile.groupKey(GROUP_KEY))

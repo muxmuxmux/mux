@@ -174,6 +174,9 @@ type Core struct {
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
 	graphTG graphTelegram
 
+	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
+	replies replyEngine
+
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
 	broadcastWake chan struct{}

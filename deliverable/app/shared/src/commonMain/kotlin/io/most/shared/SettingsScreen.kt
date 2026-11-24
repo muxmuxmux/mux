@@ -49,6 +49,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
     Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
+    Replies("Suggested replies", "Smart replies in notifications, and replies learned on this device"),
     Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
@@ -233,6 +234,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
                 SettingsSection.Battery -> BatteryPage(api, nav)
+                SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
                 }
