@@ -139,8 +139,10 @@ never starts them on its own.
 
 Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 
-- the features of a conversation: whether it supports reply, reactions (and how many per person),
-  edit and delete for everyone (with their maximum age), read receipts and typing;
+- the features of a conversation: its network's name, whether it supports reply, reactions (and how
+  many per person), edit (with its maximum age and number of edits) and delete for everyone (with
+  its maximum age), read receipts and typing; each message carries how many times the user edited
+  it;
 - send a text message, optionally as a reply to one of the conversation's items;
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;

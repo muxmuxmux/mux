@@ -28,12 +28,15 @@ type Features struct {
 	AllowedReactions  []string `json:"allowed_reactions,omitempty"`
 	Edit              bool     `json:"edit"`
 	EditMaxAgeMS      int64    `json:"edit_max_age_ms,omitempty"` // 0 = no limit
+	EditMaxCount      int      `json:"edit_max_count,omitempty"`  // 0 = no limit
 	Delete            bool     `json:"delete"`
 	DeleteMaxAgeMS    int64    `json:"delete_max_age_ms,omitempty"`
 	ReadReceipts      bool     `json:"read_receipts"`
 	Typing            bool     `json:"typing"`
 	Incognito         bool     `json:"incognito"`
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
+	// NetworkName names the network in the reasons the UI shows for an action it greys out.
+	NetworkName string `json:"network_name,omitempty"`
 	// The chat's receipt policy (chat-networks.md "Incognito"): its effective mode, its own
 	// override, whether typing goes out, and whether the receipts banner shows.
 	ReceiptMode     string `json:"receipt_mode"`
@@ -139,6 +142,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 		return f, nil
 	}
 	f.Chat = true
+	f.NetworkName = r.h.net.DisplayName
 	f.OpenURL = openURL(r.roomID)
 	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
@@ -157,8 +161,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.React = canReact && caps.Reaction.Partial()
 	f.MaxReactions = caps.ReactionCount
 	f.AllowedReactions = caps.AllowedReactions
-	f.Edit = canEdit && caps.Edit.Partial()
-	f.EditMaxAgeMS = caps.EditMaxAge.Get().Milliseconds()
+	f.Edit, f.EditMaxAgeMS, f.EditMaxCount = editPolicy(r.h.net.ID, caps, canEdit)
 	f.Delete = canDelete && caps.Delete.Partial()
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
@@ -211,6 +214,23 @@ func (c *Core) ownTarget(r *chatRoom, nativeID string, mustBeMine bool) (*store.
 		return nil, errors.New("the message has not been sent yet")
 	}
 	return it, nil
+}
+
+// telegramEditMaxAge is how long Telegram lets a user edit a message. Its connector reports no limit
+// (chat-networks.md "Message features").
+const telegramEditMaxAge = 48 * time.Hour
+
+// editPolicy is whether a chat takes edits of the user's messages, and their maximum age (ms) and
+// count (0 = no limit), from the connector's room features and whether it handles edits at all.
+func editPolicy(network string, caps *event.RoomFeatures, canEdit bool) (edit bool, maxAgeMS int64, maxCount int) {
+	if caps == nil || !canEdit || !caps.Edit.Partial() {
+		return false, 0, 0
+	}
+	maxAge := caps.EditMaxAge.Get()
+	if network == "telegram" && maxAge <= 0 {
+		maxAge = telegramEditMaxAge
+	}
+	return true, maxAge.Milliseconds(), caps.EditMaxCount
 }
 
 func tooOld(it *store.Item, maxAgeMS int64) bool {
@@ -278,6 +298,7 @@ func (c *Core) editMessage(convID int64, target, text string) (*store.Item, erro
 	} else if tooOld(it, f.EditMaxAgeMS) {
 		return nil, fmt.Errorf("messages can only be edited within %s", humanAge(f.EditMaxAgeMS))
 	}
+	// bridgev2 checks the edit count against the network's limit itself.
 	return c.queueRelation(r, localmx.EditEvent(r.roomID, id.EventID(target), text), "edit", target, text)
 }
 

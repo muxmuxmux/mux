@@ -917,8 +917,13 @@ user taps an action.
   already the user's reaction.
 - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
   button. The next message sent is a reply to it.
-- **Edit** (own text messages, within the network's time limit) puts the text into the composer
-  with an "Editing" bar; sending saves the edit.
+- **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
+  saves the edit. Where the network takes no edits, or the message is past the network's time limit
+  or edit count, Edit stays in the menu, greyed out, with the reason under it ("WhatsApp allows
+  edits for 15 minutes", "Messenger allows 5 edits", "Google Messages does not support editing",
+  "Not connected to Signal"). In the person view and merged groups it applies to that message's
+  conversation. The menu follows the network's connection: what the chat supports is read again
+  when an account connects or disconnects.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
   then deletes the message on the network.
 - **Copy** copies the message text.
