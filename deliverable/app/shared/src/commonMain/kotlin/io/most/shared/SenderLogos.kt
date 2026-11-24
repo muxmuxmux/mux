@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Sender logos (sender-logos.md): the switches in Settings → Privacy, a person's logo options in
+// Sender logos (sender-logos.md): the switches in Settings → Privacy & security, a person's logo options in
 // Choose photo, and the verified mark.
 
 /** The two global switches: BIMI on and website icons off by default. */
@@ -133,7 +133,7 @@ fun VerifiedBadge(size: Int = 22) {
     }
 }
 
-/** Settings → Privacy's Sender logos section (sender-logos.md "Settings"). */
+/** Settings → Privacy & security's Sender logos section (sender-logos.md "Settings"). */
 @Composable
 fun SenderLogosSettings(api: Api) {
     var settings by remember { mutableStateOf<LogoSettings?>(null) }

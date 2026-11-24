@@ -81,6 +81,7 @@ sealed interface Screen {
     data class ProfileEdit(val profileId: String) : Screen
     @Serializable
     data object Settings : Screen
+    /** A page of Settings by itself; route keys map to it through settingsRoute (SettingsRoutes.kt). */
     @Serializable
     data class SettingsPage(val section: SettingsSection) : Screen
     /** Open-source licences (views.md "About"). */
@@ -155,6 +156,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
+                    onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
@@ -219,7 +221,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onNetworkSettings = { push(Screen.NetworkSettings(it)) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onLogs = { push(Screen.LogsFor(it)) })
+                    onLogs = { push(Screen.LogsFor(it)) },
+                    onTrackingSettings = { push(settingsRouteScreen("tracking")) })
                 is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
@@ -246,8 +249,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onMerged = { push(Screen.Person(it)) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
-                Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
-                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
+                    onNotifications = { push(settingsRouteScreen("notifications")) })
+                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },
+                    onQuietHours = { push(settingsRouteScreen("quiet-hours")) })
                 is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })

@@ -76,7 +76,7 @@ func TestBatterySettingsAndStatus(t *testing.T) {
 	if err := json.Unmarshal(call(t, c, "battery.set", map[string]any{"level": "saver", "max_minutes": 4, "night": "22:30-06:00"}), &st); err != nil {
 		t.Fatal(err)
 	}
-	if st.Settings != (wakepolicy.Settings{Level: "saver", MaxMinutes: 4, Night: "22:30-06:00"}) {
+	if st.Settings != (wakepolicy.Settings{Level: "saver", MaxMinutes: 4, Night: "22:30-06:00", NearbyMinutes: 3}) {
 		t.Fatalf("set = %+v", st.Settings)
 	}
 	call(t, c, "battery.set", map[string]any{"max_minutes": 60})

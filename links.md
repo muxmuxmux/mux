@@ -8,7 +8,7 @@ against Google Safe Browsing is off by default.
 ## Tap and long-press
 
 - **Tapping a link opens it right away.** A web link opens in the in-app browser (Chrome Custom Tabs)
-  or in the default browser app, as chosen in [Settings → Privacy → Links](#settings). When an app
+  or in the default browser app, as chosen in [Settings → Privacy & security → Links](#settings). When an app
   on the phone is the verified handler of that address (Android App Links, such as YouTube for
   `youtube.com`), the app opens instead of the browser. A `mailto:`, `tel:`, `sms:` or `geo:` link
   opens the phone's app for it.
@@ -150,13 +150,13 @@ Google's Web Risk API instead ([Safe Browsing overview][sb-overview]).
 2. Enable the **Safe Browsing API** for it (APIs & Services → Library → "Safe Browsing API").
 3. Create an **API key** (APIs & Services → Credentials → Create credentials → API key), restrict it to
    the Safe Browsing API, and, optionally, to the Android app.
-4. Paste it into Settings → Privacy → Links → **Safe Browsing key**.
+4. Paste it into Settings → Privacy & security → Links → **Safe Browsing key**.
 
 [sb-overview]: https://developers.google.com/safe-browsing/reference
 
 ## Settings
 
-Settings → Privacy has a **Links** section:
+Settings → Privacy & security has a **Links** section:
 
 - **Warn about suspicious links:** on by default. Off, a tap opens every link that is not blocked
   without the warning sheet; the long-press sheet still lists the reasons.

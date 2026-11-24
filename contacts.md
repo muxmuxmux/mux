@@ -16,7 +16,7 @@ phone number, and it needs no sign-in. It is also how Google contacts arrive: ke
 for the Google account in the phone's settings.
 
 - **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
-  Settings → Contacts or on the Suggestions screen. Until then it never reads the address book.
+  Settings → People & contacts or on the Suggestions screen. Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
@@ -65,7 +65,7 @@ for the Google account in the phone's settings.
   after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
   error when a sync fails.
 - **Turning it off.** If the permission is revoked, the next start removes every phone-contact card.
-- Settings → Contacts (see [views.md](views.md#contact-settings)) shows **Phone contacts**: on, or
+- Settings → People & contacts (see [views.md](views.md#contact-settings)) shows **Phone contacts**: on, or
   not granted with the **Use phone contacts** button.
 
 ## Device contacts on macOS (P2)

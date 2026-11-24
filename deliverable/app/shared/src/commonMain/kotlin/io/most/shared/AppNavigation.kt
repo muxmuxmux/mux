@@ -23,6 +23,9 @@ sealed interface NavRequest {
 
     /** A one-time code's source view: its notification's Why? or Not a code (views.md "One-time codes"). */
     data class CodeSource(val itemId: Long, val notACode: Boolean) : NavRequest
+
+    /** A place in Settings by its route key ("codes", "battery"…), see SettingsRoutes.kt. */
+    data class Settings(val route: String) : NavRequest
 }
 
 object AppNavigation {
@@ -64,6 +67,10 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
             val top = stack.top.screen
             if (top is Screen.CodeSource && top.itemId == r.itemId) stack.replace(Screen.CodeSource(r.itemId, r.notACode))
             else stack.push(Screen.CodeSource(r.itemId, r.notACode))
+        }
+        is NavRequest.Settings -> {
+            val screen = settingsRouteScreen(r.route)
+            if (stack.top.screen != screen) stack.push(screen)
         }
     }
 }

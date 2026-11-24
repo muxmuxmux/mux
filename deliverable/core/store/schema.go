@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 19
+const schemaVersion = 20
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -533,6 +533,13 @@ CREATE TABLE IF NOT EXISTS most_otp_detection (
 	why             TEXT NOT NULL DEFAULT '',
 	score           INTEGER NOT NULL DEFAULT 0,
 	ts              INTEGER NOT NULL
+);
+`,
+	// v20: the email threads and texts Tracking folds into its chats in the hub (tracking.md
+	// "Folded in the hub"). New table only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking_folded (
+	conversation_id INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE
 );
 `,
 }

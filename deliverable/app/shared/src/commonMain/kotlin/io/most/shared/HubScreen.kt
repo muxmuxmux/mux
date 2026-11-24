@@ -103,6 +103,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
+    /** Opens the merge suggestion cards (views.md "Top bar"). */
+    onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
     onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
@@ -287,10 +289,18 @@ fun HubScreen(
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
     val effectiveFilter = channel?.apply(filter) ?: filter
     fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter.copy(profileId = profileId), t)
+    // Edit… on a row or a pin: the person's or the merged group's edit screen.
+    fun rowEdit(thread: Thread): (() -> Unit)? = when {
+        thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
+        thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
+        else -> null
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
+    // The whole width, rail included: the pin strip is laid out for it minus the rail (views.md "Pinning").
+    val screenWidth = maxWidth
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
@@ -385,15 +395,15 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    IncognitoMenuItem(api) { overflow = false }
-                    if (scheduledCount > 0) {
-                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
+                        HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                        HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
+                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
+                            text = { Text(mergeSuggestionsLabel(suggestionCount)) }, onClick = { overflow = false; leaveSearchFor(onSuggestions) })
+                        HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
+                            onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
-                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), 
-                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
-                        onClick = { overflow = false; leaveSearchFor(onSettings) },
-                    )
                 }
             }
         })
@@ -462,9 +472,48 @@ fun HubScreen(
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
                     // except under the Muted filter and the rail's other filters (views.md "Hub list").
-                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to list
-                        else list.partition { it.muted && !it.pinned }
+                    // Pinned chats are the pin strip at the top, not rows (views.md "Pinning").
+                    val (pins, unpinned) = list.partition { it.pinned }
+                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to unpinned
+                        else unpinned.partition { it.muted }
+                    fun openRow(thread: Thread) {
+                        // Opening a thread whose reminder came due clears its mark (views.md).
+                        if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
+                        onOpenThread(thread, scopeOf(thread))
+                    }
+                    fun movePin(thread: Thread, delta: Int) {
+                        val i = pinnedIds.indexOf(thread.id)
+                        val j = i + delta
+                        if (i >= 0 && j in pinnedIds.indices) {
+                            val order = pinnedIds.toMutableList()
+                            order[i] = order[j].also { order[j] = order[i] }
+                            act { api.reorderPins(order) }
+                        }
+                    }
                     LazyColumn(pullable, state = listState) {
+                        if (pins.isNotEmpty()) item(key = "pin-strip") {
+                            // Laid out for the hub's width with the rail open, so the rail never reflows it.
+                            PinStrip(pins, api, pinStripWidth(screenWidth),
+                                onOpen = ::openRow,
+                                selecting = selection.active,
+                                isSelected = { it.id in selection },
+                                onToggle = { selection = selection.toggle(it.id) },
+                                menu = { thread, dismiss ->
+                                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") },
+                                        onClick = { dismiss(); act { api.unpin(thread.id) } })
+                                    val at = pinnedIds.indexOf(thread.id)
+                                    if (at > 0) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowLeft), text = { Text("Move left") },
+                                        onClick = { dismiss(); movePin(thread, -1) })
+                                    if (at in 0 until pinnedIds.lastIndex) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowRight),
+                                        text = { Text("Move right") }, onClick = { dismiss(); movePin(thread, 1) })
+                                    rowEdit(thread)?.let { edit ->
+                                        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { dismiss(); edit() })
+                                    }
+                                    threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
+                                    chatActions.RowItems(thread, dismiss)
+                                    profileActions.MenuItem(thread.id, dismiss)
+                                })
+                        }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             ThreadRow(
@@ -472,27 +521,11 @@ fun HubScreen(
                                 selecting = selection.active,
                                 selected = thread.id in selection,
                                 onToggle = { selection = selection.toggle(thread.id) },
-                                onClick = {
-                                    // Opening a thread whose reminder came due clears its mark (views.md).
-                                    if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                                    onOpenThread(thread, scopeOf(thread))
-                                },
+                                onClick = { openRow(thread) },
                                 onPin = { act { api.pin(thread.id) } },
                                 onUnpin = { act { api.unpin(thread.id) } },
-                                onMerge = when {
-                                    thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
-                                    thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
-                                    else -> null
-                                },
-                                onMove = { delta ->
-                                    val i = pinnedIds.indexOf(thread.id)
-                                    val j = i + delta
-                                    if (i >= 0 && j in pinnedIds.indices) {
-                                        val order = pinnedIds.toMutableList()
-                                        order[i] = order[j].also { order[j] = order[i] }
-                                        act { api.reorderPins(order) }
-                                    }
-                                },
+                                onMerge = rowEdit(thread),
+                                onMove = { delta -> movePin(thread, delta) },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
                                 menuExtras = { dismiss ->
@@ -690,12 +723,12 @@ private fun ThreadRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // One network's badge, or the several-channels badge (views.md "Hub list").
-            val badge = avatarBadgeOf(thread)
+            // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
+            val networks = badgeNetworks(thread)
             // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
             // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
             Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
+                Avatar(title, networks.firstOrNull().orEmpty(), thread.avatar, api, networks = networks)
                 if (selected) SelectedMark()
             }
             Spacer(Modifier.width(12.dp))
@@ -733,10 +766,20 @@ private fun ThreadRow(
                         Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
-                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f))
+                    // A call shows its mark and its direction, state and length (views.md "Hub list").
+                    val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
+                    if (call != null) {
+                        CallMark(call.arrow, call.video, call.missed)
+                        Spacer(Modifier.width(4.dp))
+                        Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    } else {
+                        Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    }
                     if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
@@ -774,7 +817,8 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(person.displayName, person.networks.firstOrNull { !it.endsWith("contacts") } ?: person.networks.firstOrNull() ?: "", person.avatar, api, size = 40)
+        val networks = personBadgeNetworks(person.networks)
+        Avatar(person.displayName, networks.firstOrNull().orEmpty(), person.avatar, api, size = 40, networks = networks)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -787,3 +831,21 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         trailing?.invoke()
     }
 }
+
+/** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Settings }
+
+/**
+ * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
+ * Merge suggestions only while suggestion cards are open.
+ */
+fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
+    add(HubMenuItem.Search)
+    add(HubMenuItem.Incognito)
+    if (scheduledCount > 0) add(HubMenuItem.Scheduled)
+    if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
+    add(HubMenuItem.Settings)
+}
+
+/** "Merge suggestions · 3". */
+fun mergeSuggestionsLabel(count: Int): String = "Merge suggestions · $count"

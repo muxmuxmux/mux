@@ -235,32 +235,3 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
         }
     }
 }
-
-/** What an avatar's badge shows: one network's icon, or the several-channels badge when [channels] > 1. */
-data class AvatarBadge(val network: String, val channels: Int = 1) {
-    val many: Boolean get() = channels > 1
-}
-
-/**
- * A hub row's avatar badge (views.md "Hub list"): a row on more than one channel or network shows the
- * several-channels badge; otherwise the network of its latest item.
- */
-fun avatarBadgeOf(thread: Thread): AvatarBadge {
-    val networks = thread.networks.filter { it.isNotBlank() }.distinct()
-    val channels = maxOf(thread.conversationIds.distinct().size, networks.size)
-    return AvatarBadge(thread.previewNetwork.ifBlank { networks.firstOrNull().orEmpty() }, channels.coerceAtLeast(1))
-}
-
-/** The several-channels badge's description, "3 channels". */
-fun channelsLabel(channels: Int): String = if (channels == 1) "1 channel" else "$channels channels"
-
-/** The several-channels badge: the layers glyph in a neutral circle, described as "N channels". */
-@Composable
-fun ManyChannelsBadge(channels: Int, size: Dp) {
-    val label = channelsLabel(channels)
-    val bg = if (NetworkLogos.colour) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (NetworkLogos.colour) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface
-    Box(Modifier.size(size).clip(CircleShape).background(bg).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Layers, contentDescription = null, tint = fg, modifier = Modifier.size(size * 0.62f))
-    }
-}

@@ -84,7 +84,7 @@ fun scheduleSummary(ws: List<ProfileWindow>): String = ws.joinToString("; ") { w
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfilesScreen(api: Api, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun ProfilesScreen(api: Api, onBack: () -> Unit, onOpen: (String) -> Unit, onQuietHours: () -> Unit = {}) {
     val state = LocalProfiles.current ?: return
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -118,7 +118,13 @@ fun ProfilesScreen(api: Api, onBack: () -> Unit, onOpen: (String) -> Unit) {
                 }
                 HorizontalDivider()
             }
-            item { QuietHoursSection(state.quiet) { q -> act { api.setQuietHours(q) } } }
+            // Quiet hours apply to every profile; their home is Settings → Notifications (views.md "Profile notifications").
+            item {
+                val q = state.quiet
+                SettingsRow("Quiet hours",
+                    (if (q.windows.isEmpty()) "Off" else q.windows.first().let { "${it.start}–${it.end}" }) + " · Set in Notifications",
+                    onClick = onQuietHours, trailingIcon = SettingsGlyphs.Shortcut)
+            }
         }
     }
     if (creating) {
@@ -171,7 +177,7 @@ fun notificationSummary(p: Profile): String {
 
 /** Quiet hours for every profile (views.md "Profile notifications"). */
 @Composable
-private fun QuietHoursSection(q: QuietHours, onSave: (QuietHours) -> Unit) {
+internal fun QuietHoursSection(q: QuietHours, onSave: (QuietHours) -> Unit) {
     val on = q.windows.isNotEmpty()
     var start by remember(q) { mutableStateOf(q.windows.firstOrNull()?.start ?: "22:00") }
     var end by remember(q) { mutableStateOf(q.windows.firstOrNull()?.end ?: "07:00") }

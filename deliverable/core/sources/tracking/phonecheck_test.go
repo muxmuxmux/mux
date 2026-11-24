@@ -60,7 +60,7 @@ func TestPhoneCopy(t *testing.T) {
 	fmt.Printf("read %d emails and %d texts in %s; parsed in full %d\n", res.Emails, res.Texts, time.Since(started).Round(time.Millisecond), res.Parsed)
 	fmt.Printf("findings: %d from markup, %d from rules, %d from unauthenticated sources\n", res.Markup, res.Rules, res.FailedAuth)
 	fmt.Printf("created: %d deliveries, %d flights, %d other bookings; groups not created: %v\n", res.Deliveries, res.Flights, res.Others, res.SkippedByWhy)
-	fmt.Printf("deliveries by carrier: %s\nflights by airline: %s\n", counts(res.ByCarrier), counts(res.ByAirline))
+	fmt.Printf("deliveries by carrier: %s\nflights by airline: %s\nrides by service: %s\n", counts(res.ByCarrier), counts(res.ByAirline), counts(res.ByService))
 	fmt.Printf("past (archived) by kind and year: %s\npast flights by airline: %s\ntrips: %d past, %d upcoming\n",
 		counts(res.PastByYear), counts(res.PastByAirline), res.PastTrips, res.UpcomingTrips)
 	// Which kind of sender the past items came from: an airline, a booking site, or another sender.
