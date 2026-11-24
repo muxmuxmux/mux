@@ -386,7 +386,7 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.all()
-	if len(got) != 2 || res.Deliveries != 1 || res.Flights != 1 || res.SkippedByWhy["delivered"] != 1 || res.SkippedByWhy["past"] != 1 {
+	if len(got) != 2 || res.Deliveries != 1 || res.Flights != 1 || res.SkippedByWhy["delivery:delivered"] != 1 || res.SkippedByWhy["flight:past"] != 1 {
 		t.Fatalf("backfill: %+v %+v", got, res)
 	}
 	if res.ByCarrier["ups"] != 1 || res.ByAirline["AC"] != 1 || res.Emails != 5 {
@@ -414,6 +414,41 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 		if len(f.items(g.conv)) != before[g.conv] {
 			t.Fatalf("rerun added items to %d", g.conv)
 		}
+	}
+}
+
+func TestCheckInNoticeLinksByFlightNumber(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.scan()
+	// The check-in email names the flight but not its date: it joins the flight departing next day.
+	f.email(time.Date(2026, 12, 11, 18, 30, 0, 0, toronto), "info@aircanada.ca", "Air Canada", "Check in for your trip to London",
+		"It's time to check in.\nYour flight AC856.\nCheck in now", "", "mx.google.com; dmarc=pass header.from=aircanada.ca")
+	// Another day's AC 856 is not this flight.
+	f.email(time.Date(2026, 12, 25, 18, 30, 0, 0, toronto), "info@aircanada.ca", "Air Canada", "Check in for your trip to London",
+		"It's time to check in.\nYour flight AC856.\nCheck in now", "", "mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || len(f.items(got[0].conv)) != 2 {
+		t.Fatalf("chats: %+v, items %d", got, len(f.items(got[0].conv)))
+	}
+}
+
+func TestUpcomingFlightBookedLongAgoIsCreated(t *testing.T) {
+	f := newFixture(t)
+	// Booked 100 days ago, no times: the day alone keeps it upcoming.
+	f.email(f.now.AddDate(0, 0, -100), "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nYour flight AC 856 on Sat 12 Dec 2026, Toronto (YYZ) to London (LHR).", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	res, err := f.e.Backfill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.all(); len(got) != 1 || got[0].kind != trk.KindFlight || res.Flights != 1 {
+		t.Fatalf("upcoming flight: %+v %+v", got, res)
 	}
 }
 

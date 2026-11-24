@@ -271,6 +271,12 @@ func Window(d *Details) (start, end int64) {
 			end = start + int64(3*time.Hour/time.Millisecond)
 		}
 	}
+	if start == 0 && d.Date != "" && (d.Kind == KindFlight || d.Kind == KindTrain || d.Kind == KindBus) {
+		// Only the day is known: the whole day counts, so an upcoming flight is never "past".
+		if t, err := time.Parse("2006-01-02", d.Date); err == nil {
+			start, end = t.UnixMilli(), t.Add(36*time.Hour).UnixMilli()
+		}
+	}
 	if end == 0 && start > 0 {
 		end = start
 		if d.Kind == KindFlight || d.Kind == KindEvent {
