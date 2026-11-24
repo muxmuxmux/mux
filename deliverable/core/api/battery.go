@@ -599,6 +599,21 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 			State: "Each account's contact list", Cadence: "Scheduled steps; " + pollNote}
 		out = append(out, f)
 	}
+	// Tracking (tracking.md): reading new mail and texts as they arrive, its service polls and reminders.
+	if c.tracking != nil {
+		set := c.tracking.Settings(ctx)
+		f := BatteryFeature{ID: "tracking", Title: "Tracking", On: set.Enabled, Link: "accounts", NextTS: c.nextTrackingPoll()}
+		switch {
+		case !set.Enabled:
+			f.State, f.Cadence = "Off", "Never"
+		case set.DeliveryService == "off" && set.FlightService == "off":
+			f.State, f.Cadence = "Reads new emails and texts", "When they arrive; reminders on time"
+		default:
+			f.State = "Live updates on"
+			f.Cadence = "Deliveries every 3 h (30 min out for delivery), flights hourly from a day before; " + pollNote
+		}
+		out = append(out, f)
+	}
 	out = append(out, BatteryFeature{ID: "language", Title: "Transcription and translation", On: false, Link: "language",
 		State: "Only when you ask", Cadence: "Never in the background"})
 	return out

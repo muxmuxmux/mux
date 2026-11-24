@@ -217,6 +217,12 @@ fun AccountSettingsScreen(
                 ArrivalsSettingsSection(api, acc.id, onRemoved = onBack)
             }
 
+            if (acc.network == TrackingNetwork) {
+                // Tracking's own settings live on its one account (tracking.md "What the user sees").
+                Section("Tracking")
+                TrackingSettingsSection(api)
+            }
+
             if (acc.network == "bitchat") {
                 // Bitchat's own settings live on its one account (bitchat.md "What the user sees").
                 Section("Bitchat")

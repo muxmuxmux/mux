@@ -81,6 +81,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		}
 	}
 	c.publish(evt)
+	// Tracking reads new emails and 1:1 texts a moment later (tracking.md "What it reads").
+	if !it.FromMe && (it.Kind == "email" || it.Kind == "message" && conv.Network == "gmessages") {
+		c.kickTracking()
+	}
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {

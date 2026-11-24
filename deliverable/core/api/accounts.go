@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	srctracking "most/core/sources/tracking"
 	"strings"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -77,7 +78,7 @@ func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *Ac
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network:
 		v.CanRemove = true
 	}
 	return v
@@ -207,6 +208,12 @@ func (c *Core) removeAccount(id string) error {
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
 	case acc.Network == kdeconnect.Network:
 		c.kdeconnectRemoveAccount()
+	case acc.Network == srctracking.Network:
+		// Its chats go below; its keys and findings go here (tracking.md "What the user sees").
+		if c.tracking != nil {
+			c.tracking.Remove(c.ctx)
+			c.tracking.RemoveData(c.ctx)
+		}
 	default:
 		return errors.New("this account cannot be removed here")
 	}

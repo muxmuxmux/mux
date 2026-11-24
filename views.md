@@ -16,6 +16,7 @@ exactly one thread:
 | An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
+| A tracked delivery, flight or booking | a **standalone thread**, one per item (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec" |
 | An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -269,8 +270,10 @@ list) is narrowed to the space beside it.
 - Below the top section come the channels, in four groups, each under a thin divider:
   1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
      history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
-     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), then the
+     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
+     while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
+     Tracking's badge counts its active (not archived) chats rather than unread ones.
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
