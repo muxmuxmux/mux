@@ -288,8 +288,8 @@ receivers that send data.
 - Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based
   transliterator with a small chat-slang dictionary, in Kotlin on the device (see
   [views.md](views.md#mongolian-in-latin-letters)). ML Kit Language ID does not recognize
-  romanised Mongolian, so this applies when the conversation's source is set to Mongolian (Latin),
-  or to Mongolian and the text is mostly Latin, or when the user picks it in the bubble.
+  romanised Mongolian, so this applies whenever the source is Mongolian (set for the conversation,
+  picked in the bubble or the composer): Latin-letter words are converted, Cyrillic ones are kept.
 - **Quality is low.** Short, simple sentences come out usable; longer or colloquial ones often come
   out wrong. Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
   and in the translate-and-send preview.

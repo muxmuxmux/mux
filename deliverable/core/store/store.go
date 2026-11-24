@@ -471,7 +471,7 @@ const conversationSelect = `
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = (
-		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1)
+		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1)
 	LEFT JOIN most_identity pi ON pi.id = p.sender_identity_id`
 
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
@@ -573,8 +573,14 @@ type Item struct {
 	Reply *ReplyPreview `json:"reply,omitempty"`
 }
 
+// KindPending is the item kind of a WhatsApp message that could not be decrypted yet: a silent
+// placeholder until ResolvePending turns it into a message (chat-networks.md "WhatsApp messages
+// waiting for decryption").
+const KindPending = "pending"
+
 // InsertItem stores an item unless one with the same native ID exists. Timeline items (no relation)
-// move the conversation's last activity forward; bumpUnread also counts it as unread.
+// move the conversation's last activity forward; bumpUnread also counts it as unread. A pending
+// placeholder does neither.
 func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool, error) {
 	if len(it.Payload) == 0 {
 		it.Payload = json.RawMessage("{}")
@@ -609,29 +615,68 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	if it.RelationType == "" {
-		unread := 0
-		if bumpUnread && !it.FromMe {
-			unread = 1
-		}
-		if it.FromMe {
-			// Sending from another device means the chat was read there.
-			_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = 0 WHERE id = ?`, it.TS, it.ConversationID)
-		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = unread_count + ? WHERE id = ?`, it.TS, unread, it.ConversationID)
-		}
-		if err != nil {
+	if it.RelationType == "" && it.Kind != KindPending {
+		if err = bumpConversation(ctx, tx, it.ConversationID, it.TS, it.FromMe, bumpUnread); err != nil {
 			return false, err
 		}
 	}
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	if it.Kind != "message" && it.Kind != "call" {
+	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending {
 		// Email, event and meeting participants decide their thread (views.md).
 		s.conversationChanged(it.ConversationID)
 	}
 	return true, nil
+}
+
+// bumpConversation moves a conversation's last activity to a new timeline item; bumpUnread counts an
+// incoming one as unread.
+func bumpConversation(ctx context.Context, tx *sql.Tx, convID, ts int64, fromMe, bumpUnread bool) error {
+	var err error
+	if fromMe {
+		// Sending from another device means the chat was read there.
+		_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = 0 WHERE id = ?`, ts, convID)
+	} else {
+		unread := 0
+		if bumpUnread {
+			unread = 1
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = unread_count + ? WHERE id = ?`, ts, unread, convID)
+	}
+	return err
+}
+
+// ResolvePending replaces a pending placeholder with the message it was waiting for, in place: the
+// item becomes a message with the new content, and the conversation is bumped as for a new item
+// (chat-networks.md "WhatsApp messages waiting for decryption"). It returns the updated item, or nil
+// when nativeID is not a pending item.
+func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, summary string, payload json.RawMessage, blobRef string, bumpUnread bool) (*Item, error) {
+	if len(payload) == 0 {
+		payload = json.RawMessage("{}")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var convID, ts int64
+	var fromMe bool
+	err = tx.QueryRowContext(ctx, `UPDATE most_item SET kind = ?, event_type = ?, summary = ?, payload = ?, blob_ref = ?
+		WHERE native_id = ? AND kind = ? AND relation_type = '' RETURNING conversation_id, ts, from_me`,
+		kind, eventType, summary, string(payload), blobRef, nativeID, KindPending).Scan(&convID, &ts, &fromMe)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err = bumpConversation(ctx, tx, convID, ts, fromMe, bumpUnread); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.ItemByNativeID(ctx, nativeID)
 }
 
 const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
@@ -722,7 +767,7 @@ func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (
 // LatestItemNativeID returns the newest timeline item of a conversation, used for read receipts.
 func (s *Store) LatestItemNativeID(ctx context.Context, convID int64) (string, error) {
 	var nativeID string
-	err := s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND relation_type = '' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID)
+	err := s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND relation_type = '' AND kind <> 'pending' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -767,12 +812,50 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 	return len(fixes), nil
 }
 
+// RefreshPlaceholders gives every stored WhatsApp placeholder (chat-networks.md "WhatsApp messages
+// waiting for decryption") the kind and text mapItem computes from its content. Unread counts are left
+// as they are. It returns how many changed.
+func (s *Store) RefreshPlaceholders(ctx context.Context, mapItem func(eventType string, payload []byte) (kind, summary string, ok bool)) (int, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, event_type, payload, kind, summary FROM most_item
+		WHERE relation_type = '' AND kind = 'message' AND CAST(payload AS TEXT) LIKE '%fi.mau.whatsapp.undecryptable%'`)
+	if err != nil {
+		return 0, err
+	}
+	type fix struct {
+		id            int64
+		kind, summary string
+	}
+	var fixes []fix
+	for rows.Next() {
+		var id int64
+		var evtType, kind, summary string
+		var payload []byte
+		if err = rows.Scan(&id, &evtType, &payload, &kind, &summary); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if nextKind, next, ok := mapItem(evtType, payload); ok && next != "" && (next != summary || nextKind != kind) {
+			fixes = append(fixes, fix{id, nextKind, next})
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, f := range fixes {
+		if _, err = s.DB.ExecContext(ctx, `UPDATE most_item SET kind = ?, summary = ? WHERE id = ?`, f.kind, f.summary, f.id); err != nil {
+			return 0, err
+		}
+	}
+	return len(fixes), nil
+}
+
 // IncomingFrom counts the messages from others in a conversation from the item (ts, id) on, that item
 // included (Mark unread from a message).
 func (s *Store) IncomingFrom(ctx context.Context, convID, ts, id int64) (int, error) {
 	var n int
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND relation_type = ''
-		AND from_me = 0 AND (ts > ? OR (ts = ? AND id >= ?))`, convID, ts, ts, id).Scan(&n)
+		AND kind <> 'pending' AND from_me = 0 AND (ts > ? OR (ts = ? AND id >= ?))`, convID, ts, ts, id).Scan(&n)
 	return n, err
 }
 
@@ -865,7 +948,9 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT r.relates_to, r.relation_type, r.summary, r.from_me, r.native_id,
 			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction'
-				AND x.send_status <> 'failed')
+				AND x.send_status <> 'failed'),
+			r.relation_type = 'edit' AND json_valid(CAST(r.payload AS TEXT))
+				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1
 		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
 	if err != nil {
 		return err
@@ -873,8 +958,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	defer rows.Close()
 	for rows.Next() {
 		var target, relType, summary, nativeID string
-		var fromMe, redacted bool
-		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted); err != nil {
+		var fromMe, redacted, quiet bool
+		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet); err != nil {
 			return err
 		}
 		it := byNative[target]
@@ -883,9 +968,11 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 		}
 		switch relType {
 		case "edit":
+			// An edit marked com.beeper.dont_render_edited replaces the content without showing
+			// "edited" (chat-networks.md "Message features").
 			if !redacted {
 				it.Summary = summary
-				it.Edited = true
+				it.Edited = it.Edited || !quiet
 			}
 		case "redaction":
 			it.Redacted = true

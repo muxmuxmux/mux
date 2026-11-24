@@ -75,23 +75,20 @@ fun ItemTextState.translationTarget(): String {
 data class PreparedSource(val text: String, val lang: String, val cyrillic: String? = null)
 
 /**
- * Mongolian (Latin), or Mongolian written mostly in Latin letters, is transliterated to Cyrillic
- * first (views.md "Mongolian in Latin letters"); everything else passes through.
+ * For a Mongolian source, every word in Latin letters is transliterated to Cyrillic and Cyrillic
+ * words are kept (views.md "Mongolian in Latin letters"); everything else passes through.
  */
 fun prepareSource(text: String, source: String): PreparedSource {
-    val mongolian = source == MongolianLatin.CODE || source == "mn"
-    if (mongolian && MongolianLatin.isMostlyLatin(text)) {
+    val lang = MongolianLatin.normalize(source) ?: source
+    if (lang == "mn" && MongolianLatin.hasLatin(text)) {
         val cyr = MongolianLatin.toCyrillic(text)
         return PreparedSource(cyr, "mn", cyr)
     }
-    return PreparedSource(text, if (source == MongolianLatin.CODE) "mn" else source)
+    return PreparedSource(text, lang)
 }
 
-/** The source languages offered: the translatable ones, plus Mongolian (Latin) when Mongolian is. */
-fun availableSources(): List<String> {
-    val langs = availableTargets()
-    return if ("mn" in langs) langs + MongolianLatin.CODE else langs
-}
+/** The source languages offered: the translatable ones. Mongolian covers both scripts. */
+fun availableSources(): List<String> = availableTargets()
 
 /** The models a translation between two languages needs that are not installed yet. */
 suspend fun missingTranslationModels(from: String, to: String): List<String> =
@@ -108,7 +105,7 @@ fun ItemTextState.translateItem(item: Item, sourceOverride: String? = null) {
     val prefs = conversationPrefs[item.conversationId]
     val target = prefs?.get(TranslatePrefs.INCOMING_TO)?.takeIf { it in LanguageTools.translation.languages } ?: translationTarget()
     // A source set for this message or this conversation is used as it is; only a missing one is detected.
-    val explicit = sourceOverride ?: prefs?.get(TranslatePrefs.INCOMING_FROM)
+    val explicit = MongolianLatin.normalize(sourceOverride ?: prefs?.get(TranslatePrefs.INCOMING_FROM))
     translating[item.id] = true
     translateErrors.remove(item.id)
     needModels.remove(item.id)
@@ -134,11 +131,11 @@ fun ItemTextState.translateItem(item: Item, sourceOverride: String? = null) {
                     } else {
                         val r = tr.translateDetailed(src.text, src.lang, target)
                         src.cyrillic?.let {
-                            val cyr = ItemText(item.id, "transliteration", lang = "mn", sourceLang = MongolianLatin.CODE, text = it, engine = "rules")
+                            val cyr = ItemText(item.id, "transliteration", lang = "mn", sourceLang = "mn", text = it, engine = "rules")
                             api.putItemText(cyr)
                             remember(cyr)
                         }
-                        val saved = ItemText(item.id, "translation", lang = target, sourceLang = from, text = r.text, engine = r.engine)
+                        val saved = ItemText(item.id, "translation", lang = target, sourceLang = src.lang, text = r.text, engine = r.engine)
                         api.putItemText(saved)
                         remember(saved)
                         showOriginal.remove(item.id)
@@ -342,7 +339,7 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
     if (draft.isEmpty()) return TranslatePreview.Failed("Nothing to translate")
     if (!tr.available) return TranslatePreview.Failed("Translation is not available on this device")
     if (target !in tr.languages) return TranslatePreview.Failed("${languageName(target)} can't be translated on this device")
-    val picked = source ?: tr.identify(draft)?.takeIf { it in tr.languages } ?: translationTarget()
+    val picked = MongolianLatin.normalize(source) ?: tr.identify(draft)?.takeIf { it in tr.languages } ?: translationTarget()
     val prepared = prepareSource(draft, picked)
     val from = prepared.lang
     if (from !in tr.languages) return TranslatePreview.Failed("${languageName(picked)} can't be translated on this device", picked)
@@ -638,15 +635,15 @@ fun LanguageInfoLines(api: Api, item: Item) {
     }
 }
 
-/** When a message's language isn't recognized: read it as Mongolian (Latin), or pick the language. */
+/** When a message's language isn't recognized: read it as Mongolian, or pick the language. */
 @Composable
 private fun UndetectedActions(st: ItemTextState, item: Item) {
     var pick by remember { mutableStateOf(false) }
     val link = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (MongolianLatin.CODE in availableSources()) {
-            Text("Translate as Mongolian (Latin)", style = MaterialTheme.typography.labelSmall, color = link,
-                modifier = Modifier.clickable { st.translateItem(item, MongolianLatin.CODE) }.padding(top = 2.dp, end = 12.dp))
+        if ("mn" in availableSources()) {
+            Text("Translate as Mongolian", style = MaterialTheme.typography.labelSmall, color = link,
+                modifier = Modifier.clickable { st.translateItem(item, "mn") }.padding(top = 2.dp, end = 12.dp))
         }
         androidx.compose.foundation.layout.Box {
             Text("Choose language…", style = MaterialTheme.typography.labelSmall, color = link,
