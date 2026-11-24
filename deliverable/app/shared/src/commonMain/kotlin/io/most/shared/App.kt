@@ -34,8 +34,6 @@ sealed interface Screen {
     data class NetworkSettings(val network: String) : Screen
     data object Scheduled : Screen
     data object Archived : Screen
-    /** Requests (requests.md "Requests view"). */
-    data object Requests : Screen
     /** The chats with a pending snooze (views.md "Reminders and snooze"). */
     data object Snoozed : Screen
     data object Labels : Screen
@@ -92,6 +90,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             if (r == null) return@collect
             applyNavRequest(stack, r)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
+            // A request's notification: the hub on the Requests filter (requests.md "Notifications").
+            if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
             AppNavigation.consumed(r)
         }
     }
@@ -127,8 +127,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                             RailView.SendLater -> push(Screen.Scheduled)
                             RailView.Snoozed -> push(Screen.Snoozed)
                             RailView.Archived -> push(Screen.Archived)
-                            RailView.Requests -> push(Screen.Requests)
-                            else -> {} // Inbox, Drafts and Muted are filters
+                            else -> {} // Inbox, Drafts, Muted and Requests are filters
                         }
                     },
                     profileSwipe = profiles.swipe())
@@ -196,7 +195,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
                 Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.Requests -> RequestsScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Archived -> ArchivedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.Snoozed -> SnoozedScreen(api, onBack = { pop() }, onOpenThread = { t -> push(threadScreen(t)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })

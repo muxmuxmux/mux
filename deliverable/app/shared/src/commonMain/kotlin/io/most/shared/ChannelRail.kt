@@ -45,10 +45,13 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** A Discord guild's filter key, space:<account>/<guild> (views.md "Channel rail"). */
     val space: String? = null,
     /** The Muted entry: the muted threads, as the Muted filter chip (views.md "Channel rail"). */
-    val muted: Boolean = false) {
+    val muted: Boolean = false,
+    /** The Requests entry: pending requests in place of the threads (requests.md "Requests view"). */
+    val requests: Boolean = false) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (drafts) f.copy(hasDraft = true)
+        if (requests) f
+        else if (drafts) f.copy(hasDraft = true)
         else if (muted) f.copy(mutedOnly = true)
         else if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
         else if (space != null) f.copy(spaces = listOf(space), networks = emptyList(), accountIds = emptyList())
@@ -58,6 +61,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
+        requests -> false // pending requests are not hub threads
         drafts -> t.draft.isNotBlank()
         muted -> t.muted
         repo != null -> repoMatches(repo, t)
@@ -71,6 +75,9 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 
 /** The rail's Drafts entry (views.md "Drafts"). */
 val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
+
+/** The rail's Requests entry: a filter whose rows are the pending requests (requests.md). */
+val RequestsChannel = RailChannel("requests", "Requests", network = "", requests = true)
 
 /** The rail's Muted entry: a filter, like Drafts (views.md "Channel rail"). */
 val MutedChannel = RailChannel("muted", "Muted", network = "", muted = true)
@@ -125,6 +132,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
 fun RailView.channel(): RailChannel? = when (this) {
     RailView.Drafts -> DraftsChannel
     RailView.Muted -> MutedChannel
+    RailView.Requests -> RequestsChannel
     else -> null
 }
 
@@ -332,6 +340,7 @@ fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (channel.drafts) Icon(Glyphs.Compose, contentDescription = null, modifier = Modifier.size(22.dp))
         else if (channel.muted) Icon(Glyphs.BellOff, contentDescription = null, modifier = Modifier.size(22.dp))
+        else if (channel.requests) Icon(Glyphs.PersonAdd, contentDescription = null, modifier = Modifier.size(22.dp))
         else if (channel.color != null) LabelDot(channel.color, 14)
         else NetworkIcon(channel.network, 22)
         Text("  " + channel.label, maxLines = 1, overflow = TextOverflow.Ellipsis)

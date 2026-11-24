@@ -129,7 +129,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(listOf(DraftsChannel, MutedChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel, MutedChannel, RequestsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -165,7 +165,7 @@ fun HubScreen(
     var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (query.isNotBlank()) emptyList()
+        if (query.isNotBlank() || channel?.requests == true) emptyList()
         else if (filter.mutedOnly || channel?.muted == true) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
@@ -354,6 +354,10 @@ fun HubScreen(
                         onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
                         onAddTo = onEditPerson)
                 }
+                // The Requests filter shows the pending requests in place of the threads (requests.md).
+                channel?.requests == true -> RequestsList(api, onOpenConversation = { id, _ ->
+                    scope.launch { api.conversation(id)?.let(onOpenConversation) }
+                })
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->

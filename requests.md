@@ -56,8 +56,10 @@ for which app claims it; "docs" means the network documents the form.
 
 ## Requests view
 
-The **Requests** view lists pending requests grouped by network, newest first within a network, in
-the networks' usual order (see [views.md](views.md#channel-rail)).
+**Requests** is a filter of the channel rail, like Drafts and Muted (see
+[views.md](views.md#channel-rail)): selecting it shows the pending requests in place of the hub's
+rows, with the rail still open and "Requests" in the top bar. It is not a separate page. The rows
+are grouped by network, newest first within a network, in the networks' usual order.
 
 - Each row shows who (name and picture, with the handle when known), the network icon, the context
   where the network gives one (the repository and permission for a GitHub invitation, the
@@ -78,7 +80,8 @@ the networks' usual order (see [views.md](views.md#channel-rail)).
   **Open chat**, **Open in app** and **Dismiss**, which hides the one chat from the section for
   good. Only chats with a message in the last 30 days are listed, and only on accounts whose
   contact directory has synced at least once (see [directory.md](directory.md)).
-- The view's menu has the notification switch (see [Notifications](#notifications)) and
+- Each row's actions are buttons on the row and, the same, in its long-press menu.
+- A line above the rows has the notification switch (see [Notifications](#notifications)) and
   **Refresh**, which reads the polled sources now.
 
 ## In the hub and the rail
@@ -88,15 +91,15 @@ the networks' usual order (see [views.md](views.md#channel-rail)).
   person's timeline.
 - When the request is accepted, here or on another device of the user's, the network clears its
   flag and the chat appears in the hub with its history.
-- The channel rail has a **Requests** entry with a count badge of pending requests (Not in contacts
-  is not counted), after Archived and Muted (see [views.md](views.md#channel-rail)). It is shown only
-  while there is at least one pending request or Not in contacts chat.
+- The channel rail has a **Requests** filter with a count badge of pending requests (Not in
+  contacts is not counted), after Archived and Muted (see [views.md](views.md#channel-rail)). It is
+  shown only while there is at least one pending request or Not in contacts chat.
 
 ## Notifications
 
 - Each new request notifies once, quietly: no sound and no vibration, on its own Android channel
   **Requests**. A message request notifies at its first message; later messages in it do not
-  notify. Tapping the notification opens the Requests view.
+  notify. Tapping the notification opens the hub on the Requests filter.
 - The switch **Notify about new requests** (on by default) turns these off. Not in contacts chats
   notify as ordinary messages and are not announced again.
 - Requests that are already there when an account first syncs do not notify.

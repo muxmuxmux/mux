@@ -18,7 +18,7 @@ sealed interface NavRequest {
     /** Open a person's view (a birthday notification's tap, graph.md "Notifications"). */
     data class Person(val personId: Long) : NavRequest
 
-    /** Open Requests (a new request's notification, requests.md "Notifications"). */
+    /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
 }
 
@@ -59,6 +59,6 @@ fun applyNavRequest(stack: MutableList<Screen>, r: NavRequest) {
             if (stack.isEmpty()) stack.add(Screen.Hub)
         }
         is NavRequest.Person -> if (stack.lastOrNull() != Screen.Person(r.personId)) stack.add(Screen.Person(r.personId))
-        NavRequest.Requests -> if (stack.lastOrNull() != Screen.Requests) stack.add(Screen.Requests)
+        NavRequest.Requests -> while (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 }

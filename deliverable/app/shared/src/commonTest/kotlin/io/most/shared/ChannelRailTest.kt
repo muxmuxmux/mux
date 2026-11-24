@@ -50,7 +50,7 @@ class ChannelRailTest {
 
     @Test
     fun theTopSectionHidesWhatIsEmptyOrOff() {
-        // No drafts, Graph off, nothing scheduled or snoozed, and no Requests screen yet.
+        // No drafts, Graph off, nothing scheduled or snoozed, and nothing in Requests.
         assertEquals(listOf(RailView.Inbox, RailView.Archived, RailView.Muted), railViews(RailViewState()))
         // Map follows Graph alone.
         assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
@@ -59,10 +59,11 @@ class ChannelRailTest {
     }
 
     @Test
-    fun draftsAndMutedAreFiltersTheRestAreDestinations() {
+    fun draftsMutedAndRequestsAreFiltersTheRestAreDestinations() {
         assertEquals(DraftsChannel, RailView.Drafts.channel())
         assertEquals(MutedChannel, RailView.Muted.channel())
-        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Requests)) {
+        assertEquals(RequestsChannel, RailView.Requests.channel())
+        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater, RailView.Snoozed, RailView.Archived)) {
             assertNull(v.channel(), v.name)
         }
         assertTrue(MutedChannel.apply(HubFilter()).mutedOnly)
