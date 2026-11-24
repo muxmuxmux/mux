@@ -57,7 +57,7 @@ class SearchSession {
     }
 
     /** Sets the type from the chip row; a type enters search mode. */
-    fun setType(t: String?) {
+    fun chooseType(t: String?) {
         type = t
         if (t != null) active = true
     }

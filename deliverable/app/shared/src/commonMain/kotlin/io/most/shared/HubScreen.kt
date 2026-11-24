@@ -415,7 +415,7 @@ fun HubScreen(
                         momentsOn = LocalGraph.current?.state == "on") { row ->
                         filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
                         // Unread and Moments narrow the hub list, so with nothing typed they show it.
-                        if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.setType(row.type)
+                        if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.chooseType(row.type)
                     }
                 }
             }) {
