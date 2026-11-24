@@ -125,7 +125,7 @@ fun AccountsScreen(
             }
             // Accounts of sources that are not networks one signs in to, such as phone contacts and
             // Bitchat. Bitchat has one account at most, so its card has no Add account (bitchat.md).
-            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork }
+            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork }
             for ((network, list) in others.groupBy { it.network }) {
                 NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
@@ -138,6 +138,14 @@ fun AccountsScreen(
                 NetworkCard(NetworkInfo(id = PhoneNetwork, displayName = networkLabel(PhoneNetwork), running = true), phone,
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(PhoneNetwork) },
                     fixFor = { fixFor(it, null) }, extra = { CallHistoryPrompt() })
+            }
+            // Quick Share arrivals, the same way: their own card, with the opt-in inside (nearby-share.md).
+            val arrivalAccounts = accounts.filter { it.network == ArrivalsNetwork }
+            val arrivalsAccess by ArrivalsHook.access.collectAsState()
+            if (arrivalAccounts.isNotEmpty() || arrivalsPromptShown(arrivalsAccess)) {
+                NetworkCard(NetworkInfo(id = ArrivalsNetwork, displayName = networkLabel(ArrivalsNetwork), running = true), arrivalAccounts,
+                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(ArrivalsNetwork) },
+                    fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
             }
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }

@@ -122,6 +122,7 @@ fun networkColours(network: String): NetworkColours? {
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
+        "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))
         "androidcontacts", "maccontacts", "qrcontacts" -> NetworkColours(Color(0xFF546E7A))
         "marketplace" -> NetworkColours(Color(0xFF0866FF))

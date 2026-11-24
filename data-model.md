@@ -27,10 +27,11 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls` or
+  `files`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
   `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
-  `imessage` or `github`.
+  `imessage`, `github`, `androidcalllog` or `quickshare`.
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
@@ -144,6 +145,9 @@ An item is one thing that happened. Items are polymorphic by `kind`:
   `delivered` or `read`.
 - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
   `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
+- `blob_ref` names a file in the blob store, except for Quick Share arrivals (see
+  [nearby-share.md](nearby-share.md)), whose `blob_ref` is the file's Android content URI
+  (`content://…`): the file stays where Quick Share saved it and is never copied.
 - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
   into the timeline where they happen. An event conversation's `last_activity_ts` is the surface
   time of its latest surfaced instance, or 0 while none has surfaced (see

@@ -24,6 +24,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Instagram DMs, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#instagram-p1)) | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Phone call history on Android, in each person's timeline (at the user's request) | calls |
+| **P1** | Quick Share arrivals on Android (AirDrop too, through Quick Share's interoperability), a thread per sending device, at the user's request ([nearby-share.md](nearby-share.md)); AirDrop arrivals on the Mac later | files |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
 | **P1** | Drafts in every composer, kept on the device | feature |

@@ -218,7 +218,8 @@ list) is narrowed to the space beside it.
   destinations: tapping one opens its screen and leaves the hub's filter as it was.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  one per Gmail account. The entries
+  **Quick Share** while Quick Share arrivals are in use (see
+  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -326,8 +327,8 @@ Network identity is shown by each network's icon:
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
   and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
-  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
-  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  keep the app's glyphs: phone, contacts, calendar, Marketplace, generic email and Quick Share
+  arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
   search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
@@ -335,8 +336,8 @@ Network identity is shown by each network's icon:
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
   green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
-  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
-  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
+  brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
     glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
   - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
@@ -831,6 +832,8 @@ that places it. `most` never places a call itself and never dials on its own.
   state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
+- A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
+  bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply

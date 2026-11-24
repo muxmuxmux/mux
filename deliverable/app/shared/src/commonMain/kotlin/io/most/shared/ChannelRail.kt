@@ -137,7 +137,7 @@ private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", 
 
 /**
  * The rail's channels: one per chat network with an account, then Phone while the call history has
- * its account, then one per Gmail account.
+ * its account, Quick Share while arrivals have theirs, then one per Gmail account.
  */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
     // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
@@ -151,11 +151,13 @@ fun railChannels(accounts: List<Account>): List<RailChannel> {
             }
         }
     val phone = if (accounts.any { it.network == PhoneNetwork }) listOf(PhoneChannel) else emptyList()
+    // Quick Share arrivals, like Phone, once their account exists (nearby-share.md).
+    val arrivals = if (accounts.any { it.network == ArrivalsNetwork }) listOf(ArrivalsChannel) else emptyList()
     val gmail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
     val mail = gmail.map {
         RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id, tag = if (gmail.size > 1) railTag(it) else null)
     }
-    return chats + phone + mail + githubRailChannels(accounts)
+    return chats + phone + arrivals + mail + githubRailChannels(accounts)
 }
 
 /** The longest tag under a rail tile. */

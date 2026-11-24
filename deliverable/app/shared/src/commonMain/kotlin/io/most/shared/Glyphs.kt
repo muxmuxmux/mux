@@ -383,6 +383,19 @@ object Glyphs {
         }
     }
 
+    /** Quick Share arrivals: an arrow coming down into a tray (nearby-share.md). */
+    val Arrival: ImageVector = glyph("arrival") {
+        stroked(1.9f) {
+            moveTo(12f, 3.5f); lineTo(12f, 13.5f)
+            moveTo(7.8f, 9.6f); lineTo(12f, 13.8f); lineTo(16.2f, 9.6f)
+            moveTo(4f, 13.5f); lineTo(4f, 18.5f)
+            curveTo(4f, 19.6f, 4.9f, 20.5f, 6f, 20.5f)
+            lineTo(18f, 20.5f)
+            curveTo(19.1f, 20.5f, 20f, 19.6f, 20f, 18.5f)
+            lineTo(20f, 13.5f)
+        }
+    }
+
     /** Muted: a bell with a slash. */
     val BellOff: ImageVector = glyph("bell_off") {
         stroked(1.8f) {
@@ -633,6 +646,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
+    "quickshare" -> Glyphs.Arrival
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

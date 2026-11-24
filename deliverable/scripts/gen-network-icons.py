@@ -36,6 +36,7 @@ NETWORKS = {
     "generic": "generic",
     "contacts": "contact",
     "phone": "phone",
+    "quickshare": "arrival",
     "marketplace": "tag",
 }
 
