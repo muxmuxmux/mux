@@ -65,12 +65,12 @@ func (c *Core) graphCards(network string, params json.RawMessage) {
 
 // graphStatus is Graph's settings screen.
 type graphStatus struct {
-	State   string               `json:"state"`
-	HasData bool                 `json:"has_data"`
+	State   string `json:"state"`
+	HasData bool   `json:"has_data"`
 	// NotifyBirthdays is Notify me of birthdays (graph.md "Birthday notifications").
-	NotifyBirthdays bool `json:"notify_birthdays"`
-	Sources []graph.Source       `json:"sources"`
-	Hidden  []graph.HiddenPerson `json:"hidden"`
+	NotifyBirthdays bool                 `json:"notify_birthdays"`
+	Sources         []graph.Source       `json:"sources"`
+	Hidden          []graph.HiddenPerson `json:"hidden"`
 }
 
 func (c *Core) graphStatus() (*graphStatus, error) {
@@ -245,6 +245,30 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		c.graphChanged()
 		n, err := c.graph.Nearby(ctx)
 		return n, ok, err
+
+	case "graph.connections":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		cs, err := c.graph.Connections(ctx, p.PersonID)
+		return cs, ok, err
+
+	case "graph.circles":
+		cs, err := c.graph.Circles(ctx)
+		return cs, ok, err
+
+	case "graph.who":
+		p, err := parse[struct {
+			Query string `json:"query"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ws, err := c.graph.WhoAt(ctx, p.Query)
+		return ws, ok, err
 
 	case "graph.moments":
 		p, err := parse[struct {

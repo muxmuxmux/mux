@@ -254,7 +254,8 @@ fun ColumnScope.TodayRailEntry(graph: GraphUiState, onOpen: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOpenConversation: (Long, String) -> Unit,
-    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}, onNearby: () -> Unit = {}) {
+    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}, onNearby: () -> Unit = {},
+    onCircles: () -> Unit = {}) {
     var feed by remember { mutableStateOf<GraphFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
@@ -301,6 +302,7 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
                     androidx.compose.material3.AssistChip(onClick = onReconnect, label = { Text("Reconnect") })
                     androidx.compose.material3.AssistChip(onClick = onNearby, label = { Text("Nearby") })
                     androidx.compose.material3.AssistChip(onClick = onPlaces, label = { Text("Places") })
+                    androidx.compose.material3.AssistChip(onClick = onCircles, label = { Text("Circles") })
                 }
             }
             error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }

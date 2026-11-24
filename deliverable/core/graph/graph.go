@@ -54,6 +54,9 @@ type Graph struct {
 	momentMu sync.Mutex
 	moments  *momentCache
 	gen      atomic.Int64
+
+	// edges is the connections cache (edges.go).
+	edges edgeCache
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file

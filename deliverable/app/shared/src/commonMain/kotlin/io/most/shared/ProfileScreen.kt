@@ -98,6 +98,8 @@ fun ProfileScreen(
     onOpenConversation: (Long, String) -> Unit,
     /** Opens Connect in share mode with this person's codes (views.md "Connect"). */
     onShare: ((Long) -> Unit)? = null,
+    /** Opens another person's profile, from Graph's Connections (graph.md "On the profile"). */
+    onOpenProfile: (Long) -> Unit = {},
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -165,6 +167,7 @@ fun ProfileScreen(
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                 GraphKeepRow(api, p.id) // Star and Keep in touch while Graph is on (graph.md "Starred and cadence")
+                GraphConnectionsSection(api, p.id, onOpenProfile = onOpenProfile) // graph.md "On the profile"
                 GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
                 // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

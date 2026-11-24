@@ -93,6 +93,9 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "timers.tick", nil)
 	call(t, c, "graph.nearby.set", map[string]any{"name": "Bratislava"})
 	call(t, c, "graph.nearby", nil)
+	call(t, c, "graph.circles", nil)
+	call(t, c, "graph.connections", map[string]any{"person_id": 1})
+	call(t, c, "graph.who", map[string]any{"query": "Stripe"})
 
 	if err := os.Remove(dbPath); err != nil {
 		t.Fatal(err)

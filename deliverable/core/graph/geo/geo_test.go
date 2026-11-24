@@ -23,9 +23,9 @@ func TestCityAndLocate(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		"Café Nicola, Praça Dom Pedro IV 24, 1100-200 Lisboa, Portugal": "Lisbon",
-		"Hlavné námestie 1, 811 01 Bratislava":                         "Bratislava",
-		"Toronto":                                                      "Toronto",
-		"Web Summit, Lisbon":                                           "Lisbon",
+		"Hlavné námestie 1, 811 01 Bratislava":                          "Bratislava",
+		"Toronto":                                                       "Toronto",
+		"Web Summit, Lisbon":                                            "Lisbon",
 	} {
 		if p, ok := Locate(text); !ok || p.Name != want {
 			t.Errorf("%q: %+v %v", text, p, ok)
