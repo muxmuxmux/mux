@@ -68,7 +68,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 /** The rail's Drafts entry (views.md "Drafts"). */
 val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
 
-private val railOrder =listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {

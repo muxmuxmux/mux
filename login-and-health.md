@@ -38,12 +38,19 @@ The login UI renders every part of a step that `most`'s connectors use:
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
   then "Token (advanced)", and hides its email-and-password flow (see
-  [chat-networks.md](chat-networks.md#discord-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#discord-p1)). X offers one flow, "Browser", a cookie step on
+  x.com followed by the X Chat passcode, and hides its username-and-password flow (see
+  [chat-networks.md](chat-networks.md#x-p1)). Instagram offers one flow, "Browser", a cookie
+  step on instagram.com, and hides its two username-and-password flows (see
+  [chat-networks.md](chat-networks.md#instagram-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
-  password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
+  password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
+  step that only a few wrong passcodes are allowed. It can also give its cookie
   steps a user agent when the connector sets none, and choose which of a field's sources a step
   reads, such as Slack's token, read only from local storage for the workspace the page has open.
+  It can replace a cookie step's instructions written for a desktop browser's developer tools, and
+  give a step with none a `wait_for_url_pattern`, such as X's signed-in pages.
 - A password field is masked. Values typed into a login step are passed to the connector and never
   stored or written to the log; the log names only the step and its first field.
 - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
@@ -61,7 +68,7 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A QR step whose code is a link the network's app on this same device can open offers a button
   to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
   link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:` or `discord:`, which would otherwise
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -154,10 +161,13 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Reddit | Browser | The only method; sign in on Reddit's own page |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
+| X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
+| Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
-The sheet repeats the network's warnings and notes (the Meta pacing rule, the Google Messages
+The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
+Instagram, the Google Messages
 pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
 linked devices)
 and, when the network already has an account, that logging in the same account again replaces this

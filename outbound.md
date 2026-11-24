@@ -67,6 +67,9 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A blast never sends on Discord, which treats bulk messages from a user account as self-bot use
   (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
   a recipient reachable only on Discord is shown as not eligible: "Discord chats never get blasts".
+- A blast never sends on X either, whose automation rules forbid bulk or automated DMs (see
+  [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
+  get blasts".
 
 ## Incognito mode
 

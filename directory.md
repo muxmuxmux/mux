@@ -143,7 +143,8 @@ whose network can search and that is in the search's profile scope (a custom pro
 accounts; for Global, the accounts no custom profile claims; every account for Everything or
 **Search everywhere**, see [views.md](views.md#search-and-filters)):
 
-- `SearchUsers` on WhatsApp (local), Telegram, Messenger, LinkedIn and Slack;
+- `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
+  LinkedIn and Slack;
 - `ResolveIdentifier` when the query is a complete identifier: an international phone number
   (WhatsApp, Telegram, Google Messages), a Telegram `@username` or `t.me/` link, or an email address
   (Slack, Google Messages).
