@@ -36,6 +36,15 @@ go.mau.fi/mautrix-discord  v0.7.6-0.20261123104031-c0ade76546d2  c0ade76546d261d
 # Replace directive required by mautrix-discord:
 github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20261112155533-db8398b15663  db8398b15663c0287cf78070477e3d2e42905d4f  https://github.com/beeper/discordgo
 
+# Main-commit pin, outside the monthly release set (chat-networks.md "X"): mautrix-twitter's last
+# release (v0.2609.0, 2026-09-16) lags 94 commits of X Chat fixes, including moving to the GraphQL
+# operation IDs X's web client now uses and no longer logging key and plaintext bytes. The pinned
+# commit is the last one of main that still builds on mautrix-go v0.33.0: the next ("dependencies:
+# update", 31b7d59) requires a mautrix-go pseudo-version past v0.33.0, which would move every other
+# connector off the release set. bump-release.sh keeps it unless TWITTER_COMMIT names another.
+# branch_pin: go.mau.fi/mautrix-twitter main
+go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370cf77186e495270085bec61523fa5f  https://github.com/mautrix/twitter
+
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----

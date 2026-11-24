@@ -252,6 +252,25 @@ object Glyphs {
         }
     }
 
+    /**
+     * X: most's own mark, an at sign "@" for X's @handles. It is not X's logo.
+     */
+    val X: ImageVector = glyph("x") {
+        stroked(2f) {
+            // The inner ring.
+            moveTo(8.5f, 12f)
+            arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.5f, 12f)
+            arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 8.5f, 12f)
+            close()
+            // The stem down the ring's right side, curling into the open outer ring.
+            moveTo(15.5f, 8.5f)
+            lineTo(15.5f, 13.5f)
+            curveTo(15.5f, 15.2f, 16.6f, 16f, 17.9f, 16f)
+            curveTo(19.4f, 16f, 20.5f, 14.6f, 20.5f, 12f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 16.25f, 19.36f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -686,6 +705,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "reddit" -> Glyphs.Reddit
     "signal" -> Glyphs.Signal
     "discord" -> Glyphs.Discord
+    "x" -> Glyphs.X
     "bitchat" -> Glyphs.Bitchat
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub

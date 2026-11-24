@@ -148,9 +148,20 @@ func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
 	return out, nil
 }
 
-// noBlastNetwork never gets blasts: Discord treats bulk messages from a user account as self-bot
-// use (safety.md).
-const noBlastNetwork = "discord"
+// noBlastNetworks never get blasts, each with the reason shown (outbound.md "Ban safety"): Discord
+// treats bulk messages from a user account as self-bot use, and X suspends accounts for bulk or
+// automated DMs (safety.md).
+var noBlastNetworks = map[string]string{
+	"discord": "Discord chats never get blasts",
+	"x":       "X chats never get blasts",
+}
+
+func networkOf(cv *store.Conversation) string {
+	if cv == nil {
+		return ""
+	}
+	return cv.Network
+}
 
 // blastRecipient resolves one recipient thread: its channels, the chosen one, the text, and
 // whether a blast may go there (outbound.md "Recipients and channels", "Ban safety").
@@ -217,12 +228,14 @@ func (c *Core) blastRecipient(ctx context.Context, tid string, t *store.Thread, 
 		r.Text = strings.ReplaceAll(body, "{first_name}", "everyone")
 	}
 	var def *store.Conversation
-	onDiscord := false
+	noBlast := "" // the reason of the first chat on a network that never gets blasts
 	for _, cv := range convs {
 		r.Channels = append(r.Channels, blastChannel{ConversationID: cv.ID, Network: cv.Network, AccountID: cv.AccountID,
 			Kind: cv.Kind, Title: cv.Title, LastActivityTS: cv.LastActivityTS, LastSentTS: lastSent[cv.ID]})
-		if cv.Network == noBlastNetwork {
-			onDiscord = true
+		if reason, ok := noBlastNetworks[cv.Network]; ok {
+			if noBlast == "" {
+				noBlast = reason
+			}
 			continue
 		}
 		if def == nil || lastSent[cv.ID] > lastSent[def.ID] {
@@ -242,8 +255,11 @@ func (c *Core) blastRecipient(ctx context.Context, tid string, t *store.Thread, 
 			return r, nil
 		}
 	}
-	if pick != nil && pick.Network == noBlastNetwork || pick == nil && onDiscord {
-		r.Reason = "Discord chats never get blasts"
+	if reason, ok := noBlastNetworks[networkOf(pick)]; ok && pick != nil {
+		r.Reason = reason
+		return r, nil
+	} else if pick == nil && noBlast != "" {
+		r.Reason = noBlast
 		return r, nil
 	}
 	if pick == nil {

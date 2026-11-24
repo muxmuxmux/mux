@@ -35,7 +35,8 @@ user actions.
 - Build tags can drop individual connectors from the binary to reduce its size.
 - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
   monthly release set of the bridges, and a bump script rebuilds every connector together against it.
-- A connector with no release that suits the set, such as Discord's bridgev2 port, is pinned to one
+- A connector with no release that suits the set, such as Discord's bridgev2 port or X's
+  mautrix-twitter (whose last release lags its X Chat fixes), is pinned to one
   commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
   build unmodified against the release set's shared libraries. The bump script keeps that commit, or
   moves it only when given a new one, and rebuilds and tests it with the rest.

@@ -173,9 +173,9 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
 | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
+| **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
 | P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
 | P3 | LINE | beeper/line | Single session |
-| P3 | X | mautrix-twitter | XChat E2EE supported |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
 | P3 | Google Chat | — | The bridge is stale Python |
 | P3 | Teams | beeper/teams | Personal accounts only |
@@ -693,6 +693,82 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
   API, because `localmx` serves none; that line is expected, so the core writes it at debug level.
 - Whether Discord's web client loads and stays signed in inside the phone's webview with the
   desktop user agent is **[unverified]** until the first Browser login on the phone.
+
+## X (P1)
+
+X (formerly Twitter) direct messages run through mautrix-twitter (`go.mau.fi/mautrix-twitter`), a
+pure Go bridgev2 connector, pulled forward from P3 at the user's request. `most`'s network ID is
+`x` and its label is "X". The connector talks to x.com's own web APIs with the user's session
+cookies, as the X web client does, and handles both kinds of X DMs: the older plaintext DMs and X
+Chat, X's end-to-end-encrypted chats. X's official DM API is paid and delivers through webhooks to a
+server, so it is not used. Using a personal account through an unofficial client is outside X's
+terms (see [safety.md](safety.md)).
+
+- **The pin.** mautrix-twitter's last release, v0.2609.0 (2026-09-16), builds against the release
+  set's mautrix-go, but lags 94 commits of X Chat fixes on `main`: the GraphQL operation IDs X's web
+  client now uses, catch-up and gap repair, files, voice notes and edits, and no longer logging key
+  and plaintext bytes. So `deps.lock` pins one commit of `main`, as a branch-commit pin beside the
+  monthly release set, like Discord's. The pinned commit (`e388dd1`, 2026-11-20) is the last one
+  that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer mautrix-go
+  pseudo-version, which would move every connector off the release set. A release-set bump keeps the
+  pinned commit; moving it is a separate, deliberate step (see [architecture.md](architecture.md)).
+- **Login** offers one flow, **Browser** (recommended), the connector's cookie flow in the embedded
+  webview (see [login-and-health.md](login-and-health.md#login-flows)):
+  - the webview opens `x.com/i/flow/login` with the same desktop Chrome user agent the connector
+    uses for its own requests after a cookie login, so X sees one browser. The site switch offers
+    the phone site too;
+  - the user signs in there, including X's two-factor or "verify it's you" checks. Links to the
+    `twitter:` app scheme and `intent:` links are ignored;
+  - the step reads two cookies from the webview's cookie store: `ct0` (X's CSRF token) and
+    `auth_token` (the session). `auth_token` is HttpOnly, invisible to page scripts, so it is read
+    from the cookie store, not from the page. It is submitted once a signed-in page opens
+    (`x.com/home`, `x.com/messages` or `x.com/i/chat`), so `ct0` is the one X set at sign-in, not
+    the signed-out page's; **Continue** submits by hand on another page once both cookies are there;
+  - the step's text is `most`'s own ("Sign in to X below…"), not the connector's instructions for
+    copying cookies out of a desktop browser's developer tools.
+  - The connector's username-and-password flow is hidden. It drives X's sign-in API from the core
+    and needs the Beeper client to run hidden x.com pages for X's Castle anti-bot token and a
+    browser fingerprint, which `most` does not provide.
+- **X Chat passcode.** After the cookies, the connector always asks for the account's X Chat
+  passcode, a 4-digit PIN, in a user-input step. X Chat keeps each account's encryption keys in
+  Juicebox, a set of key-recovery servers that release the keys only for the right PIN and allow
+  only a few wrong guesses; the connector's `juiceboxgo` client recovers the keys with it. Then:
+  - the step shows the connector's own text and how many guesses remain after a wrong one, plus
+    `most`'s note that X allows only a few wrong passcodes before X Chat locks. A locked X Chat
+    needs "Forgot passcode" on x.com or in the X app, which may give up older encrypted history;
+  - when the account has no X Chat passcode yet, the step asks the user to create one instead.
+    Creating it registers new X Chat keys for the account, as opening Chat on x.com for the first
+    time would, so `most`'s note says so and asks the user to use the same passcode in the X app;
+  - the PIN is used only for that recovery. It is never stored or logged; the connector keeps the
+    recovered keys in the login's own record, with the cookies.
+- **Several accounts** are several logins, one per X user, each named by the user's @handle.
+- **Conversations:** each one-to-one DM is a `dm` conversation with the other person, and each group
+  DM is a group, plaintext or X Chat. A DM that X files under message requests arrives as a message
+  request, which the user can accept. A chat with oneself is a `dm` too.
+- **Identities** are X users, keyed by their numeric user ID, named by their display name without a
+  network suffix, else by their @handle. The connector reports each user's handle as a
+  `twitter:<handle>` identifier, which people search shows as the identity's handle. X exposes no
+  phones or emails of other users, so X identities carry no keys and join persons only by a name
+  suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
+  no name search; typing an @handle in people search looks that one user up on X, on the strict
+  default limits of [directory.md](directory.md#rate-limits).
+- **Capabilities** come from the connector's room features, which differ per chat:
+  - every chat: text up to 10,000 characters, replies, reactions, delete for me, deleting the chat on
+    this side, images (5 MB), videos (15 MB) and GIFs, and accepting message requests;
+  - a chat with X Chat keys also has edits (up to 10 times, within 15 minutes), deletes for everyone,
+    files, audio, voice notes and stickers up to 100 MB. Voice notes other than `audio/mp4` need
+    `ffmpeg`, which the phone does not have, so they are refused;
+  - a plaintext group can be renamed, given an avatar and invited to; an X Chat group can be
+    renamed and given an avatar; a DM can block the other user. 1:1 chats start through
+    `ResolveIdentifier` by @handle or on an identity's ghost.
+- **Chat sync** at login creates conversations for the 20 most recent chats (the connector's
+  default) and caches the session, so a restart catches up instead of resyncing. Backfill follows
+  the shared human-like limits.
+- **Health:** the connector keeps its own connection and polls, and reports a locked or suspended
+  account, rejected cookies and X's rate limits (including Cloudflare's) as their own states, so it
+  has no wake check. When X ends the session, the account turns red with "log in again".
+- Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
+  and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 
