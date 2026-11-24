@@ -222,7 +222,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
-            if (conv?.network == TrackingNetwork) trackingCard.card?.let { TrackingStatusCard(it, onOpenConversation) }
+            if (conv?.network == TrackingNetwork) trackingCard.card?.let { card ->
+                if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it })
+                else TrackingStatusCard(card, onOpenConversation)
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
@@ -262,7 +265,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 // Photos and videos sent together show as one album (views.md "Albums").
                 val albums = groupAlbums(items)
                 reversed.forEachIndexed { i, item ->
-                    item(key = item.id) {
+                    item(key = item.id) { Column {
+                        // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
+                        item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
                         if (system != null) SystemLine(system)
                         else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
@@ -276,7 +281,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             actions = actions, album = albums.albumOf(item))
-                    }
+                    } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             } }

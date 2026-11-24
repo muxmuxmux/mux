@@ -479,6 +479,69 @@ func TestUpcomingDateOnlyFlightIsNotPast(t *testing.T) {
 	}
 }
 
+func TestCarRentalFromARentalCompany(t *testing.T) {
+	vienna, _ := time.LoadLocation("Europe/Vienna")
+	text := `Thanks for renting with Hertz, Alice.
+Confirmation number: K12345678
+
+Pick-up
+Vienna Airport (VIE)
+Sat 1 Aug 2026 at 10:00
+
+Return
+Vienna Airport (VIE)
+Sat 15 Aug 2026 at 08:00
+
+Car class: Compact (VW Golf or similar)`
+	html := `<p>Your reservation</p><a href="https://www.hertz.com/rentacar/reservation/manage?conf=K12345678">Manage booking</a>`
+	fs := Detect(Input{Network: "gmail", TS: time.Date(2026, 7, 2, 9, 0, 0, 0, toronto), From: "reservations@hertz.com", FromName: "Hertz",
+		Subject: "Your Hertz reservation", Text: text, HTML: html, Domain: "hertz.com", Zone: toronto})
+	var car *Finding
+	for i := range fs {
+		if fs[i].Kind == KindCar {
+			car = &fs[i]
+		}
+	}
+	if car == nil {
+		t.Fatalf("no rental: %+v", fs)
+	}
+	if car.Company != "Hertz" || car.Confirmation != "K12345678" || car.From.Code != "VIE" || car.To.Code != "VIE" ||
+		car.Start.Local != "2026-08-01T10:00" || car.End.Local != "2026-08-15T08:00" || !car.Start.ZoneKnown {
+		t.Fatalf("rental: %+v", car.Details)
+	}
+	if got := time.UnixMilli(car.Start.TS).In(vienna).Format("15:04"); got != "10:00" {
+		t.Fatalf("local at the airport: %s", got)
+	}
+	if car.Name != "Compact (VW Golf or similar)" || car.ManageURL == "" {
+		t.Fatalf("class and link: %+v", car.Details)
+	}
+	c := BuildCard(1, &car.Details, toronto)
+	want := map[string]string{"Confirmation": "K12345678", "Company": "Hertz", "Car class": "Compact (VW Golf or similar)",
+		"Pick-up": "Sat 1 Aug 10:00 · Vienna Airport (VIE)", "Return": "Sat 15 Aug 08:00 · Vienna Airport (VIE)"}
+	for _, r := range c.Rows {
+		if w, ok := want[r.Label]; ok && r.Value != w {
+			t.Errorf("%s: %q, want %q", r.Label, r.Value, w)
+		}
+		if r.Label == "Confirmation" && !r.Copy {
+			t.Error("the confirmation number copies")
+		}
+	}
+	if len(c.Links) != 1 || c.Links[0].Kind != "manage" {
+		t.Fatalf("manage link: %+v", c.Links)
+	}
+}
+
+func TestCarRentalMarkup(t *testing.T) {
+	html := `<script type="application/ld+json">{"@context":"http://schema.org","@type":"RentalCarReservation","reservationNumber":"R-998877",
+ "reservationFor":{"@type":"Car","name":"Economy","brand":{"@type":"Brand","name":"Example"},"rentalCompany":{"@type":"Organization","name":"Sixt"}},
+ "pickupLocation":{"@type":"Place","name":"Toronto Pearson","iataCode":"YYZ"},"pickupTime":"2026-12-12T09:00:00",
+ "dropoffLocation":{"@type":"Place","name":"Toronto Pearson","iataCode":"YYZ"},"dropoffTime":"2026-12-14T17:00:00"}</script>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@book.example.com", HTML: html, Domain: "book.example.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Kind != KindCar || fs[0].Company != "Sixt" || fs[0].Start.Local != "2026-12-12T09:00" || fs[0].From.Code != "YYZ" {
+		t.Fatalf("markup rental: %+v", fs)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")
