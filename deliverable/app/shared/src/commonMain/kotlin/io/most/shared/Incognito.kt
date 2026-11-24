@@ -54,13 +54,17 @@ data class Privacy(
     val banner: Boolean = true,
     /** Fetch link previews for links without one (chat-networks.md "Link previews"). */
     val linkPreviews: Boolean = false,
+    /** One-time codes are shown with Copy (views.md "One-time codes"). */
+    val otpCodes: Boolean = true,
+    /** One-time codes are copied automatically. */
+    val otpAutoCopy: Boolean = false,
 )
 
 private fun privacyOf(o: JsonObject?): Privacy {
     fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.content
     val nets = (o?.get("network_receipt_modes") as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
     return Privacy(str("incognito") == "true", str("receipt_mode") ?: "never", str("send_typing") != "false", nets,
-        str("receipt_banner") != "false", str("link_previews") == "true")
+        str("receipt_banner") != "false", str("link_previews") == "true", str("otp_codes") != "false", str("otp_auto_copy") == "true")
 }
 
 object IncognitoState {
@@ -77,12 +81,15 @@ suspend fun Api.privacy(): Privacy = privacyOf(client.call("settings.get") as? J
 suspend fun Api.setPrivacy(
     incognito: Boolean? = null, mode: String? = null, sendTyping: Boolean? = null, banner: Boolean? = null,
     networkModes: Map<String, String>? = null, linkPreviews: Boolean? = null,
+    otpCodes: Boolean? = null, otpAutoCopy: Boolean? = null,
 ): Privacy = privacyOf(client.call("settings.set_privacy", buildJsonObject {
     incognito?.let { put("incognito", it) }
     mode?.let { put("receipt_mode", it) }
     sendTyping?.let { put("send_typing", it) }
     banner?.let { put("receipt_banner", it) }
     linkPreviews?.let { put("link_previews", it) }
+    otpCodes?.let { put("otp_codes", it) }
+    otpAutoCopy?.let { put("otp_auto_copy", it) }
     networkModes?.let { m -> put("network_receipt_modes", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
 }) as? JsonObject)
 
@@ -191,15 +198,51 @@ fun ReceiptBanner(api: Api, chats: List<Pair<Long, Int>>, featuresOf: (Long) -> 
     val never = modes.filter { it.third.receiptMode == "never" }
     val unread = manual.sumOf { it.second }
     if (manual.isEmpty() && never.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (manual.isNotEmpty()) (if (unread > 0) "Manual read · $unread unread" else "Manual read") else "Receipts off",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        if (manual.isNotEmpty() && unread > 0) {
-            TextButton(onClick = { scope.launch { onError(runAction { manual.forEach { api.markReadNow(it.first) } }) } }) { Text("Mark as read") }
-        } else {
-            TextButton(onClick = { scope.launch { onError(runAction { modes.forEach { api.sendReceiptNow(it.first) } }) } }) { Text("Send read receipt") }
+    // The outcome of the last Send read receipt tap: a success shows for a few seconds, an error until
+    // the next tap or another chat.
+    var sending by remember { mutableStateOf(false) }
+    var outcome by remember(chats.map { it.first }) { mutableStateOf<ReceiptOutcome?>(null) }
+    LaunchedEffect(outcome) {
+        if (outcome?.ok == true) {
+            kotlinx.coroutines.delay(4000)
+            outcome = null
         }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (manual.isNotEmpty()) (if (unread > 0) "Manual read · $unread unread" else "Manual read") else "Receipts off",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            if (manual.isNotEmpty() && unread > 0) {
+                TextButton(onClick = { scope.launch { onError(runAction { manual.forEach { api.markReadNow(it.first) } }) } }) { Text("Mark as read") }
+            } else {
+                TextButton(enabled = !sending && outcome?.ok != true, onClick = {
+                    scope.launch {
+                        sending = true
+                        outcome = sendReceipts(api, modes.map { it.first })
+                        sending = false
+                    }
+                }) { Text(if (sending) "Sending…" else if (outcome?.ok == true) "Sent" else "Send read receipt") }
+            }
+        }
+        outcome?.let { o ->
+            Text(o.text, style = MaterialTheme.typography.bodySmall,
+                color = if (o.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(end = 10.dp, bottom = 6.dp))
+        }
+    }
+}
+
+/** What the banner says after Send read receipt: [ok] when every chat's receipt went out. */
+class ReceiptOutcome(val ok: Boolean, val text: String)
+
+/** Sends the explicit receipt to each chat and sums up the outcome for the banner. */
+suspend fun sendReceipts(api: Api, conversationIds: List<Long>): ReceiptOutcome {
+    val errors = conversationIds.mapNotNull { runAction { api.sendReceiptNow(it) } }
+    return when {
+        errors.isEmpty() -> ReceiptOutcome(true, "Read receipt sent")
+        errors.size == conversationIds.size -> ReceiptOutcome(false, "Read receipt not sent: ${errors.first()}")
+        else -> ReceiptOutcome(false, "Read receipt sent to ${conversationIds.size - errors.size} of ${conversationIds.size} chats: ${errors.first()}")
     }
 }
 

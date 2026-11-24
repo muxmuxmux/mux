@@ -301,6 +301,7 @@ fun PersonScreen(
                 }
             }
             val emailImages = rememberRemoteImages("person:$personId")
+            val moments = rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -311,6 +312,9 @@ fun PersonScreen(
             ) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
+                val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
+                if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
                 items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
@@ -322,7 +326,10 @@ fun PersonScreen(
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                        if (item.kind == "message") {
+                        val system = item.systemLine()
+                        if (system != null) {
+                            SystemLine(system)
+                        } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
@@ -337,8 +344,11 @@ fun PersonScreen(
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
+                        } else if (item.kind == "call") {
+                            CallRow(item, e.network)
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
+                    if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
                     }
                 }
                 if (entries.isEmpty() && p != null) {

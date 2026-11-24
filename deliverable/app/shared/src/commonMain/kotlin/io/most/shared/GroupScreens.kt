@@ -236,7 +236,10 @@ fun GroupScreen(
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                        if (item.kind == "message") {
+                        val system = item.systemLine()
+                        if (system != null) {
+                            SystemLine(system)
+                        } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
@@ -246,6 +249,8 @@ fun GroupScreen(
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
+                        } else if (item.kind == "call") {
+                            CallRow(item, e.network)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }

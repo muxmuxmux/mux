@@ -58,6 +58,10 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 			// bridgev2 passes the redacted part as the meta; the redaction needs an ID of its own,
 			// or it would collide with the message and never be stored.
 			msgID = "redaction:" + msgID
+		} else if mc, ok := content.Parsed.(*event.MessageEventContent); ok && mc.RelatesTo != nil && mc.RelatesTo.Type == event.RelReplace {
+			// An edit names the part it edits as its meta too; its ID comes from the edit's time, so
+			// it is stored next to the message and a re-delivered edit is stored once.
+			msgID = networkid.MessageID(fmt.Sprintf("edit:%s:%d", msgID, evt.Timestamp))
 		}
 		evt.ID = DeterministicEventID(roomID, key, msgID, extra.MessageMeta.PartID)
 	} else {

@@ -282,7 +282,7 @@ fun HubScreen(
             }) {
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            val list = threads
+            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
             val pullable = Modifier.fillMaxSize()
             when {
                 // Chats, People (chat or no chat), More on <network>, Messages (PeopleSearch.kt), in the
@@ -399,6 +399,7 @@ private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<L
         }
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
         FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
+        MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
         if (networks.size > 1) {
             for (n in networks) {
                 FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
@@ -503,12 +504,18 @@ private fun ThreadRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(title, thread.previewNetwork.ifBlank { thread.networks.firstOrNull() ?: "" }, thread.avatar, api)
+            // One network's badge, or the several-channels badge (views.md "Hub list").
+            val badge = avatarBadgeOf(thread)
+            Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (labelColors.isNotEmpty()) {
+                        LabelDots(labelColors)
+                        Spacer(Modifier.width(6.dp))
+                    }
                     // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
                     if (thread.githubReason.isNotBlank()) {
                         Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
@@ -520,6 +527,7 @@ private fun ThreadRow(
                     FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
                 }
                 if (market != null) MarketplaceLabel(market.party)
+                HubMomentLine(thread)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val prefix = when {
                         thread.previewFromMe -> "You: "
@@ -543,15 +551,6 @@ private fun ThreadRow(
                             Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
                         }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NetworkBadges(thread.networks)
-                    // With several accounts on a network, name the account(s) this row is on (views.md).
-                    val accounts = LocalAccounts.current
-                    val labels = thread.accountIds.mapNotNull { id -> accountLabel(accounts, id) }
-                    if (labels.isNotEmpty()) Text("  " + labels.joinToString(", "), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    LabelDots(labelColors)
                 }
                 reminderLabel(thread.reminder)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

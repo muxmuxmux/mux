@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -64,6 +65,7 @@ func TestNothingSentAutomatically(t *testing.T) {
 	c, _ := newBareCore(t)
 	var sent []int64
 	c.receiptHook = func(id int64) { sent = append(sent, id) }
+	c.explicitReceipt = func(*store.Conversation, string) error { return nil }
 	st := c.Store
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
 	conv, _, err := st.EnsureConversation(ctx, "!dm:most.local", "whatsapp:1", "dm")
@@ -145,6 +147,74 @@ func TestNothingSentAutomatically(t *testing.T) {
 	view := c.settingsView()
 	if view["receipt_mode"] != "manual" || view["incognito"] != true {
 		t.Fatalf("settings view %v", view)
+	}
+}
+
+// TestExplicitReceiptPassesIncognito: in Incognito, and in a chat set to "Never send receipts here",
+// opening and Mark as read send nothing, while the banner's Send read receipt goes out once for the
+// newest message someone else sent, and its failure reaches the caller.
+func TestExplicitReceiptPassesIncognito(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newBareCore(t)
+	var queued []int64
+	c.receiptHook = func(id int64) { queued = append(queued, id) }
+	var explicit []string
+	var fail error
+	c.explicitReceipt = func(conv *store.Conversation, eventID string) error {
+		explicit = append(explicit, eventID)
+		return fail
+	}
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"})
+	conv, _, err := st.EnsureConversation(ctx, "!tg:most.local", "telegram:1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No message from them yet: there is nothing to send a receipt for, and the tap says so.
+	if err = c.sendReceiptNow(conv); err == nil || len(explicit) != 0 {
+		t.Fatalf("empty chat: %v, sent %v", err, explicit)
+	}
+	for _, it := range []*store.Item{
+		{AccountID: "telegram:1", ConversationID: conv, Kind: "message", NativeID: "$old", TS: 1000, Summary: "hi"},
+		{AccountID: "telegram:1", ConversationID: conv, Kind: "message", NativeID: "$newest", TS: 2000, Summary: "there?"},
+		{AccountID: "telegram:1", ConversationID: conv, Kind: "message", NativeID: "$mine", TS: 3000, Summary: "yes", FromMe: true},
+	} {
+		if _, err = st.InsertItem(ctx, it, !it.FromMe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err = c.handleReceipts("settings.set_privacy", []byte(`{"receipt_mode":"never"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, override := range []string{"", OverrideNever} {
+		if _, _, err = c.handleReceipts("chat.set_receipts", []byte(`{"conversation_id":`+strconv.FormatInt(conv, 10)+`,"value":"`+override+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+		queued, explicit, fail = nil, nil, nil
+		_ = st.SetConversationUnread(ctx, conv, true)
+		_ = c.markRead(conv, true)
+		_ = c.markRead(conv, false)
+		if len(queued) != 0 || len(explicit) != 0 {
+			t.Fatalf("override %q: Incognito sent %v %v", override, queued, explicit)
+		}
+		_ = st.SetConversationUnread(ctx, conv, true)
+		if err = c.sendReceiptNow(conv); err != nil {
+			t.Fatalf("override %q: explicit receipt: %v", override, err)
+		}
+		if len(explicit) != 1 || explicit[0] != "$newest" {
+			t.Fatalf("override %q: explicit receipt for %v, want [$newest]", override, explicit)
+		}
+		if cv, _ := st.GetConversation(ctx, conv); cv.UnreadCount != 0 {
+			t.Fatalf("override %q: still %d unread after the receipt", override, cv.UnreadCount)
+		}
+		// The mode is unchanged: the tap was a one-time override.
+		if m := c.chatMode(&store.Conversation{ID: conv, Network: "telegram"}); m != ModeNever {
+			t.Fatalf("override %q: mode %s after the tap", override, m)
+		}
+	}
+	fail = errors.New("the account is not connected")
+	if _, _, err = c.handleReceipts("channel.send_receipt", []byte(`{"conversation_id":`+strconv.FormatInt(conv, 10)+`}`)); err == nil || err.Error() != fail.Error() {
+		t.Fatalf("failure not reported: %v", err)
 	}
 }
 

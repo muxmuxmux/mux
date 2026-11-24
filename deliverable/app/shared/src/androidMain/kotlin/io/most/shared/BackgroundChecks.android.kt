@@ -16,26 +16,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,14 +47,17 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
-// The connection doctor (login-and-health.md): the battery and background settings the core needs to
-// stay connected, each with a link to the setting that fixes it.
+// The background checks (login-and-health.md "Background checks"): the battery and background settings
+// the core needs to stay connected. A failing check shows inline as a warning row with a link to the
+// setting that fixes it; a passing one shows nothing.
 
 private enum class CheckState { Pass, Fail, Manual, ManualDone }
 
-private class DoctorCheck(
+private class BackgroundCheck(
     val id: String,
     val title: String,
+    /** The problem in a few words, shown on the warning row while the check needs attention. */
+    val issue: String,
     val detail: String,
     val state: CheckState,
     val fixLabel: String,
@@ -68,7 +67,8 @@ private class DoctorCheck(
     val altFix: ((Context) -> Unit)? = null,
 )
 
-private const val DOCTOR_PREFS = "most_doctor"
+// The key keeps the "Mark done" choices made before the checks moved inline.
+private const val CHECK_PREFS = "most_doctor"
 
 private fun isSamsung() = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 
@@ -137,18 +137,23 @@ private fun batteryExempt(context: Context) =
 private fun backgroundRestricted(context: Context) =
     (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isBackgroundRestricted
 
-private fun doctorChecks(context: Context): List<DoctorCheck> {
+private fun backgroundChecks(context: Context): List<BackgroundCheck> {
     val samsung = isSamsung()
-    val prefs = context.getSharedPreferences(DOCTOR_PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(CHECK_PREFS, Context.MODE_PRIVATE)
     fun manual(id: String) = if (prefs.getBoolean(id, false)) CheckState.ManualDone else CheckState.Manual
-    val checks = mutableListOf<DoctorCheck>()
+    val checks = mutableListOf<BackgroundCheck>()
 
     val exempt = batteryExempt(context)
     val restricted = backgroundRestricted(context)
     val batteryOk = exempt && !restricted
-    checks += DoctorCheck(
+    checks += BackgroundCheck(
         id = "battery",
         title = if (samsung) "Battery is Unrestricted" else "Battery optimization is off",
+        issue = when {
+            restricted -> "Background activity is restricted for most"
+            samsung -> "Battery for most is not Unrestricted"
+            else -> "Battery optimization may pause most"
+        },
         detail = when {
             batteryOk -> "most may keep its connections open in the background."
             samsung -> (if (restricted) "Battery for most is Restricted, so One UI stops its connections." else "Battery for most is Optimized, so One UI pauses its connections.") +
@@ -166,9 +171,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
     )
 
     if (samsung) {
-        checks += DoctorCheck(
+        checks += BackgroundCheck(
             id = "samsung_never_sleeping",
             title = "most is in Never sleeping apps",
+            issue = "Check that most is in Never sleeping apps",
             detail = "One UI does not let apps read this list, so add most by hand and mark it done:" +
                 "\n1. Tap Open Never sleeping apps. If another page opens, go to Settings → Battery → " +
                 "Background usage limits → Never sleeping apps." +
@@ -182,9 +188,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
             altFixLabel = "Open Battery",
             altFix = { ctx -> openFirst(ctx, *samsungBatteryPage()) },
         )
-        checks += DoctorCheck(
+        checks += BackgroundCheck(
             id = "samsung_unused_sleep",
             title = "\"Put unused apps to sleep\" is off",
+            issue = "Check that \"Put unused apps to sleep\" is off",
             detail = "One UI does not let apps read this switch, so check it by hand and mark it done:" +
                 "\n1. Tap Open Background usage limits. If another page opens, go to Settings → Battery → " +
                 "Background usage limits." +
@@ -201,9 +208,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
     if (Build.VERSION.SDK_INT >= 30) {
         // True when the user turned "Remove permissions if app is unused" (app hibernation) off for most.
         val exemptFromHibernation = context.packageManager.isAutoRevokeWhitelisted
-        checks += DoctorCheck(
+        checks += BackgroundCheck(
             id = "unused_permissions",
             title = "\"Remove permissions if app is unused\" is off",
+            issue = "Android may remove most's permissions if it is unused",
             detail = if (exemptFromHibernation) "Android keeps most's permissions even if you don't open it for a while."
             else "If you don't open most for a few months, Android removes its permissions and may stop it. Turn this off in most's app info.",
             state = if (exemptFromHibernation) CheckState.Pass else CheckState.Fail,
@@ -213,9 +221,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
     }
 
     val notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    checks += DoctorCheck(
+    checks += BackgroundCheck(
         id = "notifications",
         title = "Notifications are allowed",
+        issue = "Notifications are off for most",
         detail = if (notifications) "New messages can alert you." else "most cannot show new messages or its connection notice.",
         state = if (notifications) CheckState.Pass else CheckState.Fail,
         fixLabel = "Allow notifications",
@@ -227,9 +236,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
     if (Build.VERSION.SDK_INT >= 34) {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         val fsi = nm.canUseFullScreenIntent()
-        checks += DoctorCheck(
+        checks += BackgroundCheck(
             id = "full_screen",
             title = "Full-screen notifications are allowed",
+            issue = "Full-screen notifications are off, so calls do not ring over the lock screen",
             detail = if (fsi) "An incoming call can show over the lock screen."
             else "Incoming calls show only as a notification. Turn on \"Full-screen notifications\" for most.",
             state = if (fsi) CheckState.Pass else CheckState.Fail,
@@ -240,9 +250,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
 
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val dataRestricted = cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-    checks += DoctorCheck(
+    checks += BackgroundCheck(
         id = "data_saver",
         title = "Data Saver does not limit most",
+        issue = "Data Saver limits most's background data",
         detail = if (dataRestricted) "Data Saver blocks most's background data on mobile networks. Allow unrestricted data for most."
         else "most may use data in the background.",
         state = if (dataRestricted) CheckState.Fail else CheckState.Pass,
@@ -252,9 +263,10 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
 
     // Phone contacts are opt-in (contacts.md), so this check never asks for attention on its own.
     val contacts = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    checks += DoctorCheck(
+    checks += BackgroundCheck(
         id = CONTACTS_CHECK,
         title = "Contacts access",
+        issue = "Contacts access is off",
         detail = if (contacts) "On. Your phone's contacts link SMS, WhatsApp and Telegram chats to the right person."
         else "Off. Turn it on to link chats to people by the numbers in your phone's contacts. Optional.",
         state = if (contacts) CheckState.Pass else CheckState.Fail,
@@ -266,7 +278,7 @@ private fun doctorChecks(context: Context): List<DoctorCheck> {
 
 private const val CONTACTS_CHECK = "contacts"
 
-private fun needsAttention(c: DoctorCheck) = c.id != CONTACTS_CHECK && (c.state == CheckState.Fail || c.state == CheckState.Manual)
+private fun needsAttention(c: BackgroundCheck) = c.id != CONTACTS_CHECK && (c.state == CheckState.Fail || c.state == CheckState.Manual)
 
 /** Re-reads the settings each time the screen resumes, i.e. on return from a settings page. */
 @Composable
@@ -281,99 +293,68 @@ private fun rememberResumeTick(): Int {
     return tick
 }
 
-/**
- * With [onOpenDoctor] (Accounts): a card that counts the checks needing attention and opens the
- * doctor. Without it (the hub): only the battery exemption, when it is missing.
- */
+/** The hub's card: only the battery exemption, when it is missing. */
 @Composable
-actual fun BackgroundHealthCard(onOpenDoctor: (() -> Unit)?) {
+actual fun BackgroundHealthCard() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    val checks = remember(tick) { doctorChecks(context) }
-    if (onOpenDoctor == null) {
-        val battery = checks.first { it.id == "battery" }
-        if (battery.state == CheckState.Pass) return
-        Card(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("Let most run in the background", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Chats arrive only while most's service keeps its connections open. ${battery.detail} " +
-                        "The connection doctor in Accounts lists every setting to check.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedButton(onClick = { battery.fix(context) }, modifier = Modifier.padding(top = 6.dp)) { Text(battery.fixLabel) }
-            }
-        }
-        return
-    }
-    val open = checks.count(::needsAttention)
-    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(12.dp).clip(CircleShape).background(if (open == 0) Color(0xFF2E9E5B) else Color(0xFFE0A100)))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Connection doctor", fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (open == 0) "Background settings look right." else "$open ${if (open == 1) "setting needs" else "settings need"} attention",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            TextButton(onClick = onOpenDoctor) { Text("Open") }
+    val checks = remember(tick) { backgroundChecks(context) }
+    val battery = checks.first { it.id == "battery" }
+    if (battery.state == CheckState.Pass) return
+    Card(Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Let most run in the background", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Chats arrive only while most's service keeps its connections open. ${battery.detail} " +
+                    "Accounts shows any other setting that needs fixing.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { battery.fix(context) }, modifier = Modifier.padding(top = 6.dp)) { Text(battery.fixLabel) }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * The failing background checks as warning rows (Accounts and network settings): the problem, the
+ * fix, and its steps on request. Nothing while every check passes.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-actual fun ConnectionDoctorScreen(onBack: () -> Unit) {
+actual fun BackgroundIssues(title: String?) {
     val context = LocalContext.current
     val resumeTick = rememberResumeTick()
     var marks by remember { mutableIntStateOf(0) }
-    val checks = remember(resumeTick, marks) { doctorChecks(context) }
-    val prefs = remember { context.getSharedPreferences(DOCTOR_PREFS, Context.MODE_PRIVATE) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Connection doctor") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-            Text(
-                "most keeps your networks connected from this phone. These settings decide whether Android lets it." +
-                    if (isSamsung()) " This is a Samsung phone, so One UI's own sleeping-app settings are checked too." else "",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(8.dp))
-            for (c in checks) {
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val (color, label) = when (c.state) {
-                                CheckState.Pass -> Color(0xFF2E9E5B) to "OK"
-                                CheckState.Fail -> Color(0xFFD03A2F) to "Needs fixing"
-                                CheckState.Manual -> Color(0xFFE0A100) to "Check by hand"
-                                CheckState.ManualDone -> Color(0xFF2E9E5B) to "Checked by you"
-                            }
-                            Spacer(Modifier.size(12.dp).clip(CircleShape).background(color))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(c.title, fontWeight = FontWeight.SemiBold)
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = color)
-                            }
+    val checks = remember(resumeTick, marks) { backgroundChecks(context) }.filter(::needsAttention)
+    if (checks.isEmpty()) return
+    val prefs = remember { context.getSharedPreferences(CHECK_PREFS, Context.MODE_PRIVATE) }
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+        for (c in checks) key(c.id) {
+            var open by remember { mutableStateOf(false) }
+            val color = if (c.state == CheckState.Fail) Color(0xFFD03A2F) else Color(0xFFE0A100)
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.12f))) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.size(10.dp).clip(CircleShape).background(color))
+                        Spacer(Modifier.width(10.dp))
+                        Text(c.issue, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f))
+                    }
+                    if (open) Text(c.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    FlowRow {
+                        OutlinedButton(onClick = { c.fix(context) }, modifier = Modifier.padding(top = 4.dp, end = 8.dp)) { Text(c.fixLabel) }
+                        val alt = c.altFix
+                        if (open && alt != null && c.altFixLabel != null) {
+                            TextButton(onClick = { alt(context) }, modifier = Modifier.padding(top = 4.dp, end = 8.dp)) { Text(c.altFixLabel) }
                         }
-                        Text(c.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                        FlowRow {
-                            if (c.state != CheckState.Pass) {
-                                OutlinedButton(onClick = { c.fix(context) }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) { Text(c.fixLabel) }
-                                val alt = c.altFix
-                                if (alt != null && c.altFixLabel != null) {
-                                    TextButton(onClick = { alt(context) }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) { Text(c.altFixLabel) }
-                                }
-                            }
-                            if (c.state == CheckState.Manual || c.state == CheckState.ManualDone) {
-                                val done = c.state == CheckState.ManualDone
-                                TextButton(onClick = {
-                                    prefs.edit().putBoolean(c.id, !done).apply()
-                                    marks++
-                                }, modifier = Modifier.padding(top = 6.dp)) { Text(if (done) "Undo" else "Mark done") }
-                            }
+                        if (c.state == CheckState.Manual) TextButton(onClick = {
+                            prefs.edit().putBoolean(c.id, true).apply()
+                            marks++
+                        }, modifier = Modifier.padding(top = 4.dp, end = 8.dp)) { Text("Mark done") }
+                        TextButton(onClick = { open = !open }, modifier = Modifier.padding(top = 4.dp)) {
+                            Text(if (open) "Hide steps" else "Steps")
                         }
                     }
                 }

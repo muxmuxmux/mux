@@ -47,7 +47,7 @@ func TestItemTextsAndPrefs(t *testing.T) {
 	if tl := texts[1]; tl.ItemID != text.ID || tl.Kind != "translation" || tl.SourceLang != "sk" || tl.Text != "Hi" {
 		t.Errorf("translation: %+v", tl)
 	}
-	if _, err = s.PutItemText(ctx, &ItemText{ItemID: text.ID, Kind: "transliteration", Lang: "mn", SourceLang: "mn-Latn", Text: "сайн", Engine: "rules"}); err != nil {
+	if _, err = s.PutItemText(ctx, &ItemText{ItemID: text.ID, Kind: "transliteration", Lang: "mn", SourceLang: "mn", Text: "сайн", Engine: "rules"}); err != nil {
 		t.Errorf("the transliteration kind is stored: %v", err)
 	}
 	if _, err = s.DeleteItemText(ctx, text.ID, "transliteration"); err != nil {

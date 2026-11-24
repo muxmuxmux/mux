@@ -23,6 +23,10 @@ type Place struct {
 	Region  string        `json:"region,omitempty"`
 	Country string        `json:"country,omitempty"`
 	People  []PlacePerson `json:"people"`
+	// Lat and Lon are the gazetteer's, when the city matched it (graph.md "The gazetteer").
+	Lat     float64 `json:"lat,omitempty"`
+	Lon     float64 `json:"lon,omitempty"`
+	Matched bool    `json:"matched"`
 }
 
 // PlacesResult is the Places screen.
@@ -84,6 +88,8 @@ func (g *Graph) Places(ctx context.Context, query string) (*PlacesResult, error)
 			pl = &Place{Key: key, City: city, Region: region, Country: country}
 			if city == "" {
 				pl.City = country
+			} else if gp, ok := geoOfClaim(c); ok {
+				pl.Lat, pl.Lon, pl.Matched = gp.Lat, gp.Lon, true
 			}
 			byKey[key] = pl
 			order = append(order, pl)

@@ -45,11 +45,12 @@ private object AvatarCache {
 
 /**
  * A round avatar: the picture the network provides when there is one, otherwise the first letter of
- * the title. The badge shows the network's glyph in a small neutral circle (views.md "Network
- * branding"); an empty network shows no badge.
+ * the title. The badge at its foot shows the network's icon (views.md "Network branding"), or, when
+ * the row spans [channels] > 1, the several-channels badge; an empty network shows no badge. A thin
+ * ring in the surface colour separates the badge from the picture.
  */
 @Composable
-fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44) {
+fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44, channels: Int = 1) {
     val image by produceState<ImageBitmap?>(null, avatarUri) {
         value = if (api != null && avatarUri.isNotBlank()) AvatarCache.get(api, avatarUri, size * 3) else null
     }
@@ -65,16 +66,24 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
                 Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", fontSize = (size / 2.4).sp, fontWeight = FontWeight.Bold)
             }
         }
-        if (network.isNotBlank()) {
+        if (channels > 1 || network.isNotBlank()) {
             val badge = (size * 0.42f).coerceAtLeast(14f)
+            val ring = (badge * 0.1f).coerceAtLeast(1.5f)
             Box(
                 Modifier.offset(x = (badge * 0.18f).dp, y = (badge * 0.12f).dp).size(badge.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding((badge * 0.1f).dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .padding(ring.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                NetworkIcon(network, (badge * 0.62f).toInt())
+                val inner = (badge - 2 * ring).dp
+                when {
+                    channels > 1 -> ManyChannelsBadge(channels, inner)
+                    NetworkLogos.colour -> NetworkTile(network, inner)
+                    else -> Box(Modifier.size(inner).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center) {
+                        NetworkIcon(network, (badge * 0.62f).toInt())
+                    }
+                }
             }
         }
     }

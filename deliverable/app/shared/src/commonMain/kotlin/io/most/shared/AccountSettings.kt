@@ -175,6 +175,21 @@ fun AccountSettingsScreen(
                 Section("Contacts sync")
                 AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
             }
+            if (acc.network == "androidcalllog") {
+                var notifyMissed by remember { mutableStateOf<Boolean?>(null) }
+                LaunchedEffect(acc.id) { notifyMissed = runCatching { api.callHistoryNotifyMissed() }.getOrNull() }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Notify missed calls")
+                        Text("Off by default: the phone's dialer already notifies.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = notifyMissed == true, enabled = notifyMissed != null, onCheckedChange = { on ->
+                        notifyMissed = on
+                        act { api.setCallHistoryNotifyMissed(on) }
+                    })
+                }
+            }
+
             if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",
@@ -188,6 +203,12 @@ fun AccountSettingsScreen(
                         Text(name)
                     }
                 }
+            }
+
+            if (acc.network == "bitchat") {
+                // Bitchat's own settings live on its one account (bitchat.md "What the user sees").
+                Section("Bitchat")
+                BitchatSettingsSection(api)
             }
 
             if (acc.network == "discord") {
@@ -275,7 +296,7 @@ fun AccountSettingsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit, onDoctor: () -> Unit) {
+fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit) {
     var settings by remember { mutableStateOf<NetworkSettings?>(null) }
     var syncDraft by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -338,10 +359,8 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
                 }
             }
 
-            Section("Background")
-            Text("The connection doctor checks the phone settings every network needs to stay connected.",
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDoctor) { Text("Open the connection doctor") }
+            // The phone settings every network needs to stay connected, only those that fail.
+            BackgroundIssues(title = "Background")
         }
     }
 }

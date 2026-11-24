@@ -136,7 +136,15 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     fun loadConversation(conversationId: Long) {
         if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return
         conversationPrefs[conversationId] = emptyMap()
-        scope.launch { try { conversationPrefs[conversationId] = api.prefs(conversationId) } catch (_: Exception) {} }
+        scope.launch {
+            try {
+                val prefs = api.prefs(conversationId)
+                // The old separate "Mongolian (Latin)" source is plain Mongolian now; rewrite it once.
+                val legacy = prefs.filterValues { it == MongolianLatin.LEGACY_CODE }.keys
+                conversationPrefs[conversationId] = prefs.mapValues { MongolianLatin.normalize(it.value) ?: it.value }
+                for (k in legacy) api.setPref(conversationId, k, "mn")
+            } catch (_: Exception) {}
+        }
     }
 
     fun setGlobal(key: String, value: String) {

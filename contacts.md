@@ -15,8 +15,8 @@ The phone's own address book is the easiest way to link SMS/RCS, WhatsApp and Te
 phone number, and it needs no sign-in. It is also how Google contacts arrive: keep contact sync on
 for the Google account in the phone's settings.
 
-- **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, on the
-  Accounts screen or the Suggestions screen. Until then it never reads the address book.
+- **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
+  Settings → Contacts or on the Suggestions screen. Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
@@ -43,8 +43,8 @@ for the Google account in the phone's settings.
   after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
   error when a sync fails.
 - **Turning it off.** If the permission is revoked, the next start removes every phone-contact card.
-- The connection doctor (see [login-and-health.md](login-and-health.md)) shows **Contacts access**:
-  on, off, or not granted, with a button that leads to the same opt-in.
+- Settings → Contacts (see [views.md](views.md#contact-settings)) shows **Phone contacts**: on, or
+  not granted with the **Use phone contacts** button.
 
 ## Device contacts on macOS (P2)
 

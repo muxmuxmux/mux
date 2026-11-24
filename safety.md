@@ -5,6 +5,8 @@ those accounts.
 
 ## Rules
 
+- `most` never places a phone call. Its phone call history is read on the phone only and never
+  leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
   scheduled sends the user created (see [outbound.md](outbound.md)).
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
@@ -90,6 +92,11 @@ those accounts.
 - Voice-note transcription and translation run on the device. Message text and audio are never
   sent to a cloud service, and models are downloaded only when the user taps Download, with their
   size shown (see [apps.md](apps.md#on-device-language-tools)).
+- One-time codes (see [views.md](views.md#one-time-codes)) are found on the device and never
+  logged. The diagnostic log names only the item, the confidence and the code's length; the
+  event field that carries the code (`otp`) is masked by the log redactor. Copying a code sends
+  nothing: no read receipt, no `\Seen`, no message, in every receipt mode. `most` never sends,
+  forwards or shares a code; Telegram's own login code is never copied automatically.
 - Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
   their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
   app's manifest or switched off in code.
@@ -123,7 +130,10 @@ those accounts.
   would contact a host lists it in the source registry first, and risky networks (Instagram,
   Facebook, LinkedIn, X) get pointers only: that something exists and a link to the network's own
   app, never fetched or re-rendered content. Graph never views a story, reacts, follows or marks
-  anything seen.
+  anything seen. Calendar feeds are fetched only from the hosts of the ICS links the user
+  added. Network emails and WhatsApp statuses are read only from what is already stored, and a
+  status is never opened in `most`, so no view receipt is sent. Its map loads OpenStreetMap tiles like location messages do, and Nearby reads the
+  phone's location only once per tap on Use my location, keeping just the city.
 
 ## Session limits
 

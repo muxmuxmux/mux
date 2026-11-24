@@ -346,7 +346,7 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                             Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenThread(t) }, onLongClick = { menu = true })
                                 .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val title = t.title.ifBlank { "Unnamed chat" }
-                                Avatar(title, t.previewNetwork.ifBlank { t.networks.firstOrNull() ?: "" }, t.avatar, api)
+                                avatarBadgeOf(t).let { b -> Avatar(title, b.network, t.avatar, api, channels = b.channels) }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row {

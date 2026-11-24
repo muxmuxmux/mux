@@ -1,0 +1,64 @@
+# Phone call history (Android)
+
+`most` shows the phone's own call history (cellular calls made and received in the phone's dialer)
+in each person's timeline, beside their chats. It is P1, at the user's request. `most` never places
+a call; it only reads the history and offers to open the dialer.
+
+## Access
+
+- The source is `androidcalllog`, with one account, `androidcalllog:device`, named "Phone calls".
+  Profiles can include or leave out that account like any other.
+- It reads `CallLog.Calls` with `READ_CALL_LOG`. The permission is asked only when the user taps
+  **Use phone call history** on Accounts; until then `most` never asks for it.
+- Android may treat call-log access as a restricted setting for an app that was not installed
+  from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
+  appearing, the Accounts card shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
+  restricted settings**, then Permissions → **Call logs** → Allow.
+- When access is off, the account's badge says so and its card offers to turn it on again.
+- Everything stays on the phone. The call history is read locally and is never sent anywhere.
+
+## Sync
+
+- The app reads the call log at start, whenever it changes (a `ContentObserver` on
+  `CallLog.Calls`, debounced by a few seconds), and every six hours.
+- A sync sends only the rows newer than the last one the core has (a high-water mark on the row's
+  `_ID`, kept by the core). Once a week, and after access is turned back on, the app sends every row
+  so the core removes calls the user deleted from the phone's history.
+- Each row carries its number, type, date, duration, the dialer's cached name and the SIM (phone
+  account) it used.
+
+## Calls in the model
+
+- Each call is an item of kind `call` (see [data-model.md](data-model.md#item)), like the call
+  items of chat networks, with its direction (`incoming`, `outgoing`), state (`ended`, `missed`,
+  `rejected`, `blocked`, `voicemail`), duration and SIM. Its `native_id` is the call-log row's ID, so
+  a row is stored once however often it is synced.
+- The number is normalized to E.164 with `people.NormalizePhone`, in the region of the SIM (or the
+  device's region). Each number has one identity on the `androidcalllog` network with that phone
+  key, so it groups with the person who has the number on a contact card, WhatsApp, SMS and the
+  like (see [people.md](people.md)), and its calls join that person's merged thread.
+- Each number also has one conversation, `androidcalllog/<number>`, which holds its calls. A number
+  that belongs to no known person is its own thread, "Phone · +1 613 555 0100" (or the dialer's
+  cached name), which can be linked to a person later like any other.
+- A call from a hidden or private number goes into one "Private number" conversation.
+- A call moves its conversation's last activity, so the hub sorts by calls too.
+
+## Duplicates
+
+- A cellular call is recorded only by the phone's call log. Chat networks' calls (WhatsApp,
+  Messenger, Telegram; see [chat-networks.md](chat-networks.md#incoming-calls-p1)) are separate
+  calls and stay separate items.
+- Google Messages does not report calls, so a cellular call never also arrives through it.
+
+## In the timelines
+
+- A call shows as a compact row instead of a bubble: an icon for its direction, and "Missed call ·
+  2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35" (see [views.md](views.md#bubbles)).
+- Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
+  filled in (`ACTION_DIAL`). The user places the call in the dialer.
+
+## Notifications
+
+- Missed phone calls do not notify by default, because the phone's dialer already does. The
+  account's settings have **Notify missed calls**, which posts a normal message notification for a
+  missed call less than an hour old.

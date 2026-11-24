@@ -30,7 +30,7 @@ them into the network's own action. Each one is sent only when the user taps it.
 |---|---|---|---|---|---|
 | Quoted reply | `m.room.message` with `m.in_reply_to` | yes | yes | yes | RCS only |
 | React | `m.reaction`; removing it redacts the reaction | 1 per person | 1 per person (3 with Premium), some chats limit the emoji | 1 per person | 1 per person |
-| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | yes | within 15 minutes, 5 times, text only | no |
+| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | within 48 hours | within 15 minutes, 5 times, text only | no |
 | Delete for everyone | `m.room.redaction` of the message | own messages, within 2 days | yes | yes | no |
 | Read receipt | ephemeral `m.receipt` | yes | yes | yes | yes |
 | Typing | ephemeral `m.typing` | yes | yes | yes | RCS only |
@@ -40,6 +40,27 @@ them into the network's own action. Each one is sent only when the user taps it.
   passes them to the UI with the conversation (see [core-api.md](core-api.md)).
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
+- **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
+  of the edited message and the maximum number of edits. The core passes them to the UI with the
+  network's name, and checks them again before it hands the edit to the connector. Telegram's
+  connector reports no age limit, but Telegram lets users edit their messages for 48 hours, so the
+  core applies 48 hours there. The limits of the pinned connectors:
+
+  | Network | Edit own text message |
+  |---|---|
+  | WhatsApp | within 15 minutes (no limit in the chat with yourself) |
+  | Telegram | within 48 hours |
+  | Signal | within 24 hours, 10 times (no time limit in Note to Self) |
+  | Messenger | within 15 minutes, 5 times |
+  | Instagram | within 15 minutes, 5 times |
+  | Slack | the workspace's own edit window; none when the workspace sets none, and no edits when it forbids them |
+  | Discord | no limit |
+  | LinkedIn | within 60 minutes |
+  | X | X Chat chats with keys only, within 15 minutes, 10 times |
+  | Google Messages | no |
+  | Reddit | no |
+
+- Only text messages are edited from `most`; a media caption is not.
 - Edits, reactions and deletes the user makes are stored at once as related items, like those that
   arrive from the network. If the network rejects one, it is marked failed and no longer shown, and
   the UI shows the error.
@@ -54,6 +75,13 @@ Inbound, `localmx` keeps what the connectors report:
   reports them only in 1:1 chats, and Google Messages groups only approximately.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
+- **Edits from the network** arrive as `m.replace` events that name the edited message's part as
+  their message meta. `localmx` gives each one an event ID of its own, from the edited message, the
+  part and the edit's time, so it never collides with the message it edits and a re-delivered edit
+  is stored once.
+- **`com.beeper.dont_render_edited`** at the top level of an edit means the connector replaced the
+  content for a technical reason (a message that decrypted late, an HD photo replacing its preview).
+  The new content is shown, but the message is not marked "edited".
 
 ## Chat actions
 
@@ -200,7 +228,10 @@ and kept in the core's settings.
   here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
   re-created portal.
 - **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
-  mode. It is always an explicit tap.
+  mode. It is always an explicit tap. The receipt is for the newest message someone else sent, and
+  the core hands it to the connector directly rather than through bridgev2's queue, so the tap
+  learns whether it went out: no such message, a disconnected account, a network without read
+  receipts or the connector's own error is reported back.
 - **Typing** has its own switch, on by default. It is always off in Incognito mode.
 - Email is still marked `\Seen` whenever a thread is marked read, as before.
 - The core never uses bridgev2's `ChatViewing`, whatever the mode.
@@ -274,6 +305,38 @@ WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID
 account can appear as two identities. The connector's `whatsmeow_lid_map` table pairs each LID with
 its phone number. The core reads it, without writing, to give a LID identity the phone key of its
 pair (see [people.md](people.md#keys)), so the two identities auto-merge and show as one.
+
+## WhatsApp messages waiting for decryption
+
+When WhatsApp cannot decrypt a message yet, mautrix-whatsapp bridges a placeholder: an `m.notice`
+whose content carries `"fi.mau.whatsapp.undecryptable": true`, with the body "Decrypting message
+from WhatsApp failed, waiting for sender to re-send…" and a "learn more" link. The sender's phone
+re-sends the message on its own, and the connector then replaces the placeholder with an `m.replace`
+edit that carries `com.beeper.dont_render_edited`.
+
+- **A pending placeholder** is stored as an item of kind `pending` with the text "Waiting for this
+  message from WhatsApp". The timeline shows it as a quiet system line where the message will be,
+  not as a bubble from the sender, and never shows the connector's notice or its link.
+- **It stays silent while pending.** It does not notify, does not count as unread, does not move the
+  thread's last activity, is not the hub preview, and is not the message a read receipt is sent for.
+  It cannot be replied to, reacted to, forwarded or translated.
+- **When the real message arrives** (the `m.replace` edit of a pending item), its content replaces
+  the placeholder in place: the item becomes a normal `message` with the real content, media and
+  text, at the placeholder's position in the timeline. It is then handled as a new incoming message:
+  it counts as unread, moves the thread's last activity to the message's time, becomes the hub
+  preview when it is the newest, and notifies when it arrives live, whatever its age, because the
+  user has not seen it yet. It is not marked "edited". The user's own message decrypted late (sent
+  from another device) is shown the same way but never notifies or counts as unread.
+- **View-once messages** use the same marker with a different body ("You received a view once
+  message…"). `localmx` tells them apart by the body: one that mentions "view once" is a view-once
+  notice, anything else with the marker is a pending placeholder. A view-once message can only be
+  opened on the phone and never arrives as content, so it is a final `message` item shown as a quiet
+  system line, "View once message: open WhatsApp on your phone to see it". It is a real message
+  from that person, so it notifies, counts as unread, bumps the thread and is the preview like any
+  other message. One the user sent from another device reads "View once message sent from another
+  device".
+- Placeholders stored before `localmx` knew the marker are converted when the core starts: their
+  kind and text change, but the unread count they already added stays.
 
 ## Facebook Marketplace
 

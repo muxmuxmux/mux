@@ -3,17 +3,30 @@ package localmx
 import (
 	"encoding/json"
 	"strings"
+
+	"most/core/store"
 )
 
 // Mapped is what an incoming Matrix event becomes in the store.
 type Mapped struct {
-	Kind         string // item kind: "message" or "call"
+	Kind         string // item kind: "message", "call" or "pending"
 	Summary      string // one-line text for lists
 	RelatesTo    string // target event ID for edits, reactions and redactions
 	RelationType string // "", "edit", "reaction" or "redaction"
-	MediaURL     string // mxc URI of attached media, if any
+	MediaURL     string // mxc URI of attached media, if any (an edit's: of its new content)
 	ReplyTo      string // event ID this message replies to, if any
+	// DontRenderEdited marks an edit that replaces content for a technical reason
+	// (com.beeper.dont_render_edited): the message is not shown as edited.
+	DontRenderEdited bool
 }
+
+// Texts of the placeholders mautrix-whatsapp bridges with its undecryptable marker (chat-networks.md
+// "WhatsApp messages waiting for decryption").
+const (
+	PendingSummary      = "Waiting for this message from WhatsApp"
+	ViewOnceSummary     = "View once message: open WhatsApp on your phone to see it"
+	ViewOnceSentSummary = "View once message sent from another device"
+)
 
 type relatesTo struct {
 	RelType   string `json:"rel_type"`
@@ -43,7 +56,11 @@ type msgContent struct {
 	// these extra fields and puts a file name or the card's link in the body.
 	CardTitle   string `json:"com.beeper.meta.full_post_title"`
 	CardCaption string `json:"com.beeper.meta.caption_body_text"`
-	Poll        *struct {
+	// Undecryptable marks mautrix-whatsapp's placeholders: a message not decrypted yet, or a
+	// view-once message that only the phone can open.
+	Undecryptable    bool `json:"fi.mau.whatsapp.undecryptable"`
+	DontRenderEdited bool `json:"com.beeper.dont_render_edited"`
+	Poll             *struct {
 		Question struct {
 			Text string `json:"org.matrix.msc1767.text"`
 			Body string `json:"body"`
@@ -80,12 +97,21 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		return m, true
 	case "m.room.message", "m.sticker", CallEventType:
 		if c.RelatesTo != nil && c.RelatesTo.RelType == "m.replace" && c.RelatesTo.EventID != "" {
-			m.RelationType, m.RelatesTo = "edit", c.RelatesTo.EventID
+			m.RelationType, m.RelatesTo, m.DontRenderEdited = "edit", c.RelatesTo.EventID, c.DontRenderEdited
 			var nc msgContent
 			if len(c.NewContent) > 0 && json.Unmarshal(c.NewContent, &nc) == nil {
-				m.Summary = summarize(evtType, &nc)
+				m.Summary, m.MediaURL = summarize(evtType, &nc), mediaURL(&nc)
 			} else {
 				m.Summary = summarize(evtType, &c)
+			}
+			return m, true
+		}
+		if c.Undecryptable {
+			// The connector's notice text and its link are never shown (chat-networks.md "WhatsApp
+			// messages waiting for decryption").
+			m.Summary = placeholderSummary(c.Body)
+			if m.Summary == PendingSummary {
+				m.Kind = store.KindPending
 			}
 			return m, true
 		}
@@ -93,10 +119,7 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		if call := CallInfoOf(evtType, content); call != nil {
 			m.Kind, m.Summary = "call", CallSummary(call, c.Body)
 		}
-		m.MediaURL = c.URL
-		if m.MediaURL == "" && c.File != nil {
-			m.MediaURL = c.File.URL
-		}
+		m.MediaURL = mediaURL(&c)
 		if c.RelatesTo != nil && c.RelatesTo.InReplyTo != nil {
 			m.ReplyTo = c.RelatesTo.InReplyTo.EventID
 		}
@@ -127,6 +150,39 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			return m, true
 		}
 		return Mapped{}, false
+	}
+}
+
+// NewContentOf is an edit's m.new_content, the content that replaces the message, or nil.
+func NewContentOf(content []byte) json.RawMessage {
+	var c struct {
+		NewContent json.RawMessage `json:"m.new_content"`
+	}
+	if json.Unmarshal(content, &c) != nil || len(c.NewContent) == 0 || c.NewContent[0] != '{' {
+		return nil
+	}
+	return c.NewContent
+}
+
+func mediaURL(c *msgContent) string {
+	if c.URL == "" && c.File != nil {
+		return c.File.URL
+	}
+	return c.URL
+}
+
+// placeholderSummary is the text of a mautrix-whatsapp placeholder. A view-once notice ("You received
+// a view once message…", "You sent a view once message from another device.") is final; anything
+// else with the marker is a message waiting for decryption.
+func placeholderSummary(body string) string {
+	lower := strings.ToLower(body)
+	switch {
+	case !strings.Contains(lower, "view once"):
+		return PendingSummary
+	case strings.HasPrefix(lower, "you sent"):
+		return ViewOnceSentSummary
+	default:
+		return ViewOnceSummary
 	}
 }
 

@@ -66,7 +66,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var editing by remember { mutableStateOf<Item?>(null) }
     // An email bubble's Reply or Reply all puts the composer in reply mode (views.md "Reply channel").
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
-    val features by produceState(ChatFeatures(), conversationId, IncognitoState.revision, conv?.unreadCount) {
+    // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
+    var accountRevision by remember { mutableStateOf(0) }
+    val features by produceState(ChatFeatures(), conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
     }
     val typers = rememberTypers(api, conversationId)
@@ -100,6 +102,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
                         if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) dirty.trySend(Unit)
+                    "account.changed", "core.ready" -> accountRevision++
                 }
             }
         }
@@ -230,10 +233,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val albums = groupAlbums(items)
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
-                        if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                        val system = item.systemLine()
+                        if (system != null) SystemLine(system)
+                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
+                        else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,

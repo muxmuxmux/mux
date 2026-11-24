@@ -3,7 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"time"
 
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
 	"most/core/store"
 )
 
@@ -141,8 +145,10 @@ func (c *Core) setChatOverride(convID int64, value string) error {
 	return nil
 }
 
-// sendReceiptNow is the banner's "Send read receipt": an explicit tap, whatever the mode. The chat
-// counts as read too.
+// sendReceiptNow is the banner's "Send read receipt": an explicit tap that overrides the chat's
+// mode, Incognito included, once. The chat counts as read too. The receipt is for the newest message
+// someone else sent and reaches the network before this returns, so every reason it did not go out
+// is an error the banner shows.
 func (c *Core) sendReceiptNow(convID int64) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
@@ -153,10 +159,37 @@ func (c *Core) sendReceiptNow(convID int64) error {
 	if err = c.markReadLocally(conv); err != nil {
 		return err
 	}
+	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
+		return errors.New("read receipts are turned off in the core's config")
+	}
 	if bitchatConversation(conv) {
 		c.bitchatMarkRead(conv)
+		return nil
 	}
-	return c.sendReadReceipt(convID)
+	latest, ts, err := c.Store.LatestIncomingItem(c.ctx, convID)
+	if err != nil {
+		return err
+	} else if latest == "" {
+		return errors.New("no message from them to send a read receipt for")
+	}
+	if c.receiptHook != nil {
+		c.receiptHook(convID)
+	}
+	if c.explicitReceipt != nil {
+		return c.explicitReceipt(conv, latest)
+	}
+	r, err := c.chatRoom(convID)
+	if err != nil {
+		return err
+	} else if r.portal == nil {
+		return errors.New("this chat is not bridged")
+	}
+	if err = localmx.SendReadReceipt(c.ctx, r.portal, id.EventID(latest), time.UnixMilli(ts)); err != nil {
+		c.log.Warn().Err(err).Int64("conversation_id", convID).Str("network", conv.Network).Msg("Explicit read receipt failed")
+		return err
+	}
+	c.log.Info().Int64("conversation_id", convID).Str("network", conv.Network).Msg("Sent explicit read receipt")
+	return nil
 }
 
 // mayFetchLinkPreviews is whether the app may fetch a link's page for this chat: the setting is on,
@@ -184,6 +217,7 @@ func (c *Core) privacyView() map[string]any {
 		"incognito": c.settings.Incognito, "receipt_mode": chosen, "send_typing": !c.settings.TypingOff,
 		"network_receipt_modes": nets, "receipt_banner": !c.settings.HideReceiptBanner,
 		"link_previews": c.settings.FetchLinkPreviews,
+		"otp_codes": !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
 	}
 }
 
@@ -219,6 +253,12 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	if p.LinkPreviews != nil {
 		c.settings.FetchLinkPreviews = *p.LinkPreviews
 	}
+	if p.OTPCodes != nil {
+		c.settings.OTPOff = !*p.OTPCodes
+	}
+	if p.OTPAutoCopy != nil {
+		c.settings.OTPAutoCopy = *p.OTPAutoCopy
+	}
 	if p.NetworkReceiptModes != nil {
 		if c.settings.NetworkReceiptModes == nil {
 			c.settings.NetworkReceiptModes = map[string]string{}
@@ -246,6 +286,8 @@ type privacyParams struct {
 	SendTyping          *bool             `json:"send_typing"`
 	ReceiptBanner       *bool             `json:"receipt_banner"`
 	LinkPreviews        *bool             `json:"link_previews"`
+	OTPCodes            *bool             `json:"otp_codes"`
+	OTPAutoCopy         *bool             `json:"otp_auto_copy"`
 	NetworkReceiptModes map[string]string `json:"network_receipt_modes"`
 }
 

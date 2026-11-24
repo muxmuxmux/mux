@@ -50,11 +50,24 @@ kotlin {
     }
 }
 
+// The git commit the About page shows (views.md "About"); empty outside a git checkout.
+val gitCommit: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short=7", "HEAD")
+        workingDir = rootProject.projectDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
 android {
     namespace = "io.most.shared"
     compileSdk = 36
     defaultConfig {
         minSdk = 29
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+    }
+    buildFeatures {
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

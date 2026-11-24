@@ -64,6 +64,7 @@ class MostService : Service() {
                         "account.changed" -> Notifications.onAccountsChanged()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
+                        "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
@@ -73,6 +74,14 @@ class MostService : Service() {
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            // The call history syncs on change, at start and every six hours (phone.md).
+            scope.launch {
+                CallHistory.periodic(this@MostService)
+                while (true) {
+                    kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
+                    CallHistory.periodic(this@MostService)
+                }
+            }
         }
         return START_STICKY
     }
