@@ -109,6 +109,12 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
+  device ID, the devices with their pairing state and verification key), turning it on or off, the
+  mode, the device name and the addresses to announce to, forgetting the identity, and per device
+  **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
+  any of these or a device's reachability changes, and a pair-request event the app turns into the
+  pair dialog or a notification. Sending text and files uses the usual send requests
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked

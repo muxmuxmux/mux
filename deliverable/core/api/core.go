@@ -129,6 +129,8 @@ type Core struct {
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
 	bitchat bitchatRuntime
+	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
+	kdeconnect kdeconnectRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
@@ -517,6 +519,7 @@ func (c *Core) Shutdown() {
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()
 	c.bitchat.mu.Unlock()
+	c.kdeconnectShutdown()
 	c.flushDrafts()
 	if c.graph != nil {
 		c.graph.Close()

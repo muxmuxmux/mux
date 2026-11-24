@@ -70,6 +70,7 @@ fun AccountsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<NetworkInfo?>(null) }
     var addingBitchat by remember { mutableStateOf(false) }
+    var addingKdeConnect by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -150,7 +151,9 @@ fun AccountsScreen(
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
-            if (unused.isNotEmpty() || bitchatAddable) {
+            // KDE Connect has one account at most, like Bitchat (kdeconnect.md).
+            val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
+            if (unused.isNotEmpty() || bitchatAddable || kdeAddable) {
                 Spacer(Modifier.height(16.dp))
                 Text("Add a network", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -159,6 +162,10 @@ fun AccountsScreen(
                         if (bitchatAddable) AddNetworkRow(
                             NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
                             onClick = { addingBitchat = true },
+                        )
+                        if (kdeAddable) AddNetworkRow(
+                            NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
+                            onClick = { addingKdeConnect = true },
                         )
                     }
                 }
@@ -172,6 +179,7 @@ fun AccountsScreen(
         })
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
+    if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 
 /** The inline fix for an account's problem: a short label and what it does. */

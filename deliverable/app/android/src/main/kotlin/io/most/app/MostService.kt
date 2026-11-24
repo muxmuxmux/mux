@@ -54,6 +54,7 @@ class MostService : Service() {
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
         BitchatRadio.init(this)
+        KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -70,6 +71,8 @@ class MostService : Service() {
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)
                         "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
+                        "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
+                        "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }
                 }
             }

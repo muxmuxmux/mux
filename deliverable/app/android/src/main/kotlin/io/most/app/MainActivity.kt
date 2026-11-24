@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
             Arrivals.start(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
+            io.most.shared.KdeConnectHook.available = true
             io.most.shared.BitchatHook.requestPermissions = { onResult ->
                 if (BitchatRadio.granted(this)) onResult(true)
                 else {

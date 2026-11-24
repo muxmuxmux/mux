@@ -120,6 +120,8 @@ fun networkColours(network: String): NetworkColours? {
         "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
+        // KDE Connect: the app's own glyph on KDE blue.
+        "kdeconnect" -> NetworkColours(Color(0xFF1D99F3))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))

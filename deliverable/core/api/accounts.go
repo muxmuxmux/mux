@@ -16,6 +16,7 @@ import (
 	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
 	"most/core/sources/gmail"
+	"most/core/sources/kdeconnect"
 	"most/core/store"
 )
 
@@ -191,6 +192,8 @@ func (c *Core) removeAccount(id string) error {
 		c.bitchatRemoveAccount()
 	case acc.Network == arrivals.Network:
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
+	case acc.Network == kdeconnect.Network:
+		c.kdeconnectRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}

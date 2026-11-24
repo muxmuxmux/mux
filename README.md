@@ -48,6 +48,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [imessage.md](imessage.md): iMessage on macOS.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
+- [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,

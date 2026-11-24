@@ -83,7 +83,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
 #   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
-#   owners' request), bitchat
+#   owners' request), bitchat, kdeconnect
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by
 # the same script. Trademarks of their owners, not licensed; W = https://commons.wikimedia.org/wiki/File:
 #   gmail           W/Gmail_icon_(2020).svg                sha256 de129dff939c341be6bb561765719c95362f021db936e88a7455762e6887fb05
@@ -101,3 +101,9 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   geonames admin1CodesASCII.txt                    sha256 2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3
 #   https://download.geonames.org/export/dump/
 #   output cities.tsv.gz  sha256 b24e2fb63253712e8bf14eb36abe60371d4fa6e3566f61aaa42cae1caa097c54
+
+# KDE Connect (kdeconnect.md "Protocol"): most implements protocol version 8 in Go with the
+# standard library only; nothing is vendored or linked. The behaviour was checked against these
+# commits (GPL; read as reference, no code copied):
+#   kdeconnect-kde      https://invent.kde.org/network/kdeconnect-kde      110ab2f490c875c4bc4c781ec0100b2d70743c84
+#   kdeconnect-android  https://invent.kde.org/network/kdeconnect-android  34fff43ee71d15c239789d230547eda7c2fbfd93

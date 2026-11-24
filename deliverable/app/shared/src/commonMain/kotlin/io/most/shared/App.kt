@@ -67,6 +67,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
+    KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -253,6 +254,7 @@ fun networkColor(network: String): Color = when (network) {
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
     "bitchat" -> Color(0xFF2FB872)
+    "kdeconnect" -> Color(0xFF1D99F3)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }
