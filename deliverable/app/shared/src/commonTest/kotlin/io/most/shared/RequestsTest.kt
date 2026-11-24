@@ -2,6 +2,8 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RequestsTest {
     @Test
@@ -16,6 +18,27 @@ class RequestsTest {
         val groups = groupRequests(rows)
         assertEquals(listOf("messenger", "signal", "discord", "github"), groups.map { it.first })
         assertEquals(listOf("conv:4", "conv:2"), groups[1].second.map { it.id })
+    }
+
+    @Test
+    fun theRequestsFilterReplacesTheThreads() {
+        // A filter like Muted, selected by its key, whose rows are the requests rather than threads.
+        assertTrue(RequestsChannel.requests)
+        assertEquals("Requests", RequestsChannel.label)
+        assertFalse(RequestsChannel.matches(Thread("t")))
+        assertEquals(HubFilter(), RequestsChannel.apply(HubFilter()))
+    }
+
+    @Test
+    fun rowsOfferTheirActionsInOrder() {
+        val messenger = RequestRow("conv:1", kind = "message", network = "messenger", accept = "Accept", decline = "Delete",
+            openUrl = "https://www.messenger.com/t/1", openChat = true)
+        assertEquals(listOf("Accept", "Delete", "Open in app", "Open chat"), requestActionLabels(messenger).map { it.first })
+        val org = RequestRow("req:2", kind = "org_invite", network = "github", accept = "Accept", openUrl = "https://github.com/orgs/o/invitation")
+        assertEquals(listOf("accept", "open_app"), requestActionLabels(org).map { it.second })
+        val contact = RequestRow("conv:3", kind = "contact", network = "whatsapp", openUrl = "https://wa.me/15550000000", openChat = true, dismiss = true)
+        assertEquals(listOf("Open in app", "Open chat", "Dismiss"), requestActionLabels(contact).map { it.first })
+        assertEquals(emptyList<Pair<String, String>>(), requestActionLabels(RequestRow("conv:4", network = "signal")))
     }
 
     @Test

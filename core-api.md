@@ -25,7 +25,9 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 The API answers at least these queries:
 
-- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`)
+- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`), the
+  archived ones (`archived_only`), the ones with a pending snooze, hidden or not (`snoozed_only`), and
+  the muted ones (`muted_only`)
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
@@ -36,7 +38,10 @@ The API answers at least these queries:
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
   each result has its kind (person, chat or message), its score, its content type (message, media,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
-  content types to keep only messages of those types, which works with an empty query too
+  content types to keep only messages of those types, which works with an empty query too, and the
+  channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
+  Archived, Muted), which
+  scopes local and live results to it. Each live result carries its score on the same scale
 
 It also offers the actions the hub, person view and merge screens need:
 

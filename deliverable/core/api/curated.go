@@ -212,7 +212,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		if method == "thread.archive" {
-			err = c.Store.ArchiveThread(ctx, tid)
+			err = c.Store.ArchiveThreadAt(ctx, tid, c.now().UnixMilli())
 		} else {
 			err = c.Store.UnarchiveThread(ctx, tid)
 		}
@@ -232,16 +232,17 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		if p.DueTS <= time.Now().UnixMilli() {
+		nowTS := c.now().UnixMilli()
+		if p.DueTS <= nowTS {
 			return nil, ok, errors.New("the snooze time is in the past")
 		}
 		if _, err = c.Store.ClearReminder(ctx, tid); err != nil {
 			return nil, ok, err
 		}
-		if err = c.Store.SetReminder(ctx, tid, p.DueTS, true, true); err != nil {
+		if err = c.Store.SetReminderAt(ctx, tid, p.DueTS, true, true, nowTS); err != nil {
 			return nil, ok, err
 		}
-		if err = c.Store.ArchiveThread(ctx, tid); err != nil {
+		if err = c.Store.ArchiveThreadAt(ctx, tid, nowTS); err != nil {
 			return nil, ok, err
 		}
 		c.remindersChanged()
@@ -420,7 +421,7 @@ func (c *Core) reminderLoop() {
 func (c *Core) fireDueReminders() {
 	c.reminderMu.Lock()
 	defer c.reminderMu.Unlock()
-	ts := time.Now().UnixMilli()
+	ts := c.now().UnixMilli()
 	due, err := c.Store.DueReminders(c.ctx, ts)
 	if err != nil || len(due) == 0 {
 		if err != nil && c.ctx.Err() == nil {

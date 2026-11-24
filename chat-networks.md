@@ -726,9 +726,9 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   muted**, like Slack channels; the user can unmute them. Whether Reddit still offers community
   chat channels, and the exact state Reddit uses to mark them, is **[unverified]** until the first
   login.
-- **Chat requests** (invites from people the user has not chatted with) are not accepted by `most`.
-  They stay in Reddit until the user accepts or declines them there; an accepted request then
-  appears like any other chat.
+- **Chat requests** (invites from people the user has not chatted with) are listed in Requests (see
+  [requests.md](requests.md)). They are accepted (joined) or declined (left) only on the user's tap
+  there, or in Reddit; an accepted request then appears like any other chat.
 - **Identities** are Reddit users, keyed by their `t2_` ID, named by their Reddit username without a
   prefix, with their chat avatar. They carry no keys, so they join persons only by a name suggestion
   or a manual merge (see [people.md](people.md#merge-rules)). Reddit's system account is named
