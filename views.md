@@ -120,9 +120,12 @@ The hub list is the first screen.
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
   snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
+- Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
+  rest of the row opens it.
 
 ### Top bar
 
+- During [multi-select](#multi-select) the contextual selection bar replaces the top bar.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
   [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
@@ -352,6 +355,47 @@ Long-pressing a hub row opens its menu:
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
   [chat-networks.md](chat-networks.md#chat-actions)). Rows of email threads have none of these.
+
+### Multi-select
+
+The user acts on many hub rows at once.
+
+- Tapping a row's picture starts selection with that row selected. Long-pressing a row still opens
+  its [long-press menu](#long-press-menu), which stays the way to act on one row.
+- While selecting, tapping a row or its picture selects or deselects it instead of opening it, and
+  long-pressing a row does the same. A selected row's picture turns into a check mark in a filled
+  circle, and the row gets a subtle highlight. Deselecting the last row ends selection.
+- The top bar becomes a contextual bar: **✕**, which ends selection, "N selected", **Select all**,
+  which selects every row of the currently filtered list (the muted block's rows only while it is
+  expanded), the most common actions as icons, and a "⋮" overflow with the rest. Back ends
+  selection.
+- Selection survives scrolling. When the list changes (a filter, the channel rail, a sync), only the
+  rows still in it stay selected. Opening search ends selection.
+- The actions are the long-press menu's, applied to every selected row exactly as the single-row
+  action applies them; a person row spanning several networks acts on all of its conversations:
+  - **Mark read** (an icon), while a selected row has unread messages, marks every conversation of
+    each row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
+    [Incognito](#incognito)). **Mark unread** (an icon, or in the overflow when Mark read is shown),
+    while a selected chat row has none unread, marks that row's most recent conversation unread.
+  - **Archive** (an icon).
+  - **Mute**, or **Unmute** when every selected row is muted. Rows of email threads are skipped, as
+    their menu has no Mute.
+  - **Snooze…** (an icon) and **Remind me…** with the usual times (see
+    [Reminders and snooze](#reminders-and-snooze)), and **Clear reminder** while a selected row has
+    one.
+  - **Pin to top**, which pins the unpinned rows in list order at the end of the pinned rows, or
+    **Unpin** when every selected row is pinned.
+  - **Labels…** shows every label with a check box: checked when every selected row has it,
+    half-checked when some do. Saving adds the checked labels to every row, removes the unchecked
+    ones from every row and leaves the half-checked ones as they are.
+  - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
+    profile, or **Automatic** returns them to automatic.
+  - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
+    conversation). The confirmation states the count, and how many are deleted on their network
+    and how many only on this device; nothing is deleted before it is confirmed.
+- After an action, selection ends and a snackbar says what was done ("Archived 5 conversations").
+  For Archive, Mute, Unmute, Pin, Unpin and Labels the snackbar offers **Undo**, which restores each
+  row's previous state. When some rows fail, the snackbar says how many.
 
 ### New conversation
 
