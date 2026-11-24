@@ -163,7 +163,7 @@ data class GraphPlacePerson(val person: GraphPerson = GraphPerson(), val address
 
 @Serializable
 data class GraphPlace(val key: String, val city: String = "", val region: String = "", val country: String = "",
-    val people: List<GraphPlacePerson> = emptyList())
+    val people: List<GraphPlacePerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0, val matched: Boolean = false)
 
 @Serializable
 data class GraphPlaces(val state: String = "off", val places: List<GraphPlace> = emptyList())
@@ -254,7 +254,7 @@ fun ColumnScope.TodayRailEntry(graph: GraphUiState, onOpen: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOpenConversation: (Long, String) -> Unit,
-    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}) {
+    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}, onNearby: () -> Unit = {}) {
     var feed by remember { mutableStateOf<GraphFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
@@ -291,14 +291,18 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
     Scaffold(topBar = {
         TopAppBar(title = { Text("Today") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = {
-                TextButton(onClick = onReconnect) { Text("Reconnect") }
-                TextButton(onClick = onPlaces) { Text("Places") }
-                TextButton(onClick = onSettings) { Text("Settings") }
-            })
+            actions = { TextButton(onClick = onSettings) { Text("Settings") } })
     }) { padding ->
         val f = feed
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            // Graph's other views (graph.md): Reconnect, Nearby and Places.
+            item(key = "views") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.AssistChip(onClick = onReconnect, label = { Text("Reconnect") })
+                    androidx.compose.material3.AssistChip(onClick = onNearby, label = { Text("Nearby") })
+                    androidx.compose.material3.AssistChip(onClick = onPlaces, label = { Text("Places") })
+                }
+            }
             error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             if (f == null) {
                 item { Text("Loading…", modifier = Modifier.padding(16.dp)) }
@@ -558,13 +562,15 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     var result by remember { mutableStateOf<GraphPlaces?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphPlacePerson?>(null) }
+    var map by remember { mutableStateOf(false) }
     LaunchedEffect(query) {
         if (query.isNotEmpty()) kotlinx.coroutines.delay(250)
         result = runCatching { api.graphPlaces(query.trim()) }.getOrDefault(result)
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Places") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            actions = { TextButton(onClick = { map = !map }) { Text(if (map) "List" else "Map") } })
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
@@ -574,6 +580,7 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
             val r = result
             when {
                 r == null -> item { Text("Loading…", modifier = Modifier.padding(16.dp)) }
+                map && r.state == "on" -> item(key = "map") { PlacesMap(api, r.places, onOpenProfile) }
                 r.state != "on" -> item { Text("Graph is off.", modifier = Modifier.padding(16.dp)) }
                 r.places.isEmpty() -> item {
                     Text(if (query.isBlank()) "No addresses yet. Places come from the addresses on your phone contacts." else "No place matches.",

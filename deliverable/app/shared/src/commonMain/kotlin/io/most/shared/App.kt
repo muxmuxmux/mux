@@ -44,6 +44,7 @@ sealed interface Screen {
     data object GraphSettings : Screen
     data object Places : Screen
     data object Reconnect : Screen
+    data object Nearby : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -194,7 +195,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onSettings = { push(Screen.GraphSettings) },
                     onPlaces = { push(Screen.Places) },
-                    onReconnect = { push(Screen.Reconnect) })
+                    onReconnect = { push(Screen.Reconnect) },
+                    onNearby = { push(Screen.Nearby) })
+                Screen.Nearby -> NearbyScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.Reconnect -> ReconnectScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) })
                 Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })

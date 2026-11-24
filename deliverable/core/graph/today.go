@@ -115,6 +115,22 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 			days[off] = append(days[off], c)
 		}
 	}
+	if g.SourceOn(ctx, SourceNearby) {
+		inTown, trips, err := g.nearbyCards(ctx, day0, now, hidden)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range append(inTown, trips...) {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			if off < 0 {
+				off = 0
+			}
+			days[off] = append(days[off], c)
+		}
+	}
 	for off, list := range days {
 		if len(list) == 0 {
 			continue
@@ -162,8 +178,12 @@ func kindOrder(k string) int {
 		return 0
 	case KindAnniversary:
 		return 1
+	case KindInTown:
+		return 2
+	case KindTrip:
+		return 3
 	}
-	return 2
+	return 4
 }
 
 func dayOffset(day0 time.Time, ts int64, loc *time.Location) int {
@@ -321,9 +341,21 @@ type eventPayload struct {
 	Cancelled  bool   `json:"cancelled"`
 }
 
-// eventCards are the phone calendar's events of today and the coming 7 days with people shown in
-// Today, other than the user.
-func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[string]bool) ([]Card, error) {
+// upcomingEvent is one phone calendar event instance of the coming week.
+type upcomingEvent struct {
+	itemID int64
+	native string
+	ts     int64
+	p      eventPayload
+	convID int64
+	title  string
+	kind   string
+	person int64
+}
+
+// upcomingEvents are the phone calendar's events of today and the coming 7 days that are not over,
+// cancelled or declined, with the persons attending each (host or attendee).
+func (g *Graph) upcomingEvents(ctx context.Context, day0, now time.Time) ([]upcomingEvent, map[int64][]int64, *people, error) {
 	end := day0.AddDate(0, 0, Days+1)
 	rows, err := g.main.QueryContext(ctx, `SELECT it.id, it.native_id, it.ts, it.payload, c.id, c.title, c.thread_kind,
 			COALESCE(c.thread_person_id, 0)
@@ -331,25 +363,15 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 		WHERE c.kind = 'event' AND it.relation_type = '' AND it.ts >= ? AND it.ts < ?
 		ORDER BY it.ts, it.id LIMIT 500`, day0.AddDate(0, 0, -1).UnixMilli(), end.UnixMilli())
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	type ev struct {
-		itemID int64
-		native string
-		ts     int64
-		p      eventPayload
-		convID int64
-		title  string
-		kind   string
-		person int64
-	}
-	var evs []ev
+	var evs []upcomingEvent
 	for rows.Next() {
-		var e ev
+		var e upcomingEvent
 		var payload string
 		if err = rows.Scan(&e.itemID, &e.native, &e.ts, &payload, &e.convID, &e.title, &e.kind, &e.person); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, nil, nil, err
 		}
 		_ = json.Unmarshal([]byte(payload), &e.p)
 		if e.p.Cancelled || e.p.SelfStatus == "declined" {
@@ -367,10 +389,11 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
+	byItem := map[int64][]int64{}
 	if len(evs) == 0 {
-		return nil, nil
+		return nil, byItem, &people{byID: map[int64]*Person{}, byAnchor: map[string]*Person{}, name: map[string]string{}}, nil
 	}
 	ids := make([]any, len(evs))
 	for i, e := range evs {
@@ -380,16 +403,15 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE ii.role IN ('host', 'attendee') AND ii.item_id IN (`+placeholders(len(ids))+`)`, ids...)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	byItem := map[int64][]int64{}
 	var personIDs []int64
 	seenPerson := map[int64]bool{}
 	for prow.Next() {
 		var item, pid int64
 		if err = prow.Scan(&item, &pid); err != nil {
 			prow.Close()
-			return nil, err
+			return nil, nil, nil, err
 		}
 		byItem[item] = append(byItem[item], pid)
 		if !seenPerson[pid] {
@@ -399,6 +421,16 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 	}
 	prow.Close()
 	ps, err := g.loadPeople(ctx, personIDs, nil)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return evs, byItem, ps, nil
+}
+
+// eventCards are the phone calendar's events of today and the coming 7 days with people shown in
+// Today, other than the user.
+func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[string]bool) ([]Card, error) {
+	evs, byItem, ps, err := g.upcomingEvents(ctx, day0, now)
 	if err != nil {
 		return nil, err
 	}
@@ -415,24 +447,18 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 			continue
 		}
 		sort.SliceStable(people, func(i, j int) bool { return people[i].Name < people[j].Name })
-		title := e.p.Title
-		if title == "" {
-			title = e.title
-		}
 		when := "All day"
 		if !e.p.AllDay {
 			when = time.UnixMilli(e.ts).In(loc).Format("15:04")
 		}
-		line := when + " · with " + names(people)
 		cal := "Phone calendar"
 		if e.p.Calendar != "" {
 			cal = fmt.Sprintf("Phone calendar '%s'", e.p.Calendar)
 		}
-		card := Card{Key: KindEvent + ":" + e.native, Kind: KindEvent, Day: time.UnixMilli(e.ts).In(loc).Format(time.DateOnly),
-			TS: e.ts, Person: &people[0], People: people, Title: title, Line: line, Detail: e.p.Location,
+		out = append(out, Card{Key: KindEvent + ":" + e.native, Kind: KindEvent, Day: time.UnixMilli(e.ts).In(loc).Format(time.DateOnly),
+			TS: e.ts, Person: &people[0], People: people, Title: titleOf(e), Line: when + " · with " + names(people), Detail: e.p.Location,
 			Source: "From your phone calendar", Why: []Evidence{{Source: SourceCalendar, Label: cal}},
-			Actions: []string{"open", "dismiss"}, ConversationID: e.convID, ThreadKind: e.kind, ThreadPersonID: e.person}
-		out = append(out, card)
+			Actions: []string{"open", "dismiss"}, ConversationID: e.convID, ThreadKind: e.kind, ThreadPersonID: e.person})
 	}
 	return out, nil
 }

@@ -262,6 +262,11 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 			}
 		}
 	}
+	if source == SourceNearby {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key = 'nearby/city'`); err != nil {
+			return err
+		}
+	}
 	if source == SourceHistory {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key LIKE 'reconnect/%'`); err != nil {
 			return err

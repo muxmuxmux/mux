@@ -224,6 +224,28 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		places, err := c.graph.Places(ctx, p.Query)
 		return places, ok, err
 
+	case "graph.nearby":
+		n, err := c.graph.Nearby(ctx)
+		return n, ok, err
+
+	case "graph.nearby.set":
+		// Coordinates from one on-demand location read are matched to a city and then dropped
+		// (graph.md "Nearby"); they are never stored or logged.
+		p, err := parse[struct {
+			Name string   `json:"name"`
+			Lat  *float64 `json:"lat"`
+			Lon  *float64 `json:"lon"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if _, err = c.graph.SetMyCity(ctx, p.Name, p.Lat, p.Lon); err != nil {
+			return nil, ok, err
+		}
+		c.graphChanged()
+		n, err := c.graph.Nearby(ctx)
+		return n, ok, err
+
 	case "graph.moments":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
