@@ -213,15 +213,14 @@ class ChannelRailTest {
     fun backGoesKeyboardSearchInboxThenExit() {
         val whatsappChannel = railChannels(listOf(whatsapp)).single()
         // Searching on WhatsApp with the keyboard up: each Back peels one layer.
-        assertEquals(HubBack.HideKeyboard, hubBack(searching = true, keyboardShown = true, searchClosable = true, channel = whatsappChannel))
-        assertEquals(HubBack.ExitSearch, hubBack(searching = true, keyboardShown = false, searchClosable = true, channel = whatsappChannel))
-        assertEquals(HubBack.ToInbox, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = whatsappChannel))
-        assertEquals(HubBack.Exit, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = null))
+        assertEquals(HubBack.ExitSearch, hubBack(searching = true, searchClosable = true, channel = whatsappChannel))
+        assertEquals(HubBack.ToInbox, hubBack(searching = false, searchClosable = false, channel = whatsappChannel))
+        assertEquals(HubBack.Exit, hubBack(searching = false, searchClosable = false, channel = null))
         // A search area shown without search mode is left first too.
-        assertEquals(HubBack.ExitSearch, hubBack(searching = false, keyboardShown = false, searchClosable = true, channel = null))
+        assertEquals(HubBack.ExitSearch, hubBack(searching = false, searchClosable = true, channel = null))
         // Every kind of rail selection goes back to Inbox, filters included.
         for (c in railFilterChannels + PhoneChannel + RailChannel("label:1", "Family", network = "", labelId = 1)) {
-            assertEquals(HubBack.ToInbox, hubBack(false, false, false, c), c.key)
+            assertEquals(HubBack.ToInbox, hubBack(false, false, c), c.key)
         }
     }
 }

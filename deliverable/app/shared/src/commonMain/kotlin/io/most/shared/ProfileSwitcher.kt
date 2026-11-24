@@ -184,18 +184,6 @@ fun ProfileChip(state: ProfileState) {
     }
 }
 
-/** Under the search field while a profile scopes the hub: the scope, and Search everywhere. */
-@Composable
-fun ProfileSearchScope(state: ProfileState?, everywhere: Boolean, onChange: (Boolean) -> Unit) {
-    if (state?.scopeId == null) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val p = state.activeProfile
-        FilterChip(selected = !everywhere, onClick = { onChange(false) }, leadingIcon = { ProfileGlyph(p, 16) }, label = { Text(p.name) })
-        FilterChip(selected = everywhere, onClick = { onChange(true) }, label = { Text("Search everywhere") })
-    }
-}
-
 /** The Profile… entry of a hub row's long-press menu and its dialog (views.md "Profile on a row"). */
 class ProfileActions(private val api: Api, private val state: ProfileState?, private val launch: (suspend () -> Unit) -> Unit) {
     var picking by mutableStateOf<String?>(null)
