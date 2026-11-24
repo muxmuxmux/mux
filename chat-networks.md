@@ -952,6 +952,10 @@ terms (see [safety.md](safety.md)).
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
 
+The listener that names the devices of Quick Share arrivals (see
+[nearby-share.md](nearby-share.md#device-names)) is the same Android service, limited today to the
+Quick Share packages; this fallback would widen it.
+
 ## Telegram keepalive
 
 Telegram drops a connection in two ways, and both hit `most` while the phone's CPU sleeps with the

@@ -65,7 +65,7 @@ data class ViewerMedia(
 }
 
 /** Whether a message opens in the viewer: pictures, stickers and GIFs stored here. */
-fun Item.opensInViewer(): Boolean = !redacted && blobRef.isNotBlank() && (isPicture() || isGif())
+fun Item.opensInViewer(): Boolean = !redacted && blobRef.isNotBlank() && !isArrival() && (isPicture() || isGif())
 
 fun Item.toViewerMedia(): ViewerMedia = ViewerMedia(
     key = "i$id", blobRef = blobRef, mime = mime().ifBlank { if (isGif()) "video/mp4" else "image/jpeg" },

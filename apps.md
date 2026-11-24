@@ -61,6 +61,9 @@ disclaimer.
     icons.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
+  persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
+  a `NotificationListenerService` that ignores every other app's notifications.
 
 ### Background connection (Android)
 

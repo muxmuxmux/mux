@@ -131,6 +131,7 @@ fun AccountsScreen(
                     fixFor = { fixFor(it, null) })
             }
             CallHistoryCard()
+            ArrivalsCard()
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }

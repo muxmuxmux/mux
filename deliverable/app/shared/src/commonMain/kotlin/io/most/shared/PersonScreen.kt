@@ -454,6 +454,7 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     NetworkIcon(network, 12)

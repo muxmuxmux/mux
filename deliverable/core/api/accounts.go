@@ -13,6 +13,7 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
+	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
 	"most/core/sources/gmail"
 	"most/core/store"
@@ -188,6 +189,8 @@ func (c *Core) removeAccount(id string) error {
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:
 		c.bitchatRemoveAccount()
+	case acc.Network == arrivals.Network:
+		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
 	default:
 		return errors.New("this account cannot be removed here")
 	}

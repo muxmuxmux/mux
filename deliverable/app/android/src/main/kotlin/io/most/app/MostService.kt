@@ -82,6 +82,14 @@ class MostService : Service() {
                     CallHistory.periodic(this@MostService)
                 }
             }
+            // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
+            Arrivals.start(this)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(Arrivals.PERIOD_MS)
+                    Arrivals.periodic(this@MostService)
+                }
+            }
         }
         return START_STICKY
     }

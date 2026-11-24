@@ -83,8 +83,8 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
         null -> {}
     }
     defaultTarget(p, emails)?.let { return it }
-    p.channels.firstOrNull { it.id == p.replyConversationId }?.let { return ReplyTarget.Existing(it) }
-    p.channels.firstOrNull()?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.id == p.replyConversationId && it.canSend() }?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.canSend() }?.let { return ReplyTarget.Existing(it) }
     emails.firstOrNull()?.let { return ReplyTarget.Email(it) }
     return p.newChats.firstOrNull { it.available }?.let { ReplyTarget.New(it) }
 }
@@ -461,7 +461,7 @@ private fun SendButton(
                     )
                 }
                 // Email goes by address, not by thread (views.md "Reply channel").
-                for (c in p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
+                for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
                 for (e in emails) {
                     val t = ReplyTarget.Email(e)
                     Entry(t, replyLabel(p, t), e.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })

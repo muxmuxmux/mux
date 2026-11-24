@@ -135,6 +135,13 @@ those accounts.
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
+  accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
+  reads only the one folder the user granted, never copies its files, and asks for no media or
+  storage permission. Its notification listener is optional, turned on only by the user in
+  Android's settings, and reads only notifications that the Quick Share packages post: title,
+  text and time. It drops every other notification unread, never logs notification text and never
+  dismisses or acts on a notification.
 
 ## Session limits
 

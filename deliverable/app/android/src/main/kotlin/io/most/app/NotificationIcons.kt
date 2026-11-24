@@ -35,6 +35,7 @@ object NotificationIcons {
         "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
+        "quickshare" -> R.drawable.ic_net_quickshare
         else -> R.drawable.ic_net_generic
     }
 
