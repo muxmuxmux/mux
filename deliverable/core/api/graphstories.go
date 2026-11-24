@@ -21,6 +21,11 @@ const (
 	tgStoriesEvery   = 45 * time.Minute
 	tgBirthdaysEvery = 7 * time.Hour
 	tgStoryMaxBytes  = 20 << 20
+	// tgStoriesTimeout and tgBirthdaysTimeout bound one poll, so a stuck call never blocks the next.
+	tgStoriesTimeout   = 3 * time.Minute
+	tgBirthdaysTimeout = time.Minute
+	// tgRetryNotLoaded is how soon an account that is not loaded yet is tried again.
+	tgRetryNotLoaded = time.Minute
 )
 
 // graphTelegram remembers when each Telegram account is next due, and any flood wait.
@@ -65,6 +70,7 @@ func (c *Core) pollGraphTelegram() {
 		for _, acc := range accounts {
 			login, err := c.bridgeLogin(acc)
 			if err != nil {
+				c.log.Debug().Str("account", acc.ID).Err(err).Msg("Graph's Telegram poll waits for the account")
 				continue
 			}
 			now := time.Now()
@@ -74,10 +80,15 @@ func (c *Core) pollGraphTelegram() {
 			t.mu.Unlock()
 			if storiesDue {
 				next := now.Add(tgStoriesEvery)
-				ch, err := c.fetchTelegramStories(c.ctx, acc.ID, login)
+				ctx, cancel := context.WithTimeout(c.ctx, tgStoriesTimeout)
+				ch, n, err := c.fetchTelegramStories(ctx, acc.ID, login)
+				cancel()
 				if err != nil {
 					next = c.telegramBackoff(err, now, tgStoriesEvery)
-					c.log.Warn().Err(err).Str("account", acc.ID).Msg("Graph could not read Telegram stories")
+					c.log.Warn().Err(err).Str("account", acc.ID).Int("stories", n.stories).Msg("Graph could not read Telegram stories")
+				} else {
+					c.log.Info().Str("account", acc.ID).Int("stories", n.stories).Int("people", n.people).Int("media", n.media).
+						Bool("changed", ch).Dur("took", time.Since(now)).Msg("Graph read Telegram stories")
 				}
 				changed = changed || ch
 				t.mu.Lock()
@@ -86,7 +97,9 @@ func (c *Core) pollGraphTelegram() {
 			}
 			if birthdaysDue {
 				next := now.Add(tgBirthdaysEvery)
-				bs, err := networks.Graph.TelegramBirthdays(c.ctx, login)
+				ctx, cancel := context.WithTimeout(c.ctx, tgBirthdaysTimeout)
+				bs, err := networks.Graph.TelegramBirthdays(ctx, login)
+				cancel()
 				if err != nil {
 					next = c.telegramBackoff(err, now, tgBirthdaysEvery)
 					c.log.Warn().Err(err).Str("account", acc.ID).Msg("Graph could not read Telegram birthdays")
@@ -99,6 +112,7 @@ func (c *Core) pollGraphTelegram() {
 					if err != nil {
 						c.log.Err(err).Msg("Graph failed to store Telegram birthdays")
 					}
+					c.log.Info().Str("account", acc.ID).Int("birthdays", len(in)).Bool("changed", ch).Msg("Graph read Telegram birthdays")
 					changed = changed || ch
 				}
 				t.mu.Lock()
@@ -125,27 +139,36 @@ func (c *Core) telegramBackoff(err error, now time.Time, every time.Duration) ti
 
 // fetchTelegramStories lists one account's contacts' stories, keeps their media in the blob store,
 // and hands Graph the list.
-func (c *Core) fetchTelegramStories(ctx context.Context, accountID string, login *bridgev2.UserLogin) (bool, error) {
+// storyCounts is what one poll found, for its log line (counts only, never names).
+type storyCounts struct{ stories, people, media int }
+
+func (c *Core) fetchTelegramStories(ctx context.Context, accountID string, login *bridgev2.UserLogin) (bool, storyCounts, error) {
+	var n storyCounts
 	stories, err := networks.Graph.TelegramStories(ctx, login, tgStoryMaxBytes)
 	if err != nil && len(stories) == 0 {
-		return false, err
+		return false, n, err
 	}
 	in := make([]graph.TelegramStoryIn, 0, len(stories))
+	people := map[int64]bool{}
 	for _, s := range stories {
 		blob := ""
 		if len(s.Data) > 0 {
 			if h, perr := c.blobs.Put(s.Data); perr == nil {
 				blob = h
+				n.media++
 			}
 		}
+		people[s.UserID] = true
 		in = append(in, graph.TelegramStoryIn{UserID: s.UserID, AccessHash: s.AccessHash, StoryID: s.StoryID, Date: s.Date,
 			Expire: s.Expire, Caption: s.Caption, Mime: s.Mime, BlobRef: blob})
 	}
-	changed, ierr := c.graph.IngestTelegramStories(ctx, accountID, in)
+	n.stories, n.people = len(in), len(people)
+	// Storing must not be cut short by the poll's deadline.
+	changed, ierr := c.graph.IngestTelegramStories(c.ctx, accountID, in)
 	if ierr != nil {
-		return changed, ierr
+		return changed, n, ierr
 	}
-	return changed, err
+	return changed, n, err
 }
 
 // markStorySeen sends the network's seen receipt for one status or story, on the user's tap.

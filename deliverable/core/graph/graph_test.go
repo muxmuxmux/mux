@@ -544,3 +544,34 @@ func TestEventCards(t *testing.T) {
 		t.Fatal("calendar source off, but events show")
 	}
 }
+
+// TestNewSourceOnInExistingInstall: an install whose Graph already ran, with switches the user set,
+// gets a source added later turned on, since its switch was never set.
+func TestNewSourceOnInExistingInstall(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	if err := f.g.SetSourceOn(f.ctx, SourceTextMessages, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.g.SetSourceOn(f.ctx, SourceNetworkMail, false); err != nil {
+		t.Fatal(err)
+	}
+	// A restart, as after an update that registered new sources.
+	f.g.Close()
+	g2, err := New(f.dir, f.st.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g2.Close()
+	for _, id := range []string{SourceTGStories, SourceTGBirthdays, SourceStatus, SourceICS, SourceNearby} {
+		if !g2.SourceOn(f.ctx, id) {
+			t.Errorf("new source %s is off in an existing install", id)
+		}
+	}
+	if g2.SourceOn(f.ctx, SourceNetworkMail) {
+		t.Error("the user's off switch was not kept")
+	}
+	if !g2.NotifyBirthdays(f.ctx) || !g2.NotifyInTown(f.ctx) {
+		t.Error("notifications off by default")
+	}
+}
