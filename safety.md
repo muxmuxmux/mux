@@ -30,6 +30,11 @@ those accounts.
   emailed code. `most` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
   channels, and never signs out other Slack sessions.
+- Matrix is logged in only by the user, with a password or single sign-on on the homeserver's own
+  page. `most` never stores the password or the recovery key, never logs its device or any other
+  session out, never changes the account's cross-signing or key backup, never accepts invites,
+  joins, leaves or creates rooms, and never queries an identity server (see
+  [matrix.md](matrix.md#safety)).
 - Reddit is logged in only by the user, in the webview on Reddit's own sign-in page. `most` stores
   only the session cookies and the chat token the connector keeps, never a password. It never
   creates a Reddit app or uses Reddit's Data API, never accepts chat requests, never starts chats,
@@ -208,6 +213,7 @@ those accounts.
 | KDE Connect | No account; one local device identity, kept until the user forgets it. The official KDE Connect app on the same phone is a separate device; the computer lists both |
 | IRC | No session limit of its own. Servers limit connections per address (a few per IP on Libera.Chat **[unverified]**); each direct login is one more client of that nick, and a bouncer counts its own clients |
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
+| Matrix | No session limit; each `most` login is one more device in the account's session list, named "most". Logging the same account in again reuses it. Signing it out in another client ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
 | Outlook | No session limit; each `most` sign-in is one more consent grant and refresh token for the user's own app registration. A password change, a revoked consent, or about 90 days without use ends it, and the account turns red **[unverified: the 90-day lifetime for personal accounts]** |

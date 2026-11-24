@@ -19,10 +19,10 @@ class NetworkColoursTest {
         val expected = mapOf(
             "whatsapp" to 0xFF25D366, "telegram" to 0xFF26A5E4, "messenger" to 0xFF0866FF, "instagram" to 0xFFFF0069,
             "gmessages" to 0xFF1A73E8, "signal" to 0xFF3B45FD, "discord" to 0xFF5865F2, "reddit" to 0xFFFF4500,
-            "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335,
+            "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335, "matrix" to 0xFF000000,
         )
         for ((network, argb) in expected) assertEquals(Color(argb), networkColours(network)?.background, network)
-        for (network in listOf("whatsapp", "signal", "discord", "x", "instagram")) {
+        for (network in listOf("whatsapp", "signal", "discord", "x", "instagram", "matrix")) {
             assertEquals(Color.White, networkColours(network)?.mark, network)
             assertNull(networkColours(network)?.official, network)
         }

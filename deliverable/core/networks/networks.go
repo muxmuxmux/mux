@@ -31,6 +31,16 @@ type Settings struct {
 		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
 		SyncConversations int `json:"sync_conversations,omitempty"`
 	} `json:"linkedin,omitzero"`
+	// Matrix options (matrix.md "Network settings").
+	Matrix struct {
+		// PrivateReceipts marks chats read with private receipts.
+		PrivateReceipts bool `json:"private_receipts,omitempty"`
+		// UnmuteLargeRooms turns off "Mute large rooms by default".
+		UnmuteLargeRooms bool `json:"unmute_large_rooms,omitempty"`
+	} `json:"matrix,omitzero"`
+	// MatrixPickleKey reads the key of Matrix's encryption store from the core's secret store. The
+	// core sets it; it is never saved with the settings.
+	MatrixPickleKey func() ([]byte, error) `json:"-"`
 	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
 	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
 	Incognito           bool              `json:"incognito,omitempty"`

@@ -60,7 +60,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "discord", "x", "irc", "line")
+    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "matrix", "discord", "x", "irc", "line")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()

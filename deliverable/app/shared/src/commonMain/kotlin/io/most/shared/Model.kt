@@ -199,6 +199,7 @@ fun networkLabel(network: String): String = when (network) {
     "linkedin" -> "LinkedIn"
     "slack" -> "Slack"
     "reddit" -> "Reddit"
+    "matrix" -> "Matrix"
     "instagram" -> "Instagram"
     "signal" -> "Signal"
     "discord" -> "Discord"
