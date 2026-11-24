@@ -74,9 +74,9 @@ Every time the app shows is in one friendly format, the same everywhere: hub row
 reveal, email bubbles, All activity, call items, search results, send-later and broadcast status,
 reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
 
-- Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
+- Past: "now" (under a minute), "5 min ago", "2h ago" (under a day), "Yesterday", "3 days ago"
   (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
-- Future: "in 5 min", "in 2 h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
+- Future: "in 5 min", "in 2h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
   week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
 - Times on screen update every minute.
 
