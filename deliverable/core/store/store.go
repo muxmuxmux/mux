@@ -566,7 +566,9 @@ type Item struct {
 	SendError        string          `json:"send_error,omitempty"`
 
 	// Aggregated from related items when listing a timeline.
-	Edited    bool       `json:"edited,omitempty"`
+	Edited bool `json:"edited,omitempty"`
+	// EditCount is how many times the user edited it, for networks that limit edits.
+	EditCount int        `json:"edit_count,omitempty"`
 	Redacted  bool       `json:"redacted,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
@@ -956,6 +958,7 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 		return err
 	}
 	defer rows.Close()
+	lastOwnEdit := map[string]string{}
 	for rows.Next() {
 		var target, relType, summary, nativeID string
 		var fromMe, redacted, quiet bool
@@ -973,6 +976,11 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			if !redacted {
 				it.Summary = summary
 				it.Edited = it.Edited || !quiet
+				// A network that echoes the user's edit back stores it twice, with the same text.
+				if fromMe && lastOwnEdit[target] != summary {
+					it.EditCount++
+					lastOwnEdit[target] = summary
+				}
 			}
 		case "redaction":
 			it.Redacted = true

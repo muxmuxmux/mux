@@ -43,10 +43,19 @@ class TimelineActions internal constructor(private val api: Api, private val sco
         return ChatFeatures()
     }
 
-    /** Forget loaded features (Incognito changed, a network reconnected). */
+    /** Forget loaded features (Incognito changed). */
     fun refresh() {
         features.clear()
         loading.clear()
+    }
+
+    /** Read the loaded features again, keeping each until its new one arrives (an account connected or disconnected). */
+    fun reload() {
+        for (conversationId in features.keys.toList()) {
+            scope.launch {
+                try { features[conversationId] = api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
+            }
+        }
     }
 
     /** The actions for one message; [onReply] and [onEdit] also point the composer at its chat. */
@@ -105,6 +114,9 @@ fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActio
     val scope = rememberCoroutineScope()
     val actions = remember(api) { TimelineActions(api, scope, onError) }
     LaunchedEffect(IncognitoState.revision) { actions.refresh() }
+    LaunchedEffect(actions) {
+        api.client.events.collect { if (it.type() == "account.changed" || it.type() == "core.ready") actions.reload() }
+    }
     return actions
 }
 
