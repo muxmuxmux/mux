@@ -77,7 +77,9 @@ data class RequestList(
     val notify: Boolean = true,
 )
 
-suspend fun Api.requests(): RequestList = client.request("requests.list")
+/** The pending requests of [profileId] (null: every profile), as the hub's (requests.md). */
+suspend fun Api.requests(profileId: String? = null): RequestList =
+    client.request("requests.list", buildJsonObject { profileId?.let { put("profile_id", it) } })
 
 suspend fun Api.answerRequest(id: String, accept: Boolean) {
     client.call(if (accept) "requests.accept" else "requests.decline", buildJsonObject { put("id", id) })
@@ -96,7 +98,7 @@ suspend fun Api.setRequestsNotify(on: Boolean) {
 }
 
 /** The events after which Requests reads its list again. */
-val RequestEvents = setOf("requests.changed", "request.new", "conversation.changed", "conversation.deleted", "core.ready", "account.changed")
+val RequestEvents = setOf("requests.changed", "request.new", "profiles.changed", "conversation.changed", "conversation.deleted", "core.ready", "account.changed")
 
 /** The networks in the rail's order, then the rest alphabetically (views.md "Channel rail"). */
 private val requestNetworkOrder = listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
@@ -119,11 +121,13 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val scope = rememberCoroutineScope()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    LaunchedEffect(api) {
+    // The active profile's requests; switching profile reads them again (requests.md).
+    val profileId = LocalProfiles.current?.scopeId
+    LaunchedEffect(api, profileId) {
         launch { api.client.events.collect { if (it.type() in RequestEvents) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            list = runCatching { api.requests() }.getOrElse { list ?: RequestList() }
+            list = runCatching { api.requests(profileId) }.getOrElse { list ?: RequestList() }
             delay(400)
         }
     }

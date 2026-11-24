@@ -138,3 +138,106 @@ func TestReadingARequestSendsNoReceipt(t *testing.T) {
 		t.Fatalf("mode of an accepted chat = %s, want normal", m)
 	}
 }
+
+// TestRequestsFollowTheProfile checks requests.md "In the hub and the rail": the list and the count
+// keep only the active profile's requests, by the same membership as the hub's threads. A message
+// request on Work's account and a GitHub invitation to Work's organization are in Work, not in
+// Personal; Everything has them all.
+func TestRequestsFollowTheProfile(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newBareCore(t)
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "linkedin:work", Kind: "chat", Network: "linkedin"})
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "messenger:1", Kind: "chat", Network: "messenger"})
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:matus", Kind: "code", Network: "github"})
+	work, err := st.CreateProfile(ctx, "Work", "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal, err := st.CreateProfile(ctx, "Personal", "home", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetAccountMember(ctx, work.ID, "linkedin:work", true); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetAccountMember(ctx, personal.ID, "messenger:1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetRepoMember(ctx, work.ID, "github:matus", "initech", "*", true); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(native, account string, ts int64) {
+		conv, _, _ := st.EnsureConversation(ctx, native, account, "dm")
+		_, _ = st.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: conv, Kind: "message", NativeID: "$" + native, TS: ts, Summary: "hello"}, true)
+		_, _ = st.SetConversationRequest(ctx, conv, true)
+	}
+	mk("!work:most.local", "linkedin:work", 3000)
+	mk("!home:most.local", "messenger:1", 2000)
+	if _, _, err = st.ReplaceRequests(ctx, "github:matus", []string{store.RequestRepoInvite, store.RequestOrgInvite}, []*store.StoredRequest{
+		{Kind: store.RequestRepoInvite, NativeID: "41", Name: "nadja", URL: "https://github.com/initech/api/invitations", TS: 1000},
+		{Kind: store.RequestRepoInvite, NativeID: "42", Name: "dave", URL: "https://github.com/hooli/web/invitations", TS: 900},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(profile string) []string {
+		res := reqCall(t, c, "requests.list", map[string]any{"profile_id": profile})
+		var out []string
+		for _, r := range res["requests"].([]any) {
+			row := r.(map[string]any)
+			out = append(out, row["network"].(string)+":"+row["name"].(string))
+		}
+		if cnt := reqCall(t, c, "requests.count", map[string]any{"profile_id": profile}); cnt["count"] != float64(len(out)) {
+			t.Fatalf("%s: count = %v, list has %d", profile, cnt["count"], len(out))
+		}
+		return out
+	}
+	work1 := ids(work.ID)
+	if strings.Join(work1, ",") != "linkedin:,github:nadja" {
+		t.Fatalf("Work = %v, want the Work account's request and the Initech invitation", work1)
+	}
+	if got := ids(personal.ID); strings.Join(got, ",") != "messenger:" {
+		t.Fatalf("Personal = %v, want only Messenger's request", got)
+	}
+	// Global keeps what no custom profile claims, as the hub does.
+	if got := ids(store.GlobalProfile); strings.Join(got, ",") != "github:dave" {
+		t.Fatalf("Global = %v, want the unclaimed invitation", got)
+	}
+	if got := ids(store.EverythingProfile); len(got) != 4 {
+		t.Fatalf("Everything = %v, want all four", got)
+	}
+	if got := ids(""); len(got) != 4 {
+		t.Fatalf("no profile = %v, want all four", got)
+	}
+}
+
+// TestRequestNotificationFollowsItsProfile checks requests.md "Notifications": a request on an
+// account whose profile is off is announced without notifying.
+func TestRequestNotificationFollowsItsProfile(t *testing.T) {
+	ctx := context.Background()
+	c, events := newBareCore(t)
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "linkedin:work", Kind: "chat", Network: "linkedin"})
+	work, err := st.CreateProfile(ctx, "Work", "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetAccountMember(ctx, work.ID, "linkedin:work", true)
+	if _, err = st.DB.Exec(`UPDATE most_profile SET notify = 'off' WHERE id = ?`, work.ID); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, _ := st.EnsureConversation(ctx, "!work:most.local", "linkedin:work", "dm")
+	_, _ = st.SetConversationRequest(ctx, conv, true)
+	it := &store.Item{AccountID: "linkedin:work", ConversationID: conv, Kind: "message", NativeID: "$w", TS: time.Now().UnixMilli(), Summary: "hi"}
+	_, _ = st.InsertItem(ctx, it, true)
+	(*sink)(c).ItemAdded(ctx, it, true)
+	var got []map[string]any
+	for _, evt := range events() {
+		if evt["type"] == "request.new" {
+			got = append(got, evt)
+		}
+	}
+	if len(got) != 1 || got[0]["notify"] != false || got[0]["profile_id"] != work.ID {
+		t.Fatalf("request.new = %v, want one, not notifying, owned by Work", got)
+	}
+}
