@@ -103,7 +103,7 @@ the exact alarm:
   decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
   depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
   muted networks. Exact schedules are never deferred. Each wake-up is recorded in an in-memory
-  history that Settings → Battery shows.
+  history that Settings → Battery & background shows.
 
 ## Two ingestion paths into one store
 

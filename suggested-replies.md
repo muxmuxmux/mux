@@ -43,7 +43,7 @@ not observed on a device **[unverified on One UI and Pixel]**. So, with ours giv
   carries no choices, so the system's generated replies may appear;
 - generated replies and contextual actions are allowed either way, unless the user turned them off.
 
-**System suggestions in notifications** (Settings → Suggested replies, on by default) turns both
+**System suggestions in notifications** (Settings → Messaging → Suggested replies, on by default) turns both
 flags off when off. A system suggestion is sent only when the user taps it, through the same Reply
 action as typed text.
 
@@ -224,7 +224,11 @@ stored. There is no timer and no background loop (see [battery.md](battery.md)).
 - The data is the user's own: deleting a chat or an account keeps the bank, whose per-contact
   counts simply stop matching anything.
 
-## Settings → Suggested replies
+## Settings → Messaging → Suggested replies
+
+The page opens from Settings → Messaging; Settings → Notifications has a **Suggested replies in
+notifications** shortcut to it.
+
 
 The page says at the top: "Everything here is learned and kept on this device. It never leaves it."
 

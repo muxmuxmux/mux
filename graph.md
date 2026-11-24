@@ -386,11 +386,11 @@ A small interactive graph of the person's links (see [Connections](#connections-
 - **Birthdays.** On the day, at 9:00 (the phone's time), one notification per person whose birthday
   it is: "Nadja's birthday · turns 38", from phone cards, Telegram, network emails or wishes. Tapping
   it opens the person view, with the composer ready. A birthday is not notified after 21:00, nor
-  for the user, `directory`-tier or hidden people. On by default; **Settings → Graph → Notify me of
-  birthdays** turns it off.
+  for the user, `directory`-tier or hidden people. On by default; **Settings → Notifications →
+  Birthdays** turns it off.
 - **In town.** On the day someone is [in town](#in-town-and-trips), at 9:00, "Dave is in
-  Bratislava today", opening the person view. On by default, with its own switch, **Notify me when
-  someone is in town**.
+  Bratislava today", opening the person view. On by default, with its own switch, **Settings →
+  Notifications → Someone in town**.
 - Both use one **Birthdays and visitors** notification channel and are announced once per person and
   day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
   announce.

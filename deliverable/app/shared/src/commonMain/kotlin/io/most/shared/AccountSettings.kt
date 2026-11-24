@@ -101,6 +101,7 @@ fun AccountSettingsScreen(
     onBack: () -> Unit,
     onLogin: (String, LoginFlow) -> Unit,
     onLogs: (String) -> Unit,
+    onTrackingSettings: () -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var net by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -218,9 +219,10 @@ fun AccountSettingsScreen(
             }
 
             if (acc.network == TrackingNetwork) {
-                // Tracking's own settings live on its one account (tracking.md "What the user sees").
+                // Tracking's settings have their own page in Settings (tracking.md "What the user sees").
                 Section("Tracking")
-                TrackingSettingsSection(api)
+                SettingsRow("Tracking settings", "Deliveries, flights, lookback and services · Set in Settings › Tracking",
+                    onClick = onTrackingSettings, trailingIcon = SettingsGlyphs.Shortcut)
             }
 
             if (acc.network == "bitchat") {

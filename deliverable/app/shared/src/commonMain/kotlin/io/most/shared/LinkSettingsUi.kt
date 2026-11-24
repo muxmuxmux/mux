@@ -32,7 +32,7 @@ const val SAFE_BROWSING_NOTE =
     "Only a short piece of a scrambled fingerprint of each link is sent to Google, never the link. " +
         "Google still sees your IP address. Needs your own API key."
 
-/** Settings → Privacy's Links section (links.md "Settings"). */
+/** Settings → Privacy & security's Links section (links.md "Settings"). */
 @Composable
 fun LinkSettingsSection(api: Api) {
     var s by remember { mutableStateOf<LinkSettings?>(null) }

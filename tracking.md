@@ -424,7 +424,7 @@ company, the places, the pick-up and return times and the confirmation number.
 
 Off by default. With them off, everything above works from emails and texts alone.
 
-In the Tracking account's settings, the user can choose one service for deliveries and one for
+In Settings → Tracking, the user can choose one service for deliveries and one for
 flights, and paste their own API key for it:
 
 | For | Service | Free use | Key from |
@@ -529,8 +529,8 @@ It is on by default, because it is only local parsing.
   `flight:stale`.
 - Then it applies the remaining findings in time order, silently.
 - It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
-  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in the
-  account's settings reruns it.
+  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in
+  Settings → Tracking reruns it.
 - It reads emails only after a quick check of the subject, sender and text, so most emails are
   never parsed in full.
 - It sees only what is on the device. An email account's first sync keeps only its newest 200
@@ -538,8 +538,8 @@ It is on by default, because it is only local parsing.
   first fetches the older bookings and orders from the server.
 - Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
   notifies: an item about a message more than a day old is added silently.
-- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
-  account's settings while and after it runs.
+- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in
+  Settings → Tracking while and after it runs.
 
 ## Past trips
 
@@ -595,7 +595,7 @@ window again with them.
   pass while the phone is awake for something anyway, never in Doze and never offline, and it never
   sets an alarm. A failed search retries after 15 minutes.
 - Its state is kept per account, so it runs once per account, and again for all of them on
-  **Scan again**. The account's settings show how many messages it matched and stored.
+  **Scan again**. Settings → Tracking shows how many messages it matched and stored.
 
 ## What the user sees
 
@@ -606,7 +606,9 @@ window again with them.
 - **Chat:** the status card floating at the top, collapsed to one line until tapped (see
   [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
-- **Accounts:** a **Tracking** card. Its account settings hold:
+- **Accounts:** a **Tracking** card. Its account settings have a **Tracking settings** shortcut to
+  Settings → Tracking (see [views.md](views.md#sections)).
+- **Settings → Tracking** holds:
   - **Track deliveries and flights** (on by default);
   - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
     **Scan again**, and the last result,
