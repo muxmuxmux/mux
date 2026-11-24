@@ -659,11 +659,12 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	e.tally(ctx, res)
 	res.FinishedTS = e.o.Now().UnixMilli()
 	_ = st.SetSourceStateJSON(ctx, AccountID, "backfill_result", res)
-	_ = st.SetSourceState(ctx, AccountID, "backfill", backfillVersion)
-	// From here on, new items are read as they arrive.
+	// From here on, new items are read as they arrive. The cursor is set before the backfill counts
+	// as done, so an item that arrives in between is never left unread.
 	if cur, _ := st.SourceState(ctx, AccountID, "cursor"); cur == "" {
 		_ = st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(maxID, 10))
 	}
+	_ = st.SetSourceState(ctx, AccountID, "backfill", backfillVersion)
 	e.updateAccountMessage(ctx)
 	return res, nil
 }
@@ -988,8 +989,13 @@ func (e *Engine) create(ctx context.Context, f trk.Finding, keys []trk.Key, ts i
 		return 0, err
 	}
 	now := e.o.Now().UnixMilli()
-	res, err := st.DB.ExecContext(ctx, `INSERT INTO most_tracking (conversation_id, kind, created_ts, updated_ts) VALUES (?, ?, ?, ?)
-		ON CONFLICT (conversation_id) DO NOTHING`, convID, f.Kind, now, now)
+	// The row is born with its card, so no reader ever sees a chat without one.
+	d := trk.Fold([]trk.Evidence{{TS: ts, Finding: f}})
+	trk.Settle(&d, e.o.Now())
+	start, end := trk.Window(&d)
+	cj, _ := json.Marshal(d)
+	res, err := st.DB.ExecContext(ctx, `INSERT INTO most_tracking (conversation_id, kind, status, start_ts, end_ts, card, created_ts, updated_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id) DO NOTHING`, convID, f.Kind, d.Status, start, end, string(cj), now, now)
 	if err != nil {
 		return 0, err
 	}
