@@ -16,7 +16,7 @@ exactly one thread:
 | An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
-| A tracked delivery, flight or booking | a **standalone thread**, one per item (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec" |
+| A tracked delivery, flight or booking | a **standalone thread**, one per item, or one per trip that gathers several (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec", "🧳 Trip to Vienna, Aug 2026" |
 | An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -277,8 +277,10 @@ list) is narrowed to the space beside it.
      while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
      Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
-     Tracking, the hub lists the active chats, then a collapsed **Past (N)** section of past trips
-     (see [tracking.md](tracking.md#past-trips)).
+     Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
+     active ones first, then a collapsed **Past (N)** section (see
+     [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
+     gathers as their own bubbles, each under a small "from … email" label.
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks

@@ -8,7 +8,9 @@ package devicecontacts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"most/core/people"
 	"most/core/store"
@@ -123,6 +125,16 @@ func SetState(ctx context.Context, st *store.Store, network, state, msg string) 
 	return err
 }
 
+// rawPhone is a number kept as written: trimmed, inner whitespace collapsed, or "" when it has no
+// digit at all.
+func rawPhone(p string) string {
+	p = strings.Join(strings.Fields(p), " ")
+	if !strings.ContainsFunc(p, unicode.IsDigit) {
+		return ""
+	}
+	return p
+}
+
 // apply writes one contact and reports whether anything changed.
 func apply(ctx context.Context, o Options, region, native string, c *Contact) (bool, error) {
 	st := o.Store
@@ -142,11 +154,21 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	want := map[[2]string]bool{}
+	var raw []string
 	for _, p := range c.Phones {
 		if norm := people.NormalizePhone(p, region); norm != "" {
 			want[[2]string{"phone", norm}] = true
+		} else if p = rawPhone(p); p != "" && !slices.Contains(raw, p) {
+			// Not E.164 in region (a foreign number saved without its country code, a short code):
+			// kept as written for the profile, never a key (contacts.md).
+			raw = append(raw, p)
 		}
 	}
+	rawChanged, err := st.SetIdentityRawPhones(ctx, id, raw)
+	if err != nil {
+		return false, err
+	}
+	changed = changed || rawChanged
 	for _, e := range c.Emails {
 		if norm := people.NormalizeEmail(e); norm != "" {
 			want[[2]string{"email", norm}] = true

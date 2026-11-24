@@ -271,7 +271,10 @@ func carFinding(m map[string]any, in *Input) Finding {
 	if f.Company == "" {
 		f.Company = str(m, "provider")
 	}
-	f.Name = str(car, "name")
+	f.Name = strings.TrimSpace(strings.Join([]string{str(car, "name"), str(car, "model")}, " "))
+	if f.Name == "" {
+		f.Name = str(car, "brand")
+	}
 	pick, drop := obj(m, "pickupLocation"), obj(m, "dropoffLocation")
 	f.From = Place{Code: strings.ToUpper(str(pick, "iataCode")), Name: firstNonEmpty(str(pick, "name"), address(pick))}
 	f.To = Place{Code: strings.ToUpper(str(drop, "iataCode")), Name: firstNonEmpty(str(drop, "name"), address(drop))}

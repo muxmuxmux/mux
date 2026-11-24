@@ -27,23 +27,55 @@ class ShareFrameTest {
         assertEquals(wide.width, wide.height)
     }
 
-    /** Dragging the edges changes the height only, within a third of the width and the space available. */
+    /**
+     * Dragging either edge moves both, so the frame stays centred; its height stays within a third
+     * of its width and the space available.
+     */
     @Test
-    fun frameEdgesMove() {
+    fun frameResizesSymmetrically() {
         val f = ShareFrameGeometry.initial(viewW, viewH, margin, top, bottom)
+        val centre = f.top + f.height / 2
+        fun centred(r: FrameRect) = assertEquals(centre, r.top + r.height / 2, 0.01f)
+        // Top handle up 100: both edges move out 100.
         val taller = ShareFrameGeometry.dragEdge(f, topEdge = true, dy = -100f, viewH, top, bottom)
-        assertEquals(f.bottom, taller.bottom)
-        assertEquals(f.height + 100f, taller.height)
+        assertEquals(f.height + 200f, taller.height, 0.01f)
+        assertEquals(f.bottom + 100f, taller.bottom, 0.01f)
         assertEquals(f.width, taller.width)
-        val maxed = ShareFrameGeometry.dragEdge(taller, topEdge = true, dy = -5000f, viewH, top, bottom)
-        assertEquals(top, maxed.top)
-        val low = ShareFrameGeometry.dragEdge(maxed, topEdge = false, dy = 5000f, viewH, top, bottom)
-        assertEquals(viewH - bottom, low.bottom)
-        val squashed = ShareFrameGeometry.dragEdge(low, topEdge = false, dy = -5000f, viewH, top, bottom)
-        assertEquals(low.width / 3, squashed.height, 0.01f)
-        val squashedTop = ShareFrameGeometry.dragEdge(low, topEdge = true, dy = 5000f, viewH, top, bottom)
-        assertEquals(low.width / 3, squashedTop.height, 0.01f)
-        assertEquals(low.bottom, squashedTop.bottom)
+        centred(taller)
+        // Bottom handle down 50: the same, from the other edge.
+        val down = ShareFrameGeometry.dragEdge(f, topEdge = false, dy = 50f, viewH, top, bottom)
+        assertEquals(f.top - 50f, down.top, 0.01f)
+        centred(down)
+        // Bottom handle up shrinks from both edges.
+        val shorter = ShareFrameGeometry.dragEdge(f, topEdge = false, dy = -100f, viewH, top, bottom)
+        assertEquals(f.height - 200f, shorter.height, 0.01f)
+        centred(shorter)
+        // Limits: the space available (the nearer of the two reserves), and a third of the width.
+        val maxed = ShareFrameGeometry.dragEdge(f, topEdge = true, dy = -5000f, viewH, top, bottom)
+        assertEquals(2 * minOf(centre - top, viewH - bottom - centre), maxed.height, 0.01f)
+        assertTrue(maxed.top >= top - 0.01f && maxed.bottom <= viewH - bottom + 0.01f)
+        centred(maxed)
+        val squashed = ShareFrameGeometry.dragEdge(f, topEdge = true, dy = 5000f, viewH, top, bottom)
+        assertEquals(f.width / 3, squashed.height, 0.01f)
+        centred(squashed)
+    }
+
+    /** The Names chip: checked shows names; names are only ever hidden while framing with it off. */
+    @Test
+    fun namesToggle() {
+        val s = ShareState()
+        assertTrue(s.showNames)
+        assertTrue(!s.namesHidden)
+        s.start()
+        assertTrue(!s.namesHidden, "names show by default while framing")
+        s.toggleNames()
+        assertTrue(!s.showNames && s.namesHidden)
+        s.stop()
+        assertTrue(!s.namesHidden, "the live page shows names again after framing")
+        s.start()
+        assertTrue(s.namesHidden, "the choice is kept for the next framing")
+        s.toggleNames()
+        assertTrue(s.showNames && !s.namesHidden)
     }
 
     /** The export is exactly the framed pixels, inside the view, drawn up to twice as large. */

@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 17
+const schemaVersion = 18
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -499,6 +499,15 @@ CREATE TABLE IF NOT EXISTS most_reply_context (
 	key  TEXT PRIMARY KEY,
 	uses INTEGER NOT NULL DEFAULT 0
 );
+`,
+	// v18: Tracking's trips (tracking.md "Trips"): each item chat that a trip gathers, with the
+	// trip's own conversation. New table only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking_trip (
+	conversation_id      INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE,
+	trip_conversation_id INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS most_tracking_trip_trip_idx ON most_tracking_trip(trip_conversation_id);
 `,
 }
 
