@@ -93,12 +93,18 @@ fun HubSearchBar(session: SearchSession, focus: FocusRequester, onExit: () -> Un
     )
 }
 
-/** The type chips: All and one per content type, single-select (views.md "Search and filters"). */
+/**
+ * The one chip row, the same before and while searching (views.md "Search and filters"): a chip per
+ * content and tracking type, each with its glyph, single-select; none selected means everything.
+ * [extra] holds the hub list's own filters, after a divider.
+ */
 @Composable
-fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyList(), onPick: (String?) -> Unit) {
+fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyList(), onPick: (String?) -> Unit,
+    extra: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((type, label) in searchChips(trackingAvailable)) {
             val on = type == selected
@@ -106,7 +112,7 @@ fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyLi
                 selected = on,
                 onClick = { onPick(type) },
                 label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                leadingIcon = if (on) { { Icon(Glyphs.Check, contentDescription = null, modifier = Modifier.size(16.dp)) } } else null,
+                leadingIcon = { Icon(SearchGlyphs.of(type), contentDescription = null, modifier = Modifier.size(18.dp)) },
                 shape = RoundedCornerShape(16.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -115,6 +121,8 @@ fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyLi
                 ),
             )
         }
+        Box(Modifier.size(width = 1.dp, height = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        extra()
     }
 }
 

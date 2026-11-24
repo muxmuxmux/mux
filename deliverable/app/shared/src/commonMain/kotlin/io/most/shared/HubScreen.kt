@@ -267,7 +267,7 @@ fun HubScreen(
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
     var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(session.searching) {
-        if (session.searching) trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
+        trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
     }
     // Leaving search restores the hub as it was.
     fun exitSearch() {
@@ -403,10 +403,12 @@ fun HubScreen(
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
-                    // Search mode shows only the type chips; the hub's own filters show otherwise
+                    // One chip row, the same before and while searching: the types, then the hub
+                    // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    if (session.searching) SearchTypeChips(session.type, trackingChips) { session.pick(it) }
-                    else HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
+                    SearchTypeChips(session.type, trackingChips, onPick = { session.pick(it) }) {
+                        HubListChips(filter) { filter = it }
+                    }
                 }
             }) {
             val hideKeyboardOnScroll = remember {
@@ -584,28 +586,12 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<Label> = emptyList(), onChange: (HubFilter) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // Each chip turns off with a second tap; there is no Clear chip (views.md "Search and filters").
-        FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
-        FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
-        MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
-        if (networks.size > 1) {
-            for (n in networks) {
-                FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
-                    onChange(filter.copy(networks = if (n in filter.networks) filter.networks - n else filter.networks + n))
-                })
-            }
-        }
-        for (l in labels) {
-            FilterChip(selected = l.id in filter.labelIds, leadingIcon = { LabelDot(l.color) }, label = { Text(l.name) }, onClick = {
-                onChange(filter.copy(labelIds = if (l.id in filter.labelIds) filter.labelIds - l.id else filter.labelIds + l.id))
-            })
-        }
-    }
+private fun HubListChips(filter: HubFilter, onChange: (HubFilter) -> Unit) {
+    // Each turns off with a second tap; there is no Clear chip.
+    FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) },
+        leadingIcon = { Icon(Glyphs.MarkUnread, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        label = { Text("Unread") }, shape = RoundedCornerShape(16.dp))
+    MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
 }
 
 @Composable

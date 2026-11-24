@@ -117,9 +117,12 @@ val TrackingSearchTypes = listOf(
     "bookings" to "Bookings", "trips" to "Trips",
 )
 
-/** The single-select chip row: All, the content types, then the tracking types the user has items of. */
-fun searchChips(trackingAvailable: List<String>): List<Pair<String?, String>> =
-    listOf<Pair<String?, String>>(null to "All") + SearchContentTypes + TrackingSearchTypes.filter { it.first in trackingAvailable }
+/**
+ * The single-select chip row (views.md "Search and filters"): the content types, then the tracking
+ * types the user has items of. No chip selected means everything.
+ */
+fun searchChips(trackingAvailable: List<String>): List<Pair<String, String>> =
+    SearchContentTypes + TrackingSearchTypes.filter { it.first in trackingAvailable }
 
 /** The tracking chips the user has items for. */
 suspend fun Api.searchTypes(): List<String> =
