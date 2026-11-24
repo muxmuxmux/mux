@@ -85,11 +85,41 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters, selectedId: Long? 
     return net.copy(nodes = nodes, links = links)
 }
 
+private const val Accented = "áàâäãåāăąçćčďđéèêëēěęíìîïīľĺłñńňóòôöõøōőŕřśšşťúùûüūůűýÿžźż"
+private const val Plain = "aaaaaaaaacccddeeeeeeeiiiiilllnnnoooooooorrssstuuuuuuuyyzzz"
+
+/** A name or query lowercased with Latin accents removed, so "Zuzana" matches "Žužana". */
+fun foldName(s: String): String {
+    val lower = s.lowercase()
+    val out = StringBuilder(lower.length)
+    for (ch in lower) { val k = Accented.indexOf(ch); out.append(if (k >= 0) Plain[k] else ch) }
+    return out.toString()
+}
+
 /** People on the page whose name contains [query], best matches first (name starts, then contains). */
 fun searchNetwork(nodes: List<GraphNetworkNode>, query: String, limit: Int = 8): List<GraphNetworkNode> {
-    val q = query.trim().lowercase()
+    val q = foldName(query.trim())
     if (q.isEmpty()) return emptyList()
-    return nodes.filter { it.person.name.lowercase().contains(q) }
-        .sortedWith(compareBy({ !it.person.name.lowercase().startsWith(q) }, { -it.strength }, { it.person.name }))
+    return nodes.filter { foldName(it.person.name).contains(q) }
+        .sortedWith(compareBy({ !foldName(it.person.name).startsWith(q) }, { -it.strength }, { it.person.name }))
         .take(limit)
 }
+
+/**
+ * The people the picture highlights while the user types (graph.md "Graph page"): everyone whose
+ * name contains the text, and nobody else (not their connections); null when there is no text, so
+ * the picture shows as usual.
+ */
+fun searchHighlight(nodes: List<GraphNetworkNode>, query: String): Set<Long>? {
+    val q = foldName(query.trim())
+    if (q.isEmpty()) return null
+    return nodes.filter { foldName(it.person.name).contains(q) }.mapTo(HashSet()) { it.person.id }
+}
+
+/**
+ * A sideways-scrolling row of filter chips: whether to fade its start and end edges, from how far
+ * it is scrolled ([value]) out of how far it can be ([max]). A row that fits fades at neither.
+ */
+data class ChipRowFade(val start: Boolean, val end: Boolean)
+
+fun chipRowFade(value: Int, max: Int): ChipRowFade = ChipRowFade(start = max > 0 && value > 0, end = max > 0 && value < max)

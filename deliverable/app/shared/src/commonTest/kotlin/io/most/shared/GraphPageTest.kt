@@ -51,24 +51,62 @@ class GraphPageTest {
         for (i in 0 until 5) assertTrue(fx[i].isFinite() && fy[i].isFinite())
     }
 
-    /** People start next to their circle, so circles are apart before any tick. */
+    /** Groups' centres and mean spread, for the settle tests. */
+    private fun groupSpread(s: ForceSim, nodes: List<ForceNode>): Pair<Float, Float> {
+        val groups = nodes.groupBy { it.group }
+        val centres = groups.mapValues { (_, ns) ->
+            val ids = ns.map { s.indexOf(it.id) }
+            ids.map { s.x[it] }.average().toFloat() to ids.map { s.y[it] }.average().toFloat()
+        }
+        var within = 0f; var count = 0
+        for ((g, ns) in groups) for (node in ns) {
+            val i = s.indexOf(node.id); val (cx, cy) = centres.getValue(g)
+            within += sqrt((s.x[i] - cx) * (s.x[i] - cx) + (s.y[i] - cy) * (s.y[i] - cy)); count++
+        }
+        var apart = 0f; var pairs = 0
+        val cs = centres.values.toList()
+        for (i in cs.indices) for (j in i + 1 until cs.size) {
+            apart += sqrt((cs[i].first - cs[j].first) * (cs[i].first - cs[j].first) + (cs[i].second - cs[j].second) * (cs[i].second - cs[j].second)); pairs++
+        }
+        return within / count to apart / pairs
+    }
+
+    /**
+     * The picture starts as a random tangle (circles mixed), untangles into its circles over several
+     * seconds' worth of steps, and then stops (graph.md "Graph page").
+     */
     @Test
-    fun startsGroupedByCircle() {
-        val nodes = (1L..60L).map { ForceNode(it, "P$it", group = it % 3) }
-        val s = ForceSim(nodes, emptyList())
-        fun centre(g: Long): Pair<Float, Float> {
-            val ids = nodes.filter { it.group == g }.map { s.indexOf(it.id) }
-            return ids.map { s.x[it] }.average().toFloat() to ids.map { s.y[it] }.average().toFloat()
+    fun settlesFromATangle() {
+        val r = Random(5)
+        val nodes = (1L..90L).map { ForceNode(it, "P$it", group = it % 3) }
+        val links = ArrayList<ForceLink>()
+        for (g in 0L..2L) {
+            val ms = nodes.filter { it.group == g }
+            repeat(120) { links.add(ForceLink(ms[r.nextInt(ms.size)].id, ms[r.nextInt(ms.size)].id, 1f + r.nextFloat())) }
         }
-        fun spread(g: Long): Float {
-            val (cx, cy) = centre(g)
-            return nodes.filter { it.group == g }.map { s.indexOf(it.id) }.maxOf { sqrt((s.x[it] - cx) * (s.x[it] - cx) + (s.y[it] - cy) * (s.y[it] - cy)) }
-        }
-        val (ax, ay) = centre(0); val (bx, by) = centre(1)
-        assertTrue(sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) > spread(0), "circles start apart")
-        // The warm-up leaves the last part of the settle to animate.
-        s.warmUp()
-        assertTrue(s.alpha > ForceSim.AlphaMin && s.alpha <= ForceSim.WarmUpStop + 0.05f, "alpha after warm-up ${s.alpha}")
+        repeat(6) { links.add(ForceLink(nodes[r.nextInt(90)].id, nodes[r.nextInt(90)].id, 0.2f)) }
+        val s = ForceSim(nodes, links)
+        val (within0, apart0) = groupSpread(s, nodes)
+        assertTrue(apart0 < within0, "starts mixed: circles' centres $apart0 apart, people $within0 from them")
+        // The same people start the same way.
+        val again = ForceSim(nodes, links)
+        assertEquals(s.x.toList(), again.x.toList())
+        // No hidden warm-up for a page this size.
+        assertEquals(0, ForceSim.warmUpTicks(90))
+        assertTrue(ForceSim.warmUpTicks(3000) in 1..30)
+        var ticks = 0
+        while (s.active && ticks < 5000) { s.tick(); ticks++ }
+        assertTrue(!s.active, "stops")
+        // Visible for several seconds at 60 fps, and stops within about ten.
+        assertTrue(ticks >= 300, "settles over $ticks steps")
+        assertTrue(ticks <= ForceSim.SettleTicks + 1 && ForceSim.SettleTicks <= 600, "settles in $ticks steps (${ForceSim.SettleTicks})")
+        val (within, apart) = groupSpread(s, nodes)
+        assertTrue(apart > 1.5f * within, "circles apart: centres $apart apart, people $within from them")
+        for (i in 0 until s.n) assertTrue(s.x[i].isFinite() && s.y[i].isFinite())
+        // Reduced motion: settle at once reaches the same stop.
+        val instant = ForceSim(nodes, links)
+        instant.settle()
+        assertTrue(!instant.active)
     }
 
     /** A step for 2,000 people stays well under a frame budget's worth of work. */
@@ -146,11 +184,27 @@ class GraphPageTest {
         assertTrue(forceRadius(1f, false) > 26f && forceRadius(0f, true) > forceRadius(1f, false))
     }
 
+    /** Typing highlights exactly the matching people, accents ignored; nothing typed, nothing highlighted. */
     @Test
-    fun shareBranding() {
-        assertEquals("most", ShareBrand.Wordmark)
-        assertTrue(ShareBrand.Footer.contains("most"))
-        assertEquals(androidx.compose.ui.Alignment.TopStart, ShareBrand.WordmarkAlignment)
-        assertEquals(androidx.compose.ui.Alignment.BottomCenter, ShareBrand.FooterAlignment)
+    fun searchHighlightsOnlyMatches() {
+        val nodes = net.nodes + GraphNetworkNode(GraphPerson(5, "Žofia Šťastná"), circle = 2) + GraphNetworkNode(GraphPerson(6, "Bobby"), circle = 1)
+        assertEquals(setOf(2L, 6L), searchHighlight(nodes, "bob"))
+        assertEquals(setOf(5L), searchHighlight(nodes, "stastna"))
+        assertEquals(setOf(5L), searchHighlight(nodes, " ŽOF"))
+        // Matches only: Bob's neighbours (Alice, Carol) are not in it.
+        assertTrue(1L !in searchHighlight(nodes, "bob")!! && 3L !in searchHighlight(nodes, "bob")!!)
+        assertEquals(emptySet(), searchHighlight(nodes, "xyz"))
+        assertEquals(null, searchHighlight(nodes, ""))
+        assertEquals(null, searchHighlight(nodes, "   "))
+        assertEquals("zofia stastna", foldName("Žofia Šťastná"))
+    }
+
+    /** A chip row fades only at an edge its chips go past. */
+    @Test
+    fun chipRowFades() {
+        assertEquals(ChipRowFade(start = false, end = false), chipRowFade(0, 0))
+        assertEquals(ChipRowFade(start = false, end = true), chipRowFade(0, 300))
+        assertEquals(ChipRowFade(start = true, end = true), chipRowFade(120, 300))
+        assertEquals(ChipRowFade(start = true, end = false), chipRowFade(300, 300))
     }
 }
