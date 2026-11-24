@@ -58,11 +58,11 @@ func (c *Core) handleItemTexts(method string, params json.RawMessage) (result an
 		if err != nil {
 			return nil, ok, err
 		}
-		scope, err := c.Store.ConversationScope(ctx, p.ConversationID)
+		scope, err := c.reads.ConversationScope(ctx, p.ConversationID)
 		if err != nil {
 			return nil, ok, err
 		}
-		prefs, err := c.Store.Prefs(ctx, scope)
+		prefs, err := c.reads.Prefs(ctx, scope)
 		return prefs, ok, err
 
 	case "prefs.set":

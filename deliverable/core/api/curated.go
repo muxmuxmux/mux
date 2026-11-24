@@ -272,7 +272,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		return st, ok, err
 
 	case "labels.list":
-		labels, err := c.Store.ListLabels(ctx)
+		labels, err := c.reads.ListLabels(ctx)
 		return map[string]any{"labels": labels, "colors": store.LabelColors}, ok, err
 
 	case "labels.create", "labels.update", "labels.delete":
