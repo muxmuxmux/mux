@@ -1,6 +1,33 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One entry of the channel rail (views.md "Channel rail"): a chat network, or one Gmail account. */
+/**
+ * One entry of the channel rail (views.md "Channel rail"): a network, an account, a group of them, a
+ * tracking type, a label or a top-section filter.
+ */
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
     val labelId: Long? = null, val color: String? = null, val tag: String? = null,
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
@@ -45,7 +75,13 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** A Discord guild's filter key, space:<account>/<guild> (views.md "Channel rail"). */
     val space: String? = null,
     /** A filter of the rail's top section, such as Drafts or Archived (views.md "Channel rail"). */
-    val filter: RailFilter? = null) {
+    val filter: RailFilter? = null,
+    /** A group's own entry: it filters to everything in the group (views.md "Channel rail"). */
+    val group: RailGroup? = null,
+    /** The networks a group spans; a group filters to all of them. */
+    val networks: List<String> = emptyList(),
+    /** Tracking types, for the Deliveries and Travel entries (tracking.md "What the user sees"). */
+    val trackingTypes: List<String> = emptyList()) {
     /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
     val drafts: Boolean get() = filter == RailFilter.Drafts
 
@@ -55,6 +91,9 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
         if (filter != null) filter.apply(f)
+        else if (trackingTypes.isNotEmpty()) f.copy(trackingTypes = trackingTypes, networks = emptyList(), accountIds = emptyList())
+        else if (kind != null && group != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
+        else if (group != null) f.copy(networks = networks, accountIds = emptyList())
         else if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
         else if (space != null) f.copy(spaces = listOf(space), networks = emptyList(), accountIds = emptyList())
         else if (labelId != null) f.copy(labelIds = listOf(labelId))
@@ -64,6 +103,9 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 
     fun matches(t: Thread): Boolean = when {
         filter != null -> filter.matches(t)
+        trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes
+        kind != null && group != null -> t.kind == kind
+        group != null -> t.networks.any { it in networks }
         repo != null -> repoMatches(repo, t)
         space != null -> t.spaces.any { spaceKey(it.accountId, it.id) == space }
         labelId != null -> labelId in t.labels
@@ -160,8 +202,6 @@ data class RailViewState(
     val requests: Boolean = false,
     /** Pending requests, the Requests entry's badge. */
     val requestCount: Int = 0,
-    /** Active tracking chats: the Tracking entry's badge in place of unread (tracking.md "What the user sees"). */
-    val trackingActive: Int = 0,
 )
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
@@ -198,15 +238,19 @@ fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmp
 }
 
 /** What system Back does on the hub (views.md "Channel rail"). It never opens or closes the rail. */
-enum class HubBack { HideKeyboard, ExitSearch, ToInbox, Exit }
+enum class HubBack { ExitEdit, HideKeyboard, ExitSearch, ToGroup, ToInbox, Exit }
 
 /**
- * The hub's Back order: the keyboard while searching, then search, then a rail selection other than
- * Inbox goes back to Inbox, and on Inbox Back leaves the app.
+ * The hub's Back order: the rail's edit mode, the keyboard while searching, then search, then a
+ * group's member goes back to its group ([parent]), any other rail selection to Inbox, and on Inbox
+ * Back leaves the app.
  */
-fun hubBack(searching: Boolean, keyboardShown: Boolean, searchClosable: Boolean, channel: RailChannel?): HubBack = when {
+fun hubBack(searching: Boolean, keyboardShown: Boolean, searchClosable: Boolean, channel: RailChannel?,
+    parent: RailChannel? = null, editing: Boolean = false): HubBack = when {
+    editing -> HubBack.ExitEdit
     searching && keyboardShown -> HubBack.HideKeyboard
     searching || searchClosable -> HubBack.ExitSearch
+    channel != null && parent != null -> HubBack.ToGroup
     channel != null -> HubBack.ToInbox
     else -> HubBack.Exit
 }
@@ -215,68 +259,8 @@ fun hubBack(searching: Boolean, keyboardShown: Boolean, searchClosable: Boolean,
 fun firstSyncing(a: Account): Boolean =
     a.kind in setOf("chat", "email") && a.state in setOf("", "STARTING", "CONNECTING", "BACKFILLING")
 
-/** The chat networks' order in the rail: the known ones, then any other alphabetically (views.md "Channel rail"). */
-private val railOrder = listOf("whatsapp", "messenger", "instagram", "telegram", "signal")
-
-/**
- * The rail's device group, in order (views.md "Channel rail"): what lives on the phone (SMS/RCS,
- * calls, Quick Share, Tracking), then the on-device local exchanges that need no account on a server.
- */
-private val deviceOrder = listOf("gmessages", PhoneNetwork, ArrivalsNetwork, TrackingNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
-
-/** The groups of the rail's channels, in their order; a thin divider sits between two groups. */
-enum class RailGroup { Device, Email, GitHub, Chat }
-
-/** The group a channel belongs to, by its network. */
-fun railGroupOf(c: RailChannel): RailGroup = when (c.network) {
-    in deviceOrder -> RailGroup.Device
-    in EmailNetworks -> RailGroup.Email
-    "github" -> RailGroup.GitHub
-    else -> RailGroup.Chat
-}
-
-/** One entry per network, or one per account where a network has several, told apart by a short tag (views.md). */
-private fun networkEntries(n: String, accts: List<Account>): List<RailChannel> =
-    if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
-    else accts.sortedBy { it.id }.map {
-        RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id, tag = railTag(it))
-    }
-
-/**
- * The rail's channels, in groups (views.md "Channel rail"): the device's own sources (Google Messages,
- * Phone, Quick Share, Tracking, Bitchat, LocalSend, KDE Connect, Bonjour), then one entry per Gmail or Outlook
- * account, then GitHub, then the chat networks.
- */
-fun railChannels(accounts: List<Account>): List<RailChannel> {
-    val byNetwork = accounts.groupBy { it.network }
-    val device = deviceOrder.flatMap { n ->
-        val accts = byNetwork[n].orEmpty()
-        when {
-            accts.isEmpty() -> emptyList()
-            n == PhoneNetwork -> listOf(PhoneChannel)
-            // Quick Share arrivals, like Phone, once their account exists (nearby-share.md).
-            n == ArrivalsNetwork -> listOf(ArrivalsChannel)
-            // Tracking, once its account exists (tracking.md "What the user sees").
-            n == TrackingNetwork -> listOf(TrackingChannel)
-            else -> networkEntries(n, accts)
-        }
-    }
-    // One entry per Gmail or Outlook account, Gmail first.
-    val email = accounts.filter { it.network in EmailNetworks }
-        .sortedWith(compareBy({ it.network != "gmail" }, { it.remoteName.ifBlank { it.id } }))
-    val mail = email.map {
-        RailChannel("acct:${it.id}", it.remoteName.ifBlank { networkLabel(it.network) }, it.network, it.id,
-            tag = if (email.size > 1) railTag(it) else null)
-    }
-    val chats = accounts.filter { it.kind == "chat" && it.network !in deviceOrder }.groupBy { it.network }.entries
-        // Known networks in their order, then any other chat network (Reddit, Discord, …) alphabetically.
-        .sortedWith(compareBy({ (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }, { (n, _) -> n }))
-        .flatMap { (n, accts) -> networkEntries(n, accts) }
-    return device + mail + githubRailChannels(accounts) + chats
-}
-
 /** The longest tag under a rail tile. */
-private const val RailTagLength = 8
+internal const val RailTagLength = 8
 
 /**
  * The short tag that tells apart several accounts on one network (views.md "Channel rail"): an
@@ -320,10 +304,12 @@ private fun RailDivider() {
 }
 
 /**
- * The channel rail: a compact left column of the hub with its top section (Inbox, Drafts, Map, Send
- * later, Snoozed, Archived, Muted), then one icon per channel, each with an unread badge, then the
- * labels and a plain "+" that adds an account; the profile switcher stays fixed at the very bottom
- * (views.md "Channel rail"). [HubRailLayout] slides it in and out.
+ * The channel rail (views.md "Channel rail"): a compact left column of the hub with its top section
+ * (Inbox, Drafts, Map, Graph, Send later, Snoozed, Archived, Muted, Requests), then the groups of
+ * channels, each a tile that expands to its members, then each label, then the Edit button; the
+ * profile switcher stays fixed at the very bottom. In edit mode the tiles wiggle and can be dragged
+ * and hidden, hidden ones gather in a Hidden section, and a + adds an account or a label.
+ * [HubRailLayout] slides it in and out.
  */
 @Composable
 fun ChannelRail(
@@ -333,26 +319,49 @@ fun ChannelRail(
     onPick: (RailChannel?) -> Unit,
     onAddAccount: () -> Unit,
     labels: List<RailChannel> = emptyList(),
-    /** The rail's very bottom, below "+" (the profile switcher). */
+    /** The rail's very bottom, below the Edit button (the profile switcher). */
     bottomContent: @Composable ColumnScope.() -> Unit = {},
     /** What decides the top section's entries and their badges. */
     views: RailViewState = RailViewState(),
-    /** Opens a top entry that is a destination (Map, Send later, Requests); the others are filters. */
+    /** Opens a top entry that is a destination (Map, Graph, Send later); the others are filters. */
     onOpenView: (RailView) -> Unit = {},
+    /** The user's order and hidden entries. */
+    layout: RailLayout = RailLayout(),
+    onLayout: (RailLayout) -> Unit = {},
+    edit: RailEdit = RailEdit(),
+    onEdit: (RailEdit) -> Unit = {},
+    /** The + in edit mode: New label. */
+    onNewLabel: () -> Unit = {},
 ) {
+    val sections = railSections(railViews(views), channels, labels, layout)
+    val editing = edit.editing
+    val reduced = rememberReducedMotion()
+    val wiggle = rememberWiggle(editing && !reduced)
+    val enterEdit = { onEdit(edit.longPress()) }
+    // In edit mode a tap only opens or folds a group; the eye hides an entry.
+    fun eye(key: String): RailEye? = if (!editing || key == RailLayout.InboxKey) null else RailEye(hidden = false) { onLayout(layout.hide(key)) }
+    @Composable
+    fun ChannelTile(c: RailChannel, modifier: Modifier = Modifier, eyeKey: String? = c.key) {
+        RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
+            icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
+            modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
+            enabled = !editing) { onPick(c) }
+    }
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
             .statusBarsPadding().navigationBarsPadding().padding(vertical = RailGap),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailGap),
     ) {
-        // The channels and "+" scroll; the profile switcher stays in place.
+        // The entries and the Edit button scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RailGap),
         ) {
-            for (v in railViews(views)) {
+            val viewKeys = sections.views.map { it.layoutKey }
+            ReorderColumn(viewKeys, editing, onMove = { from, to -> onLayout(layout.moved(viewKeys, from, to)) }) { key, mod ->
+                val v = sections.views.first { it.layoutKey == key }
                 val c = v.channel()
                 val isSelected = if (v == RailView.Inbox) selected == null else c != null && selected?.key == c.key
                 val badge = when (v) {
@@ -363,7 +372,8 @@ fun ChannelRail(
                     RailView.Requests -> views.requestCount
                     else -> 0 // Archived and Muted never badge the rail
                 }
-                RailEntry(v.label, null, isSelected, badge, icon = railViewIcon(v)) {
+                RailEntry(v.label, null, isSelected, badge, icon = railViewIcon(v), modifier = mod, onLongClick = enterEdit,
+                    eye = eye(key), rotation = wiggle, enabled = !editing) {
                     when {
                         v == RailView.Inbox -> onPick(null)
                         c != null -> onPick(c)
@@ -371,25 +381,66 @@ fun ChannelRail(
                     }
                 }
             }
-            // A thin divider before the channels and between their groups (device, email, GitHub, chats).
-            var group: RailGroup? = null
-            for (c in channels) {
-                val g = railGroupOf(c)
-                if (g != group) RailDivider()
-                group = g
-                RailEntry(c.label, c.network, selected?.key == c.key, railChannelBadge(c, views, unread), tag = c.tag,
-                    icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
+            if (sections.groups.isNotEmpty()) RailDivider()
+            val open = if (editing) sections.groups.firstOrNull { it.entry.key == edit.open } else expandedRailGroup(selected, sections.groups)
+            val groupKeys = sections.groups.map { it.entry.key }
+            ReorderColumn(groupKeys, editing, onMove = { from, to -> onLayout(layout.moved(groupKeys, from, to)) }) { key, mod ->
+                val g = sections.groups.first { it.entry.key == key }
+                if (g.single) {
+                    // One member: the member itself, with any organizations or guilds after it.
+                    Column(mod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+                        for (m in g.members) ChannelTile(m, eyeKey = m.key.takeIf { m.repo == null && m.space == null })
+                    }
+                } else Column(mod, horizontalAlignment = Alignment.CenterHorizontally) {
+                    RailEntry(g.entry.label, null, selected?.key == g.entry.key, unread(g.entry), icon = railGroupIcon(g.group),
+                        onLongClick = enterEdit, eye = eye(key), rotation = wiggle) {
+                        if (editing) onEdit(edit.tapGroup(key)) else onPick(g.entry)
+                    }
+                    val shown = open?.entry?.key == key
+                    val panel: @Composable () -> Unit = {
+                        val memberKeys = g.primary.map { it.key }
+                        Column(Modifier.padding(top = RailGap).width(RailTile + RailGap).clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = RailGap / 2),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod ->
+                                val m = g.primary.first { it.key == mk }
+                                val at = g.members.indexOf(m)
+                                val children = g.members.drop(at + 1).takeWhile { it.repo != null || it.space != null }
+                                Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+                                    ChannelTile(m)
+                                    for (child in children) ChannelTile(child, eyeKey = null)
+                                }
+                            }
+                        }
+                    }
+                    if (reduced) { if (shown) panel() }
+                    else AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { panel() }
+                }
             }
-            if (labels.isNotEmpty()) {
-                // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
+            if (sections.labels.isNotEmpty()) {
+                // Each label is its own entry (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
-                for (c in labels) RailEntry(c.label, null, selected?.key == c.key, unread(c), color = c.color,
-                    tag = c.label.take(RailTagLength).trimEnd()) { onPick(c) }
+                val labelKeys = sections.labels.map { it.key }
+                ReorderColumn(labelKeys, editing, onMove = { from, to -> onLayout(layout.moved(labelKeys, from, to)) }) { key, mod ->
+                    ChannelTile(sections.labels.first { it.key == key }, mod)
+                }
             }
-            // A plain icon on the rail's background, without a tile, right after the last entry.
-            Box(Modifier.fillMaxWidth().height(RailTile).clickable(onClick = onAddAccount), contentAlignment = Alignment.Center) {
-                Icon(Glyphs.Add, contentDescription = "Add account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp))
+            if (edit.showsHidden && sections.hidden.isNotEmpty()) {
+                // Hidden entries, only in edit mode: dimmed, with the eye to show them again.
+                RailDivider()
+                Text("Hidden", fontSize = 9.sp, lineHeight = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (h in sections.hidden) {
+                    val c = h.channel
+                    RailEntry(h.label, c?.network?.ifBlank { null }, false, 0, color = c?.color,
+                        icon = h.view?.let(::railViewIcon) ?: c?.let(::railChannelIcon) ?: c?.group?.let(::railGroupIcon),
+                        eye = RailEye(hidden = true) { onLayout(layout.show(h.key)) }, dim = true, enabled = false) {}
+                }
+            }
+            if (edit.showsAdd) RailAdd(onAddAccount, onNewLabel)
+            // Edit, or Done while editing: a plain icon on the rail's background, without a tile.
+            Box(Modifier.fillMaxWidth().height(RailTile).clickable { onEdit(edit.toggle()) }, contentAlignment = Alignment.Center) {
+                Icon(if (editing) Glyphs.Check else MenuGlyphs.Edit, contentDescription = if (editing) "Done" else "Edit rail",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
             }
         }
         RailDivider()
@@ -397,9 +448,68 @@ fun ChannelRail(
     }
 }
 
-/** A channel's badge: unread chats, except Tracking, which counts its active chats (tracking.md). */
-fun railChannelBadge(c: RailChannel, views: RailViewState, unread: (RailChannel?) -> Int): Int =
-    if (c.network == TrackingNetwork) views.trackingActive else unread(c)
+/** The + of edit mode: Add account or New label. */
+@Composable
+private fun RailAdd(onAddAccount: () -> Unit, onNewLabel: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().height(RailTile).clickable { menu = true }, contentAlignment = Alignment.Center) {
+        Icon(Glyphs.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.PersonAdd), text = { Text("Add account") }, onClick = { menu = false; onAddAccount() })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("New label") }, onClick = { menu = false; onNewLabel() })
+        }
+    }
+}
+
+/** The gentle wiggle of edit mode, in degrees; still when [on] is false (and with reduced motion). */
+@Composable
+private fun rememberWiggle(on: Boolean): Float {
+    if (!on) return 0f
+    val t = rememberInfiniteTransition(label = "wiggle")
+    val angle by t.animateFloat(-1.5f, 1.5f, infiniteRepeatable(tween(150), RepeatMode.Reverse), label = "wiggle")
+    return angle
+}
+
+/**
+ * A column whose items can be dragged up and down while [enabled] (views.md "Channel rail", edit
+ * mode). An item follows the finger and swaps with its neighbour once past half of it; [onMove] gets
+ * each swap. Only vertical drags are taken, so the rail's sideways swipe still works.
+ */
+@Composable
+private fun ReorderColumn(keys: List<String>, enabled: Boolean, onMove: (from: Int, to: Int) -> Unit,
+    item: @Composable (key: String, modifier: Modifier) -> Unit) {
+    val current by rememberUpdatedState(keys)
+    val move by rememberUpdatedState(onMove)
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var offset by remember { mutableStateOf(0f) }
+    val heights = remember { mutableStateMapOf<String, Int>() }
+    val gap = with(LocalDensity.current) { RailGap.toPx() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+        for (k in keys) key(k) {
+            val drag = if (!enabled) Modifier else Modifier.pointerInput(k) {
+                detectVerticalDragGestures(
+                    onDragStart = { dragging = k; offset = 0f },
+                    onDragEnd = { dragging = null; offset = 0f },
+                    onDragCancel = { dragging = null; offset = 0f },
+                ) { change, dy ->
+                    change.consume()
+                    offset += dy
+                    val ks = current
+                    val i = ks.indexOf(k)
+                    if (offset > 0 && i in 0 until ks.lastIndex) {
+                        val h = (heights[ks[i + 1]] ?: 0) + gap
+                        if (offset > h / 2) { move(i, i + 1); offset -= h }
+                    } else if (offset < 0 && i > 0) {
+                        val h = (heights[ks[i - 1]] ?: 0) + gap
+                        if (-offset > h / 2) { move(i, i - 1); offset += h }
+                    }
+                }
+            }
+            item(k, Modifier.onSizeChanged { heights[k] = it.height }.zIndex(if (dragging == k) 1f else 0f)
+                .graphicsLayer { translationY = if (dragging == k) offset else 0f }.then(drag))
+        }
+    }
+}
 
 /** The glyph of a top entry of the rail. */
 fun railViewIcon(v: RailView): ImageVector = when (v) {
@@ -414,16 +524,25 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Requests -> Glyphs.PersonAdd
 }
 
+/** A tile's eye in edit mode: tapping it hides the entry, or shows a hidden one again. */
+class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
+
 /**
  * One rail tile: the glyph in a small rounded square, an unread badge, and an optional short [tag]
- * under it. [label] is only the tile's description for accessibility.
+ * under it. [label] is only the tile's description for accessibility. In edit mode it has an [eye]
+ * on its corner, tilts by [rotation] degrees, and is [dim] while hidden; [enabled] false ignores
+ * taps (a long-press still enters edit mode).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
-    icon: ImageVector? = null, tag: String? = null, onClick: () -> Unit) {
+    icon: ImageVector? = null, tag: String? = null, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null,
+    eye: RailEye? = null, rotation: Float = 0f, dim: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = label },
+        modifier.fillMaxWidth()
+            .combinedClickable(onClick = { if (enabled) onClick() }, onLongClick = onLongClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .graphicsLayer { rotationZ = rotation; alpha = if (dim) 0.45f else 1f },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
@@ -441,6 +560,16 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 else NetworkIcon(network, 22)
             }
             if (unread > 0) RailCount(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+            if (eye != null) {
+                Box(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-4).dp).size(18.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(1.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .clickable(onClickLabel = if (eye.hidden) "Show $label" else "Hide $label", onClick = eye.onToggle),
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (eye.hidden) Glyphs.EyeOff else Glyphs.Eye, contentDescription = if (eye.hidden) "Show" else "Hide",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
+                }
+            }
         }
         if (tag != null) {
             Text(tag, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,

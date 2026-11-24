@@ -190,6 +190,7 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.mutedOnly) put("muted_only", true)
     if (f.archivedOnly) put("archived_only", true)
     if (f.snoozedOnly) put("snoozed_only", true)
+    if (f.trackingTypes.isNotEmpty()) put("tracking_types", strs(f.trackingTypes))
 }
 
 suspend fun Api.searchCancel(searchId: String) {

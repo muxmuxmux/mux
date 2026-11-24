@@ -14,33 +14,21 @@ import (
 // flights, stays, car rentals, bookings and trips, found by their stores, numbers, codes, airlines,
 // places and names, ranked like conversations, with an exact code at the top.
 
-// Tracking chip types (views.md "Search and filters").
+// Tracking chip types (views.md "Search and filters"), the tracking package's types.
 const (
-	TypeDeliveries = "deliveries"
-	TypeFlights    = "flights"
-	TypeStays      = "stays"
-	TypeCars       = "cars"
-	TypeBookings   = "bookings"
-	TypeTrips      = "trips"
+	TypeDeliveries = trk.TypeDeliveries
+	TypeFlights    = trk.TypeFlights
+	TypeStays      = trk.TypeStays
+	TypeCars       = trk.TypeCars
+	TypeBookings   = trk.TypeBookings
+	TypeTrips      = trk.TypeTrips
 )
 
 // TrackingTypes are the tracking chips, in their order.
-var TrackingTypes = []string{TypeDeliveries, TypeFlights, TypeStays, TypeCars, TypeBookings, TypeTrips}
+var TrackingTypes = trk.Types
 
 // trackingType is the chip a tracking kind belongs to.
-func trackingType(kind string) string {
-	switch kind {
-	case trk.KindDelivery:
-		return TypeDeliveries
-	case trk.KindFlight:
-		return TypeFlights
-	case trk.KindLodging:
-		return TypeStays
-	case trk.KindCar:
-		return TypeCars
-	}
-	return TypeBookings // trains, buses, events, restaurants
-}
+func trackingType(kind string) string { return trk.TypeOf(kind) }
 
 // TrackingHit is a tracking item or trip in the results: its chat, its one-line summary ("✈️ AC
 // 856 YYZ→LHR · Fri 12 Dec · Landed") and whether it is still active.

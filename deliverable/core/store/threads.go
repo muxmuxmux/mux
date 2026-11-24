@@ -45,6 +45,9 @@ type Thread struct {
 	// GitHubReason is a GitHub thread's reason label ("Review", "Mention"…), filled by the API
 	// (github.md "Sync").
 	GitHubReason string `json:"github_reason,omitempty"`
+	// TrackingType is a tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's
+	// Deliveries and Travel groups (views.md "Channel rail").
+	TrackingType string `json:"tracking_type,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
@@ -77,7 +80,10 @@ type HubFilter struct {
 	// Spaces keeps only Discord guild channels of these guilds (views.md "Channel rail"):
 	// space:<account id>/<guild portal id>.
 	Spaces []string `json:"spaces,omitempty"`
-	Limit  int      `json:"limit,omitempty"`
+	// TrackingTypes keeps only tracking chats of these types (tracking.TypeOf, or "trips"), for the
+	// rail's Deliveries and Travel groups (views.md "Channel rail").
+	TrackingTypes []string `json:"tracking_types,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -210,6 +216,19 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	trackingTypes, err := s.TrackingTypesByConversation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(f.TrackingTypes) > 0 {
+		kept := convs[:0]
+		for _, c := range convs {
+			if t, ok := trackingTypes[c.ID]; ok && containsStr(f.TrackingTypes, t) {
+				kept = append(kept, c)
+			}
+		}
+		convs = kept
+	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {
 		return nil, err
@@ -230,7 +249,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind,
 				Title: c.Title, Avatar: c.Avatar, LastActivityTS: c.LastActivityTS, Muted: true,
 				Preview: c.Preview, PreviewFromMe: c.PreviewFromMe, PreviewSender: c.PreviewSender,
-				PreviewNetwork: c.Network, Networks: []string{}, AccountIDs: []string{}}
+				PreviewNetwork: c.Network, Networks: []string{}, AccountIDs: []string{}, TrackingType: trackingTypes[c.ID]}
 			if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 				pid := *c.ThreadPersonID
 				t.PersonID = &pid

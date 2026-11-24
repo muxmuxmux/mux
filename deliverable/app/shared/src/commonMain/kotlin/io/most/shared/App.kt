@@ -113,6 +113,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
+                    onLabels = { push(Screen.Labels) },
                     onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },

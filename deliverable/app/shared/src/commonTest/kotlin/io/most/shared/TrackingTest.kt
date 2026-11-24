@@ -150,25 +150,23 @@ class TrackingTest {
     }
 
     @Test
-    fun theRailHasATrackingEntryAfterQuickShareOnceTheAccountExists() {
+    fun deliveriesAndTravelAreRailGroupsOfTheTrackingChats() {
         val chat = Account(id = "whatsapp:1", kind = "chat", network = "whatsapp")
-        val arrivals = Account(id = "quickshare:device", kind = "files", network = "quickshare")
-        val bitchat = Account(id = "bitchat:device", kind = "chat", network = "bitchat")
         val tracking = Account(id = "tracking:device", kind = "tracking", network = "tracking")
-        assertFalse(TrackingChannel in railChannels(listOf(chat, arrivals, bitchat)))
-        val rail = railChannels(listOf(tracking, chat, bitchat, arrivals))
-        assertEquals(listOf("net:quickshare", "net:tracking", "net:bitchat", "net:whatsapp"), rail.map { it.key })
-        assertEquals(RailGroup.Device, railGroupOf(TrackingChannel))
-        assertEquals("Tracking", rail[1].label)
-    }
-
-    @Test
-    fun theTrackingBadgeIsTheActiveCountNotUnread() {
-        val views = RailViewState(trackingActive = 4)
-        val unread: (RailChannel?) -> Int = { 9 }
-        assertEquals(4, railChannelBadge(TrackingChannel, views, unread))
-        assertEquals(9, railChannelBadge(ArrivalsChannel, views, unread))
-        assertEquals(0, railChannelBadge(TrackingChannel, RailViewState(), unread))
+        // No tracking chats yet: neither group.
+        assertEquals(listOf("net:whatsapp"), railChannels(listOf(tracking, chat)).map { it.key })
+        val threads = listOf(Thread("a", trackingType = "deliveries"), Thread("b", trackingType = "flights"), Thread("c", trackingType = "trips"))
+        val rail = railChannels(listOf(tracking, chat), threads)
+        assertEquals(listOf("net:whatsapp", "trk:deliveries", "trk:flights", "trk:trips"), rail.map { it.key })
+        assertEquals(listOf(RailGroup.Chats, RailGroup.Deliveries, RailGroup.Travel, RailGroup.Travel), rail.map(::railGroupOf))
+        // Travel's own entry filters to every travel type, so its past trips of any kind show.
+        val travel = railGroupEntry(RailGroup.Travel, rail.filter { railGroupOf(it) == RailGroup.Travel })
+        assertEquals(listOf("flights", "stays", "cars", "bookings", "trips"), travel.apply(HubFilter()).trackingTypes)
+        assertEquals(listOf("b", "c"), threads.filter(travel::matches).map { it.id })
+        assertEquals(listOf("a"), threads.filter(DeliveriesChannel::matches).map { it.id })
+        // Filtered to them, the hub shows past trips like Tracking did.
+        assertEquals(TrackingNetwork, travel.network)
+        assertEquals(TrackingNetwork, DeliveriesChannel.network)
     }
 
     @Test

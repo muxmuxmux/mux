@@ -472,7 +472,7 @@ an old delivered parcel is not created.
   cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
 - Upcoming items reach the same status after they end, and are archived as in
   [Archiving](#archiving).
-- Under the **Tracking** rail entry, the active chats come first, then a collapsed **Past (N)**
+- Under the rail's **Deliveries** and **Travel** groups, the active chats come first, then a collapsed **Past (N)**
   section with the past ones, newest first.
 - Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
 
@@ -517,9 +517,10 @@ window again with them.
 
 ## What the user sees
 
-- **Rail:** a **Tracking** entry among the device's own sources, after Quick Share (see
-  [views.md](views.md#channel-rail)), while the Tracking account exists. Its badge is the number of
-  active (not archived) tracking chats, not unread ones. Tapping it filters the hub to them.
+- **Rail:** two groups (see [views.md](views.md#channel-rail)): **Deliveries**, the parcels, and
+  **Travel**, with one member per type the user has (Flights, Stays, Car rentals, Bookings, Trips).
+  Each shows while it has chats, with the unread count like any channel. Tapping one filters the
+  hub to its chats; a Travel member narrows to that type.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
 - **Chat:** the status card at the top, the items below it, no composer. The header's menu has
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
@@ -552,7 +553,7 @@ Hub search finds tracked items (see [views.md](views.md#hub-search)):
   (trains, buses, events, restaurants) and **Trips** narrow search to one kind; a chip shows only
   while there is an item of its kind. With no query, a chip lists its items active first, then
   past ones.
-- Search follows the channel rail; under the **Tracking** entry it covers the tracking chats. The
+- Search follows the channel rail; under **Deliveries** or **Travel** it covers their tracking chats. The
   `tracking` items in the chats are searchable like any other message.
 
 ## Store
