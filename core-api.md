@@ -154,7 +154,7 @@ It also offers the actions the hub, person view and merge screens need:
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
-  cluster's people; the user's city (set from a name or a point); the circles with their bridges
+  cluster's people; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links); the circles with their bridges
   and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
