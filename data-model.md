@@ -303,6 +303,20 @@ An email item's payload keeps `auth`, the result of the topmost `Authentication-
 results, the services' monthly usage and backoff) is in `most_source_state` under the account
 `tracking:device`; its settings are preferences of scope `tracking`.
 
+## One-time codes
+
+[One-time code](views.md#one-time-codes) state is user-curated and local, in two tables:
+
+- `otp_rule(id, kind, value, label, created_ts)`: the user's **Not a code** rules, unique per kind
+  and value. `kind` is `sender` (a lowercased email address or sender ID), `domain` (a lowercased
+  registrable domain), `subject` (a normalised subject start: folded, lower case, without
+  `Re:`/`Fwd:`, cut before the first `:`, `@`, `-` separator or digit) or `chat` (a conversation's
+  native ID). `label` is what the settings list shows (the chat's title).
+- `otp_detection(id, item_id, conversation_id, network, sender, sender_name, subject, masked, why,
+  score, ts)`: the last 20 codes offered, for Settings → One-time codes. `masked` is the code with
+  all but its last two characters hidden; the code itself is never stored here. Older rows are
+  deleted as new ones arrive.
+
 ## Item texts
 
 Text the device derives from an item, for voice-note transcription and translation (see
