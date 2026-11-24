@@ -376,26 +376,28 @@ scrolling page.
   it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
   live, where they work, their groups and circles, and live results from the networks), chats and
-  messages, in one ranked list (see [Search](#search)). The filters narrow the hub by source
-  network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository, unread only
-  and muted only (the **Muted** chip). Marketplace chats have no filter of their own; they show
+  messages, in one ranked list (see [Search](#search)). Networks, accounts, Gmail and user labels
+  (see [Labels](#labels)), GitHub repositories, Muted, Drafts, Snoozed and Archived are filtered
+  from the channel rail, not from chips. Marketplace chats have no filter of their own; they show
   under Messenger.
-- People and groups are always searched, so there is no people or groups chip. Instead, **type
-  chips** pick what kind of content to find: **All**, **Photos & videos**, **Files**, **Audio**
-  (voice notes and audio files, searched through their transcripts too), **Locations** (shared
-  locations), **Links**, **Events** (calendar events) and **Calls**. They are single-select: **All**
-  is selected at first, choosing a type selects only it (choosing Audio while Files is selected
-  deselects Files), and tapping the selected type returns to All. A type shows only matching
-  messages of that type, best matches first; with an empty query it lists the newest content of
-  that type.
+- **One chip row**, the same before and while searching. People and groups are always searched,
+  so there is no people or groups chip. Instead, **type chips**, each with its glyph, pick what kind
+  of content to find: **Photos & videos**, **Files**, **Audio** (voice notes and audio files,
+  searched through their transcripts too), **Locations** (shared locations), **Links**, **Events**
+  (calendar events) and **Calls**. They are single-select: none is selected at first, which means
+  everything; choosing a type selects only it (choosing Audio while Files is selected deselects
+  Files), and tapping the selected type deselects it. There is no All chip. Choosing a type enters
+  search mode. A type shows only matching messages of that type, best matches first; with an empty
+  query it lists the newest content of that type.
 - After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
   **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
   restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
   and they are in the same single-select row. With an empty query, a tracking chip lists its items
   active first (the soonest upcoming or most recent first), then past ones, newest first.
-- While search shows results (a query is typed or a type is chosen), the chip row holds only the
-  type chips: there are no network, account or label chips in search. The other filter chips show
-  only while the hub list is shown.
+- After the type chips and a thin divider, the row ends with the hub list's own two filters, which
+  nothing else offers: **Unread** and, while Graph is on, **Moments** (see
+  [graph.md](graph.md#inbox-lifts-and-the-moments-filter)). They narrow the hub list only; search
+  results ignore them. There are no network, account, label or Muted chips.
 - The rail stays usable while searching. Tapping a channel or filter keeps search open and
   re-scopes the results to it; tapping a destination (Map, Send later, Requests, **+**) or opening
   Settings leaves search and goes there.
@@ -1719,7 +1721,7 @@ before a weak message match.
   the list is not listed again. Tapping one opens it.
 - **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens
   its conversation. Other content shows as itself, with the existing bubble components:
-  - **Photos and videos** are thumbnails. With **All**, the matching photos and videos sit together
+  - **Photos and videos** are thumbnails. With no type chosen, the matching photos and videos sit together
     in one compact horizontal strip of thumbnails, at the place of the best of them in the list;
     with **Photos & videos**, they fill a thumbnail grid. Tapping one opens the media viewer, which
     swipes through the search's photos and videos.
