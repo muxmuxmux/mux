@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,7 +108,7 @@ fun AccountsScreen(
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Accounts") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+        TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
             actions = { TextButton(onClick = onLogs) { Text("Logs") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
@@ -124,14 +125,28 @@ fun AccountsScreen(
             }
             // Accounts of sources that are not networks one signs in to, such as phone contacts and
             // Bitchat. Bitchat has one account at most, so its card has no Add account (bitchat.md).
-            val others = accounts.filter { it.network !in known }
+            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork }
             for ((network, list) in others.groupBy { it.network }) {
                 NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
                     fixFor = { fixFor(it, null) })
             }
-            CallHistoryCard()
-            ArrivalsCard()
+            // The phone's call history is a network like the others, with its own Phone card (phone.md "In the hub").
+            val phone = accounts.filter { it.network == PhoneNetwork }
+            val callAccess by CallHistoryHook.access.collectAsState()
+            if (phone.isNotEmpty() || callHistoryPromptShown(callAccess)) {
+                NetworkCard(NetworkInfo(id = PhoneNetwork, displayName = networkLabel(PhoneNetwork), running = true), phone,
+                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(PhoneNetwork) },
+                    fixFor = { fixFor(it, null) }, extra = { CallHistoryPrompt() })
+            }
+            // Quick Share arrivals, the same way: their own card, with the opt-in inside (nearby-share.md).
+            val arrivalAccounts = accounts.filter { it.network == ArrivalsNetwork }
+            val arrivalsAccess by ArrivalsHook.access.collectAsState()
+            if (arrivalAccounts.isNotEmpty() || arrivalsPromptShown(arrivalsAccess)) {
+                NetworkCard(NetworkInfo(id = ArrivalsNetwork, displayName = networkLabel(ArrivalsNetwork), running = true), arrivalAccounts,
+                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(ArrivalsNetwork) },
+                    fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
+            }
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
@@ -172,6 +187,8 @@ private fun NetworkCard(
     onAdd: (() -> Unit)?,
     onLogs: () -> Unit,
     fixFor: (Account) -> AccountFix?,
+    /** Anything the card offers after its accounts, such as the call history's prompt. */
+    extra: @Composable () -> Unit = {},
 ) {
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.padding(vertical = 4.dp)) {
@@ -190,6 +207,7 @@ private fun NetworkCard(
                 IssueRow("Failed to start: ${net.startError}", AccountFix("View logs", onLogs))
             }
             for (acc in accounts) AccountRow(acc, fixFor(acc), onClick = { onAccount(acc.id) })
+            extra()
             if (onAdd != null) {
                 Row(Modifier.padding(start = 6.dp, top = 2.dp, bottom = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onAdd)
                     .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +397,7 @@ fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { TextButton(onClick = onDone) { Text("Back") } })
+        TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { BackIconButton(onDone) })
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
             Text(

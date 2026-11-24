@@ -10,16 +10,18 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
 
 ## What the user sees
 
-- **Accounts** has a **Quick Share arrivals** card while the source is off: "Files you receive by
-  Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per device."
-  with **Use Quick Share arrivals**.
+- **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
+  (see [phone.md](phone.md#in-the-hub)). While the source is off it holds the opt-in: "Files you
+  receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per
+  device." with **Use Quick Share arrivals**; once on, it lists the account.
 - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick
   Share saves to. The user confirms the folder with **Use this folder** and **Allow**. Picking
   nothing leaves the source off.
 - Once a folder is granted, the source is one account, `quickshare:device`, named "Quick Share", on
   network `quickshare`. Like Phone, it has its own icon (a tray with an arrow coming down into it)
-  and colour (blue, #1E88E5), an entry in the channel rail, and can be added to or left out of
-  profiles like any other account.
+  and colour (blue, #1E88E5), and can be added to or left out of profiles like any other account.
+  The channel rail has a **Quick Share** entry once the account exists, after Phone, which filters
+  the hub to the device threads and the people they are linked to.
 - Each sending device is one conversation, `quickshare/<device>`, titled "Quick Share · <device
   name>", for example "Quick Share · Galaxy Tab S9". The device is an identity on network
   `quickshare` (its key is the device name, lower-cased), so it can be linked to the person who owns

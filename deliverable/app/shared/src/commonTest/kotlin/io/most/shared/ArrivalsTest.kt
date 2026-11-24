@@ -53,6 +53,18 @@ class ArrivalsTest {
     }
 
     @Test
+    fun theRailHasAQuickShareEntryAfterPhoneOnceTheAccountExists() {
+        val chat = Account(id = "whatsapp:1", kind = "chat", network = "whatsapp")
+        val phone = Account(id = "androidcalllog:device", kind = "calls", network = "androidcalllog")
+        val arrivals = Account(id = "quickshare:device", kind = "files", network = "quickshare")
+        assertFalse(ArrivalsChannel in railChannels(listOf(chat, phone)))
+        val rail = railChannels(listOf(arrivals, chat, phone))
+        assertEquals(listOf("net:whatsapp", "net:androidcalllog", "net:quickshare"), rail.map { it.key })
+        assertTrue(arrivalsPromptShown(ArrivalsAccess.Off))
+        assertFalse(arrivalsPromptShown(ArrivalsAccess.Unavailable))
+    }
+
+    @Test
     fun aQuickShareDeviceIsNotASendChannel() {
         assertFalse(PersonChannel(id = 1, network = "quickshare").canSend())
         assertTrue(PersonChannel(id = 2, network = "whatsapp").canSend())

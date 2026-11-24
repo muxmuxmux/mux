@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -70,15 +69,20 @@ object ArrivalsHook {
     var showInFiles: (() -> Unit)? = null
 }
 
-/** The Accounts card while the source is off: "Use Quick Share arrivals". */
+/** Whether the Quick Share card shows its opt-in: while the source is off on a phone that has it. */
+fun arrivalsPromptShown(access: ArrivalsAccess): Boolean = access == ArrivalsAccess.Off
+
+/** The rail's Quick Share entry: the device threads (nearby-share.md "What the user sees"). */
+val ArrivalsChannel = RailChannel("net:$ArrivalsNetwork", "Quick Share", ArrivalsNetwork)
+
+/** The opt-in inside the Accounts Quick Share card while the source is off: "Use Quick Share arrivals". */
 @Composable
-fun ArrivalsCard(modifier: Modifier = Modifier) {
+fun ArrivalsPrompt(modifier: Modifier = Modifier) {
     val access by ArrivalsHook.access.collectAsState()
     val note by ArrivalsHook.note.collectAsState()
-    if (access != ArrivalsAccess.Off) return
-    Card(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Quick Share arrivals", style = MaterialTheme.typography.titleSmall)
+    if (!arrivalsPromptShown(access)) return
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column {
             Text(
                 "Files you receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per " +
                     "device. most reads only the folder you pick, and copies nothing.",

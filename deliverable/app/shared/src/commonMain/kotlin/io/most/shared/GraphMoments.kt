@@ -171,7 +171,7 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
                         Text(m.line, style = MaterialTheme.typography.bodySmall)
                         Text(m.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { menu = true }) { Text("⋯") }
+                    MoreIconButton({ menu = true })
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
@@ -232,14 +232,4 @@ fun GraphKeepRow(api: Api, personId: Long) {
             }
         }
     }
-}
-
-
-/** The rail's Graph section (graph.md "In the channel rail"): Map and Connections, while Graph is on. */
-@Composable
-fun androidx.compose.foundation.layout.ColumnScope.GraphRailSection(graph: GraphUiState, onMap: () -> Unit, onConnections: () -> Unit) {
-    if (graph.state != "on") return
-    Box(Modifier.padding(vertical = 4.dp).width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-    RailEntry("Map", null, false, 0, icon = MapGlyph, onClick = onMap)
-    RailEntry("Connections", null, false, 0, icon = ConnectionsGlyph, onClick = onConnections)
 }
