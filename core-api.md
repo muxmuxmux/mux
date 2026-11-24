@@ -58,6 +58,11 @@ It also offers the actions the hub, person view and merge screens need:
   (`bimi`, `favicon` or `initials`) to pin one
 - links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
   its text and, for an email, its item) and set the link settings (`settings.set_links`)
+- one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
+  its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
+  its why line, the text that was read and the rule choices for the source view; `otp.rules`,
+  `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
+  lists the recent detections
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list

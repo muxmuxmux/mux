@@ -20,6 +20,9 @@ sealed interface NavRequest {
 
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
+
+    /** A one-time code's source view: its notification's Why? or Not a code (views.md "One-time codes"). */
+    data class CodeSource(val itemId: Long, val notACode: Boolean) : NavRequest
 }
 
 object AppNavigation {
@@ -60,5 +63,10 @@ fun applyNavRequest(stack: MutableList<Screen>, r: NavRequest) {
         }
         is NavRequest.Person -> if (stack.lastOrNull() != Screen.Person(r.personId)) stack.add(Screen.Person(r.personId))
         NavRequest.Requests -> while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        is NavRequest.CodeSource -> {
+            val top = stack.lastOrNull()
+            if (top is Screen.CodeSource && top.itemId == r.itemId) stack.removeAt(stack.lastIndex)
+            stack.add(Screen.CodeSource(r.itemId, r.notACode))
+        }
     }
 }

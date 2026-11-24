@@ -617,6 +617,9 @@ object Notifications {
     fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
         io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests
+        else if ((intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not") &&
+            intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0) != 0L)
+            io.most.shared.NavRequest.CodeSource(intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0), intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )

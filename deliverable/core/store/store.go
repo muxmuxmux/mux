@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -260,41 +261,85 @@ func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) 
 // IdentityRawPhones returns the phone numbers kept as written in an identity's extras: a contact
 // card's numbers that could not be read as E.164 (contacts.md), shown but never used as keys.
 func (s *Store) IdentityRawPhones(ctx context.Context, id int64) ([]string, error) {
-	var raw string
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.raw_phones') END, '')
-		FROM most_identity WHERE id = ?`, id).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) || raw == "" {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
 	var out []string
-	if err = json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, nil // not a list: treated as none, and the next write replaces it
-	}
-	return out, nil
+	return out, s.identityExtra(ctx, id, "raw_phones", &out)
 }
 
 // SetIdentityRawPhones replaces the numbers kept as written in an identity's extras, removing the
 // field when phones is empty. It reports whether anything changed.
 func (s *Store) SetIdentityRawPhones(ctx context.Context, id int64, phones []string) (bool, error) {
 	cur, err := s.IdentityRawPhones(ctx, id)
-	if err != nil {
+	if err != nil || slices.Equal(cur, phones) {
 		return false, err
 	}
-	if slices.Equal(cur, phones) {
-		return false, nil
-	}
-	if len(phones) == 0 {
-		return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_remove(extra, '$.raw_phones')
-			WHERE id = ? AND json_valid(extra)`, id)
-	}
-	b, err := json.Marshal(phones)
-	if err != nil {
+	return true, s.setIdentityExtra(ctx, id, "raw_phones", phones, len(phones) == 0)
+}
+
+// IdentityPhoneHints returns which hint gave the country of each of a contact card's numbers read in
+// a hinted country (contacts.md): E.164 number → "address" or "identity".
+func (s *Store) IdentityPhoneHints(ctx context.Context, id int64) (map[string]string, error) {
+	var out map[string]string
+	return out, s.identityExtra(ctx, id, "phone_country_hint", &out)
+}
+
+// SetIdentityPhoneHints replaces the card's phone country hints, removing the field when empty. It
+// reports whether anything changed.
+func (s *Store) SetIdentityPhoneHints(ctx context.Context, id int64, hints map[string]string) (bool, error) {
+	cur, err := s.IdentityPhoneHints(ctx, id)
+	if err != nil || maps.Equal(cur, hints) {
 		return false, err
 	}
-	return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.raw_phones', json(?))
-		WHERE id = ?`, string(b), id)
+	return true, s.setIdentityExtra(ctx, id, "phone_country_hint", hints, len(hints) == 0)
+}
+
+// identityExtra decodes one field of an identity's extras into dst; a missing or malformed field
+// leaves dst as it is, and the next write replaces it.
+func (s *Store) identityExtra(ctx context.Context, id int64, field string, dst any) error {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.' || ?) END, '')
+		FROM most_identity WHERE id = ?`, field, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || raw == "" {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	_ = json.Unmarshal([]byte(raw), dst)
+	return nil
+}
+
+// setIdentityExtra writes one field of an identity's extras, or removes it.
+func (s *Store) setIdentityExtra(ctx context.Context, id int64, field string, value any, remove bool) error {
+	if remove {
+		return s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_remove(extra, '$.' || ?)
+			WHERE id = ? AND json_valid(extra)`, field, id)
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.' || ?, json(?))
+		WHERE id = ?`, field, string(b), id)
+}
+
+// PersonPhoneKeys lists the phone keys of the other identities in the person an identity belongs to.
+func (s *Store) PersonPhoneKeys(ctx context.Context, identityID int64) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT k.value FROM most_person_identity a
+		JOIN most_person_identity b ON b.person_id = a.person_id AND b.identity_id <> a.identity_id
+		JOIN most_identity_key k ON k.identity_id = b.identity_id AND k.type = 'phone'
+		WHERE a.identity_id = ? ORDER BY k.value`, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err = rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // RemoveIdentityKey deletes one key of an identity.

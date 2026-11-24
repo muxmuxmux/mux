@@ -171,7 +171,9 @@ disclaimer.
     instead of its conversation's notification. The title is the grouped code, the text is the
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
-  - Its one action is **Copy 123 456**. The action starts `CopyCodeActivity`, a translucent
+  - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
+    open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+  - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
     in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
@@ -183,7 +185,8 @@ disclaimer.
   - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
     code.
   - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
-    if the keyguard is not locked. Writing the clipboard from the background is allowed on Android
+    if the keyguard is not locked. The core leaves out codes below the threshold and those a
+    user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
     10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
 
 ### Reminders and alarms (Android)
