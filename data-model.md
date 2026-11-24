@@ -247,6 +247,8 @@ kind.
     `source_lang` the detected source language;
   - `original`: the user's own text before translate-and-send; `lang` is its language and
     `source_lang` is empty. The item itself holds the translation that was sent.
+  - `transliteration`: the Cyrillic text a Mongolian message written in Latin letters was read as
+    before it was translated; `lang` is `mn`.
 - `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
   `mlkit`.
 - Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
@@ -266,6 +268,9 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
+  `translate.incoming_from` (the incoming source language; absent means Detect; `mn-Latn` is
+  Mongolian in Latin letters), `translate.incoming_to` (the incoming target; absent means the
+  translation language),
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
