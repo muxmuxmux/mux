@@ -24,7 +24,7 @@ func seedReplyHistory(t *testing.T, c *Core) (alice, bob int64) {
 		t.Fatal(err)
 	}
 	n := 0
-	at := time.Now().Add(-90 * 24 * time.Hour)
+	at := c.now().Add(-90 * 24 * time.Hour)
 	say := func(conv int64, fromMe bool, text string) {
 		n++
 		at = at.Add(7 * time.Minute)
@@ -159,7 +159,10 @@ func contains(list []string, s string) bool {
 }
 
 func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
-	c, _ := newBareCore(t)
+	// A fixed clock and zone: the time of day and the gap since the last reply are features, so a
+	// real clock would make the ranking depend on when the test runs.
+	clock := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	c, _ := newBareCoreWith(t, func() time.Time { return clock }, time.UTC)
 	// On by default, and the backfill ran at start, in the background (on an empty store here).
 	waitReplies(t, c)
 	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 5 ||
@@ -217,7 +220,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	// Suggestions for the chat: Alice asks a yes/no question.
 	ctx := context.Background()
 	raw, _ := json.Marshal(map[string]any{"msgtype": "m.text", "body": "Will you be there?"})
-	q := &store.Item{AccountID: "whatsapp:1", ConversationID: alice, Kind: "message", NativeID: "$q1", TS: time.Now().UnixMilli(),
+	q := &store.Item{AccountID: "whatsapp:1", ConversationID: alice, Kind: "message", NativeID: "$q1", TS: c.now().UnixMilli(),
 		Summary: "Will you be there?", Payload: raw}
 	if _, err := c.Store.InsertItem(ctx, q, false); err != nil {
 		t.Fatal(err)
@@ -262,7 +265,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 
 	// The user answers: the bank counts it once, live, and no suggestion follows his own message.
 	raw, _ = json.Marshal(map[string]any{"msgtype": "m.text", "body": "Yes!"})
-	mine := &store.Item{AccountID: "whatsapp:1", ConversationID: alice, Kind: "message", NativeID: "$a1", TS: time.Now().UnixMilli() + 1000,
+	mine := &store.Item{AccountID: "whatsapp:1", ConversationID: alice, Kind: "message", NativeID: "$a1", TS: c.now().UnixMilli() + 1000,
 		Summary: "Yes!", Payload: raw, FromMe: true}
 	if _, err := c.Store.InsertItem(ctx, mine, false); err != nil {
 		t.Fatal(err)

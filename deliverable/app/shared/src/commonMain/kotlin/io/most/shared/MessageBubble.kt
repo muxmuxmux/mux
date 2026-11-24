@@ -70,16 +70,25 @@ import kotlin.time.ExperimentalTime
 // Message bubbles and message actions of the channel view (views.md "Message bubbles", "Message
 // actions", "Typing and read receipts").
 
-/** How far the message list is swiped left to reveal sent times; it springs back on release. */
+/**
+ * How far the message list is swiped left to reveal times and networks (views.md "Message
+ * bubbles"); it follows the finger and springs back on release, or snaps back with reduced motion.
+ */
 class TimeReveal(private val scope: CoroutineScope) {
     val offset = Animatable(0f)
 
+    /** Set from the system's reduced-motion setting. */
+    var reducedMotion = false
+
     fun drag(dx: Float, maxPx: Float) {
-        scope.launch { offset.snapTo((offset.value + dx).coerceIn(-maxPx, 0f)) }
+        scope.launch { offset.snapTo(revealOffset(offset.value, dx, maxPx)) }
     }
 
     fun release() {
-        scope.launch { offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+        scope.launch {
+            if (reducedMotion) offset.snapTo(0f)
+            else offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+        }
     }
 }
 
@@ -88,10 +97,12 @@ val TimeRevealWidth = 84.dp
 @Composable
 fun rememberTimeReveal(): TimeReveal {
     val scope = rememberCoroutineScope()
-    return remember { TimeReveal(scope) }
+    val reveal = remember { TimeReveal(scope) }
+    reveal.reducedMotion = rememberReducedMotion()
+    return reveal
 }
 
-/** Swiping left on the list reveals the sent times (views.md). */
+/** Swiping left on the list reveals the times and networks (views.md); a horizontal drag only, so vertical scrolling keeps working. */
 @Composable
 fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     val maxPx = with(LocalDensity.current) { TimeRevealWidth.toPx() }
@@ -128,16 +139,16 @@ class MessageActions(
 @Composable
 fun MessageRow(
     api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
-    /** Shown before the time, such as the person view's source badge. */
-    badge: (@Composable () -> Unit)? = null,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
+    /** The message's network and account label, shown in the swipe-left reveal (not on the bubble). */
+    network: String? = null,
+    account: String? = null,
 ) {
     val mine = item.fromMe
-    val shift = reveal.offset.value
-    Box(Modifier.fillMaxWidth()) {
+    RevealRow(reveal, item.ts, network, account) {
         Column(
-            Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) },
+            Modifier.fillMaxWidth(),
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         ) {
             val startsRun = older == null || older.fromMe || older.kind == "email" || older.senderIdentityId != item.senderIdentityId
@@ -151,22 +162,15 @@ fun MessageRow(
             // An album shows the reactions of all its items; toggling one acts on its first item.
             val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
                 .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
-            MessageBubble(api, shown, actions, badge, album)
+            MessageBubble(api, shown, actions, album)
             if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }
-        if (shift < 0f) {
-            val alpha = (-shift / with(LocalDensity.current) { TimeRevealWidth.toPx() }).coerceIn(0f, 1f)
-            Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { this.alpha = alpha }
-                .padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null, album: Album? = null) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album? = null) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -195,7 +199,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
                 BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                 if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                 if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
-                BubbleMeta(item, badge)
+                BubbleMeta(item)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
@@ -273,15 +277,14 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** The bubble's foot: source badge, "edited" and, for the user's own messages, the status ticks.
+/** The bubble's foot: "edited" and, for the user's own messages, the status ticks.
  * No time: swiping left shows it (views.md "Times"). */
 @Composable
-private fun BubbleMeta(item: Item, badge: (@Composable () -> Unit)? = null) {
+private fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val edited = item.edited && !item.redacted
-    if (badge == null && !edited && !item.fromMe) return
+    if (!edited && !item.fromMe) return
     Row(verticalAlignment = Alignment.CenterVertically) {
-        badge?.invoke()
         if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
         if (item.fromMe) {
             val (mark, color) = when (item.sendStatus) {
