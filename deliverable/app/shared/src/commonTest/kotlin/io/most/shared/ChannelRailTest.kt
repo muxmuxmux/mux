@@ -25,7 +25,7 @@ class ChannelRailTest {
         val keys = railChannels(listOf(reddit, telegram, instagram, messenger, whatsapp)).map { it.key }
         assertEquals(listOf("net:whatsapp", "net:messenger", "net:instagram", "net:telegram", "net:reddit"), keys)
         assertEquals("Instagram", networkLabel("instagram"))
-        assertEquals(Glyphs.Instagram, networkGlyph("instagram"))
+        assertEquals(BrandMarks.Instagram, networkGlyph("instagram"))
     }
 
     @Test
