@@ -1277,16 +1277,21 @@ of the user's codes and at the same time scans the other person's. It opens from
 floats at the bottom left while the hub's search area is shown (pull down, then one tap) and from
 **Connect** in the hub's overflow menu (two taps).
 
-- **Layout.** The top half is the live preview of the back camera, scanning continuously. The bottom
-  half shows whose codes they are, the person's picture (their chosen photo when they have one, see
-  [people.md](people.md#person-name-and-picture)) and name, above one large QR code, with the
-  network and the handle it encodes under it. The user's own codes show the self person's picture
-  and name. Below the code
-  a horizontal row of network chips, in the [network icon](#network-branding) style, picks which
-  network's code the other person should scan. The last picked network is remembered.
-- **Camera.** The camera permission is asked when the screen opens. When it is denied or the device
-  has no camera, the screen shows only the code, with a line saying scanning needs the camera.
-  Frames are decoded on the device and never stored or sent (see
+- **Layout.** The live preview of the back camera fills the whole screen, edge to edge behind the
+  top bar, and scans continuously. The code card floats over it near the top, with a margin of
+  about 24 dp on each side: a solid white card that keeps the code scannable whatever the camera
+  shows. It has whose codes they are, the person's picture (their chosen photo when they have one,
+  see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
+  and the handle it encodes under it. The user's own codes show the self person's picture and name.
+  Under the card the network chips, in the [network icon](#network-branding) style, pick which
+  network's code the other person should scan. They wrap onto as many lines as they need, so every
+  option is visible without scrolling, and sit on a translucent dark backdrop so they stay readable
+  over the camera. The first chip is picked by default; the last picked one is remembered.
+- **Camera.** The camera permission is asked when the screen opens. Until it is granted the
+  background is dark, the code card and chips show as usual, and under them a line says scanning
+  needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
+  settings when the system no longer asks. When the device has no camera, the line says so and
+  there is no button. Frames are decoded on the device and never stored or sent (see
   [safety.md](safety.md#rules)).
 - **The user's codes** come from their logged-in accounts and own identities (see
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
@@ -1303,16 +1308,18 @@ floats at the bottom left while the hub's search area is shown (pull down, then 
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
     key, so a Bitchat app can verify the peer (see [bitchat.md](bitchat.md)). It shows only while
-    Bitchat has an identity;
-  - **All**: a vCard 3.0 with the name, every phone, every email and every profile URL above. It is
-    the first chip.
+    Bitchat has an identity.
+  There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs). Share mode does not scan: the screen is
-  held out for someone else to scan a friend's details, so the code gets the whole screen, and a
-  scan there would leave it unclear whose details it belongs to.
-- **Scanning.** Any QR code is read. A recognised code opens a card at the bottom over the code:
+  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  Share mode does not scan, so its background is dark instead of the camera: the screen is held out
+  for someone else to scan a friend's details, and a scan there would leave it unclear whose details
+  it belongs to.
+- **Scanning.** Any QR code is read, also while the user's own code is shown. A recognised code
+  opens a card at the bottom of the screen; while it is open the code card shrinks and the chips
+  hide, so the two never overlap and the user's code stays scannable above it:
   - `wa.me/<number>` and `api.whatsapp.com/send?phone=`: WhatsApp, the number;
   - `t.me/<username>`, `t.me/+<number>`, `tg://resolve?domain=` and `tg://resolve?phone=`:
     Telegram;

@@ -34,9 +34,9 @@ class QrEncodeTest {
     }
 
     @Test
-    fun linksAndVCardsDecode() {
-        for (t in listOf("https://wa.me/15145550100", "https://signal.me/#p/+15145550100",
-            vCard("Nádjá Bell", listOf("+15145550100"), listOf("n@example.com"), listOf("https://t.me/nadjab")))) {
+    fun linksAndUnicodeDecode() {
+        for (t in listOf("https://wa.me/15145550100", "https://signal.me/#p/+15145550100", "mailto:n@example.com",
+            "Nádjá Bell · https://t.me/nadjab")) {
             assertEquals(t, roundTrip(t))
         }
     }
