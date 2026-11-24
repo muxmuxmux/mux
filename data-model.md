@@ -228,8 +228,11 @@ person thread covers all of the person's 1:1 channels.
   1` and it has no activity after `archived_ts`. A newer message unarchives it with no write, and
   unarchiving keeps the row with `archived = 0`. This is separate from the conversation's own
   archive flag, which holds what the network reports (see [Conversation](#conversation)).
-- `reminder(thread_key, due_ts, notify, archive, created_ts, fired_ts)`: one per thread. `notify`
-  is 1 for Remind me and 0 for a snooze; `archive` says whether the thread is hidden until it fires.
+- `reminder(thread_key, due_ts, notify, archive, created_ts, fired_ts)`: one per thread, a snooze
+  (see [views.md](views.md#reminders-and-snooze)). New snoozes have `notify = 1` and `archive = 1`:
+  they notify and hide the thread until they fire. `archive = 0` rows come from the earlier Remind
+  me without archiving and still fire; the v10 upgrade turned the old notification-less snoozes
+  (`notify = 0`) into `notify = 1`.
   `fired_ts` is NULL until it fires; a fired row stays, so the hub keeps the row at the top, until
   the user opens the thread or clears it.
 - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,

@@ -118,7 +118,7 @@ The hub list is the first screen.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
-  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
 
 ### Top bar
@@ -294,34 +294,39 @@ Network identity is shown by each network's icon:
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
   Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
-  (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks removed
-  from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph. Things that
-  are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email,
-  and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the
-  Send dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters
-  and search results all use it.
+  (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
+  Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
+  With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
+  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
+  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
+  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
+  search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
-  mark in white on a shape filled with the network's brand colour: a circle for avatar badges and
-  inline icons, a rounded square for the rail's tiles. The brand colours are Simple Icons' official
-  colours ("hex") for the marks that come from there: WhatsApp #25D366, Telegram #26A5E4, Messenger
-  #0866FF, Instagram #FF0069 (drawn as its yellow-to-purple gradient), Google Messages #1A73E8,
-  Signal #3B45FD, Discord #5865F2, Reddit #FF4500, X black, GitHub #181717 and Gmail #EA4335. The
-  others: LinkedIn #0A66C2, Slack #4A154B, Bitchat green on black, generic email #EA4335, phone and
-  calls green #34A853, calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF.
-  The generic glyph has no brand and stays in a neutral circle.
-  - Telegram, Google Messages and GitHub, whose marks are already a filled disc, show the disc in
-    the brand colour on white inside a circle, which is the brand's own logo.
-  - On a dark theme, near-black brands (X, GitHub, Slack, Bitchat) are lightened slightly, so the
-    shape stays visible on the dark surface.
+  brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
+  rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
+  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
+  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
+    glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
+  - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
+    at the bottom.
+  - Multi-colour marks sit on white, as the brands show them: Gmail's red, blue, green and yellow
+    "M" envelope (the 2020 logo), Slack's four-colour hash (the 2019 logo), Google Messages' three
+    blue bubbles (the 2022 icon) and Messenger's bubble filled with its blue-to-purple-to-coral
+    gradient and a white lightning bolt (the 2020 logo).
+  - Reddit's mark (the round bubble with the Snoo cut out) and GitHub's (the round Octocat disc) are
+    drawn in the brand colour, Reddit #FF4500 and GitHub #181717, on white.
+  - On a dark theme, near-black brands (X, GitHub, Bitchat) are lightened slightly, so the shape
+    stays visible on the dark surface.
   - An avatar's badge has a thin ring in the surface colour around it, separating it from the
     picture.
   - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
-- **One-colour network icons** (colour icons off): each icon is the mark alone, in one colour, drawn
+- **One-colour network icons** (colour icons off): each icon is the single-colour mark alone, drawn
   in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
   reads the same in light and dark themes.
-- Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
-- Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
-  holding a heart, never Instagram's camera logo.
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
@@ -338,8 +343,8 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
-- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
-  reminder** while one is set or has come due.
+- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
+  snooze is pending or **Clear** once it has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
@@ -465,28 +470,45 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 
 ### Reminders and snooze
 
-**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
-set time, or until a new message arrives.
+**Snooze…** hides a chat until a set time, then brings it back with a notification. It is the
+only reminder action; there is no separate "Remind me".
 
-- Both are on a hub row's long-press menu and in the header of the person view, the channel view
-  and a merged group, and apply to the whole thread.
-- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
-  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
-- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
-  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
-- At the due time:
-  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
-  - a snoozed chat returns to the hub without a notification;
-  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
-    user opens it or taps **Clear reminder**.
-- A hidden thread also comes back early when a new message arrives, like any archived thread. That
-  ends a snooze; a reminder still fires at its time.
-- A thread has at most one reminder or snooze; setting a new one replaces it.
+- It is on a hub row's long-press menu and in the "…" menu of the person view, the channel view and
+  a merged group, and applies to the whole thread.
+- Snooze… opens a sheet. At its top, in large text, is the selected time (for example "Tomorrow
+  10:00"); it starts at the first preset. Below it are the presets, each showing the time it
+  resolves to, computed in local time:
+  - **In 1 hour** and **In 3 hours**, from now, to the minute;
+  - **This evening** (18:00 today), offered only before 17:00;
+  - **Tomorrow morning** (10:00 tomorrow);
+  - **This weekend** (Saturday 10:00), offered Monday to Thursday;
+  - **Next week** (Monday 10:00 of the following week);
+  - **Custom…**, which picks a date and then a time, starting from the selected time.
+- Under the presets is a row that nudges the selected time: **−1 h** and **+1 h**, **−1 d** and
+  **+1 d**, **−1 w** and **+1 w**. Days and weeks keep the wall-clock time across a daylight saving
+  change. A minus button is disabled when its step would put the time in the past.
+- Tapping a preset selects it; **Snooze** confirms the selected time. Long-pressing a preset
+  snoozes to it at once.
+- The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
+  Archived view with its "Snoozed until …" mark.
+- A new message brings the chat back early, like any archived chat, still marked "Snoozed until
+  …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
+  notification still comes at the set time.
+- At the due time the core posts a local notification naming the chat, and the row moves to the
+  top of the unpinned rows with a "Snoozed" mark until the user opens the chat or taps **Clear**.
+- While a snooze is pending the menu offers **Unsnooze**, which cancels it and brings the chat back
+  to the hub; once it has come due, the entry is **Clear**, which removes the mark.
+- A thread has at most one snooze; snoozing again replaces it.
 - Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
   the due time, even in Doze. Anything that came due while the device was off fires when the core
   next starts.
-- Reminders are user-curated state, stored by a stable thread key (see
+- Snoozes are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
+- Earlier versions had two actions, Remind me (optionally archiving) and a notification-less
+  Snooze, which could also wait "until a new message". On upgrade, every timed snooze becomes a
+  snooze that notifies at its time, and a reminder that did not archive keeps firing at its time
+  without hiding the chat. An "until a new message" snooze was a plain archive, so it stays hidden
+  until a new message arrives; it can no longer be created.
 
 ## Profiles
 
@@ -685,7 +707,7 @@ into one chat.
 ### Header
 
 The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
-[Pinning](#pinning)), Remind me…, Snooze… and Archive (see
+[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
@@ -1494,10 +1516,18 @@ in the hub's top bar, beside the "…" menu (one tap).
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
   - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;
   - Telegram: `https://t.me/<username>`, or `https://t.me/+<number>` without a username;
-  - Signal: `https://signal.me/#p/<number>` (E.164);
-  - Messenger: `https://www.facebook.com/profile.php?id=<id>`;
-  - LinkedIn: `https://www.linkedin.com/in/<id>`;
-  - Instagram and X: `https://www.instagram.com/<username>`, `https://x.com/<username>`;
+  - Signal: the account's username link, `https://signal.me/#eu/…`, the code Signal itself shows
+    under Profile → QR code or link, read from the account record the device already synced; or
+    `https://signal.me/#p/<number>` (E.164) when the account has no username;
+  - Messenger: `https://m.me/<username or id>`, which opens a Messenger chat (a
+    `facebook.com/profile.php` link opens the Facebook profile instead);
+  - LinkedIn: `https://www.linkedin.com/in/<slug>?fromQR=1`, the form LinkedIn's own QR code holds,
+    with the account's public profile slug. The connector knows only the member ID, which no
+    profile link accepts, so the core reads the slug once with the account's own session (one
+    request to LinkedIn's own profile endpoint, kept for hours). Without a slug there is no
+    LinkedIn code;
+  - Instagram: `https://www.instagram.com/<username>`; X: `https://x.com/<username>`, or
+    `https://x.com/intent/user?user_id=<id>` without a username;
   - Discord: `https://discord.com/users/<id>`;
   - Reddit: `https://www.reddit.com/user/<username>`;
   - GitHub: `https://github.com/<login>`;
@@ -1508,9 +1538,46 @@ in the hub's top bar, beside the "…" menu (one tap).
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
+- **Captions.** A code that only works in some conditions, or opens a profile rather than a chat,
+  has one line under the handle on the card: "Works if they can find you by phone number" (a
+  Telegram phone link), "Works if your number is findable on Signal" (a Signal phone link), "Opens
+  your profile, not a chat" (LinkedIn, Instagram, X, GitHub, Reddit), "Opens your profile, not a
+  chat; some details only show to friends" (Discord) and "Scan with Bitchat to verify". A
+  contact's codes say "their" instead of "your".
+- **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
+  **Copy address** or **Copy code** for a phone, email or Bitchat code).
+  - **Share** opens the system share sheet with a picture and a text. The picture is the code
+    1024 px wide on white with a margin, and under it the person's name and the network and handle,
+    so it makes sense on its own. The text is a short line with the link, which the receiver can
+    tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", or for Bitchat,
+    whose code is not a link, "Verify me on Bitchat: bitchat://verify?…". The picture is kept in
+    the app's cache, one file per network that each share overwrites; other networks' pictures go
+    after a day.
+  - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
+    text reads "Nadja on WhatsApp: …".
+  - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
+- **Which apps open the codes.** What each code does when scanned, from the networks' documentation;
+  none of it has been tried on a phone yet, and no network documents what its in-app scanner does
+  with a plain link:
+
+  | Code | Phone camera or Lens | The app's own scanner | Opens | Limits | Verified |
+  |---|---|---|---|---|---|
+  | WhatsApp `wa.me/<number>` | opens WhatsApp | not documented for plain `wa.me` links | a chat | the number must be on WhatsApp | link: docs; scanner: unverified |
+  | Telegram `t.me/<username>` | opens Telegram | Telegram's own username codes are this link | a chat | a public username | docs |
+  | Telegram `t.me/+<number>` | opens Telegram | not documented | a chat | only when the user's privacy settings let others find them by number | docs; setting name: unverified |
+  | Signal username link `signal.me/#eu/…` | opens Signal | Signal's own code | a chat | stops working when the user resets their link | docs |
+  | Signal `signal.me/#p/<number>` | opens Signal | not documented | a chat | "Who can find me by my number" must allow it | setting: docs; link form: unverified |
+  | Messenger `m.me/<username or id>` | opens Messenger | not documented | a chat | numeric personal IDs are not documented | unverified |
+  | LinkedIn `linkedin.com/in/<slug>?fromQR=1` | opens LinkedIn | LinkedIn's own code holds this URL | the profile, with Connect | a public profile slug | the code's URL: decoded from LinkedIn's own code; slug: docs |
+  | Instagram `instagram.com/<username>` | opens Instagram | not documented for plain links | the profile | a private account shows little | unverified |
+  | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |
+  | Discord `discord.com/users/<id>` | opens Discord | the scanner is for signing in | the profile | Profile Privacy can hide details from non-friends | privacy: docs; link: unverified |
+  | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
+  | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and
+  Share and Copy buttons.
   Share mode does not scan, so its background is dark instead of the camera: the screen is held out
   for someone else to scan a friend's details, and a scan there would leave it unclear whose details
   it belongs to.
@@ -1522,7 +1589,8 @@ in the hub's top bar, beside the "…" menu (one tap).
     Telegram;
   - `signal.me/#p/<number>` and `signal.me/#eu/…` usernames: Signal;
   - `linkedin.com/in/<id>`: LinkedIn; `instagram.com/<username>`: Instagram;
-    `x.com/<username>` and `twitter.com/<username>`: X; `discord.com/users/<id>`: Discord, and
+    `x.com/<username>`, `twitter.com/<username>` and `x.com/intent/user?user_id=`: X;
+    `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
     `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
     `reddit.com/user/<name>`: Reddit;

@@ -16,3 +16,15 @@ expect fun localDateTime(utcDateMs: Long, hour: Int, minute: Int): Long
 
 /** The current time in milliseconds. */
 expect fun nowMillis(): Long
+
+/** The device's time zone, as an IANA ID such as "Europe/Bratislava". */
+expect fun localZoneId(): String
+
+/** [ms] split into calendar parts in [zone] (an IANA ID); weekday is 1 (Monday) to 7 (Sunday). */
+expect fun zoneParts(ms: Long, zone: String): LocalParts
+
+/**
+ * The moment of [hour]:[minute] on local day [epochDay] in [zone]. A time skipped by a daylight
+ * saving jump moves forward by the gap; a repeated time takes its first occurrence.
+ */
+expect fun zoneMillis(epochDay: Long, hour: Int, minute: Int, zone: String): Long
