@@ -32,6 +32,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -86,7 +87,6 @@ fun HubScreen(
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
-    onArchived: () -> Unit = {},
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
@@ -95,7 +95,7 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Opens a destination of the rail's top section: Map, Send later, Snoozed, Archived (views.md "Channel rail"). */
+    /** Opens a destination of the rail's top section: Map, Send later, Requests (views.md "Channel rail"). */
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
@@ -129,7 +129,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(listOf(DraftsChannel, MutedChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -164,9 +164,12 @@ fun HubScreen(
     var selection by remember { mutableStateOf(HubSelection.None) }
     var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
+    val scopedSearch = query.isNotBlank() && channel?.filter?.scopesSearch == true
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (query.isNotBlank()) emptyList()
-        else if (filter.mutedOnly || channel?.muted == true) l
+        if (scopedSearch) l.filter { rowMatchesQuery(it, query) }
+        else if (query.isNotBlank()) emptyList()
+        else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
     val shownIds = shownRows.map { it.id }
@@ -297,7 +300,6 @@ fun HubScreen(
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                     IncognitoMenuItem(api) { overflow = false }
-                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     if (scheduledCount > 0) {
                         DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
                     }
@@ -341,11 +343,12 @@ fun HubScreen(
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
+                ?.let { l -> if (scopedSearch) l.filter { rowMatchesQuery(it, query) } else l }
             val pullable = Modifier.fillMaxSize()
             when {
                 // One ranked list of people, chats and messages, then More on <network> (PeopleSearch.kt),
                 // in the active profile unless Search everywhere is on (views.md "Hub search").
-                query.isNotBlank() || searchTypes.isNotEmpty() -> Column {
+                (query.isNotBlank() && !scopedSearch) || searchTypes.isNotEmpty() -> Column {
                     ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
                     UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, types = searchTypes,
                         onOpenThread = { onOpenThread(it, emptyList()) },
@@ -354,18 +357,20 @@ fun HubScreen(
                         onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
                         onAddTo = onEditPerson)
                 }
-                list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() && filter == HubFilter() -> Box(pullable.verticalScroll(rememberScrollState())) { EmptyHub(accounts, onAccounts) }
-                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
+                // Only until the first hub list arrives: a slim bar, not words (views.md "Hub list").
+                list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() && !scopedSearch ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
-                    Text("Nothing matches these filters.", modifier = Modifier.padding(16.dp))
+                    val text = hubEmptyText(channel, filter, if (scopedSearch) query else "", hubEmpty = allThreads.isEmpty(), accounts)
+                    if (text == null) EmptyHub(onAccounts)
+                    else Text(text, modifier = Modifier.padding(16.dp))
                 }
                 else -> {
                     val pinnedIds = list.filter { it.pinned }.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
-                    // except under the Muted filter (views.md "Hub list").
-                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.muted == true) emptyList<Thread>() to list
+                    // except under the Muted filter and the rail's other filters (views.md "Hub list").
+                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to list
                         else list.partition { it.muted && !it.pinned }
                     LazyColumn(pullable, state = chrome.listState) {
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
@@ -514,17 +519,14 @@ private fun HubFilters(
 }
 
 @Composable
-private fun EmptyHub(accounts: List<Account>, onAccounts: () -> Unit) {
+private fun EmptyHub(onAccounts: () -> Unit) {
+    // No account yet: the hub offers to add one (views.md "Hub list").
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (accounts.isEmpty()) {
-            Text("No accounts yet", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Text("Log in to WhatsApp or Telegram to see your chats here.")
-            Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onAccounts) { Text("Add an account") }
-        } else {
-            Text("Waiting for chats to sync…")
-        }
+        Text("No accounts yet", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Text("Log in to WhatsApp or Telegram to see your chats here.")
+        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = onAccounts) { Text("Add an account") }
     }
 }
 
