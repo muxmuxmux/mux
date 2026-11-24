@@ -10,11 +10,15 @@ Accounts.
 
 ## What the user sees
 
-- **Accounts** has a "Bitchat (nearby mesh)" card with a switch, a nickname field, a mode choice
-  and how many peers are in range. The card explains the privacy and battery costs below before
-  the switch is turned on.
-- Turning it on asks for the Bluetooth permissions (see [Permissions](#permissions)). If the user
-  declines, Bitchat stays off.
+- **Accounts** lists Bitchat like any other network. While it has no account it is a row under
+  **Add a network**; its **Add account** opens a setup step that explains the privacy and battery
+  costs below, then asks for a nickname and the mode, and ends with **Add**.
+- **Add** asks for the Bluetooth permissions (see [Permissions](#permissions)) and turns Bitchat on
+  with that nickname and mode. If the user declines, Bitchat stays off and no account is added.
+- Bitchat has at most one account. Once it exists its card has no **Add account**.
+- The Bitchat account's settings page holds Bitchat's own settings: the on/off switch, the mode, the
+  nickname, how many peers are in range, the peer ID and **Forget identity**, with the same privacy
+  and battery notes. They can be changed there at any time.
 - **Modes:**
   - **Only while the app is open** (the default): the radio runs while `most` is on screen.
   - **Always**: the radio runs in the foreground service, with duty-cycled scanning.
@@ -25,7 +29,7 @@ Accounts.
   identity on network `bitchat`, so it joins a person like any other identity.
 - A peer's nickname is a claim, not a verified name. Its fingerprint (the SHA-256 of its Noise
   static key) is what identifies it.
-- A **Nearby** indicator shows how many peers are in range: on the Bitchat card and in the header
+- A **Nearby** indicator shows how many peers are in range: on the Bitchat account and in the header
   of every Bitchat conversation.
 - Messages notify through a "Bitchat messages" channel, like other networks.
 - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
@@ -41,7 +45,7 @@ Accounts.
 - The nickname is the user's choice, at most 32 characters. It is sent in clear text in every
   announcement.
 - Turning Bitchat off keeps the identity and the conversations. Removing the account deletes the
-  conversations; the identity keys go only when the user chooses "Forget identity" on the card.
+  conversations; the identity keys go only when the user chooses "Forget identity" in the account's settings.
 
 ## Protocol
 
@@ -109,7 +113,7 @@ on in Always mode and the Bluetooth permissions are granted.
 
 ## Privacy
 
-The card states these before the switch is turned on:
+The setup step and the account's settings state these before Bitchat is turned on:
 
 - The fixed service UUID makes a Bitchat user detectable by anyone nearby with a Bluetooth scanner.
 - The peer ID is stable and announcements carry the nickname and public keys in clear text, so a

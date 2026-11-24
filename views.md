@@ -1169,12 +1169,14 @@ action. It is organised into sections.
 
 ### Sections
 
-- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards, the
-  connection doctor, the calendar and phone sources, and Bitchat.
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
+  among them), any inline issues, and the phone calendar source.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People directory](#people-directory), with the merge suggestions (see
   [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
   splitting people.
+- **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
+  networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
@@ -1185,7 +1187,7 @@ action. It is organised into sections.
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
 - **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is.
@@ -1267,8 +1269,12 @@ Each chat account's settings page has a **Contacts sync** section (see
 - LinkedIn and Messenger accounts offer **Import connections** and **Import friends**: the user
   picks their export file, with the steps to request it from the network.
 
-The Accounts page has a **Contacts** card with the global **Search networks while typing** switch,
-on by default, and one status line per account's directory.
+Settings → **Contacts** holds what concerns contacts across accounts:
+
+- **Phone contacts:** whether the phone's address book is used, with the **Use phone contacts**
+  opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
+- The global **Search networks while typing** switch, on by default.
+- One status line per account's directory.
 
 ## Connect
 
