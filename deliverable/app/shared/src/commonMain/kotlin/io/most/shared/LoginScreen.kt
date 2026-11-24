@@ -263,6 +263,10 @@ private fun SelectField(f: InputField, selected: String, onSelect: (String) -> U
     }
 }
 
+/** Whether a QR step's code is a LINE link the LINE app may open (login-and-health.md). */
+fun isLineAppLink(data: String): Boolean =
+    data.startsWith("https://line.me/") || data.startsWith("line://")
+
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
@@ -290,6 +294,13 @@ private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
                     val uriHandler = LocalUriHandler.current
                     Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
                         Text("Open in Discord on this device")
+                    }
+                }
+                // LINE's QR is a line.me link; the phone that has LINE is often this one.
+                if (isLineAppLink(d.data)) {
+                    val uriHandler = LocalUriHandler.current
+                    Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Open in LINE on this device")
                     }
                 }
             }

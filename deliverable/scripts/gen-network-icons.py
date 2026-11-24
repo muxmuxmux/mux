@@ -29,6 +29,7 @@ NETWORKS = {
     "signal": "signal",
     "discord": "discord",
     "x": "x",
+    "line": "line",
     "github": "github",
     "bitchat": "bitchat",
     "gmail": "gmail",
