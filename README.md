@@ -50,7 +50,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
-  chat each with a status card, optional live updates, reminders and a 60-day backfill.
+  chat each with a status card, optional live updates, reminders and a 180-day backfill.
 - [requests.md](requests.md): message requests, friend requests and invitations per network, and
   the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.

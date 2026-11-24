@@ -326,6 +326,51 @@ func TestNumbersFromCarrierLinks(t *testing.T) {
 	}
 }
 
+// longFiller is a shop email's long header of offers and links, pushing the shipment far down.
+var longFiller = strings.Repeat("<p>Discover our new arrivals and member offers this season, with free returns on every item.</p>\n", 60)
+
+func TestTrackButtonInALongShopEmail(t *testing.T) {
+	// A shop's own tracking page with the number in a query parameter, far below the header; the
+	// order number is near the top, no tracking number is in the text.
+	html := "<html><body><p>Order # 4500123987</p>" + longFiller + `<h2>Your items are on their way</h2>
+<a class="button" href="https://shop.example.com/apps/track?tracking_number=` + upsTest + `&amp;utm_source=email"><span>Track your package</span></a></body></html>`
+	text := "Order # 4500123987\n" + strings.Repeat("Discover our new arrivals and member offers this season, with free returns on every item.\n", 60) +
+		"Your items are on their way\nTrack your package"
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "An update on your order",
+		Text: text, HTML: html, Domain: "shop.example.com"})
+	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "ups" || fs[0].Order != "4500123987" || fs[0].Status != StageInTransit {
+		t.Fatalf("track button: %+v", fs)
+	}
+	// A numeric number in a redirect link is taken only when the email names its carrier.
+	html2 := "<p>Order # 4500123988</p>" + longFiller + `<p>Shipped with Canada Post</p>
+<a href="https://click.shop.example.com/r?tn=7023210039414605&amp;x=1">Track shipment</a>`
+	fs = Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "Order update",
+		Text: "Order # 4500123988\nShipped with Canada Post\nTrack shipment", HTML: html2, Domain: "shop.example.com"})
+	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "canadapost" {
+		t.Fatalf("named carrier: %+v", fs)
+	}
+	fs = Detect(Input{Network: "gmail", TS: msgTime(), From: "news@shop.example.com", FromName: "Example Shop", Subject: "Weekly picks",
+		Text: "New this week", HTML: `<a href="https://click.shop.example.com/r?tn=7023210039414605">Track your favourites</a>`, Domain: "shop.example.com"})
+	if len(fs) != 0 {
+		t.Fatalf("a newsletter with an unnamed number: %+v", fs)
+	}
+}
+
+func TestAmazonStyleShipmentSection(t *testing.T) {
+	// Amazon-style: no tracking number at all, the order number only in the "Track package" link,
+	// and the shipment section well below the header.
+	html := "<html><body>" + longFiller + `<table><tr><td>Shipment 1 of 2</td></tr><tr><td>Wool Socks</td></tr>
+<tr><td><a href="https://www.amazon.ca/gp/your-account/ship-track?ie=UTF8&amp;orderId=702-1234567-7654322&amp;shipmentId=AbC12dEf3">Track package</a></td></tr></table></body></html>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "shipment-tracking@amazon.ca", FromName: "Amazon.ca", Subject: "Your Amazon.ca order",
+		Text: strings.Repeat("Discover our new arrivals.\n", 200) + "Shipment 1 of 2\nWool Socks\nTrack package", HTML: html, Domain: "amazon.ca"})
+	if len(fs) != 1 || fs[0].Order != "702-1234567-7654322" || fs[0].Store != "Amazon" || fs[0].Status != StageShipped {
+		t.Fatalf("amazon shipment: %+v", fs)
+	}
+	if len(fs[0].Parcels) != 0 {
+		t.Fatalf("the shipment ID is not a tracking number: %+v", fs[0].Parcels)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")

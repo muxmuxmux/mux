@@ -90,6 +90,17 @@ into Matrix events.
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
   unless its login was rejected.
 
+### Lookback for Tracking
+
+When Tracking is turned on, and again on its **Scan again** (see
+[tracking.md](tracking.md#lookback)), each Gmail and Outlook account searches its server once for
+likely bookings and orders of the last 180 days: Gmail with `UID SEARCH X-GM-RAW` on All Mail,
+Outlook with `UID SEARCH SINCE` and an OR of `SUBJECT` and `BODY` phrases. It uses a separate,
+short-lived, read-only connection (`EXAMINE`, `BODY.PEEK`), fetches at most the newest 300 matches
+not stored yet, and stores them like a first sync: in their threads, silently, with their
+authentication result. It runs as a poll, never in Doze or offline, and resumes after an
+interruption because stored messages are skipped by Message-ID.
+
 ### Actions
 
 Email threads and single messages offer these actions. Each runs only on the user's tap, takes

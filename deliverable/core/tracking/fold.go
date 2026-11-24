@@ -102,6 +102,12 @@ func Fold(ev []Evidence) Details {
 		if lastStatus != "" {
 			d.Status = lastStatus
 		}
+		if d.Status == "" {
+			d.Status = StatusConfirmed
+			if d.Kind == KindFlight || d.Kind == KindTrain || d.Kind == KindBus {
+				d.Status = FlightScheduled
+			}
+		}
 	}
 	if d.Date == "" && d.Depart.Local != "" {
 		d.Date = datePart(d.Depart.Local)

@@ -19,10 +19,13 @@ import (
 // only, never numbers, codes, names or text.
 
 type trackingState struct {
-	scanning  atomic.Bool
-	again     atomic.Bool
-	polling   atomic.Bool
-	kickTimer atomic.Pointer[time.Timer]
+	scanning atomic.Bool
+	again    atomic.Bool
+	polling  atomic.Bool
+	looking  atomic.Bool
+	// lookbackAfter holds the lookback back after a failure (unix ms).
+	lookbackAfter atomic.Int64
+	kickTimer     atomic.Pointer[time.Timer]
 }
 
 func (c *Core) startTracking() {
@@ -139,8 +142,96 @@ func (c *Core) pollTracking() {
 	}()
 }
 
+// emailAccountsRunning lists the email accounts whose sessions run, for the lookback.
+func (c *Core) emailAccountsRunning() map[string]*gmailHandle {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]*gmailHandle{}
+	for id, h := range c.gmail {
+		out[id] = h
+	}
+	return out
+}
+
+func (c *Core) lookbackPending() ([]string, map[string]*gmailHandle) {
+	running := c.emailAccountsRunning()
+	ids := make([]string, 0, len(running))
+	for id := range running {
+		ids = append(ids, id)
+	}
+	return c.tracking.LookbackPending(c.ctx, ids), running
+}
+
+// nextTrackingLookback is when the targeted lookback may run (tracking.md "Lookback"): now while an
+// email account has not had it, else 0. It is a poll: it never wakes the phone.
+func (c *Core) nextTrackingLookback() int64 {
+	if c.tracking == nil || c.trk.looking.Load() {
+		return 0
+	}
+	// Never in Doze or offline; leaving Doze or a network change runs a pass anyway.
+	if d := c.lastDeviceState(); d != nil && (d.Idle || d.Network == "none") {
+		return 0
+	}
+	if pending, _ := c.lookbackPending(); len(pending) == 0 {
+		return 0
+	}
+	return max(time.Now().UnixMilli(), c.trk.lookbackAfter.Load())
+}
+
+// runTrackingLookback searches each pending email account once, off the timer's goroutine, never
+// in Doze. Then Tracking reads the stored window again.
+func (c *Core) runTrackingLookback() {
+	due := c.nextTrackingLookback()
+	if due == 0 || due > time.Now().UnixMilli() {
+		return
+	}
+	if d := c.lastDeviceState(); d != nil && (d.Idle || d.Network == "none") {
+		return
+	}
+	if !c.trk.looking.CompareAndSwap(false, true) {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.trk.looking.Store(false)
+		pending, running := c.lookbackPending()
+		stored, failed := 0, false
+		for _, id := range pending {
+			if c.ctx.Err() != nil {
+				return
+			}
+			h := running[id]
+			if h == nil || h.acc == nil {
+				continue
+			}
+			started := time.Now()
+			res, err := h.acc.Lookback(c.ctx, srctracking.LookbackDays, srctracking.LookbackLimit)
+			if err != nil {
+				failed = true
+				c.log.Warn().Err(err).Str("account", id).Msg("Tracking lookback failed; trying again later")
+				continue
+			}
+			// Counts only (safety.md).
+			c.log.Info().Str("account", id).Int("matched", res.Matched).Int("stored", res.Stored).Int("known", res.Known).
+				Dur("took", time.Since(started)).Msg("Tracking lookback done")
+			c.tracking.LookbackDone(c.ctx, id, res.Matched, res.Stored)
+			stored += res.Stored
+		}
+		if failed {
+			c.trk.lookbackAfter.Store(time.Now().Add(15 * time.Minute).UnixMilli())
+		}
+		if stored > 0 {
+			_ = c.tracking.RescanStored(c.ctx)
+			c.publish(map[string]any{"type": "hub.changed"})
+		}
+		c.runTrackingScan()
+		c.publishNextTimer()
+	}()
+}
+
 func (c *Core) nextTrackingPoll() int64 {
-	if c.tracking == nil {
+	if c.tracking == nil || c.trk.polling.Load() {
 		return 0
 	}
 	return c.tracking.NextPollDue(c.ctx)

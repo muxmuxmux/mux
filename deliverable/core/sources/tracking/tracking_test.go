@@ -298,6 +298,38 @@ func TestEmailAndTextMergeIntoOneChat(t *testing.T) {
 	}
 }
 
+// TestOldMailArrivingLateIsSilent: mail the lookback stores after the backfill is read at once, but
+// an old "out for delivery" does not notify, and the lookback state resets with Scan again.
+func TestOldMailArrivingLateIsSilent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now.Add(-3*24*time.Hour), "mcinfo@ups.com", "UPS", "Out for delivery", "Tracking Number: "+upsNum+"\nYour package is out for delivery", "",
+		"mx.google.com; dmarc=pass header.from=ups.com")
+	f.scan()
+	if got := f.all(); len(got) != 1 || got[0].status != trk.StageOutForDelivery {
+		t.Fatalf("chats: %+v", got)
+	}
+	if f.sink.notified() != 0 {
+		t.Fatal("old news must not notify")
+	}
+	accts := []string{"gmail:alice@example.com"}
+	if p := f.e.LookbackPending(ctx, accts); len(p) != 1 {
+		t.Fatalf("pending: %v", p)
+	}
+	f.e.LookbackDone(ctx, accts[0], 12, 5)
+	if p := f.e.LookbackPending(ctx, accts); len(p) != 0 {
+		t.Fatalf("done: %v", p)
+	}
+	if r := f.e.LastBackfill(ctx); r.LookbackMatched != 12 || r.LookbackStored != 5 {
+		t.Fatalf("result: %+v", r)
+	}
+	_ = f.e.Rescan(ctx)
+	if p := f.e.LookbackPending(ctx, accts); len(p) != 1 {
+		t.Fatalf("Scan again runs the lookback again: %v", p)
+	}
+}
+
 func TestTwoChatsMergeWhenAnEmailLinksThem(t *testing.T) {
 	f := newFixture(t)
 	f.live()
@@ -344,7 +376,7 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 	f.email(f.now.AddDate(0, 0, -20), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("856", "Sat 12 Dec 2026"), "",
 		"mx.google.com; dmarc=pass header.from=aircanada.ca")
 	// Older than the window: never read.
-	f.email(f.now.AddDate(0, 0, -70), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("858", "Sat 19 Dec 2026"), "",
+	f.email(f.now.AddDate(0, 0, -200), "info@aircanada.ca", "Air Canada", "Booking confirmation", flight("858", "Sat 19 Dec 2026"), "",
 		"mx.google.com; dmarc=pass header.from=aircanada.ca")
 	if !f.e.BackfillDue(ctx) {
 		t.Fatal("backfill should be due on first start")

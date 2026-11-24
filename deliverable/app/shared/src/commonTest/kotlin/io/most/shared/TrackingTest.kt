@@ -101,6 +101,8 @@ class TrackingTest {
     fun theBackfillLineSaysWhatItIsDoing() {
         assertEquals("Reading…", trackingBackfillLine(TrackingBackfill(state = "running")))
         assertEquals("Read 1 email and 0 texts: 0 created", trackingBackfillLine(TrackingBackfill(state = "done", emails = 1)))
+        assertEquals("Read 1 email and 0 texts: 0 created · found 7 older on the server, 3 new",
+            trackingBackfillLine(TrackingBackfill(state = "done", emails = 1, lookbackMatched = 7, lookbackStored = 3)))
     }
 
     @Test
