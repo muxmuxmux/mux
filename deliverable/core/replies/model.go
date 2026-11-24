@@ -8,8 +8,9 @@ import (
 
 // Defaults and bounds of the settings (suggested-replies.md "Settings → Suggested replies").
 const (
-	DefaultCandidates   = 20
-	DefaultShow         = 3
+	DefaultCandidates = 20
+	// MaxShow is the most suggestions shown at once; the confidence threshold keeps it lower.
+	MaxShow             = 5
 	DefaultHalfLifeDays = 60
 	// MinUses is how many uses make a group a candidate.
 	MinUses = 2

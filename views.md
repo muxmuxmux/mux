@@ -1784,8 +1784,9 @@ action. It is organised into sections.
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Suggested replies:** the [Suggested replies](suggested-replies.md#settings--suggested-replies)
   page: system suggestions in notifications (on by default), learned suggestions (on by default)
-  with their options and the **Only show confident suggestions** slider, a field to try a message
-  that shows each candidate's confidence, the current suggestions, every tracked phrase, pinned
+  with their options and the **Only show confident suggestions** slider, live examples from the
+  user's recent chats that follow the slider, a field to try a message that shows each candidate's
+  confidence, the current suggestions, every tracked phrase, pinned
   replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see

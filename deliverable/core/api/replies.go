@@ -41,8 +41,9 @@ type replySettings struct {
 	Chats         bool `json:"chats"`
 	Notifications bool `json:"notifications"`
 	Candidates    int  `json:"candidates"`
-	Show          int  `json:"show"`
-	HalfLifeDays  int  `json:"half_life_days"`
+	// Show is the most chips at once: fixed (replies.MaxShow), not a setting.
+	Show         int `json:"-"`
+	HalfLifeDays int `json:"half_life_days"`
 	// MinConfidence is the threshold in percent: a suggestion shows only when at least this sure.
 	MinConfidence int `json:"min_confidence"`
 	// ModelVersion is the version the bank was last built with; an older one is rebuilt at start.
@@ -80,7 +81,7 @@ func (c *Core) maybeBackfillReplies() {
 
 func (c *Core) replySettings(ctx context.Context) replySettings {
 	s := replySettings{System: true, Chats: true, Notifications: true, Candidates: replies.DefaultCandidates,
-		Show: replies.DefaultShow, HalfLifeDays: replies.DefaultHalfLifeDays, MinConfidence: replies.DefaultMinConfidence}
+		Show: replies.MaxShow, HalfLifeDays: replies.DefaultHalfLifeDays, MinConfidence: replies.DefaultMinConfidence}
 	prefs, err := c.Store.Prefs(ctx, repliesScope)
 	if err != nil {
 		return s
@@ -92,9 +93,6 @@ func (c *Core) replySettings(ctx context.Context) replySettings {
 	s.Notifications = prefs["notifications"] != "0"
 	if n, err := strconv.Atoi(prefs["candidates"]); err == nil && (n == 10 || n == 20 || n == 30) {
 		s.Candidates = n
-	}
-	if n, err := strconv.Atoi(prefs["show"]); err == nil && n >= 1 && n <= 5 {
-		s.Show = n
 	}
 	if n, err := strconv.Atoi(prefs["half_life_days"]); err == nil && n >= 7 && n <= 365 {
 		s.HalfLifeDays = n
@@ -113,7 +111,6 @@ type replySetParams struct {
 	Chats         *bool `json:"chats"`
 	Notifications *bool `json:"notifications"`
 	Candidates    *int  `json:"candidates"`
-	Show          *int  `json:"show"`
 	HalfLifeDays  *int  `json:"half_life_days"`
 	MinConfidence *int  `json:"min_confidence"`
 }
@@ -145,12 +142,6 @@ func (c *Core) setReplySettings(ctx context.Context, p replySetParams) (replySet
 			return before, errors.New("candidates must be 10, 20 or 30")
 		}
 		set["candidates"] = strconv.Itoa(*p.Candidates)
-	}
-	if p.Show != nil {
-		if n := *p.Show; n < 1 || n > 5 {
-			return before, errors.New("show must be from 1 to 5")
-		}
-		set["show"] = strconv.Itoa(*p.Show)
 	}
 	if p.HalfLifeDays != nil {
 		if n := *p.HalfLifeDays; n < 7 || n > 365 {
@@ -628,6 +619,15 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 		}
 		s, err := c.setReplySettings(ctx, p)
 		return s, ok, err
+	case "replies.examples":
+		p, err := parse[struct {
+			Limit int `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ex, err := c.replyExamples(ctx, p.Limit)
+		return ex, ok, err
 	case "replies.status":
 		return c.replyStatus(ctx), ok, nil
 	case "replies.list":

@@ -58,6 +58,8 @@ type Suggestion struct {
 	Intent     string  `json:"intent"`
 	Confidence float64 `json:"confidence"`
 	Hidden     bool    `json:"hidden,omitempty"`
+	// Supported is set when the message supports it (Options.MinSupport), whatever the threshold.
+	Supported bool `json:"supported"`
 	// Support is the context support (Options.MinSupport).
 	Support float64  `json:"-"`
 	Why     []string `json:"why"`
@@ -244,7 +246,7 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 			why = append(why, r.text)
 		}
 		out = append(out, Suggestion{Text: c.g.Text, GroupID: c.g.ID, Norm: c.g.Norm, Intent: c.g.Intent,
-			Confidence: math.Round(conf*1000) / 1000, Hidden: hidden, Support: c.support, Why: why})
+			Confidence: math.Round(conf*1000) / 1000, Hidden: hidden, Supported: c.support >= opt.MinSupport, Support: c.support, Why: why})
 		if opt.All && len(out) >= 10 {
 			break
 		}
