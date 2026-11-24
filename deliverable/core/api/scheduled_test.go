@@ -25,11 +25,11 @@ func TestScheduledQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	future := time.Now().Add(time.Hour).UnixMilli()
-	m, err := core.scheduleAdd(convID, "  see you  ", "", future)
+	m, err := core.scheduleAdd(convID, "  see you  ", "", "", future)
 	if err != nil || m.Text != "see you" || m.Status != "pending" {
 		t.Fatalf("add: %+v %v", m, err)
 	}
-	if _, err = core.scheduleAdd(convID, " ", "", future); err == nil {
+	if _, err = core.scheduleAdd(convID, " ", "", "", future); err == nil {
 		t.Error("empty text was scheduled")
 	}
 	if next := core.nextScheduledDue(); next != future {
@@ -43,7 +43,7 @@ func TestScheduledQueue(t *testing.T) {
 	}
 
 	// Due a minute ago: the send fails, so it stays pending to retry, with the error.
-	recent, _ := core.scheduleAdd(convID, "retry me", "", time.Now().Add(-time.Minute).UnixMilli())
+	recent, _ := core.scheduleAdd(convID, "retry me", "", "", time.Now().Add(-time.Minute).UnixMilli())
 	core.runScheduled("test")
 	if got, _ := core.Store.GetScheduled(ctx, recent.ID); got.Status != "pending" || got.Error == "" {
 		t.Errorf("recent failure: %+v", got)
@@ -53,7 +53,7 @@ func TestScheduledQueue(t *testing.T) {
 	}
 
 	// Due two hours ago: it fails for good.
-	old, _ := core.scheduleAdd(convID, "too late", "", time.Now().Add(-2*time.Hour).UnixMilli())
+	old, _ := core.scheduleAdd(convID, "too late", "", "", time.Now().Add(-2*time.Hour).UnixMilli())
 	core.runScheduled("test")
 	if got, _ := core.Store.GetScheduled(ctx, old.ID); got.Status != "failed" {
 		t.Errorf("old failure: %+v", got)

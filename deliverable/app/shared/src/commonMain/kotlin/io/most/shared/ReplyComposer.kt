@@ -172,13 +172,14 @@ fun ReplyComposer(
     emailReply: EmailReplyTarget? = null,
     onCancelEmailReply: () -> Unit = {},
     contextBar: @Composable () -> Unit = {},
-    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    onSchedule: (suspend (text: String, dueTs: Long, original: String) -> Unit)? = null,
     translate: TranslateSend? = null,
     onSentInMode: () -> Unit = {},
     api: Api? = null,
+    pending: PendingSends? = null,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api)
+    onSchedule, translate, onSentInMode, api, pending)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -207,14 +208,19 @@ fun ReplyComposer(
     defaultChannel: DefaultChannel? = null,
     /** Bars above the toolbar, such as "Replying to …" or "Editing". */
     contextBar: @Composable () -> Unit = {},
-    /** Schedules [text] for a time (send-later mode); null when the target can't be scheduled. */
-    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    /**
+     * Schedules [text] for a time (send-later mode); [original] is the draft a translation came from,
+     * blank otherwise. Null when the target can't be scheduled.
+     */
+    onSchedule: (suspend (text: String, dueTs: Long, original: String) -> Unit)? = null,
     /** The conversation's translate-and-send (translate mode); null when not offered. */
     translate: TranslateSend? = null,
     /** After translate mode sent: the caller scrolls to the newest message. */
     onSentInMode: () -> Unit = {},
     /** For translate mode's live preview (the item-text state). */
     api: Api? = null,
+    /** The chat's pending scheduled messages; Edit on one puts it here in send-later mode. */
+    pending: PendingSends? = null,
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
     val scope = rememberCoroutineScope()
@@ -223,6 +229,8 @@ fun ReplyComposer(
     // Send later mode (views.md "Composer"): the chosen time; it combines with translate mode.
     var laterAt by remember { mutableStateOf<Long?>(null) }
     if (onSchedule == null && laterAt != null) laterAt = null
+    // Edit on a pending bubble: send-later mode at its time (views.md "Pending scheduled messages").
+    LaunchedEffect(pending?.editRequest) { pending?.editing?.let { laterAt = it.dueTs } }
     // Translate mode: the target language and a live preview of the draft's translation, from G's
     // engine. Only a Ready preview may be sent (views.md "Composer").
     val tr = LanguageTools.translation
@@ -251,11 +259,13 @@ fun ReplyComposer(
         when {
             due != null && onSchedule != null -> {
                 // With translate mode on too, the translation is scheduled, never the original.
-                val text = textToSchedule(draft, to != null && translate != null, preview) ?: return
+                val translating = to != null && translate != null
+                val text = textToSchedule(draft, translating, preview) ?: return
+                val original = if (translating) draft.trim() else ""
                 sendTimeError(due, nowMillis())?.let { modeError = it; return }
                 modeBusy = true
                 scope.launch {
-                    try { onSchedule(text, due); onDraft(""); laterAt = null; preview = null; modeError = null }
+                    try { onSchedule(text, due, original); onDraft(""); laterAt = null; preview = null; modeError = null }
                     catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
                     finally { modeBusy = false }
                 }
@@ -308,7 +318,8 @@ fun ReplyComposer(
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }
             laterAt?.let { due ->
-                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null })
+                // Closing the bar also abandons an edit of a pending message.
+                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null; pending?.editing = null })
             }
             translateTo?.let { to ->
                 var askDownload by remember { mutableStateOf<List<String>?>(null) }
