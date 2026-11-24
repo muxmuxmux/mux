@@ -1,0 +1,454 @@
+package io.most.shared
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+// Suggested replies (suggested-replies.md): the settings, the chip row above the composer, the
+// Settings page and what a notification's Reply action offers. Nothing here sends by itself: a
+// chip's long-press and a notification choice's tap are the user's own send.
+
+@Serializable
+data class ReplySettings(
+    val system: Boolean = true,
+    val learned: Boolean = false,
+    val chats: Boolean = true,
+    val notifications: Boolean = true,
+    val candidates: Int = 20,
+    val show: Int = 3,
+    val halfLifeDays: Int = 60,
+    val builtTs: Long = 0,
+)
+
+@Serializable
+data class ReplyVariant(val text: String = "", val uses: Int = 0)
+
+@Serializable
+data class ReplyGroup(
+    val id: Long = 0,
+    val text: String = "",
+    val intent: String = "",
+    val lang: String = "",
+    val uses: Int = 0,
+    val lastTs: Long = 0,
+    val score: Double = 0.0,
+    val pinned: Boolean = false,
+    val deleted: Boolean = false,
+    val state: String = "",
+    val variants: List<ReplyVariant> = emptyList(),
+)
+
+@Serializable
+data class ReplyStatus(
+    val settings: ReplySettings = ReplySettings(),
+    val running: Boolean = false,
+    val scanned: Int = 0,
+    val total: Int = 0,
+    val builtTs: Long = 0,
+    val groups: Int = 0,
+    val candidates: Int = 0,
+    val pinned: Int = 0,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class ReplySuggestion(val text: String = "", val groupId: Long = 0, val intent: String = "", val why: List<String> = emptyList())
+
+@Serializable
+data class ReplySuggestions(val suggestions: List<ReplySuggestion> = emptyList(), val lang: String = "")
+
+suspend fun Api.replySettings(): ReplySettings = client.request("replies.settings")
+
+suspend fun Api.setReplySettings(
+    system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
+    candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null,
+): ReplySettings = client.request("replies.set", buildJsonObject {
+    system?.let { put("system", it) }
+    learned?.let { put("learned", it) }
+    chats?.let { put("chats", it) }
+    notifications?.let { put("notifications", it) }
+    candidates?.let { put("candidates", it) }
+    show?.let { put("show", it) }
+    halfLifeDays?.let { put("half_life_days", it) }
+})
+
+suspend fun Api.replyStatus(): ReplyStatus = client.request("replies.status")
+
+suspend fun Api.replyGroups(all: Boolean): List<ReplyGroup> = client.request("replies.list", buildJsonObject { put("all", all) })
+
+suspend fun Api.suggestReplies(conversationId: Long): ReplySuggestions =
+    client.request("replies.suggest", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.tryReplies(text: String): ReplySuggestions = client.request("replies.suggest", buildJsonObject { put("text", text) })
+
+private suspend fun Api.replyEdit(method: String, groupId: Long = 0, text: String? = null) {
+    client.call(method, buildJsonObject {
+        if (groupId != 0L) put("group_id", groupId)
+        text?.let { put("text", it) }
+    })
+}
+
+suspend fun Api.pinReply(text: String) = replyEdit("replies.pin", text = text)
+suspend fun Api.pinReplyGroup(groupId: Long) = replyEdit("replies.pin", groupId)
+suspend fun Api.unpinReply(groupId: Long) = replyEdit("replies.unpin", groupId)
+suspend fun Api.editPinnedReply(groupId: Long, text: String) = replyEdit("replies.edit_pin", groupId, text)
+suspend fun Api.deleteReply(groupId: Long) = replyEdit("replies.delete", groupId)
+suspend fun Api.restoreReply(groupId: Long) = replyEdit("replies.restore", groupId)
+suspend fun Api.rebuildReplies() { client.call("replies.rebuild") }
+suspend fun Api.clearReplies() { client.call("replies.clear") }
+
+/** Kinds of conversation that never get reply chips: email, GitHub, calendar, Quick Share. */
+private fun noChips(conv: Conversation?): Boolean =
+    conv == null || conv.kind == "email_thread" || conv.kind == "event" || conv.network == "github" || conv.network == ArrivalsNetwork
+
+/**
+ * Whether the chip row shows above the composer (views.md "Composer"): learned suggestions on for
+ * chats, the last message someone else's, and the composer idle (no text, no reply or edit).
+ */
+fun replyChipsShown(settings: ReplySettings?, conv: Conversation?, items: List<Item>, draft: String, replying: Boolean, editing: Boolean): Boolean {
+    if (settings == null || !settings.learned || !settings.chats || noChips(conv)) return false
+    if (draft.isNotBlank() || replying || editing) return false
+    val last = items.lastOrNull { it.kind == "message" } ?: return false
+    return !last.fromMe
+}
+
+/** A state as the Settings page names it. */
+fun replyStateLabel(state: String): String = when (state) {
+    "candidate" -> "Suggested"
+    "faded" -> "Faded"
+    "single" -> "1 use"
+    "pinned" -> "Pinned"
+    "deleted" -> "Deleted"
+    else -> state
+}
+
+/** A group's detail line: "12 uses · last used 3 days ago · score 4.2 · English · also: ok, k". */
+fun replyGroupDetail(g: ReplyGroup, now: Long = nowMillis()): String = buildList {
+    add(if (g.uses == 1) "1 use" else "${g.uses} uses")
+    if (g.lastTs > 0) add("last used " + friendlyTime(g.lastTs, now).replaceFirstChar { it.lowercase() })
+    if (g.uses > 0) add("score " + (kotlin.math.round(g.score * 10) / 10).toString())
+    add(if (g.lang.isBlank()) "any language" else languageName(g.lang))
+    val others = g.variants.map { it.text }.filter { it != g.text }
+    if (others.isNotEmpty()) add("also: " + others.take(5).joinToString(", ") + if (others.size > 5) "…" else "")
+}.joinToString(" · ")
+
+/** The Rebuild row's line. */
+fun replyProgressLabel(s: ReplyStatus): String = when {
+    s.running && s.total > 0 -> "Reading your messages… ${s.scanned} of ${s.total}"
+    s.running -> "Reading your messages…"
+    s.builtTs > 0 -> "${s.groups} phrases tracked, ${s.candidates} suggested. Built ${friendlyTime(s.builtTs).replaceFirstChar { it.lowercase() }}"
+    else -> "Reads your short sent messages of the last 2 years"
+}
+
+/** What a message notification's Reply action offers (apps.md "Android notifications"). */
+data class NotificationReplySpec(val choices: List<String>, val allowGenerated: Boolean, val label: String)
+
+/** The Reply action's choices, system flag and label, from the item.added event's reply fields. */
+fun notificationReplySpec(evt: JsonObject): NotificationReplySpec {
+    val choices = (evt["replies"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        .distinct().take(5)
+    // The system's suggestions are on unless the core says they are off.
+    val system = (evt["system_replies"] as? JsonPrimitive)?.content != "false"
+    val note = (evt["reply_note"] as? JsonPrimitive)?.content.orEmpty()
+    return NotificationReplySpec(choices, system, if (note.isBlank()) "Reply" else "Reply · $note")
+}
+
+/**
+ * The chip row above the composer: tapping a chip puts its text in the field ([onPick]); a
+ * long-press sends it at once ([onSend]), the user's explicit action.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> Unit, onSend: (String) -> Unit) {
+    if (suggestions.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (s in suggestions) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.combinedClickable(onClick = { onPick(s.text) }, onLongClick = { onSend(s.text) },
+                    onLongClickLabel = "Send"),
+            ) {
+                Text(s.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+    }
+}
+
+/**
+ * The chat's suggestions while [shown]: asked for when the chat opens and when a new message
+ * arrives (the last item changes), never in a loop.
+ */
+@Composable
+fun rememberReplySuggestions(api: Api, conversationId: Long, lastItemId: Long?, shown: Boolean): List<ReplySuggestion> {
+    var list by remember(conversationId) { mutableStateOf<List<ReplySuggestion>>(emptyList()) }
+    LaunchedEffect(conversationId, lastItemId, shown) {
+        list = if (!shown) emptyList() else try { api.suggestReplies(conversationId).suggestions } catch (e: Exception) {
+            e.rethrowCancellation(); emptyList()
+        }
+    }
+    return list
+}
+
+/** The chat's reply settings, re-read when they change. */
+@Composable
+fun rememberReplySettings(api: Api): ReplySettings? {
+    var s by remember { mutableStateOf<ReplySettings?>(null) }
+    LaunchedEffect(api) {
+        s = try { api.replySettings() } catch (e: Exception) { e.rethrowCancellation(); null }
+        api.client.events.filter { it.type() == "replies.changed" || it.type() == "replies.settings" }.collect {
+            s = try { api.replySettings() } catch (e: Exception) { e.rethrowCancellation(); s }
+        }
+    }
+    return s
+}
+
+/** The half-life choices, in days. */
+val ReplyHalfLives = listOf(7, 14, 30, 60, 90, 180, 365)
+
+/** Settings → Suggested replies (suggested-replies.md "Settings → Suggested replies"). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SuggestedRepliesPage(api: Api) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<ReplyStatus?>(null) }
+    var current by remember { mutableStateOf<List<ReplyGroup>>(emptyList()) }
+    var all by remember { mutableStateOf<List<ReplyGroup>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showAll by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ReplyGroup?>(null) }
+    var revision by remember { mutableStateOf(0) }
+
+    suspend fun reload() {
+        try {
+            status = api.replyStatus()
+            current = api.replyGroups(all = false)
+            all = api.replyGroups(all = true)
+            error = null
+        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+    }
+    LaunchedEffect(api, revision) { reload() }
+    LaunchedEffect(api) {
+        api.client.events.filter { it.type() == "replies.changed" || it.type() == "replies.progress" }.collect { evt ->
+            if (evt.type() == "replies.progress") {
+                val st = status ?: ReplyStatus()
+                status = st.copy(running = (evt["running"] as? JsonPrimitive)?.content == "true",
+                    scanned = evt.long("scanned")?.toInt() ?: st.scanned, total = evt.long("total")?.toInt() ?: st.total)
+            } else reload()
+        }
+    }
+    fun act(block: suspend () -> Unit) {
+        scope.launch {
+            try { block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            reload()
+        }
+    }
+    fun set(system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
+            candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null) = act {
+        api.setReplySettings(system, learned, chats, notifications, candidates, show, halfLifeDays)
+    }
+
+    val st = status
+    val s = st?.settings ?: ReplySettings()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Everything here is learned and kept on this device. It never leaves it.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        SwitchRow("System suggestions in notifications",
+            "Your phone's own smart replies and actions on message notifications, where the phone offers them", s.system) { set(system = it) }
+        SwitchRow("Learned suggestions", "Short replies learned from what you send, in chats and notifications", s.learned) { set(learned = it) }
+        if (s.learned) {
+            SwitchRow("Show in chats", "Chips above the composer. Tap to edit, long-press to send.", s.chats) { set(chats = it) }
+            SwitchRow("Show in notifications", "As choices on the Reply action. Tapping one sends it.", s.notifications) { set(notifications = it) }
+            ChoiceRow("Candidates to consider", listOf(10, 20, 30), s.candidates, { "$it" }) { set(candidates = it) }
+            ChoiceRow("Suggestions to show", (1..5).toList(), s.show, { "$it" }) { set(show = it) }
+            ChoiceRow("Fading half-life", ReplyHalfLives, s.halfLifeDays, { "$it d" }) { set(halfLifeDays = it) }
+            Small("A phrase you stop using fades out after a few half-lives; using it again brings it back.")
+        }
+
+        Heading("Rebuild")
+        if (st != null) Small(replyProgressLabel(st))
+        if (st?.running == true) {
+            if (st.total > 0) LinearProgressIndicator(progress = { st.scanned.toFloat() / st.total }, modifier = Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { act { api.rebuildReplies() } }, enabled = st?.running != true) { Text("Rebuild from my messages") }
+            TextButton(onClick = { confirmClear = true }, enabled = st?.running != true) { Text("Clear all learned data") }
+        }
+
+        if (s.learned) {
+            Heading("Try a message")
+            var trial by remember { mutableStateOf("") }
+            var trialResult by remember { mutableStateOf<ReplySuggestions?>(null) }
+            OutlinedTextField(trial, { trial = it }, Modifier.fillMaxWidth(), placeholder = { Text("A message someone might send you") }, singleLine = true)
+            LaunchedEffect(trial, revision) {
+                if (trial.isBlank()) { trialResult = null; return@LaunchedEffect }
+                kotlinx.coroutines.delay(250)
+                trialResult = try { api.tryReplies(trial) } catch (e: Exception) { e.rethrowCancellation(); null }
+            }
+            trialResult?.let { r ->
+                if (r.suggestions.isEmpty()) Small("No suggestion fits yet.")
+                for (x in r.suggestions) {
+                    Column {
+                        Text(x.text, fontWeight = FontWeight.Medium)
+                        if (x.why.isNotEmpty()) Small(x.why.joinToString(" · "))
+                    }
+                }
+                if (r.lang.isNotBlank()) Small("Read as ${languageName(r.lang)}. Nothing is sent.")
+            }
+        }
+
+        Heading("Current suggestions")
+        if (current.none { !it.pinned }) Small(if (s.learned) "None yet: a reply needs at least 2 uses." else "Turn on learned suggestions to build them.")
+        for (g in current.filter { !it.pinned }) {
+            GroupRow(g) {
+                TextButton(onClick = { act { api.pinReplyGroup(g.id) } }) { Text("Pin") }
+                TextButton(onClick = { act { api.deleteReply(g.id) } }) { Text("Delete") }
+            }
+        }
+
+        Heading("Pinned replies")
+        Small("Always suggested; they never fade.")
+        for (g in all.filter { it.pinned }) {
+            GroupRow(g, detail = false) {
+                TextButton(onClick = { editing = g }) { Text("Edit") }
+                TextButton(onClick = { act { api.unpinReply(g.id) } }) { Text("Remove") }
+            }
+        }
+        var newPin by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(newPin, { newPin = it }, Modifier.weight(1f), placeholder = { Text("Add a reply") }, singleLine = true)
+            TextButton(onClick = { val t = newPin.trim(); newPin = ""; act { api.pinReply(t) } }, enabled = newPin.isNotBlank()) { Text("Add") }
+        }
+
+        Heading("All tracked phrases")
+        TextButton(onClick = { showAll = !showAll }) {
+            Text(if (showAll) "Hide" else "Show all ${all.size} phrases, faded and single-use ones too")
+        }
+        if (showAll) {
+            for (g in all) {
+                GroupRow(g, state = true) {
+                    if (g.deleted) TextButton(onClick = { act { api.restoreReply(g.id) } }) { Text("Restore") }
+                    else TextButton(onClick = { act { api.deleteReply(g.id) } }) { Text("Delete") }
+                }
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all learned data?") },
+            text = { Text("Deletes every tracked phrase, its counts, your deletions and your pinned replies from this device. The switches stay as they are.") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; act { api.clearReplies() } }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+    editing?.let { g ->
+        var text by remember(g.id) { mutableStateOf(g.text) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit pinned reply") },
+            text = { OutlinedTextField(text, { text = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { editing = null; val t = text.trim(); act { api.editPinnedReply(g.id, t) } }, enabled = text.isNotBlank()) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+}
+
+@Composable
+private fun Small(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SwitchRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Small(summary)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    Column {
+        Text(title, fontWeight = FontWeight.Medium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (o in options) FilterChip(selected = o == selected, onClick = { if (o != selected) onPick(o) }, label = { Text(label(o)) })
+        }
+    }
+}
+
+@Composable
+private fun GroupRow(g: ReplyGroup, detail: Boolean = true, state: Boolean = false, actions: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(g.text + if (state) "  ·  ${replyStateLabel(g.state)}" else "", fontWeight = FontWeight.Medium)
+                if (detail) Small(replyGroupDetail(g))
+            }
+            actions()
+        }
+    }
+}

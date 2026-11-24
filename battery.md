@@ -186,6 +186,9 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
    - GitHub, message requests and the contact directory (polls);
    - Transcription and translation: only when asked, never in the background.
+   - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
+     updated once per sent message, and Rebuild only when asked (see
+     [suggested-replies.md](suggested-replies.md#battery)).
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,
    Doze exit, or "while awake" for a timer pass when the CPU was already running), what ran,

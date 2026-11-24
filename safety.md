@@ -8,7 +8,11 @@ those accounts.
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
-  scheduled sends the user created (see [outbound.md](outbound.md)).
+  scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
+  by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
+  itself (see [suggested-replies.md](suggested-replies.md)).
+- The learned reply bank is built on the device from the user's own short sent messages and never
+  leaves it: no upload, no sync, no logging of its phrases.
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.
