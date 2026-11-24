@@ -341,8 +341,8 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
   filter.
-- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
-  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+- **System Back** on the hub goes, in order: leave search (one Back clears and closes it and
+  hides the keyboard), then, while any rail selection other than Inbox is active (a network, account, label, Phone,
   Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
   selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
   collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
@@ -398,10 +398,13 @@ scrolling page.
   restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
   and they are in the same single-select row. With an empty query, a tracking chip lists its items
   active first (the soonest upcoming or most recent first), then past ones, newest first.
-- After the type chips and a thin divider, the row ends with the hub list's own two filters, which
-  nothing else offers: **Unread** and, while Graph is on, **Moments** (see
-  [graph.md](graph.md#inbox-lifts-and-the-moments-filter)). They narrow the hub list only; search
-  results ignore them. There are no network, account, label or Muted chips.
+- The row ends with the hub list's own two filters, which nothing else offers: **Unread** and,
+  while Graph is on, **Moments** (see [graph.md](graph.md#inbox-lifts-and-the-moments-filter)).
+  They are chips like the others (the same shape, height, corners and glyph slot, with no divider
+  before them), and the **whole row is single-select**: choosing Unread clears a chosen type,
+  choosing a type clears Unread or Moments, and tapping the selected chip clears it. Unread and
+  Moments narrow the hub list only; search results ignore them. There are no network, account,
+  label or Muted chips.
 - The rail stays usable while searching. Tapping a channel or filter keeps search open and
   re-scopes the results to it; tapping a destination (Map, Send later, Requests, **+**) or opening
   Settings leaves search and goes there.
@@ -412,8 +415,9 @@ scrolling page.
   network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
-  only the profile's accounts (see [Search](#search)). A **Search everywhere**
-  chip under the field widens the search to every conversation.
+  only the profile's accounts (see [Search](#search)). Search always covers the active profile,
+  as the hub does; there is no choice of scope in search. To search everything, the user switches
+  to the Everything profile.
 - **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
   search mode:
   - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
@@ -426,18 +430,19 @@ scrolling page.
     back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
   - Before anything is typed, the results area says what search finds ("Search people, chats and
     messages") instead of the hub list; a search that finds nothing says **No results for
-    "<query>"** with a hint to try another type or **Search everywhere**.
+    "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
-- **System Back** (gesture or button) in search mode first hides the keyboard when it is shown;
-  the next Back exits search. Back never closes the app while search mode is on.
+- **System Back** (gesture or button) in search mode dismisses search in one step, whether the
+  field has focus or not: it clears the query and the type, hides the keyboard and closes the area.
+  When the system closes the keyboard by itself, search stays open, unfocused, and the next Back
+  closes it. Back never closes the app while search mode is on.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
-  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
+- Back first leaves search (in one step), then returns a rail selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -835,7 +840,7 @@ Membership is decided per conversation:
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
 | Archived and Snoozed filters | The profile's archived or snoozed threads |
 | Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
-| Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
+| Search | The profile; Everything searches everything (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
@@ -1775,7 +1780,7 @@ before a weak message match.
   [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
   "<query>"**) and one backing off each have a one-line note under the list.
 - Results stay scoped to the active profile as described in
-  [Search and filters](#search-and-filters); **Search everywhere** widens them.
+  [Search and filters](#search-and-filters); the Everything profile searches everything.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
 
 #### Ranking
@@ -1844,7 +1849,7 @@ New conversation shows its results in groups (see
    with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
    Edit screen of a chosen person with the result checked). While a custom profile is active, only
    that profile's member accounts are asked; while Global is active, only the accounts no custom
-   profile claims; **Search everywhere** and Everything ask every account (see
+   profile claims; Everything asks every account (see
    [Search and filters](#search-and-filters)). When the network's budget is spent the
    section shows **Search <network> for "<query>"**, and a network that is backing off says so in
    one line.
