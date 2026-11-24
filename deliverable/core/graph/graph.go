@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3" // graph.db's driver; the main store registers its own
@@ -48,6 +49,11 @@ type Graph struct {
 
 	rhythmMu sync.Mutex
 	rhythm   *rhythmCache
+
+	// momentMu guards the moment cache; gen counts writes that invalidate it (moments.go).
+	momentMu sync.Mutex
+	moments  *momentCache
+	gen      atomic.Int64
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file

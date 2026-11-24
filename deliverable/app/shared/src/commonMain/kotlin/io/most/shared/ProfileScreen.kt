@@ -164,6 +164,7 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                GraphKeepRow(api, p.id) // Star and Keep in touch while Graph is on (graph.md "Starred and cadence")
                 GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
                 // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -29,6 +29,7 @@ func (g *Graph) appendOp(ctx context.Context, kind string, args any) error {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO g_user_op (ts, kind, args) VALUES (?, ?, ?)`, g.now().UnixMilli(), kind, string(b))
+	g.dropMoments()
 	return err
 }
 
@@ -198,6 +199,7 @@ func (g *Graph) Act(ctx context.Context, key, action string, refTS int64) error 
 		return err
 	}
 	nowMS := g.now().UnixMilli()
+	g.dropMoments()
 	var state string
 	var until int64
 	switch action {

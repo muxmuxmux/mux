@@ -44,6 +44,7 @@ type rhythmCache struct {
 }
 
 func (g *Graph) dropRhythm() {
+	g.dropMoments()
 	g.rhythmMu.Lock()
 	g.rhythm = nil
 	g.rhythmMu.Unlock()

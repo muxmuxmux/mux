@@ -43,6 +43,7 @@ sealed interface Screen {
     data object Today : Screen
     data object GraphSettings : Screen
     data object Places : Screen
+    data object Reconnect : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -82,7 +83,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             AppNavigation.consumed(r)
         }
     }
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles) {
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -192,7 +193,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenPerson = { push(Screen.Person(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onSettings = { push(Screen.GraphSettings) },
-                    onPlaces = { push(Screen.Places) })
+                    onPlaces = { push(Screen.Places) },
+                    onReconnect = { push(Screen.Reconnect) })
+                Screen.Reconnect -> ReconnectScreen(api, onBack = { pop() }, onOpenPerson = { push(Screen.Person(it)) })
                 Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })

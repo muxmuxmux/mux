@@ -122,6 +122,7 @@ data class GraphHidden(val personId: Long = 0, val name: String = "", val avatar
 data class GraphStatus(
     val state: String = "off",
     val hasData: Boolean = false,
+    val notifyBirthdays: Boolean = false,
     val sources: List<GraphSource> = emptyList(),
     val hidden: List<GraphHidden> = emptyList(),
 )
@@ -194,11 +195,15 @@ val TodayGlyph: ImageVector = ImageVector.Builder("today", 24.dp, 24.dp, 24f, 24
 class GraphUiState(val api: Api) {
     var state by mutableStateOf("off")
     var unseen by mutableStateOf(0)
+    /** Today's moments per person, for the hub's lifts and moment lines (graph.md "Moments"). */
+    var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
     suspend fun refresh() {
         val st = runCatching { api.graphStatus() }.getOrNull() ?: return
         state = st.state
         unseen = if (st.state == "on") runCatching { api.graphToday().unseen }.getOrDefault(0) else 0
+        decorations = if (st.state == "on") runCatching { api.graphDecorate().associateBy { it.personId } }.getOrDefault(decorations)
+            else emptyMap()
     }
 }
 
@@ -249,7 +254,7 @@ fun ColumnScope.TodayRailEntry(graph: GraphUiState, onOpen: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOpenConversation: (Long, String) -> Unit,
-    onSettings: () -> Unit, onPlaces: () -> Unit = {}) {
+    onSettings: () -> Unit, onPlaces: () -> Unit = {}, onReconnect: () -> Unit = {}) {
     var feed by remember { mutableStateOf<GraphFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
@@ -287,6 +292,7 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
         TopAppBar(title = { Text("Today") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
+                TextButton(onClick = onReconnect) { Text("Reconnect") }
                 TextButton(onClick = onPlaces) { Text("Places") }
                 TextButton(onClick = onSettings) { Text("Settings") }
             })
@@ -467,6 +473,15 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit) {
                         if (src.stored) TextButton(onClick = { run { api.graphForget(src.id) } }) { Text("Forget what was learned from it") }
                     }
                 }
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notify me of birthdays", style = MaterialTheme.typography.bodyLarge)
+                    Text("At 9:00, one notification per birthday of the day. Off by default.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = s.notifyBirthdays, enabled = s.state == "on", onCheckedChange = { on -> run { api.graphNotify(on) } })
             }
             if (s.hidden.isNotEmpty()) {
                 HorizontalDivider()

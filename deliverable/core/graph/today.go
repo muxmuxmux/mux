@@ -447,83 +447,190 @@ func names(ps []Person) string {
 	return fmt.Sprintf("%s and %d others", ps[0].Name, len(ps)-1)
 }
 
-// reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
-func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
-	birthdaySoon map[int64]time.Time) ([]Card, error) {
+// candidate is one person Reconnect may suggest.
+type candidate struct {
+	p    *Person
+	r    *Rhythm
+	keep Keep
+}
+
+// manual reports whether the user starred the person or set their cadence.
+func (c *candidate) manual() bool { return c.keep.Starred || c.keep.CadenceDays > 0 }
+
+// due reports whether a person is fading or due (graph.md "Reconnect", "Starred and cadence").
+func due(r *Rhythm, k Keep, now time.Time) bool {
+	if r == nil || k.CadenceDays < 0 {
+		return false
+	}
+	silence := now.Sub(time.UnixMilli(r.LastTS))
+	if k.CadenceDays > 0 {
+		return r.Sessions >= 1 && silence >= time.Duration(k.CadenceDays)*24*time.Hour
+	}
+	if k.Starred {
+		need := time.Duration(float64(r.Rhythm) * fadeFactor)
+		if need < minSilence {
+			need = minSilence
+		}
+		return r.Sessions >= 2 && silence >= need && silence <= maxSilence
+	}
+	return r.Fading
+}
+
+// reconnectCandidates are everyone fading or due, shown in Graph and not snoozed or fine.
+func (g *Graph) reconnectCandidates(ctx context.Context, now time.Time, hidden map[string]bool,
+	states map[string]signalState) ([]*candidate, map[int64]*Rhythm, map[string]Keep, error) {
 	all, err := g.rhythms(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
+	}
+	keeps, err := g.keeps(ctx)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	var ids []int64
+	seen := map[int64]bool{}
 	for id, r := range all {
 		if r.Fading {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	var keepAnchors []string
+	for a, k := range keeps {
+		if k.Starred || k.CadenceDays != 0 {
+			keepAnchors = append(keepAnchors, a)
+		}
+	}
+	for _, id := range g.personsOfAnchors(ctx, keepAnchors) {
+		if !seen[id] {
+			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, all, keeps, nil
 	}
 	ps, err := g.loadPeople(ctx, ids, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	nowMS := now.UnixMilli()
-	hiddenByState := func(p *Person, r *Rhythm) bool {
+	var out []*candidate
+	for _, id := range ids {
+		p := ps.byID[id]
+		r := all[id]
+		if !p.shown(hidden) || r == nil {
+			continue
+		}
+		k := keepOf(p, keeps)
+		if !due(r, k, now) {
+			continue
+		}
+		hiddenByState := false
 		for _, a := range p.anchors {
 			if s, ok := states[KindFading+":"+a]; ok && s.hides(nowMS, r.LastTS) {
-				return true
+				hiddenByState = true
 			}
 		}
-		return false
+		if !hiddenByState {
+			out = append(out, &candidate{p: p, r: r, keep: k})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].p.ID < out[j].p.ID })
+	return out, all, keeps, nil
+}
+
+// reconnectCard is one candidate's card.
+func reconnectCard(c *candidate, now, day0 time.Time, birthdaySoon map[int64]time.Time) Card {
+	loc := now.Location()
+	r := c.r
+	last := time.UnixMilli(r.LastTS).In(loc)
+	silence := now.Sub(last)
+	line := fmt.Sprintf("You used to talk %s; last %s ago", every(r.Rhythm), span(silence))
+	if c.keep.CadenceDays > 0 {
+		line = fmt.Sprintf("You wanted to keep in touch %s; last %s ago", every(time.Duration(c.keep.CadenceDays)*24*time.Hour), span(silence))
+	} else if r.Sessions < 2 {
+		line = fmt.Sprintf("Last talked %s ago", span(silence))
+	}
+	detail := "You wrote last"
+	if d, ok := birthdaySoon[c.p.ID]; ok {
+		detail = "Birthday " + relDay(day0, d)
+	} else if r.LastFromThem {
+		detail = fmt.Sprintf("Their message from %d %s is unanswered", last.Day(), last.Month().String()[:3])
+	}
+	why := []Evidence{{Source: SourceHistory, Label: "Your message history", TS: r.LastTS,
+		Note: fmt.Sprintf("%d conversations in %d years, usually %s; last %d %s %d", r.Sessions, historyYears,
+			every(r.Rhythm), last.Day(), last.Month().String()[:3], last.Year())}}
+	if c.keep.Starred {
+		why = append(why, Evidence{Source: "user", Label: "You starred them"})
+	}
+	if c.keep.CadenceDays > 0 {
+		why = append(why, Evidence{Source: "user", Label: "You set Keep in touch " + every(time.Duration(c.keep.CadenceDays)*24*time.Hour)})
+	}
+	return Card{Key: KindFading + ":" + c.p.anchor(), Kind: KindFading, Day: day0.Format(time.DateOnly), TS: r.LastTS, Person: c.p,
+		Title: c.p.Name, Line: line, Detail: detail, Source: "From your message history", Why: why,
+		Actions: []string{"message", "snooze", "fine", "hide_person"}, LastTS: r.LastTS}
+}
+
+// reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
+func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
+	birthdaySoon map[int64]time.Time) ([]Card, error) {
+	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states)
+	if err != nil || len(cands) == 0 {
+		return nil, err
 	}
 	db, err := g.conn(true)
 	if err != nil {
 		return nil, err
 	}
+	byAnchor := map[string]*candidate{}
+	for _, c := range cands {
+		for _, a := range c.p.anchors {
+			byAnchor[a] = c
+		}
+	}
 	today := day0.Format(time.DateOnly)
-	var picks []*Person
+	var picks []*candidate
 	if day, _ := metaGet(ctx, db, "reconnect/day"); day == today {
 		raw, _ := metaGet(ctx, db, "reconnect/picks")
 		var anchors []string
 		_ = json.Unmarshal([]byte(raw), &anchors)
 		for _, a := range anchors {
-			if p := ps.byAnchor[a]; p != nil && p.shown(hidden) && !hiddenByState(p, all[p.ID]) {
-				picks = append(picks, p)
+			if c := byAnchor[a]; c != nil {
+				picks = append(picks, c)
 			}
 		}
 	} else {
-		var cands []*Person
-		for _, id := range ids {
-			if p := ps.byID[id]; p.shown(hidden) && !hiddenByState(p, all[id]) {
-				cands = append(cands, p)
-			}
-		}
-		reason := func(p *Person) int {
-			if _, ok := birthdaySoon[p.ID]; ok {
+		reason := func(c *candidate) int {
+			if _, ok := birthdaySoon[c.p.ID]; ok {
 				return 2
 			}
-			if all[p.ID].LastFromThem {
+			if c.r.LastFromThem {
 				return 1
 			}
 			return 0
 		}
-		sort.SliceStable(cands, func(i, j int) bool {
-			a, b := cands[i], cands[j]
+		sorted := append([]*candidate(nil), cands...)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			a, b := sorted[i], sorted[j]
 			if reason(a) != reason(b) {
 				return reason(a) > reason(b)
 			}
-			if all[a.ID].Peak != all[b.ID].Peak {
-				return all[a.ID].Peak > all[b.ID].Peak
+			if a.manual() != b.manual() {
+				return a.manual()
 			}
-			return a.ID < b.ID
+			if a.r.Peak != b.r.Peak {
+				return a.r.Peak > b.r.Peak
+			}
+			return a.p.ID < b.p.ID
 		})
-		if len(cands) > maxPicks {
-			cands = cands[:maxPicks]
+		if len(sorted) > maxPicks {
+			sorted = sorted[:maxPicks]
 		}
-		picks = cands
+		picks = sorted
 		anchors := make([]string, 0, len(picks))
-		for _, p := range picks {
-			anchors = append(anchors, p.anchor())
+		for _, c := range picks {
+			anchors = append(anchors, c.p.anchor())
 		}
 		raw, _ := json.Marshal(anchors)
 		if err = metaSet(ctx, db, "reconnect/day", today); err != nil {
@@ -533,25 +640,9 @@ func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden 
 			return nil, err
 		}
 	}
-	loc := now.Location()
-	var out []Card
-	for _, p := range picks {
-		r := all[p.ID]
-		last := time.UnixMilli(r.LastTS).In(loc)
-		silence := now.Sub(last)
-		line := fmt.Sprintf("You used to talk %s; last %s ago", every(r.Rhythm), span(silence))
-		detail := "You wrote last"
-		if d, ok := birthdaySoon[p.ID]; ok {
-			detail = "Birthday " + relDay(day0, d)
-		} else if r.LastFromThem {
-			detail = fmt.Sprintf("Their message from %d %s is unanswered", last.Day(), last.Month().String()[:3])
-		}
-		out = append(out, Card{Key: KindFading + ":" + p.anchor(), Kind: KindFading, Day: today, TS: r.LastTS, Person: p,
-			Title: p.Name, Line: line, Detail: detail, Source: "From your message history",
-			Why: []Evidence{{Source: SourceHistory, Label: "Your message history", TS: r.LastTS,
-				Note: fmt.Sprintf("%d conversations in %d years, usually %s; last %d %s %d", r.Sessions, historyYears,
-					every(r.Rhythm), last.Day(), last.Month().String()[:3], last.Year())}},
-			Actions: []string{"message", "snooze", "fine", "hide_person"}, LastTS: r.LastTS})
+	out := make([]Card, 0, len(picks))
+	for _, c := range picks {
+		out = append(out, reconnectCard(c, now, day0, birthdaySoon))
 	}
 	return out, nil
 }
@@ -597,7 +688,7 @@ func span(d time.Duration) string {
 			return "1 week"
 		}
 		return plural(n, "day")
-	case d < 60*day:
+	case d < 28*day:
 		return plural(int((d+3*day)/(7*day)), "week")
 	case d < 730*day:
 		return plural(int((d+15*day)/(30*day)), "month")

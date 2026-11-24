@@ -457,6 +457,42 @@ object Notifications {
         }
     }
 
+    /** Graph's birthday channel, made the first time one is announced (graph.md "Birthday notifications"). */
+    private const val CHANNEL_BIRTHDAYS = "graph_birthdays"
+    const val EXTRA_SCREEN = "io.most.app.SCREEN"
+
+    /** A birthday of the day (graph.md "Birthday notifications"); tapping it opens Today. */
+    fun onGraphBirthday(context: Context, evt: JsonObject) {
+        if (!canPost(context)) return
+        fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_BIRTHDAYS) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Birthdays of the day, from Graph"
+            })
+        }
+        val id = 700_000 + (str("key").hashCode() and 0xffff)
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://today"))
+            .putExtra(EXTRA_SCREEN, "today")
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val n = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(str("title").ifBlank { "A birthday today" })
+            .setContentText("Say happy birthday")
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply { avatarIcon(context, str("avatar"))?.let { setLargeIcon(it.toIcon(context)) } }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
     private fun notificationId(conversationId: Long) = (1000 + conversationId).toInt()
 
     private fun shortcutId(conversationId: Long) = "conversation_$conversationId"
@@ -490,7 +526,8 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = io.most.shared.notificationRequest(
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "today") io.most.shared.NavRequest.Today
+        else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )
 

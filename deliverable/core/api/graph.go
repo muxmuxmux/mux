@@ -67,12 +67,15 @@ func (c *Core) graphCards(network string, params json.RawMessage) {
 type graphStatus struct {
 	State   string               `json:"state"`
 	HasData bool                 `json:"has_data"`
+	// NotifyBirthdays is Notify me of birthdays (graph.md "Birthday notifications").
+	NotifyBirthdays bool `json:"notify_birthdays"`
 	Sources []graph.Source       `json:"sources"`
 	Hidden  []graph.HiddenPerson `json:"hidden"`
 }
 
 func (c *Core) graphStatus() (*graphStatus, error) {
-	st := &graphStatus{State: c.graph.State(), HasData: c.graph.HasData(), Sources: c.graph.SourceList(c.ctx)}
+	st := &graphStatus{State: c.graph.State(), HasData: c.graph.HasData(), Sources: c.graph.SourceList(c.ctx),
+		NotifyBirthdays: c.graph.NotifyBirthdays(c.ctx)}
 	hidden, err := c.graph.HiddenPeople(c.ctx)
 	if err != nil {
 		return nil, err
@@ -115,6 +118,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
 		}
 		c.graphChanged()
+		c.publishNextTimer()
 		st, err := c.graphStatus()
 		return st, ok, err
 
@@ -220,6 +224,69 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		places, err := c.graph.Places(ctx, p.Query)
 		return places, ok, err
 
+	case "graph.moments":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ms, err := c.graph.PersonMoments(ctx, p.PersonID)
+		return ms, ok, err
+
+	case "graph.decorate":
+		d, err := c.graph.Decorate(ctx)
+		return d, ok, err
+
+	case "graph.reconnect":
+		r, err := c.graph.Reconnect(ctx)
+		return r, ok, err
+
+	case "graph.keep":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		return k, ok, err
+
+	case "graph.star", "graph.cadence":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			On       bool  `json:"on"`
+			Days     int   `json:"days"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.star" {
+			err = c.graph.SetStar(ctx, p.PersonID, p.On)
+		} else {
+			err = c.graph.SetCadence(ctx, p.PersonID, p.Days)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.graphChanged()
+		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		return k, ok, err
+
+	case "graph.notify.set":
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetNotifyBirthdays(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		c.publishNextTimer()
+		st, err := c.graphStatus()
+		return st, ok, err
+
 	case "graph.facts":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
@@ -231,4 +298,28 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		return facts, ok, err
 	}
 	return nil, false, nil
+}
+
+// fireGraph announces today's birthdays once their time comes (graph.md "Birthday notifications").
+func (c *Core) fireGraph() {
+	if c.graph == nil {
+		return
+	}
+	notices, err := c.graph.DueBirthdays(c.ctx)
+	if err != nil {
+		c.log.Err(err).Msg("Graph failed to read today's birthdays")
+		return
+	}
+	for _, n := range notices {
+		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
+			"avatar": n.Avatar})
+	}
+}
+
+// nextGraphDue is when the birthday notification is next due, 0 for never.
+func (c *Core) nextGraphDue() int64 {
+	if c.graph == nil {
+		return 0
+	}
+	return c.graph.NextNotifyDue(c.ctx)
 }
