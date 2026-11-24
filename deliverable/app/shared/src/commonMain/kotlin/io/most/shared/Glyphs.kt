@@ -379,6 +379,15 @@ object Glyphs {
         }
     }
 
+    /** Open in another app: a box with an arrow leaving it (requests.md "Open in app"). */
+    val OpenExternal: ImageVector = glyph("open_external") {
+        stroked(2f) {
+            moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f)
+            moveTo(20f, 4f); lineTo(11f, 13f)
+            moveTo(18f, 14f); lineTo(18f, 19f); lineTo(5f, 19f); lineTo(5f, 6f); lineTo(10f, 6f)
+        }
+    }
+
     val Add: ImageVector = glyph("add") {
         stroked(2.4f) {
             moveTo(12f, 5f); lineTo(12f, 19f)
