@@ -49,6 +49,8 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	c.device.state = &st
 	c.device.mu.Unlock()
 	policyChanged := c.noteDeviceSignals(prev, st, p.policySignals, p.Reason)
+	// The screen turning off starts the nearby grace like leaving the app does.
+	c.noteScreen(st.ScreenOn)
 	if changed || policyChanged {
 		// The wake policy's signals too (battery.md "Inputs"); channels only as a count.
 		battery := -1

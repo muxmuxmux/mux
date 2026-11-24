@@ -73,6 +73,13 @@ class MostService : Service() {
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
                         "request.new" -> Notifications.onRequest(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
+                        // The app's visibility with the nearby grace (battery.md "Nearby features after
+                        // leaving the app"): Bitchat's radio and the multicast lock follow it.
+                        "nearby.visible" -> {
+                            val visible = (evt["visible"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+                            BitchatRadio.setAppVisible(this@MostService, visible)
+                            LocalNetwork.setAppVisible(this@MostService, visible)
+                        }
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)

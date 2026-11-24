@@ -20,12 +20,13 @@ const (
 	TypeFlights    = "flights"
 	TypeStays      = "stays"
 	TypeCars       = "cars"
+	TypeRides      = "rides"
 	TypeBookings   = "bookings"
 	TypeTrips      = "trips"
 )
 
 // TrackingTypes are the tracking chips, in their order.
-var TrackingTypes = []string{TypeDeliveries, TypeFlights, TypeStays, TypeCars, TypeBookings, TypeTrips}
+var TrackingTypes = []string{TypeDeliveries, TypeFlights, TypeStays, TypeCars, TypeRides, TypeBookings, TypeTrips}
 
 // trackingType is the chip a tracking kind belongs to.
 func trackingType(kind string) string {
@@ -38,6 +39,8 @@ func trackingType(kind string) string {
 		return TypeStays
 	case trk.KindCar:
 		return TypeCars
+	case trk.KindRide:
+		return TypeRides
 	}
 	return TypeBookings // trains, buses, events, restaurants
 }
@@ -149,6 +152,12 @@ func trackingFields(d *trk.Details) (codes []string, names []string, places []st
 	names = append(names, d.Store, d.Item, d.Name, d.Company, d.AirlineName)
 	places = append(places, d.Airline, d.From.Code, d.From.Name, trk.AirportCity(d.From.Code), d.To.Code, d.To.Name,
 		trk.AirportCity(d.To.Code), d.Address)
+	if d.Kind == trk.KindRide {
+		// Rides are found by their date too: "12 Dec", "December", "Saturday".
+		if t, ok := trk.LocalTime(d.Start.Local); ok {
+			places = append(places, t.Format("2 Jan"), t.Format("January"), t.Format("Monday"), t.Format("2006-01-02"))
+		}
+	}
 	return
 }
 

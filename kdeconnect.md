@@ -43,7 +43,8 @@ official app shows up twice on the computer, and that pairing both is fine.
 - The account's settings page holds KDE Connect's own settings: the on/off switch, the mode, the
   device name, the device list, **Add by IP address**, the device ID and **Forget identity**.
 - **Modes**, as for Bitchat:
-  - **Only while the app is open** (the default): `most` listens while it is on screen.
+  - **Only while the app is open** (the default): `most` listens while it is on screen, and for the
+    grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
   - **Always**: `most` listens in the foreground service.
 - **Devices** are the computers in reach and the paired ones:
   - a paired device shows "Connected" or "Not connected", with **Ping** and **Unpair**;
@@ -140,7 +141,7 @@ protocol; no code is copied from those GPL projects.
 - While KDE Connect runs the app holds a Wi-Fi multicast lock (`CHANGE_WIFI_MULTICAST_STATE`, a
   normal permission asked at install), because some phones' Wi-Fi drivers drop broadcasts while
   the screen is off **[unverified]**. The lock is released when KDE Connect stops, in Only while
-  open mode when the app leaves the screen, and when the user turns it off.
+  open mode when the grace period after the app leaves the screen ends, and when the user turns it off.
 - No runtime permission is asked. Newer Android versions may put local network access behind a
   runtime permission **[unverified]**; if the test phone shows that, the setup step asks for it on
   **Add**, before anything listens.

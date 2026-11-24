@@ -139,15 +139,10 @@ fun IncognitoMenuItem(api: Api, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val p = IncognitoState.privacy
     DropdownMenuItem(
-        leadingIcon = menuCheck(p.incognito),
-        text = {
-            Column {
-                Text(if (p.chosenMode == "manual") "Incognito: Manual read" else "Incognito")
-                Text(if (p.chosenMode == "manual") "Chats stay unread until Mark as read. WhatsApp still marks read when you send."
-                    else "No read receipts or typing. WhatsApp still marks read when you send.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
+        // The icon and the word alone; Settings → Privacy explains the mode (views.md "Top bar").
+        leadingIcon = menuIcon(MenuGlyphs.Incognito),
+        text = { Text("Incognito") },
+        trailingIcon = menuCheck(p.incognito),
         onClick = {
             onDone()
             val want = !p.incognito

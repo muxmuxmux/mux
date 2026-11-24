@@ -161,8 +161,8 @@ func (c *Core) wakeGitHub() {
 	}
 }
 
-// setAppVisible switches GitHub between the on-screen and background cadence, and runs KDE Connect
-// in Only while open mode.
+// setAppVisible switches GitHub between the on-screen and background cadence, and feeds the nearby
+// signal that Only while open features follow (battery.md "Nearby features after leaving the app").
 func (c *Core) setAppVisible(on bool) {
 	c.github.mu.Lock()
 	c.github.foreground = on
@@ -170,24 +170,10 @@ func (c *Core) setAppVisible(on bool) {
 	for _, a := range c.githubAccounts() {
 		a.SetForeground(on)
 	}
-	// Networks that keep connections only while the app is open (irc.md "Battery and connection").
-	type visTarget struct {
-		fn func(*bridgev2.Bridge, bool)
-		br *bridgev2.Bridge
-	}
-	var targets []visTarget
-	c.mu.Lock()
-	for _, h := range c.bridges {
-		if h.running && h.net != nil && h.net.AppVisible != nil && h.br != nil {
-			targets = append(targets, visTarget{h.net.AppVisible, h.br})
-		}
-	}
-	c.mu.Unlock()
-	for _, t := range targets {
-		t.fn(t.br, on)
-	}
 	c.publishNextTimer()
-	c.kdeconnectSetVisible(on)
+	// Nearby features follow the app with a grace period (battery.md "Nearby features after
+	// leaving the app").
+	c.noteAppVisible(on)
 }
 
 // appVisible reports whether the app last said it is on screen.
@@ -442,7 +428,6 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		}
 		c.setAppVisible(p.Visible)
 		c.batteryChanged()
-		c.localsendSetVisible(p.Visible)
 		if p.Visible {
 			c.requestsOnOpen()
 		}

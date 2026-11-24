@@ -113,13 +113,13 @@ own keep their words.
 
 The hub list is the first screen.
 
-- It shows one row per thread. Pinned rows come first (see [Pinning](#pinning)); then every
+- It shows one row per thread. Pinned chats come first, as the pin strip of avatars (see [Pinning](#pinning)); then every
   unmuted row by the time of its last message, whether it has unread messages or not; then every
   muted row, also by the time of its last message. The core sorts, so paging stays consistent.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
-  muted profile. A pinned row stays with the pinned rows even when muted.
+  muted profile. A pinned chat stays in the pin strip even when muted.
 - Until the first hub list arrives after the app starts, a slim progress bar sits at the top of
   the list, with no words.
 - An empty list says what is empty: "No drafts", "Nothing snoozed", "Nothing archived" or "No muted
@@ -199,14 +199,16 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
-  - **Settings** (see [Settings](#settings)), with the number of open suggestions while there are
-    some.
+  - **Merge suggestions**, with their number ("Merge suggestions · 3"), only while there are open
+    merge suggestions (the same count as the suggestion cards on the [People page](#people-page)).
+    Its icon is two lines joining into one. It opens the suggestion cards on their own page;
+  - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot while suggestions are open.
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
-  (see [Incognito](#incognito)), with a check mark while it is on. Under its name a short note says
-  what the chosen mode does and what networks still reveal ("No read receipts or typing. WhatsApp
-  still marks read when you send."). While it is on, the top bar shows a small "Incognito" or
-  "Manual" label.
+  (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
+  figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
+  explained in Settings → Privacy, not in the menu. While it is on, the top bar shows a small
+  "Incognito" or "Manual" label.
 
 ### Incognito
 
@@ -284,7 +286,11 @@ list) is narrowed to the space beside it.
      Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
      active ones first, then a collapsed **Past (N)** section (see
      [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
-     gathers as their own bubbles, each under a small "from … email" label.
+     gathers as their own bubbles, each under a small "from … email" label; those emails and
+     texts do not also show as hub rows unless **Show tracked emails separately in the inbox** is
+     on (see [tracking.md](tracking.md#folded-in-the-hub)), under a one-line status
+     pill floating at the top that expands to the full card on a tap (see
+     [tracking.md](tracking.md#collapsed-and-expanded)).
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
@@ -341,8 +347,8 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
   filter.
-- **System Back** on the hub goes, in order: leave search (one Back clears and closes it and
-  hides the keyboard), then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
+  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
   Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
   selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
   collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
@@ -394,17 +400,14 @@ scrolling page.
   search mode. A type shows only matching messages of that type, best matches first; with an empty
   query it lists the newest content of that type.
 - After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
-  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
-  restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
+  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Rides** (taxis and ride-hailing, by
+  service, place and date), **Bookings** (trains, buses, events and restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
   and they are in the same single-select row. With an empty query, a tracking chip lists its items
   active first (the soonest upcoming or most recent first), then past ones, newest first.
-- The row ends with the hub list's own two filters, which nothing else offers: **Unread** and,
-  while Graph is on, **Moments** (see [graph.md](graph.md#inbox-lifts-and-the-moments-filter)).
-  They are chips like the others (the same shape, height, corners and glyph slot, with no divider
-  before them), and the **whole row is single-select**: choosing Unread clears a chosen type,
-  choosing a type clears Unread or Moments, and tapping the selected chip clears it. Unread and
-  Moments narrow the hub list only; search results ignore them. There are no network, account,
-  label or Muted chips.
+- After the type chips and a thin divider, the row ends with the hub list's own two filters, which
+  nothing else offers: **Unread** and, while Graph is on, **Moments** (see
+  [graph.md](graph.md#inbox-lifts-and-the-moments-filter)). They narrow the hub list only; search
+  results ignore them. There are no network, account, label or Muted chips.
 - The rail stays usable while searching. Tapping a channel or filter keeps search open and
   re-scopes the results to it; tapping a destination (Map, Send later, Requests, **+**) or opening
   Settings leaves search and goes there.
@@ -415,9 +418,8 @@ scrolling page.
   network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
-  only the profile's accounts (see [Search](#search)). Search always covers the active profile,
-  as the hub does; there is no choice of scope in search. To search everything, the user switches
-  to the Everything profile.
+  only the profile's accounts (see [Search](#search)). A **Search everywhere**
+  chip under the field widens the search to every conversation.
 - **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
   search mode:
   - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
@@ -430,19 +432,18 @@ scrolling page.
     back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
   - Before anything is typed, the results area says what search finds ("Search people, chats and
     messages") instead of the hub list; a search that finds nothing says **No results for
-    "<query>"** with a hint to check the spelling or try another type.
+    "<query>"** with a hint to try another type or **Search everywhere**.
   - Entering and leaving search fade the hub list and the results into each other.
-- **System Back** (gesture or button) in search mode dismisses search in one step, whether the
-  field has focus or not: it clears the query and the type, hides the keyboard and closes the area.
-  When the system closes the keyboard by itself, search stays open, unfocused, and the next Back
-  closes it. Back never closes the app while search mode is on.
+- **System Back** (gesture or button) in search mode first hides the keyboard when it is shown;
+  the next Back exits search. Back never closes the app while search mode is on.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (in one step), then returns a rail selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
+  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -505,7 +506,7 @@ Network identity is shown by each network's icon:
 
 Long-pressing a hub row opens its menu:
 
-- **Pin to top** or **Unpin**, and **Move up** and **Move down** for pinned rows (see
+- **Pin to top** or **Unpin**, and **Move left** and **Move right** for pinned chats (see
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
@@ -601,10 +602,24 @@ The user pins the chats and groups they care about to the top of the hub.
   a standalone thread. The channel view's, person view's and group view's headers offer **Pin** or
   **Unpin** in their "…" menu, not as a separate button; in a channel view it pins the thread the
   conversation belongs to.
-- Pinned rows sit above all other rows, in an order the user sets by dragging or by "move up" and
-  "move down". A newly pinned row goes to the end of the pinned rows.
-- Pinned rows are visibly pinned by a small pin icon. There are no section headers: the pinned rows
-  simply come first.
+- Pinned chats sit above all other rows as a **pin strip**: one row of avatars side by side,
+  left-aligned, in the order the user sets with "Move left" and "Move right" on their long-press
+  menu. A newly pinned chat goes to the end.
+  - Each pin is the chat's avatar with its network badge (or the several-channels badge), its
+    unread count as a small pill on the avatar's top corner ("99+" above 99), and under it the first
+    name (a group's or standalone chat's title) in small text, cut to one line. A muted pin is
+    dimmed like a muted row.
+  - Tapping a pin opens the chat as its row would. Long-pressing it opens the row's menu (Unpin,
+    Move left and Move right, Edit…, Mute, Snooze…, Labels…, and the rest). During multi-select a
+    tap selects it instead.
+  - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
+    among the hub's current rows, and is absent when none is pinned.
+  - The strip is laid out for the width the hub has with the channel rail open: the rail's width
+    is always kept free at its right edge, so opening, closing or sliding the rail never changes
+    how many avatars fit or where they sit. Each pin takes a fixed 72 dp slot.
+  - With more pins than fit, the strip scrolls sideways, with a fade at the edge where more pins
+    are hidden; it never wraps to a second row, so its height never changes and the pins read in
+    one order left to right.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -826,7 +841,7 @@ Membership is decided per conversation:
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
 | Archived and Snoozed filters | The profile's archived or snoozed threads |
 | Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
-| Search | The profile; Everything searches everything (see [Search and filters](#search-and-filters)) |
+| Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
@@ -1753,7 +1768,7 @@ before a weak message match.
   - **Files** show a file-type icon, the name and the size; tapping one opens it.
   - **Links** show the link preview card under the snippet.
   - Events and calls are rows with their snippet.
-  - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
+  - **Tracking items** (deliveries, flights, stays, car rentals, rides, bookings and trips) are their own
     result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
     or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
     in that line. Tapping one opens its tracking chat, and a trip opens its trip chat. Under the
@@ -1766,7 +1781,7 @@ before a weak message match.
   [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
   "<query>"**) and one backing off each have a one-line note under the list.
 - Results stay scoped to the active profile as described in
-  [Search and filters](#search-and-filters); the Everything profile searches everything.
+  [Search and filters](#search-and-filters); **Search everywhere** widens them.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
 
 #### Ranking
@@ -1835,7 +1850,7 @@ New conversation shows its results in groups (see
    with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
    Edit screen of a chosen person with the result checked). While a custom profile is active, only
    that profile's member accounts are asked; while Global is active, only the accounts no custom
-   profile claims; Everything asks every account (see
+   profile claims; **Search everywhere** and Everything ask every account (see
    [Search and filters](#search-and-filters)). When the network's budget is spent the
    section shows **Search <network> for "<query>"**, and a network that is backing off says so in
    one line.

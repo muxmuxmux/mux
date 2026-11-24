@@ -1,5 +1,11 @@
 package io.most.shared
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,6 +133,7 @@ data class TrackingStatus(
     val active: Int = 0,
     val deliveries: Int = 0,
     val flights: Int = 0,
+    val rides: Int = 0,
     val other: Int = 0,
     val backfill: TrackingBackfill = TrackingBackfill(),
     val checkinReminder: Boolean = true,
@@ -139,6 +146,10 @@ data class TrackingStatus(
     val lookbackDays: Int = 730,
     val pickupReminder: Boolean = false,
     val returnReminder: Boolean = false,
+    /** Reminds 15 minutes before a scheduled ride; off by default. */
+    val rideReminder: Boolean = false,
+    /** Lists the emails and texts of tracking chats in the inbox too; off folds them in. */
+    val showTrackedSeparately: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -167,6 +178,21 @@ data class TrackingSegment(
 /** A boarding pass or ticket barcode: [format] is "qr", "aztec", "pdf417" or "code128". */
 @Serializable
 data class TrackingBarcode(val format: String = "", val data: String = "")
+
+/** The collapsed card's parts, as the core words them (tracking.md "Collapsed and expanded"). */
+@Serializable
+data class TrackingBrief(
+    val lead: String = "",
+    val status: String = "",
+    val `when`: String = "",
+    val extra: String = "",
+    /** A delivery's stage reached, 0 to 1. */
+    val progress: Double = 0.0,
+    val copyValue: String = "",
+    val copyLabel: String = "",
+    val trackUrl: String = "",
+    val trackLabel: String = "",
+)
 
 /** One row of a trip's itinerary: a flight, stay or rental, opening its own chat. */
 @Serializable
@@ -203,6 +229,10 @@ data class TrackingCard(
     val tripConversationId: Long = 0,
     /** A trip card's itinerary: each flight, stay and rental. */
     val legs: List<TripLeg> = emptyList(),
+    /** The collapsed card's one line, in parts. */
+    val brief: TrackingBrief = TrackingBrief(),
+    /** A carrier's notice joined this delivery by weak signals; the card offers Split. */
+    val groupedAutomatically: Boolean = false,
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -244,7 +274,11 @@ suspend fun Api.trackingSet(
     lookbackDays: Int? = null,
     pickupReminder: Boolean? = null,
     returnReminder: Boolean? = null,
+    showTrackedSeparately: Boolean? = null,
+    rideReminder: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    rideReminder?.let { put("ride_reminder", it) }
+    showTrackedSeparately?.let { put("show_tracked_separately", it) }
     pickupReminder?.let { put("pickup_reminder", it) }
     returnReminder?.let { put("return_reminder", it) }
     lookbackDays?.let { put("lookback_days", it) }
@@ -418,19 +452,26 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
  * live updates come from. Tapping its head folds it to that one line.
  */
 @Composable
-fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
+    /** Undoes an automatic grouping (tracking.md "Merging"); null hides Split. */
+    onSplit: (() -> Unit)? = null) {
     var expanded by remember(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
-    Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
+        shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
+            if (!embedded) Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
                 Text(card.statusLabel.ifBlank { card.status.ifBlank { "Tracking" } }, color = trackingToneColour(tone),
                     fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(if (expanded) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!expanded) return@Column
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            if (!expanded && !embedded) return@Column
+            Column(if (embedded) Modifier else Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (card.groupedAutomatically && onSplit != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Grouped automatically", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onSplit) { Text("Split") }
+                }
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
@@ -690,6 +731,14 @@ fun TrackingSettingsSection(api: Api) {
             }
         }
 
+        SubTitle("Inbox")
+        SwitchLine("Show tracked emails separately in the inbox",
+            "Off: the emails and texts of a delivery, flight or trip show as that one row, and stay in search.",
+            s.showTrackedSeparately, ready) { on -> run { api.trackingSet(showTrackedSeparately = on) } }
+
+        SwitchLine("Ride", "15 minutes before a scheduled taxi or ride.", s.rideReminder, ready) { on ->
+            run { api.trackingSet(rideReminder = on) }
+        }
         SwitchLine("Car pick-up", "Two hours before a rental's pick-up.", s.pickupReminder, ready) { on ->
             run { api.trackingSet(pickupReminder = on) }
         }
@@ -810,6 +859,7 @@ fun tripLegIcon(kind: String): String = when (kind) {
     "flight" -> "✈️"
     "lodging" -> "🏨"
     "car" -> "🚗"
+    "ride" -> "🚕"
     "train" -> "🚆"
     "bus" -> "🚌"
     else -> "•"
@@ -825,7 +875,8 @@ fun tripLegLines(leg: TripLeg): Pair<String, String> =
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, onChanged: () -> Unit, onError: (String?) -> Unit) {
+fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, onChanged: () -> Unit, onError: (String?) -> Unit,
+    embedded: Boolean = false) {
     val scope = rememberCoroutineScope()
     var menuFor by remember { mutableStateOf<TripLeg?>(null) }
     var adding by remember { mutableStateOf<List<TrackingTripLink>?>(null) }
@@ -834,10 +885,11 @@ fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, o
             try { block(); onError(null); onChanged() } catch (e: Exception) { e.rethrowCancellation(); onError(e.message) }
         }
     }
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            Text(card.statusLabel.ifBlank { "Trip" }, color = trackingToneColour(trackingTone(card.tone)), fontWeight = FontWeight.SemiBold,
+    Surface(Modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
+        shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).then(
+            if (embedded) Modifier else Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()))) {
+            if (!embedded) Text(card.statusLabel.ifBlank { "Trip" }, color = trackingToneColour(trackingTone(card.tone)), fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             for (leg in card.legs) {
                 val (top, bottom) = tripLegLines(leg)
@@ -894,3 +946,89 @@ suspend fun Api.tripJoin(conversationId: Long, tripConversationId: Long) {
 /** The flights, stays and rentals that could be added to a trip. */
 suspend fun Api.tripCandidates(tripConversationId: Long): List<TrackingTripLink> =
     client.request("tracking.trip_candidates", buildJsonObject { put("conversation_id", tripConversationId) })
+
+/** How far the timeline keeps clear under the collapsed card, so its first message shows. */
+val TrackingPillClearance = 64.dp
+
+/**
+ * The one line of a collapsed card (tracking.md "Collapsed and expanded"):
+ * a delivery "store or item · stage · ETA", a flight "flight route · departure · status · gate or
+ * delay", a trip "name · dates · next leg", anything else "name · when · status".
+ */
+fun collapsedLine(card: TrackingCard): String {
+    val b = card.brief
+    val parts = when (card.kind) {
+        "delivery" -> listOf(b.lead, b.status, b.`when`)
+        "flight", "train", "bus" -> listOf(b.lead, b.`when`, b.status, b.extra)
+        "trip" -> listOf(b.lead, b.`when`, b.extra)
+        "ride" -> listOf(b.lead, b.`when`, b.status, b.extra)
+        else -> listOf(b.lead, b.`when`, b.status)
+    }
+    return parts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+        .ifBlank { card.title.ifBlank { card.statusLabel } }
+}
+
+/** Whether the pinned card is open to its full details; it starts collapsed. */
+class TrackingPillState(expanded: Boolean = false) {
+    var expanded by mutableStateOf(expanded)
+        private set
+
+    fun toggle() { expanded = !expanded }
+
+    /** Collapses; true when it was open, so Back is used up. */
+    fun collapse(): Boolean = expanded.also { expanded = false }
+}
+
+/**
+ * The card pinned over the top of a tracking chat or trip: a slim translucent pill of one line with
+ * Copy and Track beside it, or, once tapped, the full card [full] at most half the screen high,
+ * scrolling inside. Tapping its header, swiping up or Back collapses it.
+ */
+@Composable
+fun TrackingPinnedCard(card: TrackingCard, state: TrackingPillState, modifier: Modifier = Modifier, full: @Composable () -> Unit) {
+    val reduced = rememberReducedMotion()
+    val clipboard = LocalClipboardManager.current
+    val tone = trackingTone(card.tone)
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        val maxOpen = maxHeight * 0.5f
+        Surface(
+            Modifier.fillMaxWidth().animateContentSize(if (reduced) snap() else spring())
+                .pointerInput(state) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = { if (dragged < -24f) state.collapse() }) { _, dy -> dragged += dy }
+                },
+            shape = RoundedCornerShape(if (state.expanded) 16.dp else 24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            shadowElevation = 6.dp, tonalElevation = 3.dp,
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { state.toggle() }.padding(start = 14.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text(collapsedLine(card), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        if (card.kind == "delivery" && card.brief.progress > 0.0) {
+                            LinearProgressIndicator(progress = { card.brief.progress.toFloat() },
+                                color = trackingToneColour(tone), trackColor = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp)))
+                        }
+                    }
+                    if (card.brief.copyValue.isNotBlank()) IconButton(onClick = { clipboard.setText(AnnotatedString(card.brief.copyValue)) },
+                        modifier = Modifier.size(36.dp)) {
+                        Icon(MenuGlyphs.Copy, contentDescription = "Copy " + card.brief.copyLabel.lowercase(), modifier = Modifier.size(18.dp))
+                    }
+                    if (card.brief.trackUrl.isNotBlank()) IconButton(onClick = { Links.tap(card.brief.trackUrl) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Glyphs.OpenExternal, contentDescription = card.brief.trackLabel.ifBlank { "Track" }, modifier = Modifier.size(18.dp))
+                    }
+                    Text(if (state.expanded) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+                }
+                if (state.expanded) Box(Modifier.heightIn(max = maxOpen).verticalScroll(rememberScrollState())) { full() }
+            }
+        }
+    }
+}
+
+/** Splits a delivery grouped automatically back into the shop's and the carrier's. */
+suspend fun Api.trackingSplitAuto(conversationId: Long) {
+    client.call("tracking.split_auto", buildJsonObject { put("conversation_id", conversationId) })
+}

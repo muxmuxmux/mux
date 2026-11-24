@@ -51,6 +51,17 @@ object SearchGlyphs {
         }
     }
 
+    /** Rides: a taxi, a car with its roof sign. */
+    val Taxi: ImageVector = glyph("taxi") {
+        stroked(1.8f) {
+            moveTo(4f, 18f); lineTo(4f, 13f); lineTo(6f, 8.5f); curveTo(6.3f, 7.6f, 7f, 7f, 8f, 7f)
+            lineTo(16f, 7f); curveTo(17f, 7f, 17.7f, 7.6f, 18f, 8.5f); lineTo(20f, 13f); lineTo(20f, 18f); close()
+            moveTo(4f, 13f); lineTo(20f, 13f)
+            moveTo(10f, 7f); lineTo(10f, 4.5f); lineTo(14f, 4.5f); lineTo(14f, 7f)
+            moveTo(7.5f, 15.5f); lineTo(8f, 15.5f); moveTo(16f, 15.5f); lineTo(16.5f, 15.5f)
+        }
+    }
+
     /** Bookings: a ticket with its notches. */
     val Ticket: ImageVector = glyph("ticket") {
         stroked(1.8f) {
@@ -70,16 +81,7 @@ object SearchGlyphs {
         }
     }
 
-    /** Moments: a small sparkle. */
-    val Sparkle: ImageVector = glyph("sparkle") {
-        stroked(1.8f) {
-            moveTo(12f, 3f); curveTo(12.6f, 8f, 14f, 9.4f, 19f, 10f); curveTo(14f, 10.6f, 12.6f, 12f, 12f, 17f)
-            curveTo(11.4f, 12f, 10f, 10.6f, 5f, 10f); curveTo(10f, 9.4f, 11.4f, 8f, 12f, 3f); close()
-            moveTo(18f, 16f); lineTo(18f, 20f); moveTo(16f, 18f); lineTo(20f, 18f)
-        }
-    }
-
-    /** The glyph of a chip. */
+    /** The glyph of a type chip. */
     fun of(type: String): ImageVector = when (type) {
         "media" -> Glyphs.Gallery
         "file" -> Glyphs.Attach
@@ -92,10 +94,9 @@ object SearchGlyphs {
         "flights" -> Plane
         "stays" -> Bed
         "cars" -> Car
+        "rides" -> Taxi
         "bookings" -> Ticket
         "trips" -> Suitcase
-        ChipUnread -> Glyphs.MarkUnread
-        ChipMoments -> Sparkle
         else -> Glyphs.Search
     }
 }

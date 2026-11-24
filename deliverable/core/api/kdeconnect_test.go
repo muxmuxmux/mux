@@ -207,7 +207,9 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	call(t, c, "kdeconnect.ping", map[string]any{"device_id": id.DeviceID})
 	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 1 }) })
 
-	// The app leaving the screen stops it in Only while open mode; a send then fails at once.
+	// The app leaving the screen stops it in Only while open mode once the nearby grace ends (here
+	// Off, so at once; battery.md "Nearby features after leaving the app"); a send then fails at once.
+	call(t, c, "battery.set", map[string]any{"nearby_minutes": 0})
 	call(t, c, "app.visible", map[string]bool{"visible": false})
 	if st = kdeconnectStatusOf(t, c); st.Running || !st.Enabled || len(st.Devices) != 1 || !st.Devices[0].Paired {
 		t.Fatalf("status off screen: %+v", st)

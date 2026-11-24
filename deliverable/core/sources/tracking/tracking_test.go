@@ -83,6 +83,8 @@ type fixture struct {
 	secrets memSecrets
 	now     time.Time
 	n       int
+	// stored overrides the next email's stored text.
+	stored string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -135,6 +137,10 @@ func (f *fixture) email(at time.Time, from, name, subject, text, html, auth stri
 		text, _ = gmail.Strip(parsed.PlainText, parsed.HTML)
 	}
 	p := gmail.Payload{MessageID: id, Subject: subject, From: gmail.Address{Name: name, Addr: from}, Text: text, HasHTML: html != ""}
+	if f.stored != "" {
+		// The stored text, as stripping a signature or quoted history left it.
+		p.Text, f.stored = f.stored, ""
+	}
 	payload, _ := json.Marshal(p)
 	ref := fmt.Sprintf("blob%d", f.n)
 	f.blobs[ref] = []byte(raw.String())
@@ -330,6 +336,195 @@ func TestOldMailArrivingLateIsSilent(t *testing.T) {
 	}
 }
 
+const upsOther = "1Z999AA10123456791"
+
+var upsAuth = "mx.google.com; dmarc=pass header.from=ups.com"
+var shopAuth = "mx.google.com; dmarc=pass header.from=coffee.example.com"
+
+func TestShopAndCarrierWithTheSameNumberAreOneDelivery(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	// The shop's notice names the number only below what stripping took for a signature.
+	f.stored = "Your order is on its way!\nOrder #10452"
+	f.email(f.now, "orders@coffee.example.com", "Example Coffee", "Your order is on its way",
+		"Your order is on its way!\nOrder #10452\n\n--\nUPS tracking: 1Z 999 AA1 01 2345 6784\nExample Coffee", "", shopAuth)
+	f.scan()
+	f.email(f.now.Add(20*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Delivered", "Tracking Number: "+upsNum+"\nYour package was delivered.", "", upsAuth)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].status != trk.StageDelivered || len(f.items(got[0].conv)) != 2 {
+		t.Fatalf("one delivery: %+v", got)
+	}
+}
+
+func TestCarrierReferenceIsTheShopsOrderNumber(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	f.email(f.now, "orders@coffee.example.com", "Example Coffee", "Your order has shipped", "Your order has shipped.\nOrder number: 10452-B", "", shopAuth)
+	f.scan()
+	f.email(f.now.Add(10*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Package Scheduled for Delivery",
+		"Tracking Number: "+upsNum+"\nReference Number(s): 10452B\nYour package is out for delivery.", "", upsAuth)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].status != trk.StageOutForDelivery {
+		t.Fatalf("merged by reference: %+v", got)
+	}
+}
+
+func TestDifferentTrackingNumbersStayApart(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	f.email(f.now, "orders@coffee.example.com", "Example Coffee", "Your order has shipped",
+		"Your order has shipped.\nOrder number: 10452\nUPS tracking number: "+upsOther, "", shopAuth)
+	f.scan()
+	// Same reference, but another known number: another parcel.
+	f.email(f.now.Add(10*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Delivered",
+		"Tracking Number: "+upsNum+"\nReference Number: 10452\nShipper: Example Coffee\nYour package was delivered.", "", upsAuth)
+	f.scan()
+	if got := f.all(); len(got) != 2 {
+		t.Fatalf("conflicting numbers merged: %+v", got)
+	}
+}
+
+func TestWeakSignalsGroupAndSplitUndoes(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "orders@coffee.example.com", "Example Coffee", "Your order has shipped",
+		"Your order has shipped.\nOrder number: 10452\nArriving Thursday", "", shopAuth)
+	f.scan()
+	// The carrier's own notice: no order number, but the shipper, two days later, the same day.
+	f.email(f.now.Add(48*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Package Scheduled for Delivery",
+		"Tracking Number: "+upsNum+"\nShipper: EXAMPLE COFFEE CO\nEstimated delivery: Thursday\nYour package is out for delivery.", "", upsAuth)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].status != trk.StageOutForDelivery {
+		t.Fatalf("grouped by weak signals: %+v", got)
+	}
+	card, _ := f.e.Card(ctx, got[0].conv)
+	if !card.GroupedAutomatically {
+		t.Fatal("marked grouped automatically")
+	}
+	if err := f.e.SplitAuto(ctx, got[0].conv); err != nil {
+		t.Fatal(err)
+	}
+	got = f.all()
+	if len(got) != 2 || got[0].status != trk.StageShipped || got[1].status != trk.StageOutForDelivery {
+		t.Fatalf("after split: %+v", got)
+	}
+	if card, _ = f.e.Card(ctx, got[0].conv); card.GroupedAutomatically {
+		t.Fatal("no longer grouped")
+	}
+	// A later carrier notice does not group it again.
+	f.email(f.now.Add(50*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Delivered",
+		"Tracking Number: "+upsNum+"\nShipper: EXAMPLE COFFEE CO\nYour package was delivered.", "", upsAuth)
+	f.scan()
+	if got = f.all(); len(got) != 2 || got[1].status != trk.StageDelivered {
+		t.Fatalf("stays split: %+v", got)
+	}
+}
+
+func TestWeakSignalsAloneDoNotGroup(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	f.email(f.now, "orders@coffee.example.com", "Example Coffee", "Your order has shipped", "Your order has shipped.\nOrder number: 10452", "", shopAuth)
+	f.scan()
+	// Another shipper, or too late: two deliveries.
+	f.email(f.now.Add(48*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update", "Tracking Number: "+upsNum+"\nShipper: Other Store\nIn transit", "", upsAuth)
+	f.email(f.now.Add(9*24*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update", "Tracking Number: "+upsOther+"\nShipper: Example Coffee\nIn transit", "", upsAuth)
+	f.scan()
+	if got := f.all(); len(got) != 3 {
+		t.Fatalf("weak signals alone: %+v", got)
+	}
+}
+
+func TestSourcesFoldIntoTheDeliveryInTheHub(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	amazonShipped(f, f.now, pass)
+	f.email(f.now, "bob@example.com", "Bob", "Lunch?", "Noon at the usual place", "", "mx.google.com; dmarc=pass header.from=example.com")
+	f.scan()
+	threads, err := f.st.ListThreads(ctx, store.HubFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := map[string]bool{}
+	for _, th := range threads {
+		titles[th.Title] = true
+	}
+	if !titles["📦 Amazon: Wool Socks"] || len(threads) != 2 {
+		t.Fatalf("the hub shows the delivery in place of its email: %v", titles)
+	}
+	// The email stays searchable and in its own thread.
+	if hits, _ := f.st.Search(ctx, "Wool", 10); len(hits) == 0 {
+		t.Fatal("still searchable")
+	}
+	on := true
+	if err = f.e.Set(ctx, Change{ShowTrackedSeparately: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if threads, _ = f.st.ListThreads(ctx, store.HubFilter{}); len(threads) != 3 {
+		t.Fatalf("shown separately on request: %d", len(threads))
+	}
+}
+
+func TestARidesConfirmationTextAndReceiptAreOneRide(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	lyft := "mx.google.com; dmarc=pass header.from=lyftmail.com"
+	f.email(f.now, "no-reply@lyftmail.com", "Lyft", "Your ride is scheduled",
+		"Your ride is scheduled for Fri 11 Dec 2026 at 7:30 PM.\nPickup: 100 Example Street\nDropoff: Toronto Pearson (YYZ)", "", lyft)
+	f.scan()
+	if due := f.e.NextReminderDue(ctx); due != 0 {
+		t.Fatal("the ride reminder is off by default")
+	}
+	on := true
+	_ = f.e.Set(ctx, Change{RideReminder: &on})
+	if due := f.e.NextReminderDue(ctx); due != time.Date(2026, 12, 11, 19, 15, 0, 0, toronto).UnixMilli() {
+		t.Fatalf("ride reminder at %v", time.UnixMilli(due))
+	}
+	f.text(time.Date(2026, 12, 11, 19, 33, 0, 0, toronto), "Lyft", "", "Lyft: Your driver Alex is arriving in a white Toyota Camry.")
+	f.email(time.Date(2026, 12, 11, 20, 10, 0, 0, toronto), "no-reply@lyftmail.com", "Lyft", "Your ride with Alex on December 11",
+		"Thanks for riding with Lyft!\nTotal $41.80\n\n7:34 PM\n100 Example Street\n8:01 PM\nToronto Pearson (YYZ)", "", lyft)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].kind != trk.KindRide {
+		t.Fatalf("one ride: %+v", got)
+	}
+	card, _ := f.e.Card(ctx, got[0].conv)
+	if card.Brief.Extra != "$41.80" || len(f.items(got[0].conv)) != 3 {
+		t.Fatalf("card: %+v", card.Brief)
+	}
+	// Once its time has passed, the ride is completed and archived.
+	f.now = time.Date(2026, 12, 13, 9, 0, 0, 0, toronto)
+	f.e.ArchivePass(ctx)
+	if got = f.all(); !got[0].archived {
+		t.Fatalf("past ride archived: %+v", got)
+	}
+}
+
+func TestAnAirportRideJoinsTheTrip(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.email(time.Date(2026, 12, 12, 16, 10, 0, 0, toronto), "noreply@uber.com", "Uber", "Your Saturday afternoon trip with Uber",
+		"Thanks for riding, Alice\nTotal CA$38.10\n\n3:20 PM\n100 Example Street, Toronto\n3:55 PM\nToronto Pearson (YYZ)", "",
+		"mx.google.com; dmarc=pass header.from=uber.com")
+	f.scan()
+	if g := f.e.TripGroups(ctx); len(g) != 1 || len(g[0].IDs) != 2 {
+		t.Fatalf("the airport ride joins the trip: %+v", g)
+	}
+	res, _ := f.e.Backfill(ctx)
+	if res.ByService["Uber"] != 1 {
+		t.Fatalf("rides by service: %+v", res.ByService)
+	}
+}
+
 func TestTwoChatsMergeWhenAnEmailLinksThem(t *testing.T) {
 	f := newFixture(t)
 	f.live()
@@ -510,6 +705,9 @@ func TestPastTripsAreKeptArchivedAndGrouped(t *testing.T) {
 	if err != nil || trip.Kind != "trip" || len(trip.Legs) != 3 || trip.StatusLabel != "Completed" || trip.Legs[0].What != "AC 846 YYZ→FRA" ||
 		trip.Legs[0].Code != "QX7K2B" || trip.Legs[1].ConversationID == 0 {
 		t.Fatalf("trip card: %+v %v", trip, err)
+	}
+	if trip.Brief.Lead != "Trip to Vienna" || trip.Brief.When != "1–15 Aug" || trip.Brief.Extra != "" {
+		t.Fatalf("trip brief: %+v", trip.Brief)
 	}
 	// The trip gathers the booking email once, as itself, marked where it comes from.
 	items, handled, err := f.e.Items(ctx, card.TripConversationID, 0, 50)

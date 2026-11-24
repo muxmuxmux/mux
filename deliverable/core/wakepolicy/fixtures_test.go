@@ -22,12 +22,15 @@ func fixtureDecisions() [][2]string {
 		s    Settings
 		in   Inputs
 	}{
-		{"app_open", DefaultSettings(), with(idle(3*time.Hour), func(i *Inputs) { i.AppVisible = true })},
+		{"app_open", DefaultSettings(), with(idle(3*time.Hour), func(i *Inputs) { i.AppVisible, i.NearbyOn = true, true })},
 		{"night_dnd", DefaultSettings(), with(idle(3*time.Hour), func(i *Inputs) {
 			i.Night, i.DND, i.LastUnlock = true, "alarms", now.Add(-3*time.Hour-5*time.Minute)
 		})},
 		{"battery_saver", DefaultSettings(), with(idle(20*time.Minute), func(i *Inputs) { i.PowerSave = true })},
 		{"telegram_muted", DefaultSettings(), with(idle(40*time.Minute), func(i *Inputs) { i.Accounts = []Account{tg(true)} })},
+		{"nearby_grace", DefaultSettings(), with(idle(40*time.Second), func(i *Inputs) {
+			i.NearbyOn, i.AppHiddenSince, i.NearbyUntil = true, now.Add(-time.Minute), now.Add(2*time.Minute)
+		})},
 		{"charging", Settings{Level: LevelSaver, MaxMinutes: 6}, with(idle(3*time.Hour), func(i *Inputs) { i.Charging = true })},
 	}
 	var out [][2]string
