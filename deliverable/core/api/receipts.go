@@ -217,6 +217,7 @@ func (c *Core) privacyView() map[string]any {
 		"incognito": c.settings.Incognito, "receipt_mode": chosen, "send_typing": !c.settings.TypingOff,
 		"network_receipt_modes": nets, "receipt_banner": !c.settings.HideReceiptBanner,
 		"link_previews": c.settings.FetchLinkPreviews,
+		"otp_codes": !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
 	}
 }
 
@@ -252,6 +253,12 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	if p.LinkPreviews != nil {
 		c.settings.FetchLinkPreviews = *p.LinkPreviews
 	}
+	if p.OTPCodes != nil {
+		c.settings.OTPOff = !*p.OTPCodes
+	}
+	if p.OTPAutoCopy != nil {
+		c.settings.OTPAutoCopy = *p.OTPAutoCopy
+	}
 	if p.NetworkReceiptModes != nil {
 		if c.settings.NetworkReceiptModes == nil {
 			c.settings.NetworkReceiptModes = map[string]string{}
@@ -279,6 +286,8 @@ type privacyParams struct {
 	SendTyping          *bool             `json:"send_typing"`
 	ReceiptBanner       *bool             `json:"receipt_banner"`
 	LinkPreviews        *bool             `json:"link_previews"`
+	OTPCodes            *bool             `json:"otp_codes"`
+	OTPAutoCopy         *bool             `json:"otp_auto_copy"`
 	NetworkReceiptModes map[string]string `json:"network_receipt_modes"`
 }
 

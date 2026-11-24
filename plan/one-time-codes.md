@@ -268,7 +268,8 @@ banner slides in at the top:
 - **Copy** and **✕**, tap-to-open-chat on the rest.
 
 It stays until it is dismissed, copied or expired, and it never steals focus. With auto-copy on
-(§4.3) the banner says "Copied" instead of offering Copy.
+(§4.3) the banner says "Copied" instead of offering Copy. While `most` is in the foreground the
+banner replaces the notification.
 
 In the chat itself, the code in the bubble is underlined and tap-to-copy. A small **Copy code**
 chip is shown under the bubble until expiry.
@@ -286,9 +287,8 @@ chip is shown under the bubble until expiry.
   - every app that can read the clipboard (the focused app, the keyboard) sees it;
   - an unlocked phone lying on a table would hold codes for anyone.
 - **Clearing:** `clearPrimaryClip()` from the background is blind: it would also clear something the
-  user copied after the code. So `most` clears only when it can check that the clip is still its
-  own (`most` in the foreground, the clip's label and timestamp match), at expiry. Otherwise it
-  relies on Android 13's automatic clearing. Bitwarden and 1Password clear blindly and users
+  user copied after the code. So `most` does not clear the clipboard; it relies on Android 13's
+  automatic clearing and the sensitive flag. Bitwarden and 1Password clear blindly and users
   complain.
 - **Recommendation:** auto-copy is **off by default**, a single switch. The notification's Copy is
   one tap, and keeps the clipboard under the user's control. With auto-copy on, only high-confidence
@@ -309,27 +309,28 @@ chip is shown under the bubble until expiry.
 
 - **Copy** marks the code used. The notification and banner go away, and the bubble's chip shows
   "Copied".
-- **Read state:** copying marks the item read **on this device only** and never sends a read
-  receipt, whatever the receipt mode. A later open of the chat follows the normal policy. Email is
-  not marked `\Seen` by a copy either. This keeps the rule simple: a copy never reaches the
-  network.
+- **Read state:** copying changes nothing: the message stays unread, no read receipt is sent and
+  email is not marked `\Seen`, whatever the receipt mode. A local-only read would be undone for
+  email by the next flag sync, so it is not done for any source. A later open of the chat follows
+  the normal policy. This keeps the rule simple: a copy never reaches the network.
 - **Expiry:** at the stated expiry (or 10 minutes) the banner and the notification disappear, the
   bubble's chip goes, and the code is no longer offered. The message itself stays.
 - **Delete after use** (like Apple) would delete the SMS or move the email to Trash on the network
   after a copy. It is **not built now**: it is an automatic action on the network, and Google
   Messages already offers "Auto-delete OTPs after 24 hours" natively. It can be revisited as a P3
   opt-in for SMS and email only.
-- **Hub:** a code message previews as "Revolut code ••••••". It does not hide the chat.
+- **Hub:** a code message previews like any other message. Like Gmail's list, which shows a code
+  with its Copy button, the hub is behind the unlocked phone.
 
 ### 4.6 Security
 
 - **Never log codes.** The detector logs only "code detected" with the item id, confidence and
   length, never the digits or the text. The event field is `otp`, which the log redactor already
   masks (`code`, `otp` keys).
-- **Previews:** hub previews, the lock-screen version and summaries mask the code. The heads-up
-  notification shows it, because that is the point.
-- **Search index:** the code token is replaced by `[code]` in the FTS text of code messages, so
-  "Revolut code" is still found and the digits are not.
+- **Previews:** the lock-screen version names only the service. The heads-up notification shows
+  the code, because that is the point. Hub previews and the search index keep the message as it
+  is: masking them would need a schema change to the FTS triggers for little gain on the user's
+  own device.
 - **Notification listener (P3).** It needs the Android 15 appops grant, documented in the
   connection doctor. Without it, OTP notifications from other apps are invisible to `most`.
 
@@ -357,49 +358,50 @@ settings.
 ### Core (Go)
 
 - **`core/otp`** holds a pure package:
-  `Detect(in Input) *Code` where `Input{Text, HTML, Subject, Sender, SenderName, Network, Title}`
-  and `Code{Value, Display, Issuer, ExpiresAt, Confidence, Start, End}`. No I/O, the table-driven
-  keywords, and the corpus tests.
+  `Detect(in Input) *Code` where `Input{Text, Subject, Sender, SenderName, Network, Title}` and
+  `Code{Value, Display, Issuer, ExpiresIn, Confidence, TelegramLogin}`. It has no I/O,
+  table-driven keywords, and the corpus tests.
 - **Hook:** `sink.ItemAdded` in `core/api/sink.go`, the one place every source's new items pass
-  through. For an incoming item that notifies and is less than 15 minutes old, run `Detect`. It
-  adds `"otp": {code, display, issuer, expires_at, confidence}` to the `item.added` event and
-  publishes **`otp.detected`** with the conversation and item ids.
-- **Settings:** `otp.enabled` and `otp.auto_copy` in the core's settings, read by the app through
-  the existing settings request.
-- **Store:** no schema change. The code is recomputed from the item text when needed (bubble chip,
-  hub mask), which is cheap. The FTS masking is applied when the item's text is indexed.
-- **Mark read on device:** the existing local mark-read path, without a receipt.
+  through. For an incoming item that notifies (or is held) and is less than 15 minutes old, it
+  runs `Detect` on the message's full body (an email's subject and plain text). It adds
+  `"otp": {code, display, issuer, network, expires_at, confidence, auto_copy}` to the `item.added`
+  event. There is no separate event.
+- **Settings:** `otp_codes` and `otp_auto_copy` in `settings.get` / `settings.set_privacy`, stored
+  as `otp_off` and `otp_auto_copy` in the core's settings.
+- **Store:** no schema change. The code travels only on the event.
 
 ### App
 
-- **Notifications.kt:** an `otp` channel; `onItemAdded` posts the code notification in place of the
-  message notification when `otp` is present.
+- **`CodeNotifications.kt`:** the `codes` channel. `Notifications.onItemAdded` hands an event with
+  `otp` to it, and it posts the code notification in place of the message notification. It also
+  does the automatic copy when the keyguard is unlocked.
 - **`CopyCodeActivity`:** translucent, `excludeFromRecents`, `noHistory`, `taskAffinity=""`. It
-  copies with `EXTRA_IS_SENSITIVE`, tells the core to mark the item read locally, cancels the
-  notification and finishes.
-- **Shared Compose:**
-  - `OtpBanner` in the app's root scaffold, fed by `otp.detected`;
-  - the bubble's Copy chip;
-  - the hub mask;
-  - `expect fun copySensitive(text)`, implemented on Android with `ClipboardManager` and on desktop
-    with AWT's clipboard.
+  copies with `EXTRA_IS_SENSITIVE`, cancels the notification and finishes. It changes no read
+  state.
+- **Shared Compose (`OneTimeCodes.kt`):**
+  - `OneTimeCodeBanner` above every screen, fed by `item.added` events;
+  - `OneTimeCodeState`, which remembers handled codes;
+  - `OneTimeCodeClipboard`, which the Android app sets to its sensitive copy;
+  - later, the bubble's Copy chip.
 
 ### Milestones
 
 1. Detector and corpus tests (Go), and the event.
 2. Android notification with Copy, `CopyCodeActivity`, the channel, the lock-screen version and
    expiry.
-3. The in-app banner, the bubble chip, the hub mask, the FTS mask.
-4. Auto-copy (off by default) with a safe clear.
+3. The in-app banner (built). The bubble's Copy chip is later.
+4. Auto-copy (off by default), with no clipboard clearing.
 5. Later: the notification-listener source with the appops note, macOS, and Delete after use as
    an opt-in.
 
 ### Open questions, with the choices taken
 
 1. **Auto-copy by default?** Taken: off, with an opt-in switch.
-2. **Does copying mark the message read?** Taken: on this device only, never a receipt or `\Seen`.
+2. **Does copying mark the message read?** Taken: no; it changes no read state, sends no receipt and
+   sets no `\Seen`.
 3. **Delete after use?** Taken: not now; Google Messages' native 24-hour auto-delete covers SMS.
 4. **One notification or two for SMS?** Taken: `most` always posts its own; muting Google Messages
    is up to Matus.
-5. **Mask codes in the hub preview and search?** Taken: yes, mask in previews and the FTS text.
+5. **Mask codes in the hub preview and search?** Taken: no; only the lock-screen version hides the
+   code.
 6. **Default expiry without stated text?** Taken: 10 minutes.

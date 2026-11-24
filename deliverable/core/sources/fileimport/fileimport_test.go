@@ -32,7 +32,7 @@ func TestParseLinkedIn(t *testing.T) {
 
 func TestParseFacebook(t *testing.T) {
 	// Facebook escapes UTF-8 bytes: "Ň" is Å\u0087.
-	cs, err := ParseFacebook([]byte(`{"friends_v2":[{"name":"Å\u0087omin Bell","timestamp":1},{"name":"Eve Roe"}]}`))
+	cs, err := ParseFacebook([]byte(`{"friends_v2":[{"name":"Å\u0087adja Bell","timestamp":1},{"name":"Eve Roe"}]}`))
 	if err != nil || len(cs) != 2 || cs[0].Name != "Ňadja Bell" {
 		t.Fatalf("%+v %v", cs, err)
 	}

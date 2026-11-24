@@ -39,6 +39,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, opt-in and off by default, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; card facts; the Today feed with events, Reconnect (starred and cadence), Recently; moments in threads, inbox lifts and the Moments filter; birthday notifications (opt-in); Places, the on-device gazetteer and the map; Nearby; connections, circles and bridges; opt-in facts from message and email text; network email pointers, WhatsApp status pointers, event emails and calendar feeds | feature |
 | P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
+| **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
@@ -90,7 +91,7 @@ helper (see [apps.md](apps.md)).
 ## Phase 3: Android app (3 weeks)
 
 The same Compose UI with the core in the foreground service, MessagingStyle notifications,
-battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+battery onboarding, the background checks, and Google Messages on the phone where it runs there.
 
 ## Pulled forward
 

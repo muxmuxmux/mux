@@ -6,11 +6,14 @@ files. The version is pinned in deliverable/deps.lock; download its icons into a
     for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail; do
       curl -sf -o "$D/$s.svg" "https://cdn.jsdelivr.net/npm/simple-icons@$V/icons/$s.svg"
     done
+    curl -sf -o "$D/simple-icons.json" "https://cdn.jsdelivr.net/npm/simple-icons@$V/data/simple-icons.json"
     python3 -I deliverable/scripts/gen-brand-marks.py "$D" "$V"
 
-Then run gen-network-icons.py for the notification icons. Brands missing from Simple Icons (removed at
+simple-icons.json carries each brand's official colour ("hex"), which the colour network icons use
+(views.md "Network branding"). Then run gen-network-icons.py for the notification icons. Brands missing from Simple Icons (removed at
 their owners' request, or never added) keep the app's own glyph; never take them from elsewhere.
 """
+import json
 import os
 import re
 import sys
@@ -99,6 +102,22 @@ def read(folder, slug):
     return title, normalize(d)
 
 
+def colours(folder):
+    """Each slug's official brand colour from Simple Icons' data file, as RRGGBB."""
+    path = os.path.join(folder, "simple-icons.json")
+    if not os.path.isfile(path):
+        sys.exit("simple-icons.json is missing from the folder")
+    with open(path) as f:
+        data = json.load(f)
+    icons = data if isinstance(data, list) else data.get("icons", [])
+    out = {}
+    for icon in icons:
+        slug, hexval = icon.get("slug"), icon.get("hex", "")
+        if slug in MARKS and re.fullmatch(r"[0-9A-Fa-f]{6}", hexval):
+            out[slug] = hexval.upper()
+    return out
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -108,6 +127,10 @@ def main():
         got = read(folder, slug)
         if got:
             found[slug] = (name,) + got
+    hexes = colours(folder)
+    for slug in found:
+        if slug not in hexes:
+            sys.exit("%s: no colour in simple-icons.json" % slug)
     missing = sorted(set(MARKS) - set(found))
     lines = [
         "package io.most.shared",
@@ -127,7 +150,10 @@ def main():
         "        .addPath(pathData = addPathNodes(pathData), fill = SolidColor(Color.Black))",
         "        .build()",
         "",
-        "/** The real one-colour marks of the networks Simple Icons has, tinted by NetworkIcon. */",
+        "/**",
+        " * The real one-colour marks of the networks Simple Icons has, tinted by NetworkIcon, and each",
+        " * brand's official colour (Simple Icons' \"hex\") for the colour network icons.",
+        " */",
         "object BrandMarks {",
     ]
     for slug in MARKS:
@@ -136,6 +162,13 @@ def main():
         name, title, d = found[slug]
         lines.append("    /** %s (Simple Icons \"%s\"). */" % (title, slug))
         lines.append('    val %s: ImageVector = mark("%s", "%s")' % (name, slug, d))
+    lines.append("")
+    lines.append("    /** Each mark's brand colour, by Simple Icons slug. */")
+    lines.append("    val hex: Map<String, Color> = mapOf(")
+    for slug in MARKS:
+        if slug in found:
+            lines.append('        "%s" to Color(0xFF%s),' % (slug, hexes[slug]))
+    lines.append("    )")
     lines.append("}")
     with open(OUT, "w") as f:
         f.write("\n".join(lines) + "\n")

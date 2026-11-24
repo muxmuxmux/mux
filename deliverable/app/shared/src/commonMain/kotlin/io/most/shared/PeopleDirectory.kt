@@ -242,7 +242,7 @@ fun directoryLine(s: DirectoryStatus): String {
 private val modes = listOf("off" to "Off", "on_demand" to "On demand", "weekly" to "Weekly")
 
 /**
- * Accounts → Contacts (views.md "Contact settings"): the global "Search networks while typing"
+ * Settings → Contacts (views.md "Contact settings"): the global "Search networks while typing"
  * switch and one status line per chat account's directory. Each account's mode, imports and Remove
  * synced contacts are on its own settings page ([AccountDirectorySection]).
  */
