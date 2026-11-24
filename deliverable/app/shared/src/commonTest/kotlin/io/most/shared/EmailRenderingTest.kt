@@ -93,3 +93,25 @@ private class RenderFake : CoreClient {
         )
     }
 }
+
+class EmailHeightTest {
+    @Test
+    fun theInlineCapIsSixtyPercentAtMost480() {
+        assertEquals(480f, inlineEmailCapDp(900f))
+        assertEquals(360f, inlineEmailCapDp(600f))
+        assertEquals(160f, inlineEmailCapDp(200f))
+    }
+
+    @Test
+    fun storedHeightsAreVersioned() {
+        assertEquals("v2:main/false", viewHeightKey("main", false))
+        // Heights stored before the fix (unversioned keys) are never read.
+        assertTrue(viewHeightKey("main", false) != "main/false")
+    }
+
+    @Test
+    fun thePageIsNeverAsTallAsTheView() {
+        val doc = buildEmailDocument("<div>x</div>", "default-src 'none'")
+        assertTrue(doc.contains("height:auto!important;min-height:0!important"), doc)
+    }
+}

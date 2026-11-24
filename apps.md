@@ -23,6 +23,16 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
 
+## Network marks
+
+The app shows each network's mark to say which network a message or chat is on, the way unified
+inboxes do. The marks come from Simple Icons (simpleicons.org), pinned in `deliverable/deps.lock`,
+whose SVG files are released under CC0 1.0. The trademarks belong to their owners; `most` is not
+affiliated with or endorsed by them, and uses the marks only to identify the networks. A brand that
+asked Simple Icons to remove its mark is never taken from another source; it keeps the app's own
+glyph. The app icon is `most`'s own bridge logo. `deliverable/NOTICE` records the source, licence and
+this disclaimer.
+
 ## Android app
 
 - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.

@@ -10,7 +10,7 @@ mandatory; no feature overrides them.
 
 ### Recipients and channels
 
-- **Blasts**, in the hub's overflow menu, lists past blasts with their progress and starts a **New
+- **Blasts**, in Settings → Messaging, lists past blasts with their progress and starts a **New
   blast**.
 - The recipients are persons picked by search, the threads of one or more user labels (see
   [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
@@ -113,7 +113,8 @@ Send later schedules one message in one conversation for a time the user picks.
   already have gone out; the user checks the conversation and decides.
 - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
   and is a **Later** button beside Send in the channel view.
-- A **Scheduled** screen, reached from the hub menu, lists every pending message with its
+- A **Scheduled** screen, reached from the hub's overflow menu (while messages are scheduled) and
+  from Settings → Messaging, lists every pending message with its
   conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
   failed and cancelled messages stay listed for a week, with the error for a failed one.
 - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is

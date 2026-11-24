@@ -211,9 +211,10 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
-starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
-merging and splitting.
+The **Merge contacts** screen merges contacts chosen together. It opens from a suggestion's
+**Edit** and from the People directory's **Add to…**; to merge any contacts without starting from
+one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
+from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle,
   including directory identities and live network results (see
