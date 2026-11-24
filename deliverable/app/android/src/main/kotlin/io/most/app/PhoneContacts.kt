@@ -35,8 +35,9 @@ object PhoneContacts {
     private const val LAST_SYNC = "last_sync"
     private const val STARTUP_SKIP_MS = 10 * 60_000L
     // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
-    // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written).
-    private const val SYNC_FORMAT = 2
+    // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written;
+    // 3: numbers read in a country the contact's address or person hints).
+    private const val SYNC_FORMAT = 3
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())

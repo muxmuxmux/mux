@@ -26,6 +26,39 @@ func DefaultRegion() string {
 	return ""
 }
 
+// HasCountryCode reports whether a number is written in international form ("+…" or "00…").
+func HasCountryCode(raw string) bool {
+	raw = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "tel:"))
+	return strings.HasPrefix(raw, "+") || strings.HasPrefix(raw, "00")
+}
+
+// NormalizePhoneValid reads a number written without a country code in a hinted region (people.md
+// "Keys") and returns its E.164 form only when it is a valid number of that region, else "".
+func NormalizePhoneValid(raw, region string) string {
+	region = strings.ToUpper(strings.TrimSpace(region))
+	if region == "" || HasCountryCode(raw) || NormalizePhone(raw, region) == "" {
+		return ""
+	}
+	num, err := phonenumbers.Parse(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "tel:")), region)
+	if err != nil || !phonenumbers.IsValidNumberForRegion(num, region) {
+		return ""
+	}
+	return phonenumbers.Format(num, phonenumbers.E164)
+}
+
+// PhoneRegion is the region (ISO 3166 code) of an E.164 number, or "" when unknown.
+func PhoneRegion(e164 string) string {
+	num, err := phonenumbers.Parse(e164, "ZZ")
+	if err != nil {
+		return ""
+	}
+	r := phonenumbers.GetRegionCodeForNumber(num)
+	if r == "ZZ" || r == "001" {
+		return ""
+	}
+	return r
+}
+
 // NormalizePhone returns the E.164 form of a phone number, or "" when it is not a usable phone
 // number (short codes, alphanumeric senders, garbage). A number written without a country code is
 // read in region; an empty region means the configured default region.

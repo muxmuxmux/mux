@@ -240,3 +240,70 @@ func TestNumbersThatAreNotE164(t *testing.T) {
 		t.Errorf("keys after fix: %v", keys)
 	}
 }
+
+// A number that is not a number in the SIM's country is read in a country the contact itself hints:
+// its address, then its person's other numbers. A hinted country counts only where the number is
+// valid there, hints that disagree cancel out, and the hint is recorded (contacts.md).
+func TestPhoneCountryHints(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	people.SetDefaultRegion("")
+	o := Options{Network: "androidcontacts", Store: s}
+
+	// Carol chats on WhatsApp from a Mongolian number; her card shares her unique full name.
+	wa, _, _ := s.EnsureIdentity(ctx, "whatsapp", "97699112233", "")
+	_ = s.SetIdentityName(ctx, wa, "Carol Example")
+	_ = s.AddIdentityKey(ctx, wa, "phone", "+97699112233")
+
+	contacts := []Contact{
+		// Address hint: the country written on the address.
+		{Key: "addr", Name: "Alice Example", Phones: []string{"88 001234"}, Addresses: []Address{{Country: "Mongolia"}}},
+		// Address hint: a city the gazetteer places in a country.
+		{Key: "city", Name: "Bob Example", Phones: []string{"99 001234"}, Addresses: []Address{{City: "Ulaanbaatar"}}},
+		// Identity hint, once the card is in Carol's person.
+		{Key: "ident", Name: "Carol Example", Phones: []string{"95 001234"}},
+		// Two address countries where the number is valid in both, as different numbers.
+		{Key: "conflict", Name: "Dan Example", Phones: []string{"88 005678"},
+			Addresses: []Address{{Country: "Mongolia"}, {Country: "Norway"}}},
+		// Not a valid number in the hinted country.
+		{Key: "invalid", Name: "Eve Example", Phones: []string{"88 001111"}, Addresses: []Address{{Country: "Slovakia"}}},
+	}
+	if _, err := Sync(ctx, o, "CA", contacts); err != nil {
+		t.Fatal(err)
+	}
+	e := people.NewEngine(s)
+	if _, err := e.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The next sync sees the card in Carol's person.
+	res, err := Sync(ctx, o, "CA", contacts)
+	if err != nil || res.Changed != 1 {
+		t.Fatalf("second sync: %+v, %v", res, err)
+	}
+	// Idempotent.
+	if res, err = Sync(ctx, o, "CA", contacts); err != nil || res.Changed != 0 {
+		t.Fatalf("third sync: %+v, %v", res, err)
+	}
+
+	check := func(key, wantKey, wantHint, wantRaw string) {
+		t.Helper()
+		id, _, _ := s.EnsureIdentity(ctx, "androidcontacts", "device/"+key, "")
+		keys, _ := s.IdentityKeys(ctx, id)
+		hints, _ := s.IdentityPhoneHints(ctx, id)
+		raw, _ := s.IdentityRawPhones(ctx, id)
+		if wantKey == "" {
+			if len(keys) != 0 || len(hints) != 0 || len(raw) != 1 || raw[0] != wantRaw {
+				t.Errorf("%s: keys %v, hints %v, raw %q; want kept as written", key, keys, hints, raw)
+			}
+			return
+		}
+		if len(keys) != 1 || keys[0] != [2]string{"phone", wantKey} || hints[wantKey] != wantHint || len(raw) != 0 {
+			t.Errorf("%s: keys %v, hints %v, raw %q; want %s by %s", key, keys, hints, raw, wantKey, wantHint)
+		}
+	}
+	check("addr", "+97688001234", HintAddress, "")
+	check("city", "+97699001234", HintAddress, "")
+	check("ident", "+97695001234", HintIdentity, "")
+	check("conflict", "", "", "88 005678")
+	check("invalid", "", "", "88 001111")
+}
