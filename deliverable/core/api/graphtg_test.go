@@ -1,0 +1,113 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/graph"
+	"most/core/networks"
+	"most/core/store"
+)
+
+// errFlood stands for Telegram's FLOOD_WAIT (3077).
+var errFlood = errors.New("rpc error code 420: FLOOD_WAIT (3077)")
+
+// TestGraphTelegramSchedule (graph.md "Telegram stories and birthdays"): starting never fetches;
+// fetches keep their spacing across a restart; a FLOOD_WAIT stops every Graph call to Telegram until
+// it has passed ×1.5.
+func TestGraphTelegramSchedule(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", BridgeID: "telegram", LoginID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.graphTGLogin = func(*store.Account) (*bridgev2.UserLogin, error) { return &bridgev2.UserLogin{}, nil }
+	now := time.Date(2026, 11, 24, 17, 25, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	c.graph.Now = clock
+	stories, birthdays := 0, 0
+	flood := false
+	hooks := networks.GraphHooks{
+		TelegramStories: func(context.Context, *bridgev2.UserLogin, int, int, map[string]bool) ([]networks.TelegramStory, networks.TelegramCalls, error) {
+			stories++
+			if flood {
+				return nil, networks.TelegramCalls{Lists: 1}, errFlood
+			}
+			return nil, networks.TelegramCalls{Lists: 1}, nil
+		},
+		TelegramBirthdays: func(context.Context, *bridgev2.UserLogin) ([]networks.TelegramBirthday, error) {
+			birthdays++
+			return nil, nil
+		},
+		FloodWait: func(err error) (time.Duration, bool) {
+			if errors.Is(err, errFlood) {
+				return 3077 * time.Second, true
+			}
+			return 0, false
+		},
+	}
+	pass := func() { c.runGraphTelegram(ctx, true, true, hooks) }
+	expect := func(step string, s, b int) {
+		t.Helper()
+		if stories != s || birthdays != b {
+			t.Fatalf("%s: %d stories and %d birthdays calls, want %d and %d", step, stories, birthdays, s, b)
+		}
+	}
+
+	pass()
+	expect("app start", 0, 0)
+	now = now.Add(10 * time.Minute)
+	pass()
+	expect("restarts within the first hour", 0, 0)
+	now = now.Add(51 * time.Minute)
+	pass()
+	expect("first fetch, an hour after first sight", 1, 1)
+	pass()
+	expect("right after", 1, 1)
+
+	// A core restart: the schedule is read back from graph.db.
+	c.graph.Close()
+	g2, err := graph.New(c.cfg.DataDir, c.db.RawDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2.Now = clock
+	c.graph = g2
+	now = now.Add(20 * time.Minute)
+	pass()
+	expect("restart inside the spacing", 1, 1)
+
+	// Stories come due again; Telegram answers FLOOD_WAIT.
+	now = now.Add(30 * time.Minute)
+	flood = true
+	pass()
+	expect("flood", 2, 1)
+	notBefore := c.graph.TelegramFloodUntil(ctx)
+	if want := now.Add(time.Duration(1.5 * float64(3077*time.Second))); !notBefore.Equal(want) {
+		t.Fatalf("not before %v, want %v", notBefore, want)
+	}
+	flood = false
+	for _, step := range []time.Duration{45 * time.Minute, 30 * time.Minute} { // still under 77 minutes in all
+		now = now.Add(step)
+		pass()
+		expect("inside the flood wait", 2, 1)
+	}
+	// The flood wait survives a restart too.
+	c.graph.Close()
+	g3, err := graph.New(c.cfg.DataDir, c.db.RawDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g3.Now = clock
+	c.graph = g3
+	if !c.graph.TelegramFloodUntil(ctx).Equal(notBefore) {
+		t.Fatal("flood wait lost on restart")
+	}
+	now = notBefore.Add(time.Minute)
+	pass()
+	expect("after the flood wait", 3, 1)
+}

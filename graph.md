@@ -270,18 +270,26 @@ through a connection it holds, and the profile plays them.
 
 - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
   for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
-  minutes and only while Graph and the source are on, and stops at the first flood-wait answer
-  until it has passed. Each story's photo or video (at most 20 MB) is downloaded into the blob store
-  and its caption kept; a story is dropped when it expires.
-- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`) at most every 7
-  hours, as Telegram recommends; each gives a `born_on` claim (with the year when shared), trusted
-  below the phone card.
+  minutes and only while Graph and the source are on. One fetch reads at most 3 pages of that list
+  and makes no call per contact (stories Telegram only stubs in the list wait for a later fetch).
+  Only stories not stored yet have their photo or video downloaded (at most 20 MB each, at most 10
+  per fetch), and their caption is kept; a story is dropped when it expires.
+- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
+  most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
+  shared), trusted below the phone card.
 - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
   `most` makes only when the user taps **Mark seen**.
-- The first poll runs when the core starts and the Telegram account is loaded, then on the timer
-  within those limits. Each poll is bounded (3 minutes for stories, 45 seconds per story file, 1
-  minute for birthdays), so a stuck call never stops the next one, and each writes one log line with
-  its counts (stories, people, media, birthdays), never names.
+- **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
+  account, and recorded before the call is made, so starting the app, a crash or a restart never
+  causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
+  attempt. The first time Graph sees an account (a fresh install, or an install from before this
+  rule), its first fetches wait an hour.
+- **FLOOD_WAIT.** When Telegram answers a Graph call with FLOOD_WAIT, Graph keeps a "not before"
+  time in `graph.db` of 1.5 times the asked wait and makes no Graph call to Telegram for any
+  account until then, logging it once. Chats and the Telegram connection itself are not affected.
+- Each fetch is bounded (3 minutes for stories, 45 seconds per story file, 1 minute for
+  birthdays), so a stuck call never stops the next one, and each writes one log line with its
+  counts (stories, people, media, list calls, downloads, birthdays), never names.
 
 ### Events from email and calendar feeds
 
