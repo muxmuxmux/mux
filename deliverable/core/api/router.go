@@ -413,6 +413,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "link.") || method == "settings.set_links" {
+			if result, ok, err := c.handleLinks(method, params); ok {
+				return result, err
+			}
+		}
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
 		}

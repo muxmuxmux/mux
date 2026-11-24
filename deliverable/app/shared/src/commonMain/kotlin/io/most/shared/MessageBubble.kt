@@ -242,7 +242,7 @@ private fun networkOfAccount(accountId: String): String = accountId.substringBef
 fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
     when {
         item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
+        hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { LinkText(remember(it) { linkify(it) }, itemId = item.id) }
         item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
         else -> Text("Unsupported message (${item.msgType().ifBlank { item.eventType.ifBlank { item.kind } }})", fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -276,7 +276,9 @@ list) is narrowed to the space beside it.
      arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
      while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
-     Tracking's badge counts its active (not archived) chats rather than unread ones.
+     Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
+     Tracking, the hub lists the active chats, then a collapsed **Past (N)** section of past trips
+     (see [tracking.md](tracking.md#past-trips)).
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
@@ -1402,8 +1404,12 @@ view's reply composer.
   lines of description and the site's domain (see
   [chat-networks.md](chat-networks.md#link-previews)). The network's own preview is used when it sent
   one; otherwise the card appears only when **Fetch link previews** is on. A YouTube link shows the
-  video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
-  does, then opens it.
+  video's thumbnail with a play mark. Tapping the card opens the link, as any link does, and
+  long-pressing it shows the link sheet (see [links.md](links.md)).
+- **Links in a bubble's text** are underlined. Tapping one opens it at once, unless it looks
+  suspicious, which shows the warning sheet first; long-pressing one shows the link sheet with the
+  full real address, Open, Copy link and Share (see [links.md](links.md#tap-and-long-press)).
+  Long-pressing elsewhere in the bubble still opens the message menu.
 
 ### Albums
 
@@ -1793,7 +1799,11 @@ action. It is organised into sections.
   [email.md](email.md#rendering)). Its **Sender logos** section (see
   [sender-logos.md](sender-logos.md#settings)) has **Brand logos (BIMI)**, on by default; **Use
   website icons for senders**, off by default, with its risk note; and a line saying logos are looked
-  up only for senders Gmail authenticated, at most once a day per domain. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
+  up only for senders Gmail authenticated, at most once a day per domain. Its **Links** section (see
+  [links.md](links.md#settings)) has **Warn about suspicious links**, on by default; **Open links
+  in**, the in-app browser by default or the browser app; **Check links with Google Safe Browsing**,
+  off by default, with its key and privacy note; and **Unwrap tracking redirects when showing the
+  link**, on by default. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.

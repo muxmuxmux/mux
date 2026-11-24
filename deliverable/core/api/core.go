@@ -27,6 +27,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/graph"
+	"most/core/links"
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/outbound"
@@ -184,6 +185,9 @@ type Core struct {
 
 	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
 	replies replyEngine
+
+	// linkSB is the optional Safe Browsing check of links (links.go, links.md "Safe Browsing").
+	linkSB links.SafeBrowsing
 
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
@@ -595,6 +599,10 @@ func (c *Core) Shutdown() {
 		br.StopWithTimeout(5 * time.Second)
 	}
 	c.peopleWG.Wait()
+	// A pending Tracking kick must not start a scan while the sources are being waited for.
+	if t := c.trk.kickTimer.Swap(nil); t != nil {
+		t.Stop()
+	}
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

@@ -178,8 +178,8 @@ fun parseInline(text: String, repo: String = "", base: MdSpan = MdSpan("")): Lis
 
 private val LinkBlue = Color(0xFF1A73E8)
 
-/** Styled spans as an AnnotatedString whose links report to [onLink] instead of opening. */
-fun spansToAnnotated(spans: List<MdSpan>, codeBg: Color, onLink: (String) -> Unit): AnnotatedString = buildAnnotatedString {
+/** Styled spans as an AnnotatedString whose links are [LINK_TAG] annotations for [LinkText] (links.md). */
+fun spansToAnnotated(spans: List<MdSpan>, codeBg: Color): AnnotatedString = buildAnnotatedString {
     for (s in spans) {
         val style = SpanStyle(
             fontWeight = if (s.bold) FontWeight.SemiBold else null,
@@ -190,22 +190,22 @@ fun spansToAnnotated(spans: List<MdSpan>, codeBg: Color, onLink: (String) -> Uni
         )
         val link = s.link
         if (link != null) {
-            withLink(LinkAnnotation.Clickable(link, TextLinkStyles(SpanStyle(color = LinkBlue))) { onLink(link) }) {
-                withStyle(style) { append(s.text) }
-            }
+            pushStringAnnotation(LINK_TAG, link)
+            withStyle(style.merge(SpanStyle(color = LinkBlue))) { append(s.text) }
+            pop()
         } else withStyle(style) { append(s.text) }
     }
 }
 
 /** A markdown body as native blocks (github.md "Rendering"). */
 @Composable
-fun MarkdownView(body: String, repo: String, onLink: (String) -> Unit, modifier: Modifier = Modifier) {
+fun MarkdownView(body: String, repo: String, modifier: Modifier = Modifier) {
     val blocks = remember(body) { parseMarkdown(body) }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     @Composable
     fun inline(text: String, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium) {
-        val annotated = remember(text, repo, codeBg) { spansToAnnotated(parseInline(text, repo), codeBg, onLink) }
-        Text(annotated, style = style)
+        val annotated = remember(text, repo, codeBg) { spansToAnnotated(parseInline(text, repo), codeBg) }
+        LinkText(annotated, style = style)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (b in blocks) when (b) {
@@ -222,7 +222,7 @@ fun MarkdownView(body: String, repo: String, onLink: (String) -> Unit, modifier:
             is MdBlock.Quote -> Row {
                 Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))
                 Column(Modifier.padding(start = 8.dp)) {
-                    MarkdownView(b.text, repo, onLink)
+                    MarkdownView(b.text, repo)
                 }
             }
             is MdBlock.ListItem -> Row(Modifier.padding(start = (12 * b.depth).dp)) {
