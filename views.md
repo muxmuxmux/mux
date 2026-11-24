@@ -1690,7 +1690,7 @@ before a weak message match.
   - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
     result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
     or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
-    in that line. Tapping one opens its tracking chat, and a trip opens its first chat. Under the
+    in that line. Tapping one opens its tracking chat, and a trip opens its trip chat. Under the
     rail's Tracking entry, search covers the tracking chats.
 - **Live network results** (people the networks return as the user types, see
   [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
