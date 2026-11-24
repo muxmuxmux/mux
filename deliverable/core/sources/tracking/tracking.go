@@ -30,8 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "1"
-	backfillDays    = LookbackDays
+	backfillVersion = "3"
 	scanBatch       = 400
 )
 
@@ -97,6 +96,8 @@ type Settings struct {
 	LeaveReminder   bool           `json:"leave_reminder"`
 	LeaveMinutes    int            `json:"leave_minutes"`
 	Budgets         map[string]int `json:"budgets"`
+	// LookbackDays is how far back the server lookback and the backfill read (tracking.md "Lookback").
+	LookbackDays int `json:"lookback_days"`
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -112,6 +113,10 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	}
 	if n, err := strconv.Atoi(p["leave_minutes"]); err == nil && n > 0 {
 		s.LeaveMinutes = n
+	}
+	s.LookbackDays = LookbackDays
+	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
+		s.LookbackDays = n
 	}
 	for _, svc := range Services {
 		s.Budgets[svc.ID] = svc.Budget
@@ -131,6 +136,7 @@ type Change struct {
 	LeaveReminder   *bool          `json:"leave_reminder"`
 	LeaveMinutes    *int           `json:"leave_minutes"`
 	Budgets         map[string]int `json:"budgets"`
+	LookbackDays    *int           `json:"lookback_days"`
 }
 
 // Set applies a settings change.
@@ -178,6 +184,12 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.LeaveMinutes != nil && *c.LeaveMinutes > 0 && *c.LeaveMinutes <= 24*60 {
 		_ = st.SetPref(ctx, prefScope, "leave_minutes", strconv.Itoa(*c.LeaveMinutes))
+	}
+	if c.LookbackDays != nil {
+		if *c.LookbackDays < 30 || *c.LookbackDays > 3*365 {
+			return fmt.Errorf("lookback must be 30 to %d days", 3*365)
+		}
+		_ = st.SetPref(ctx, prefScope, "lookback_days", strconv.Itoa(*c.LookbackDays))
 	}
 	for id, n := range c.Budgets {
 		if serviceByID(id) == nil || n < 0 {
@@ -397,7 +409,7 @@ func (e *Engine) ScanNew(ctx context.Context) (changed bool, err error) {
 	cursor, _ := strconv.ParseInt(cur, 10, 64)
 	now := e.o.Now()
 	for {
-		batch, last, err := e.candidates(ctx, cursor, 1<<62, now.AddDate(0, 0, -backfillDays).UnixMilli(), scanBatch)
+		batch, last, err := e.candidates(ctx, cursor, 1<<62, now.AddDate(0, 0, -e.Settings(ctx).LookbackDays).UnixMilli(), scanBatch)
 		if err != nil {
 			return changed, err
 		}
@@ -420,6 +432,9 @@ func (e *Engine) ScanNew(ctx context.Context) (changed bool, err error) {
 			break
 		}
 	}
+	if changed {
+		e.archivePass(ctx)
+	}
 	return changed, nil
 }
 
@@ -437,16 +452,22 @@ type BackfillResult struct {
 	LookbackMatched int `json:"lookback_matched"`
 	LookbackStored  int `json:"lookback_stored"`
 	// Counts for the read-only check, never shown with data: by carrier, airline and method.
-	Deliveries   int            `json:"deliveries"`
-	Flights      int            `json:"flights"`
-	Others       int            `json:"others"`
-	Markup       int            `json:"markup"`
-	Rules        int            `json:"rules"`
-	FailedAuth   int            `json:"failed_auth"`
-	ByCarrier    map[string]int `json:"by_carrier,omitempty"`
-	ByAirline    map[string]int `json:"by_airline,omitempty"`
-	ByStore      map[string]int `json:"-"`
-	SkippedByWhy map[string]int `json:"skipped_by_why,omitempty"`
+	Deliveries int            `json:"deliveries"`
+	Flights    int            `json:"flights"`
+	Others     int            `json:"others"`
+	Markup     int            `json:"markup"`
+	Rules      int            `json:"rules"`
+	FailedAuth int            `json:"failed_auth"`
+	ByCarrier  map[string]int `json:"by_carrier,omitempty"`
+	ByAirline  map[string]int `json:"by_airline,omitempty"`
+	ByStore    map[string]int `json:"-"`
+	// Past trips kept as archived chats (tracking.md "Past trips"), by kind and year, by airline,
+	// and the trips they form.
+	PastByYear    map[string]int `json:"past_by_year,omitempty"`
+	PastByAirline map[string]int `json:"past_by_airline,omitempty"`
+	PastTrips     int            `json:"past_trips"`
+	UpcomingTrips int            `json:"upcoming_trips"`
+	SkippedByWhy  map[string]int `json:"skipped_by_why,omitempty"`
 }
 
 // BackfillDue reports whether the backfill has not run at this version.
@@ -526,7 +547,7 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	res := &BackfillResult{ByCarrier: map[string]int{}, ByAirline: map[string]int{}, ByStore: map[string]int{}, SkippedByWhy: map[string]int{}}
 	var all []pending
 	cursor := int64(0)
-	since := now.AddDate(0, 0, -backfillDays).UnixMilli()
+	since := now.AddDate(0, 0, -e.Settings(ctx).LookbackDays).UnixMilli()
 	for {
 		batch, last, err := e.candidates(ctx, cursor, maxID, since, scanBatch)
 		if err != nil {
@@ -600,7 +621,7 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 		}
 		sort.SliceStable(ev, func(a, b int) bool { return ev[a].TS < ev[b].TS })
 		d := trk.Fold(ev)
-		if why := over(&d, newest, now); why != "" {
+		if why := over(&d, newest, now); why != "" && !pastTrip(&d, why) {
 			res.SkippedByWhy[d.Kind+":"+why]++
 			res.Skipped++
 			continue
@@ -634,6 +655,7 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	}
 	res.Linked = 0
 	_ = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_tracking_source WHERE method <> 'service'`).Scan(&res.Linked)
+	e.archivePass(ctx)
 	e.tally(ctx, res)
 	res.FinishedTS = e.o.Now().UnixMilli()
 	_ = st.SetSourceStateJSON(ctx, AccountID, "backfill_result", res)
@@ -642,7 +664,6 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	if cur, _ := st.SourceState(ctx, AccountID, "cursor"); cur == "" {
 		_ = st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(maxID, 10))
 	}
-	e.archivePass(ctx)
 	e.updateAccountMessage(ctx)
 	return res, nil
 }
@@ -668,18 +689,38 @@ func (e *Engine) countTrackings(ctx context.Context) (int, error) {
 
 // tally fills the result's counts of what exists now, by kind, carrier and airline.
 func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
-	rows, err := e.st().DB.QueryContext(ctx, `SELECT kind, card FROM most_tracking`)
+	res.PastByYear, res.PastByAirline = map[string]int{}, map[string]int{}
+	for _, g := range e.TripGroups(ctx) {
+		if g.Past {
+			res.PastTrips++
+		} else {
+			res.UpcomingTrips++
+		}
+	}
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT kind, card, archived_ts > 0, start_ts FROM most_tracking`)
 	if err != nil {
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var kind, card string
-		if rows.Scan(&kind, &card) != nil {
+		var archived bool
+		var start int64
+		if rows.Scan(&kind, &card, &archived, &start) != nil {
 			continue
 		}
 		var d trk.Details
 		_ = json.Unmarshal([]byte(card), &d)
+		if archived && kind != trk.KindDelivery {
+			year := "undated"
+			if start > 0 {
+				year = time.UnixMilli(start).In(e.o.Loc()).Format("2006")
+			}
+			res.PastByYear[kind+":"+year]++
+			if kind == trk.KindFlight {
+				res.PastByAirline[firstNonEmpty(d.Airline, "unknown")]++
+			}
+		}
 		switch kind {
 		case trk.KindDelivery:
 			res.Deliveries++
@@ -735,6 +776,12 @@ func over(d *trk.Details, newest int64, now time.Time) string {
 		}
 	}
 	return ""
+}
+
+// pastTrip reports a flight, stay, rental, event or booking that is over but dated: it is kept as
+// an archived chat, so past trips stay visible (tracking.md "Past trips"). Deliveries are not.
+func pastTrip(d *trk.Details, why string) bool {
+	return why == "past" && d.Kind != trk.KindDelivery
 }
 
 type applyOpts struct {
@@ -859,7 +906,7 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		}
 		if !o.backfill {
 			d := trk.Fold([]trk.Evidence{{TS: s.ts, Finding: f}})
-			if over(&d, s.ts, e.o.Now()) != "" {
+			if why := over(&d, s.ts, e.o.Now()); why != "" && !pastTrip(&d, why) {
 				return false, nil
 			}
 		}
@@ -1092,6 +1139,7 @@ func (e *Engine) recompute(ctx context.Context, id int64) (before, after trk.Det
 	if after.Kind == "" {
 		after.Kind = r.kind
 	}
+	trk.Settle(&after, e.o.Now())
 	start, end := trk.Window(&after)
 	done := after.DeliveredTS
 	if after.Kind != trk.KindDelivery && after.Arrive.ActTS > 0 {
@@ -1249,7 +1297,7 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 		r.card.Kind = r.kind
 	}
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
-	c.Trip = e.trip(ctx, id, &r.card)
+	c.TripTitle, c.Trip = e.trip(ctx, id)
 	set := e.Settings(ctx)
 	svc := set.DeliveryService
 	if r.kind == trk.KindFlight {
@@ -1290,40 +1338,125 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 }
 
-// trip finds the other chats of the same trip (tracking.md "Trips"): flights, stays and rentals whose
-// dates overlap with a day either side, or flights with the same booking code.
-func (e *Engine) trip(ctx context.Context, id int64, d *trk.Details) []trk.TripLink {
-	out := []trk.TripLink{}
-	if d.Kind == trk.KindDelivery {
-		return out
+// TripGroup is one trip: flights, stays, rentals, trains and buses that belong together
+// (tracking.md "Trips"), with its title ("Trip to Vienna, Aug 2026").
+type TripGroup struct {
+	IDs   []int64
+	Convs []int64
+	Title string
+	Start int64
+	Past  bool
+}
+
+// TripGroups groups the trackings into trips: the same booking code, a stay or rental overlapping a
+// flight's or another's dates (a day either side), or a connection (a flight leaving, within a day,
+// from where the previous one landed). Only groups of two or more are trips.
+func (e *Engine) TripGroups(ctx context.Context) []TripGroup {
+	type leg struct {
+		id, conv   int64
+		start, end int64
+		archived   bool
+		d          trk.Details
 	}
-	start, end := trk.Window(d)
-	day := int64(24 * time.Hour / time.Millisecond)
-	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, t.start_ts, t.end_ts, c.title,
-			EXISTS (SELECT 1 FROM most_tracking_key a JOIN most_tracking_key b ON a.type = 'pnr' AND b.type = 'pnr' AND a.value = b.value
-				WHERE a.tracking_id = t.id AND b.tracking_id = ?)
-		FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
-		WHERE t.id <> ? AND t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts`, id, id)
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.start_ts, t.end_ts, t.archived_ts > 0, t.card
+		FROM most_tracking t WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts, t.id`)
 	if err != nil {
-		return out
+		return nil
 	}
-	defer rows.Close()
+	var legs []leg
 	for rows.Next() {
-		var oid, conv, s, en int64
-		var kind, title string
-		var samePNR bool
-		if rows.Scan(&oid, &conv, &kind, &s, &en, &title, &samePNR) != nil {
+		var l leg
+		var card string
+		if rows.Scan(&l.id, &l.conv, &l.start, &l.end, &l.archived, &card) == nil {
+			_ = json.Unmarshal([]byte(card), &l.d)
+			if l.end == 0 {
+				l.end = l.start
+			}
+			legs = append(legs, l)
+		}
+	}
+	rows.Close()
+	parent := make([]int, len(legs))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	day := int64(24 * time.Hour / time.Millisecond)
+	for i := range legs {
+		for j := i + 1; j < len(legs); j++ {
+			a, b := &legs[i], &legs[j]
+			same := a.d.PNR != "" && a.d.PNR == b.d.PNR
+			bothFlights := a.d.Kind == trk.KindFlight && b.d.Kind == trk.KindFlight
+			overlap := a.start > 0 && b.start > 0 && b.start <= a.end+day && b.end >= a.start-day
+			connection := bothFlights && a.d.To.Code != "" && a.d.To.Code == b.d.From.Code && b.start >= a.start && b.start-a.end <= day
+			if same || connection || overlap && !bothFlights {
+				parent[find(j)] = find(i)
+			}
+		}
+	}
+	groups := map[int][]int{}
+	var order []int
+	for i := range legs {
+		r := find(i)
+		if _, ok := groups[r]; !ok {
+			order = append(order, r)
+		}
+		groups[r] = append(groups[r], i)
+	}
+	now := e.o.Now().UnixMilli()
+	var out []TripGroup
+	for _, r := range order {
+		members := groups[r]
+		if len(members) < 2 {
 			continue
 		}
-		if en == 0 {
-			en = s
+		g := TripGroup{Past: true}
+		var ds []trk.Details
+		for _, i := range members {
+			g.IDs = append(g.IDs, legs[i].id)
+			g.Convs = append(g.Convs, legs[i].conv)
+			ds = append(ds, legs[i].d)
+			if g.Start == 0 || legs[i].start > 0 && legs[i].start < g.Start {
+				g.Start = legs[i].start
+			}
+			if legs[i].end >= now-day {
+				g.Past = false
+			}
 		}
-		overlap := start > 0 && s > 0 && s <= end+day && en >= start-day
-		if overlap && (d.Kind != trk.KindFlight || kind != trk.KindFlight) || samePNR {
-			out = append(out, trk.TripLink{ConversationID: conv, Title: title})
-		}
+		g.Title = trk.TripTitle(ds, e.o.Loc())
+		out = append(out, g)
 	}
 	return out
+}
+
+// trip is a tracking's trip: its title and the other chats of it.
+func (e *Engine) trip(ctx context.Context, id int64) (string, []trk.TripLink) {
+	out := []trk.TripLink{}
+	for _, g := range e.TripGroups(ctx) {
+		for _, m := range g.IDs {
+			if m != id {
+				continue
+			}
+			for i, other := range g.IDs {
+				if other == id {
+					continue
+				}
+				c, err := e.st().GetConversation(ctx, g.Convs[i])
+				if err == nil && c != nil {
+					out = append(out, trk.TripLink{ConversationID: c.ID, Title: c.Title})
+				}
+			}
+			return g.Title, out
+		}
+	}
+	return "", out
 }
 
 // RemoveData deletes every tracking row (the account removal deletes the chats).

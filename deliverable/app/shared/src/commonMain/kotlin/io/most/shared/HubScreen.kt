@@ -133,6 +133,9 @@ fun HubScreen(
     var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
+    // Tracking's past trips, below the active ones (tracking.md "Past trips").
+    var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
+    var pastOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
     var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
@@ -180,6 +183,9 @@ fun HubScreen(
                 }
                 val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
                 threads = t
+                pastTrips = if (channel?.network == TrackingNetwork)
+                    runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
+                else emptyList()
                 allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
@@ -427,7 +433,7 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -484,6 +490,12 @@ fun HubScreen(
                             }
                             if (mutedOpen) rowItems(mutedRows)
                         }
+                        if (pastTrips.isNotEmpty()) {
+                            item(key = "past-trips") {
+                                PastTripsDivider(pastTrips.size, pastOpen) { pastOpen = !pastOpen }
+                            }
+                            if (pastOpen) rowItems(pastTrips)
+                        }
                     }
                 }
             }
@@ -529,6 +541,21 @@ private fun SelectedMark(size: Int = 44) {
 }
 
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+/** Tracking's "Past (N)" section under the active chats (tracking.md "Past trips"). */
+@Composable
+private fun PastTripsDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(pastTripsLabel(count), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(

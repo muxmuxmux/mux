@@ -206,7 +206,7 @@ func (c *Core) runTrackingLookback() {
 				continue
 			}
 			started := time.Now()
-			res, err := h.acc.Lookback(c.ctx, srctracking.LookbackDays, srctracking.LookbackLimit)
+			res, err := h.acc.Lookback(c.ctx, c.tracking.Settings(c.ctx).LookbackDays, srctracking.LookbackLimit)
 			if err != nil {
 				failed = true
 				c.log.Warn().Err(err).Str("account", id).Msg("Tracking lookback failed; trying again later")
@@ -284,7 +284,11 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		if err = c.tracking.Set(c.ctx, p); err != nil {
 			return nil, ok, err
 		}
-		if p.Enabled != nil && *p.Enabled {
+		if p.LookbackDays != nil {
+			// A new window searches the servers and reads the mail again.
+			_ = c.tracking.Rescan(c.ctx)
+		}
+		if p.Enabled != nil && *p.Enabled || p.LookbackDays != nil {
 			c.runTrackingScan()
 		}
 		c.trackingChanged()

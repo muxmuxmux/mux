@@ -11,11 +11,12 @@ import (
 // Scan again.
 
 const (
-	// LookbackDays is how far back the lookback searches, and how far back Tracking reads.
-	LookbackDays = 180
+	// LookbackDays is how far back the lookback searches and Tracking reads, unless set.
+	LookbackDays = 730
 	// LookbackLimit is the most messages one account's lookback stores.
-	LookbackLimit   = 300
-	lookbackVersion = "1"
+	LookbackLimit = 600
+	// lookbackVersion is bumped to run every account's lookback once more after an update.
+	lookbackVersion = "2"
 )
 
 // LookbackPending lists the email accounts whose lookback has not run since Tracking was turned on

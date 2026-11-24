@@ -130,6 +130,8 @@ data class TrackingStatus(
     val deliveryService: String = "off",
     val flightService: String = "off",
     val services: List<TrackingService> = emptyList(),
+    /** How far back the server lookback and the backfill read, in days (tracking.md "Lookback"). */
+    val lookbackDays: Int = 730,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -183,6 +185,8 @@ data class TrackingCard(
     val segments: List<TrackingSegment> = emptyList(),
     val barcode: TrackingBarcode? = null,
     val trip: List<TrackingTripLink> = emptyList(),
+    /** The trip it is part of, such as "Trip to Vienna, Aug 2026". */
+    val tripTitle: String = "",
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -221,7 +225,9 @@ suspend fun Api.trackingSet(
     leaveReminder: Boolean? = null,
     leaveMinutes: Int? = null,
     budgets: Map<String, Int>? = null,
+    lookbackDays: Int? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    lookbackDays?.let { put("lookback_days", it) }
     enabled?.let { put("enabled", it) }
     deliveryService?.let { put("delivery_service", it) }
     flightService?.let { put("flight_service", it) }
@@ -414,7 +420,7 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
                     BarcodeView(it.format, it.data, Modifier.padding(vertical = 8.dp))
                 }
                 if (card.trip.isNotEmpty()) {
-                    Text("Part of a trip", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    Text(tripHeading(card.tripTitle), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                     for (t in card.trip) {
                         Text(t.title.ifBlank { "Booking" }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.fillMaxWidth().clickable { onOpenConversation(t.conversationId) }.padding(vertical = 4.dp))
@@ -594,11 +600,22 @@ fun TrackingSettingsSection(api: Api) {
         if (s.active > 0) Text("${s.active} active: ${s.deliveries} deliveries, ${s.flights} flights, ${s.other} other",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        SubTitle("Read emails and texts from the last 180 days")
+        SubTitle("Read emails and texts, and search the mail servers, back")
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            for ((days, label) in TrackingLookbackChoices) {
+                Row(Modifier.selectable(selected = s.lookbackDays == days, enabled = ready, role = Role.RadioButton,
+                    onClick = { run { api.trackingSet(lookbackDays = days) } }).padding(end = 12.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = s.lookbackDays == days, onClick = null, enabled = ready)
+                    Text(" $label")
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(trackingBackfillLine(s.backfill), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(enabled = ready && s.enabled && s.backfill.state != "running", onClick = { run { api.trackingRescan() } }) { Text("Scan again") }
         }
+        Text("Past trips are kept as archived chats, under Past in the Tracking view.", style = MaterialTheme.typography.bodySmall)
 
         SubTitle("Reminders")
         SwitchLine("Check-in opens", "When a flight's online check-in opens.", s.checkinReminder, ready) { on ->
@@ -696,3 +713,12 @@ private fun ServiceDetails(svc: TrackingService, enabled: Boolean, api: Api, run
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
     }
 }
+
+/** The card's trip heading: "Part of Trip to Vienna, Aug 2026", or "Part of a trip". */
+fun tripHeading(title: String): String = if (title.isBlank()) "Part of a trip" else "Part of $title"
+
+/** The hub's past-trips section under Tracking: "Past (12)". */
+fun pastTripsLabel(count: Int): String = "Past ($count)"
+
+/** The lookback choices in the settings, in days (tracking.md "Lookback"). */
+val TrackingLookbackChoices = listOf(180 to "6 months", 365 to "1 year", 730 to "2 years")
