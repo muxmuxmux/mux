@@ -86,7 +86,7 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
-    /** Opens Connect (views.md "Connect"): the QR button while search is shown, and the menu entry. */
+    /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
     onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
@@ -219,6 +219,9 @@ fun HubScreen(
             }
         }, actions = {
             IncognitoBadge(api)
+            if (onConnect != null) IconButton(onClick = onConnect) {
+                Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
+            }
             var overflow by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { overflow = true }) {
@@ -237,7 +240,6 @@ fun HubScreen(
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    if (onConnect != null) DropdownMenuItem(text = { Text("Connect") }, onClick = { overflow = false; onConnect() })
                     IncognitoMenuItem(api) { overflow = false }
                     DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
                     if (scheduledCount > 0) {
@@ -356,7 +358,6 @@ fun HubScreen(
             }
             }
         }
-        HubSearchActions(search.open && onConnect != null, Modifier.align(Alignment.BottomStart)) { onConnect?.invoke() }
         }
     }
     }

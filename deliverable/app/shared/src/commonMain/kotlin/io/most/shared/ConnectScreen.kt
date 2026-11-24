@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,28 +66,6 @@ import kotlinx.coroutines.launch
 
 /** The pref that remembers the last picked chip (views.md "Connect"). */
 private const val ConnectChipPref = "connect.chip"
-
-/** A QR glyph: three finder squares and a few modules. */
-val QrGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "qr", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        addPath(
-            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
-                "M3,3h8v8H3zM5,5v4h4V5zM13,3h8v8h-8zM15,5v4h4V5zM3,13h8v8H3zM5,15v4h4v-4zM6,6h2v2H6zM16,6h2v2h-2zM6,16h2v2H6z" +
-                    "M13,13h2v2h-2zM15,15h2v2h-2zM17,13h4v2h-4zM13,17h2v4h-2zM17,17h2v2h-2zM19,19h2v2h-2z",
-            ),
-            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
-            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
-        )
-    }.build()
-}
-
-/** The hub's Connect button: floats at the bottom left while the search area is shown (views.md). */
-@Composable
-fun ConnectFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    SmallFloatingActionButton(onClick = onClick, modifier = modifier) {
-        Icon(QrGlyph, contentDescription = "Connect: show and scan QR codes", modifier = Modifier.size(22.dp))
-    }
-}
 
 private fun chipGlyph(network: String): ImageVector = when (network) {
     "contact", "phone" -> Glyphs.Contact

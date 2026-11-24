@@ -119,7 +119,8 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
+  [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
   pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
   opens or closes the channel rail.
 - While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
@@ -128,7 +129,6 @@ The hub list is the first screen.
 - The overflow menu is short and holds only quick, frequent actions, in this order:
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
-  - **Connect**, the QR screen (see [Connect](#connect));
   - **Incognito**, a toggle (below);
   - **Archived** (see [Archive](#archive));
   - **Scheduled**, only while messages are scheduled (see
@@ -257,8 +257,6 @@ scrolling page.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused.
-- While the search area is shown, a small QR button floats at the bottom left of the list, across
-  from New conversation. It opens [Connect](#connect).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
@@ -1273,9 +1271,8 @@ on by default, and one status line per account's directory.
 ## Connect
 
 Connect trades contact details in person by QR code, like LinkedIn's connect: the screen shows one
-of the user's codes and at the same time scans the other person's. It opens from the QR button that
-floats at the bottom left while the hub's search area is shown (pull down, then one tap) and from
-**Connect** in the hub's overflow menu (two taps).
+of the user's codes and at the same time scans the other person's. It opens from the **Connect** button
+in the hub's top bar, beside the "…" menu (one tap).
 
 - **Layout.** The live preview of the back camera fills the whole screen, edge to edge behind the
   top bar, and scans continuously. The code card floats over it near the top, with a margin of
