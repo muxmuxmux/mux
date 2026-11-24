@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
+	"time"
 
 	"most/core/graph"
 )
@@ -270,6 +272,30 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		ws, err := c.graph.WhoAt(ctx, p.Query)
 		return ws, ok, err
 
+	case "graph.ics.list":
+		return c.graph.Feeds(ctx), ok, nil
+
+	case "graph.ics.add", "graph.ics.remove":
+		p, err := parse[struct {
+			URL string `json:"url"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.ics.add" {
+			err = c.graph.AddFeed(ctx, p.URL)
+		} else {
+			err = c.graph.RemoveFeed(ctx, p.URL)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "graph.ics.add" {
+			c.fetchGraphFeeds()
+		}
+		c.graphChanged()
+		return c.graph.Feeds(ctx), ok, nil
+
 	case "graph.moments":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
@@ -360,6 +386,7 @@ func (c *Core) fireGraph() {
 		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
 			"avatar": n.Avatar})
 	}
+	c.fetchGraphFeeds()
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
 	// pass at a time, off the timer's goroutine.
 	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {
@@ -383,4 +410,23 @@ func (c *Core) nextGraphDue() int64 {
 		return 0
 	}
 	return c.graph.NextNotifyDue(c.ctx)
+}
+
+// fetchGraphFeeds fetches the calendar feeds that are due, off the caller's goroutine, one run at a
+// time. Each feed contacts only its own host (graph.md "Events from email and calendar feeds").
+func (c *Core) fetchGraphFeeds() {
+	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graphFetching.CompareAndSwap(false, true) {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.graphFetching.Store(false)
+		changed, err := c.graph.FetchFeeds(c.ctx, &http.Client{Timeout: 30 * time.Second})
+		if err != nil {
+			c.log.Err(err).Msg("Graph failed to store a calendar feed")
+		} else if changed {
+			c.graphChanged()
+		}
+	}()
 }

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"most/core/graph/geo"
 )
 
 // Today (graph.md "Today"): day sections for the coming week, then Reconnect.
@@ -115,6 +117,19 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 				off = 0 // started before today and still on
 			}
 			days[off] = append(days[off], c)
+		}
+	}
+	if feedCards, err := g.feedEventCards(ctx, day0, hidden); err != nil {
+		return nil, err
+	} else {
+		for _, c := range feedCards {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			if off >= 0 {
+				days[off] = append(days[off], c)
+			}
 		}
 	}
 	if g.SourceOn(ctx, SourceNearby) {
@@ -470,12 +485,39 @@ func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[
 		return nil, err
 	}
 	loc := now.Location()
+	// People an email or a feed says are going to an event with the same title (graph.md "Events
+	// from email and calendar feeds").
+	going, err := g.goingByTitle(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Card
 	for _, e := range evs {
 		var people []Person
+		seen := map[int64]bool{}
 		for _, pid := range byItem[e.itemID] {
-			if p := ps.byID[pid]; p.shown(hidden) {
+			if p := ps.byID[pid]; p.shown(hidden) && !seen[pid] {
+				seen[pid] = true
 				people = append(people, *p)
+			}
+		}
+		var extra []string
+		for _, a := range going[geo.Fold(titleOf(e))] {
+			if a != SelfAnchor {
+				extra = append(extra, a)
+			}
+		}
+		if len(extra) > 0 {
+			pids := g.personsOfAnchors(ctx, dedupe(extra))
+			more, err := g.loadPeople(ctx, pids, nil)
+			if err != nil {
+				return nil, err
+			}
+			for _, pid := range pids {
+				if p := more.byID[pid]; p.shown(hidden) && !seen[pid] {
+					seen[pid] = true
+					people = append(people, *p)
+				}
 			}
 		}
 		if len(people) == 0 {

@@ -26,12 +26,12 @@ const (
 )
 
 const (
-	maxGroupSize    = 50
-	maxEmailPeople  = 20
-	maxEvidence     = 5
-	edgeTTL         = time.Hour
-	minCircle       = 3
-	maxConnections  = 12
+	maxGroupSize   = 50
+	maxEmailPeople = 20
+	maxEvidence    = 5
+	edgeTTL        = time.Hour
+	minCircle      = 3
+	maxConnections = 12
 )
 
 // EdgeKind is one kind of link between two people.

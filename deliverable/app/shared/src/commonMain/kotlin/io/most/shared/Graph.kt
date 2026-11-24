@@ -172,6 +172,13 @@ data class GraphPlaces(val state: String = "off", val places: List<GraphPlace> =
 
 suspend fun Api.graphPlaces(query: String): GraphPlaces =
     client.request("graph.places", buildJsonObject { put("query", query) })
+@Serializable
+data class GraphIcsFeed(val url: String = "", val host: String = "", val lastFetch: Long = 0, val error: String = "", val events: Int = 0)
+
+suspend fun Api.graphFeeds(): List<GraphIcsFeed> = client.request("graph.ics.list")
+suspend fun Api.graphAddFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.add", buildJsonObject { put("url", url) })
+suspend fun Api.graphRemoveFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.remove", buildJsonObject { put("url", url) })
+
 suspend fun Api.graphFacts(personId: Long): List<GraphFact> =
     client.request("graph.facts", buildJsonObject { put("person_id", personId) })
 
@@ -488,6 +495,8 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit) {
                 }
             }
             HorizontalDivider()
+            GraphFeedsSection(api, enabled = s.state == "on")
+            HorizontalDivider()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Notify me of birthdays", style = MaterialTheme.typography.bodyLarge)
@@ -631,4 +640,41 @@ fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
         }
     }
     why?.let { pp -> WhyDialog(pp.person.name + ": " + pp.address, pp.why, onDismiss = { why = null }) }
+}
+
+/** Settings → Graph → Calendar feeds (graph.md "Events from email and calendar feeds"). */
+@Composable
+fun GraphFeedsSection(api: Api, enabled: Boolean) {
+    var feeds by remember { mutableStateOf<List<GraphIcsFeed>>(emptyList()) }
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(enabled) { if (enabled) feeds = runCatching { api.graphFeeds() }.getOrDefault(emptyList()) }
+    Text("Calendar feeds", style = MaterialTheme.typography.titleMedium)
+    Text("Paste an ICS link (a Luma calendar, a Meetup group). most fetches it hourly from that site only, and shows " +
+        "its events with the people you know who attend.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (f in feeds) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(f.host, style = MaterialTheme.typography.bodyLarge)
+                Text(when {
+                    f.error.isNotBlank() -> "Error: " + f.error
+                    f.lastFetch == 0L -> "Not fetched yet"
+                    else -> "${f.events} events · fetched " + friendlyTime(f.lastFetch)
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { scope.launch { feeds = runCatching { api.graphRemoveFeed(f.url) }.getOrDefault(feeds) } }) { Text("Remove") }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(value = link, onValueChange = { link = it }, singleLine = true, enabled = enabled,
+            placeholder = { Text("https://… or webcal://…") }, modifier = Modifier.weight(1f))
+        TextButton(enabled = enabled && link.isNotBlank(), onClick = {
+            scope.launch {
+                try { feeds = api.graphAddFeed(link.trim()); link = ""; error = null } catch (e: Exception) { error = e.message }
+            }
+        }) { Text("Add") }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }

@@ -262,8 +262,8 @@ page.
   event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
 - **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
   core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
-  coming 30 days: title, time, place, link and attendees (matched to people by email). Removing a
-  feed deletes what it gave.
+  coming 30 days: title, time, place, link and attendees (matched to people by email). A repeating
+  event counts by its first instance. Removing a feed deletes what it gave.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
   and attendees of a feed's event. Today shows each upcoming event (the coming 7 days) that the

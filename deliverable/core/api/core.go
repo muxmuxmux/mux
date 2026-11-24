@@ -134,6 +134,8 @@ type Core struct {
 	graph *graph.Graph
 	// graphScanning is set while a Graph scan pass runs (graph.go).
 	graphScanning atomic.Bool
+	// graphFetching is set while Graph's calendar feeds are fetched (graph.go).
+	graphFetching atomic.Bool
 
 	// Blasts (blasts.go): the throttled sender of confirmed blasts.
 	blasts    *outbound.Runner
