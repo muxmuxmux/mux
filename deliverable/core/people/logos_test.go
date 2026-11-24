@@ -9,7 +9,8 @@ import (
 )
 
 // TestSenderLogoPriority (sender-logos.md "Picture priority", "The domain heuristic"): a merged
-// single-person domain is a website-icon candidate, a shared domain never is, BIMI applies while on,
+// single-person domain is a website-icon candidate and gets its BIMI logo, a shared domain gets
+// neither automatically (a pinned BIMI logo still shows), BIMI applies while on,
 // a network photo and a pinned choice win, and a DMARC fail removes every logo.
 func TestSenderLogoPriority(t *testing.T) {
 	f := newFixture(t)
@@ -68,15 +69,27 @@ func TestSenderLogoPriority(t *testing.T) {
 	if got := f.person(f.personOf(alice)).Avatar; got != "" {
 		t.Fatalf("shared domain: alice = %q", got)
 	}
-	// BIMI comes before the website icon, and applies to a shared domain too.
+	// BIMI comes before the website icon; a shared domain's BIMI logo is never shown automatically,
+	// only when pinned.
 	set("bank.example", store.LogoBIMI, "mxc://x/bank-bimi", true)
 	set("mail.example", store.LogoBIMI, "mxc://x/mail-bimi", false)
 	f.recompute()
 	if got := f.person(bank).Avatar; got != "mxc://x/bank-bimi" {
 		t.Fatalf("bimi: bank = %q", got)
 	}
-	if got := f.person(f.personOf(bob)).Avatar; got != "mxc://x/mail-bimi" {
+	bobP := f.personOf(bob)
+	if got := f.person(bobP).Avatar; got != "" {
 		t.Fatalf("bimi on a shared domain: bob = %q", got)
+	}
+	if pl, _, err := f.e.PersonLogos(ctx, bobP); err != nil || pl.BIMI == nil || pl.AutoBIMI != nil {
+		t.Fatalf("bob's picker options = %+v, %v", pl, err)
+	}
+	if err := f.s.SetPersonPhoto(ctx, bobP, &store.PhotoChoice{Logo: logos.PinBIMI}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(bobP).Avatar; got != "mxc://x/mail-bimi" {
+		t.Fatalf("pinned bimi on a shared domain: bob = %q", got)
 	}
 	if v, _ := f.s.LogoVerifiedByBlob(ctx, "mxc://x/bank-bimi"); !v {
 		t.Fatal("the VMC logo is not marked verified")

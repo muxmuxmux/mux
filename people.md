@@ -165,8 +165,8 @@ the same with Graph off.
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages and the rest. With no identity picture, an email
-  sender can show a **sender logo**: its domain's BIMI logo, or, when the user allows it, its
-  website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
+  sender on a domain no other person uses can show a **sender logo**: its domain's BIMI logo, or,
+  when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
   is the **Automatic** choice.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
   person's identities, a photo of their own, the person's BIMI logo or website icon, or initials

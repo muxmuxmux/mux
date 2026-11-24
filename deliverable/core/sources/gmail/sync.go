@@ -46,6 +46,8 @@ type Payload struct {
 	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// Auth is the topmost Authentication-Results header's verdict (email.md "Authentication").
+	Auth *AuthResult `json:"auth,omitempty"`
 	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
 	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
@@ -730,6 +732,10 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated,
+	}
+	if parsed.Auth != (AuthResult{}) {
+		a := parsed.Auth
+		p.Auth = &a
 	}
 	payload, err := json.Marshal(p)
 	if err != nil {

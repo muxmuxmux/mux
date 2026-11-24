@@ -167,7 +167,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) },
-                    onOpenGroup = { push(Screen.GroupProfile(it)) })
+                    onOpenGroup = { push(Screen.GroupProfile(it)) },
+                    onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },

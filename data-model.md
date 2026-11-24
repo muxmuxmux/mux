@@ -27,11 +27,11 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls` or
-  `files`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls`,
+  `files` or `tracking`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
   `outlook`, `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
-  `imessage`, `github`, `androidcalllog` or `quickshare`.
+  `imessage`, `github`, `androidcalllog`, `quickshare` or `tracking` (see [tracking.md](tracking.md)).
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
@@ -112,6 +112,7 @@ A conversation is a container for items, always within one account. It is one of
 - a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
 - a GitHub issue, pull request or discussion (see [github.md](github.md))
+- a tracked delivery, flight or booking (see [tracking.md](tracking.md))
 
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
 `meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
@@ -147,6 +148,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
 | `pending` | WhatsApp (a message not decrypted yet) | the placeholder's Matrix content; silent until the real message replaces it and turns it into a `message` (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)) |
 | `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
+| `tracking` | Tracking ([tracking.md](tracking.md)) | what it is (`source`: `email`, `sms`, `service` or `reminder`), the source item's ID, native ID, conversation and network, sender name, subject, whether it was authenticated, `markup` or `rules`, the stage or change it brought, and a service checkpoint's time, text and place |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
@@ -262,7 +264,7 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
 
 - `sender_auth(address, domain, org_domain, result, ts)`: the latest Gmail DMARC verdict per sender
   address (lowercased), by message date. `result` is `pass` (DMARC passed and `header.from` is the
-  `From` domain), `fail`, or another verdict (`none`, `unaligned`, …).
+  `From` domain or a registrable parent of it), `fail`, or another verdict (`none`, `unaligned`, …).
 - `domain_auth(org_domain, result, ts, last_fail_ts)`: the latest verdict per organisational domain,
   and the time of its latest DMARC fail.
 - `sender_logo(org_domain, kind, status, blob, verified, detail, checked_ts)`: one row per domain and
@@ -271,6 +273,30 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
   marks a VMC. `checked_ts` drives the daily cache.
 - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
   means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+
+## Tracking
+
+Tracking (see [tracking.md](tracking.md)) keeps what it derived in three tables, all removable by
+deleting the Tracking account:
+
+- `tracking(id, conversation_id, kind, status, start_ts, end_ts, done_ts, card, archived_ts,
+  service, service_ref, next_poll_ts, poll_error, created_ts, updated_ts)`: one row per tracked
+  parcel, flight or booking, with its conversation (unique). `kind` is `delivery`, `flight`,
+  `lodging`, `car`, `train`, `bus`, `event` or `restaurant`; `status` the stage or flight status;
+  `start_ts` and `end_ts` the departure and arrival, stay or expected window; `done_ts` when it was
+  delivered or landed; `card` the folded status card as JSON; `archived_ts` when it was archived
+  automatically (0 until then). `service` and `service_ref` name its registration with a live
+  service; `next_poll_ts` is its next poll.
+- `tracking_key(tracking_id, type, value)`: its match keys (`tn`, `order`, `flight`, `res`, `pnr`),
+  unique per type, value and row.
+- `tracking_source(tracking_id, item_native_id, ts, authenticated, method, finding)`: each email,
+  text or service checkpoint that said something about it, with the finding as JSON. The card is
+  the fold of the authenticated rows in time order, so it can always be rebuilt.
+
+An email item's payload keeps `auth`, the result of the topmost `Authentication-Results` header
+(`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,
+results, the services' monthly usage and backoff) is in `most_source_state` under the account
+`tracking:device`; its settings are preferences of scope `tracking`.
 
 ## Item texts
 
@@ -313,7 +339,31 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
+- The `replies` scope holds the suggested-reply settings (see
+  [suggested-replies.md](suggested-replies.md)): `system` and `learned` (`1` or `0`; absent means
+  on and off), `chats` and `notifications` (`0` when off), `candidates` (10, 20 or 30), `show` (1
+  to 5), `half_life_days` (7 to 365), and `built_ts` (when the backfill or the last Rebuild
+  finished).
 - Removing a setting deletes its row.
+
+## Reply bank
+
+The learned suggested replies (see [suggested-replies.md](suggested-replies.md)) are user-curated
+state in four tables. They hold raw text only for eligible short replies, never whole messages,
+and no foreign key to conversations or accounts, so deleting a chat or account leaves them intact.
+
+- `reply_group(id, norm, intent, lang, uses, score, score_ts, last_ts, pinned, pin_text,
+  suppressed, updated_ts)`: one row per group. `norm` is the normalised form that names it
+  (unique); `score` is the decayed score as of `score_ts`; `pin_text` is the pinned phrase as the
+  user typed it; `suppressed` is set by Delete.
+- `reply_variant(group_id, text, uses, last_ts)`: each exact form the user sent, for the display
+  form and the Settings page.
+- `reply_stat(group_id, kind, key, uses)`: counts per group, of kind `lang` (per detected
+  language), `contact` (per conversation key, `conv:<native_id>`), `feature` (per feature of the
+  message it answered) and `pair` (key empty: how often it answered someone's message).
+- `reply_use(item_native_id, group_id, ts)`: each counted sent message, by native ID and time
+  only, so a message counts once and a half-life change can recompute the scores.
+- Clear all learned data deletes every row of the four tables. The settings stay in `pref`.
 
 ## Profiles
 
@@ -450,6 +500,8 @@ The store has at least these indexes:
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
+- Tracking's live-update services keep the user's API keys under `tracking/<service>/key`
+  (`aftership`, `ship24`, `aviationstack`, `aeroapi`).
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

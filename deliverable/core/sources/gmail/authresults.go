@@ -7,58 +7,41 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// Authentication-Results (RFC 8601) as Gmail writes it (email.md "Authentication results",
-// sender-logos.md "Authenticated senders"). This is the one shared helper for every feature that
-// needs Gmail's verdict on a message: only the topmost Authentication-Results header counts, and
-// only when Gmail's receiving server (authserv-id GmailAuthServID) wrote it. Headers further down
-// were added before the message reached Gmail, possibly by the sender, and are never trusted.
+// Authentication-Results (RFC 8601): the one shared helper for every feature that needs the
+// receiving server's verdict on a message (email.md "Authentication", tracking.md "The
+// authentication gate", sender-logos.md "Authenticated senders"). Only the topmost
+// Authentication-Results header counts: it is the receiving server's own; headers further down were
+// added before the message reached it, possibly by the sender, and are never trusted.
 
 // GmailAuthServID is the authserv-id of the Authentication-Results header Gmail adds on receipt.
 const GmailAuthServID = "mx.google.com"
 
-// AuthResults is one parsed Authentication-Results header.
-type AuthResults struct {
-	// AuthServID is the server that wrote the header, lowercased.
-	AuthServID string
-	// Results are the method results in header order.
-	Results []AuthResult
-}
-
-// AuthResult is one method's result, such as dmarc=pass header.from=example.com.
+// AuthResult is what the topmost Authentication-Results header says about a message's From domain.
 type AuthResult struct {
-	Method string // lowercased: "dmarc", "dkim", "spf", ...
-	Result string // lowercased: "pass", "fail", "none", ...
-	Reason string
-	// Props are the properties by lowercased "ptype.property" ("header.from", "smtp.mailfrom").
-	Props map[string]string
+	// DMARC is the header's dmarc result ("pass", "fail", "none", …), or "" without a header.
+	DMARC string `json:"dmarc,omitempty"`
+	// Domain is the From domain the result is for (header.from).
+	Domain string `json:"domain,omitempty"`
+	// Server is the authserv-id ("mx.google.com"), empty for Microsoft's header.
+	Server string `json:"server,omitempty"`
 }
 
-// Find returns the first result of a method, or nil.
-func (a *AuthResults) Find(method string) *AuthResult {
-	if a == nil {
-		return nil
+// ParseAuthResults reads one Authentication-Results header value. Comments are dropped and each
+// method's result is read on its own, so a comment or another method's property never counts.
+func ParseAuthResults(v string) AuthResult {
+	parts := splitOutsideQuotes(stripComments(v), ';')
+	if len(parts) == 0 || strings.TrimSpace(strings.Join(parts, "")) == "" {
+		return AuthResult{}
 	}
-	for i := range a.Results {
-		if a.Results[i].Method == method {
-			return &a.Results[i]
-		}
+	var a AuthResult
+	first := 0
+	if head := strings.Fields(parts[0]); len(head) > 0 && !strings.Contains(parts[0], "=") {
+		// The authserv-id, optionally with a version: "mx.google.com" or "mx.example.com 1".
+		// Microsoft's header has none and starts with a result.
+		a.Server = strings.ToLower(head[0])
+		first = 1
 	}
-	return nil
-}
-
-// ParseAuthResults parses one Authentication-Results header value. Comments are dropped; a value
-// without an authserv-id yields nil.
-func ParseAuthResults(value string) *AuthResults {
-	parts := splitOutsideQuotes(stripComments(value), ';')
-	if len(parts) == 0 {
-		return nil
-	}
-	head := strings.Fields(parts[0])
-	if len(head) == 0 {
-		return nil
-	}
-	out := &AuthResults{AuthServID: strings.ToLower(head[0])}
-	for _, p := range parts[1:] {
+	for _, p := range parts[first:] {
 		toks := fieldsOutsideQuotes(p)
 		if len(toks) == 0 {
 			continue
@@ -67,88 +50,83 @@ func ParseAuthResults(value string) *AuthResults {
 		if !ok {
 			continue // "none", or junk
 		}
-		r := AuthResult{Method: strings.ToLower(strings.TrimSpace(method)), Result: strings.ToLower(unquote(result)), Props: map[string]string{}}
-		if m, _, found := strings.Cut(r.Method, "/"); found {
-			r.Method = m
-		}
-		for _, t := range toks[1:] {
-			k, v, ok := strings.Cut(t, "=")
-			if !ok {
-				continue
-			}
-			k = strings.ToLower(strings.TrimSpace(k))
-			if k == "reason" {
-				r.Reason = unquote(v)
-			} else if strings.Contains(k, ".") {
-				if _, dup := r.Props[k]; !dup {
-					r.Props[k] = unquote(v)
-				}
-			}
-		}
-		out.Results = append(out.Results, r)
-	}
-	return out
-}
-
-// TopAuthResults returns the topmost Authentication-Results header of a raw message when its
-// authserv-id is authServID, otherwise nil: a lower header is never used in its place.
-func TopAuthResults(raw []byte, authServID string) *AuthResults {
-	for _, f := range headerFields(raw) {
-		if !strings.EqualFold(f.name, "Authentication-Results") {
+		method, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(method)), "/")
+		if method != "dmarc" || a.DMARC != "" {
 			continue
 		}
-		ar := ParseAuthResults(f.value)
-		if ar == nil || ar.AuthServID != strings.ToLower(authServID) {
-			return nil
+		a.DMARC = strings.ToLower(unquote(result))
+		for _, t := range toks[1:] {
+			if k, val, ok := strings.Cut(t, "="); ok && strings.EqualFold(strings.TrimSpace(k), "header.from") {
+				a.Domain = strings.ToLower(strings.TrimSuffix(unquote(val), "."))
+				break
+			}
 		}
-		return ar
 	}
-	return nil
+	return a
 }
 
-// DMARCVerdict is Gmail's DMARC verdict on a message for its From domain.
-type DMARCVerdict struct {
-	// Result is the dmarc result ("pass", "fail", "none", ...); "" when Gmail gave none.
-	Result string
-	// HeaderFrom is the domain the verdict is about, lowercased.
-	HeaderFrom string
-	// Aligned is true when HeaderFrom is the domain of the message's From address, or a parent of
-	// it that is still a registrable domain: Gmail names the organisational domain for mail from a
-	// subdomain (From mail.bank.example, header.from=bank.example).
-	Aligned bool
+// TopAuthResult reads the topmost Authentication-Results header of a raw message; a lower header
+// is never used in its place.
+func TopAuthResult(raw []byte) AuthResult {
+	for _, f := range headerFields(raw) {
+		if strings.EqualFold(f.name, "Authentication-Results") {
+			return ParseAuthResults(f.value)
+		}
+	}
+	return AuthResult{}
 }
 
-// Pass reports a DMARC pass aligned with the From domain: the sender really is its domain.
-func (v DMARCVerdict) Pass() bool { return v.Result == "pass" && v.Aligned }
+// trustedServer reports whether the header was written by the receiving server of the account's
+// provider: mx.google.com for Gmail; for Outlook none (Microsoft's header carries no authserv-id)
+// or a Microsoft host.
+func (a AuthResult) trustedServer(network string) bool {
+	switch network {
+	case "gmail":
+		return a.Server == GmailAuthServID
+	case "outlook":
+		s := a.Server
+		return s == "" || s == "outlook.com" || strings.HasSuffix(s, ".outlook.com") || s == "hotmail.com" || strings.HasSuffix(s, ".hotmail.com")
+	}
+	return false
+}
 
-// Outcome is the verdict as kept per sender: "pass", "unaligned" (a pass for another domain),
-// the result itself ("fail", "none", ...), or "" when Gmail gave no verdict.
-func (v DMARCVerdict) Outcome() string {
-	if v.Result == "pass" && !v.Aligned {
+// Aligned reports whether the result is about the From address's own domain: header.from is that
+// domain, or a parent of it that is still a registrable domain. Gmail names the organisational
+// domain for mail from a subdomain ("header.from=example.com" for "news.example.com"), which
+// DMARC's relaxed alignment accepts; a public suffix never counts.
+func (a AuthResult) Aligned(fromAddr string) bool {
+	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(fromAddr)), "@")
+	domain = strings.TrimSuffix(domain, ".")
+	if !ok || a.Domain == "" || !strings.Contains(a.Domain, ".") {
+		return false
+	}
+	if domain == a.Domain {
+		return true
+	}
+	if !strings.HasSuffix(domain, "."+a.Domain) {
+		return false
+	}
+	_, err := publicsuffix.EffectiveTLDPlusOne(a.Domain)
+	return err == nil
+}
+
+// Authenticated reports whether the result passes DMARC for the From address's own domain, written
+// by the receiving server of the account's provider.
+func (a AuthResult) Authenticated(network, fromAddr string) bool {
+	return a.DMARC == "pass" && a.Aligned(fromAddr) && a.trustedServer(network)
+}
+
+// Outcome is the verdict as kept per sender (sender-logos.md): "pass" when Authenticated,
+// "unaligned" for a pass about another domain, the dmarc result itself ("fail", "none", …), or ""
+// when the provider's server gave no verdict.
+func (a AuthResult) Outcome(network, fromAddr string) string {
+	switch {
+	case a.DMARC == "" || !a.trustedServer(network):
+		return ""
+	case a.DMARC == "pass" && !a.Aligned(fromAddr):
 		return "unaligned"
 	}
-	return v.Result
-}
-
-// GmailDMARC reads Gmail's DMARC verdict from a raw message's topmost Authentication-Results
-// header, for the domain of fromAddr.
-func GmailDMARC(raw []byte, fromAddr string) DMARCVerdict {
-	ar := TopAuthResults(raw, GmailAuthServID)
-	d := ar.Find("dmarc")
-	if d == nil {
-		return DMARCVerdict{}
-	}
-	v := DMARCVerdict{Result: d.Result, HeaderFrom: strings.ToLower(strings.TrimSuffix(d.Props["header.from"], "."))}
-	if i := strings.LastIndexByte(fromAddr, '@'); i >= 0 && v.HeaderFrom != "" {
-		from := strings.ToLower(strings.TrimSuffix(fromAddr[i+1:], "."))
-		if from == v.HeaderFrom {
-			v.Aligned = true
-		} else if strings.HasSuffix(from, "."+v.HeaderFrom) {
-			_, err := publicsuffix.EffectiveTLDPlusOne(v.HeaderFrom)
-			v.Aligned = err == nil
-		}
-	}
-	return v
+	return a.DMARC
 }
 
 type headerField struct{ name, value string }

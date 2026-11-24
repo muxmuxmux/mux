@@ -368,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleTracking(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleArrivals(method, params); ok {
 			return result, err
 		}
@@ -452,6 +455,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "kdeconnect.") {
 			if result, ok, err := c.handleKDEConnect(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "replies.") {
+			if result, ok, err := c.handleReplies(method, params); ok {
 				return result, err
 			}
 		}

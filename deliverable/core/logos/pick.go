@@ -32,8 +32,12 @@ const (
 
 // PersonLogos is what a person can show as a sender logo.
 type PersonLogos struct {
-	// BIMI is the logo of the person's most recently authenticated domain with a valid one.
+	// BIMI is the logo of the person's most recently authenticated domain with a valid one: what
+	// the picker offers to pin, shared domain or not.
 	BIMI *store.SenderLogo
+	// AutoBIMI is the logo of the most recently authenticated single-person domain with a valid one:
+	// the only BIMI logo shown without a pin (sender-logos.md "Picture priority").
+	AutoBIMI *store.SenderLogo
 	// Domain is the person's only organisational email domain ("" with none or several).
 	Domain string
 	// FaviconStatus is FaviconEligible or why the person cannot have a website icon.
@@ -101,9 +105,15 @@ func (s *State) ForPerson(addrs []string) PersonLogos {
 		return a < b
 	})
 	for _, d := range pl.Authenticated {
-		if l := s.Logos[store.LogoBIMI][d]; l.Usable() {
+		l := s.Logos[store.LogoBIMI][d]
+		if !l.Usable() {
+			continue
+		}
+		if pl.BIMI == nil {
 			pl.BIMI = l
-			break
+		}
+		if pl.AutoBIMI == nil && s.DomainPersons[d] == 1 {
+			pl.AutoBIMI = l
 		}
 	}
 	domains := EmailDomains(addrs)
@@ -132,8 +142,9 @@ const (
 
 // Pick applies the picture order: the pinned choice (pinned is "", "photo" with pinnedAvatar the
 // chosen identity's or own picture, or a Pin* logo), then the contact or network photo (auto), then
-// the BIMI logo while BIMI is on, then the website icon while website icons are on and the domain is
-// a candidate, then initials (""). A pinned choice that is not available falls through.
+// the BIMI logo of a single-person domain while BIMI is on, then the website icon while website
+// icons are on and the domain is a candidate, then initials (""). A pinned BIMI logo may be of a
+// shared domain. A pinned choice that is not available falls through.
 func Pick(pinned, pinnedAvatar, auto string, pl PersonLogos, set store.LogoSettings) string {
 	switch pinned {
 	case "photo":
@@ -154,8 +165,8 @@ func Pick(pinned, pinnedAvatar, auto string, pl PersonLogos, set store.LogoSetti
 	if auto != "" {
 		return auto
 	}
-	if set.BIMI && pl.BIMI.Usable() {
-		return pl.BIMI.Blob
+	if set.BIMI && pl.AutoBIMI.Usable() {
+		return pl.AutoBIMI.Blob
 	}
 	if set.Favicon && pl.FaviconStatus == FaviconEligible && pl.Favicon.Usable() {
 		return pl.Favicon.Blob

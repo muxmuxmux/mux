@@ -17,12 +17,12 @@ func RecordSenderAuth(ctx context.Context, st *store.Store, raw []byte, fromAddr
 	if addr == "" {
 		return nil
 	}
-	v := GmailDMARC(raw, addr)
-	if v.Outcome() == "" {
+	outcome := TopAuthResult(raw).Outcome(Network, addr)
+	if outcome == "" {
 		return nil
 	}
 	domain := logos.DomainOf(addr)
-	return st.RecordSenderAuth(ctx, addr, domain, logos.OrgDomain(domain), v.Outcome(), tsMS)
+	return st.RecordSenderAuth(ctx, addr, domain, logos.OrgDomain(domain), outcome, tsMS)
 }
 
 // SenderOf is the first From address of a raw message ("" when it has none).

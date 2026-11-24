@@ -391,6 +391,11 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A pending message request (bridgev2's message-request flag on the portal) never notifies as a
   message; its first message is announced once, quietly, as a new request (see
   [requests.md](requests.md#notifications)).
+- A message that notifies carries the reply suggestions for its notification (see
+  [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
+  and actions (on by default), the learned suggestions when the user turned them on, and the Reply
+  action's note when replying would reveal a read in Incognito or Manual mode. Suggestions are
+  computed only then, never in the background.
 
 ### Profiles and notifications
 

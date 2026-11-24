@@ -10,7 +10,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 ## Goals
 
-- One hub list that mixes chats, email threads, GitHub threads and, later, calendar events and meetings.
+- One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+  later, calendar events and meetings.
 - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
   events and meetings in one timeline, with each per-channel conversation still reachable.
 - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
@@ -50,6 +51,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
+  chat each with a status card, optional live updates, reminders and a 60-day backfill.
 - [requests.md](requests.md): message requests, friend requests and invitations per network, and
   the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
@@ -69,6 +72,9 @@ fetches from every source itself, the way Beeper's on-device mode does.
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.
 - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
+- [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
+  opt-in replies learned on the device from the user's own short messages, in chats and
+  notifications.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.

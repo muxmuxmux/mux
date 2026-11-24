@@ -8,7 +8,11 @@ those accounts.
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
-  scheduled sends the user created (see [outbound.md](outbound.md)).
+  scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
+  by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
+  itself (see [suggested-replies.md](suggested-replies.md)).
+- The learned reply bank is built on the device from the user's own short sent messages and never
+  leaves it: no upload, no sync, no logging of its phrases.
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.
@@ -217,6 +221,15 @@ those accounts.
   when the user opens a person's photo picker. No third-party favicon or logo service is used, and no
   request carries anything about the user. Each lookup reveals to the resolver and to the domain that
   this phone knows the domain, as opening its website would.
+- Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
+  never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC
+  for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
+  or business sender can create a tracking chat or change its card, so a phishing email cannot
+  plant a parcel or a flight; its card links are built by `most` or come from the authenticated
+  sender's own domain. Live updates are off by default; with them on, only tracking numbers and
+  carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
+  own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
+  codes, names or text.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or

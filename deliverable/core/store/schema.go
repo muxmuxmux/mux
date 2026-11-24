@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 13
+const schemaVersion = 15
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -377,7 +377,83 @@ CREATE TABLE IF NOT EXISTS most_request (
 	UNIQUE (account_id, kind, native_id)
 );
 `,
-	// v13: sender logos (sender-logos.md, data-model.md "Sender logos"): Gmail's latest DMARC
+	// v13: the learned reply bank (suggested-replies.md, data-model.md "Reply bank"). New tables
+	// only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_reply_group (
+	id         INTEGER PRIMARY KEY,
+	norm       TEXT NOT NULL UNIQUE,
+	intent     TEXT NOT NULL DEFAULT '',
+	lang       TEXT NOT NULL DEFAULT '',
+	uses       INTEGER NOT NULL DEFAULT 0,
+	score      REAL NOT NULL DEFAULT 0,
+	score_ts   INTEGER NOT NULL DEFAULT 0,
+	last_ts    INTEGER NOT NULL DEFAULT 0,
+	pinned     INTEGER NOT NULL DEFAULT 0,
+	pin_text   TEXT NOT NULL DEFAULT '',
+	suppressed INTEGER NOT NULL DEFAULT 0,
+	updated_ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_reply_variant (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	text     TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	last_ts  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, text)
+);
+CREATE TABLE IF NOT EXISTS most_reply_stat (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	kind     TEXT NOT NULL,
+	key      TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, kind, key)
+);
+CREATE TABLE IF NOT EXISTS most_reply_use (
+	item_native_id TEXT PRIMARY KEY,
+	group_id       INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	ts             INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_reply_use_group_idx ON most_reply_use(group_id);
+`,
+	// v14: Tracking (tracking.md, data-model.md "Tracking"): tracked deliveries, flights and
+	// bookings, their match keys and the sources that spoke of them. New tables only, each IF NOT
+	// EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking (
+	id              INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL UNIQUE REFERENCES most_conversation(id) ON DELETE CASCADE,
+	kind            TEXT NOT NULL,
+	status          TEXT NOT NULL DEFAULT '',
+	start_ts        INTEGER NOT NULL DEFAULT 0,
+	end_ts          INTEGER NOT NULL DEFAULT 0,
+	done_ts         INTEGER NOT NULL DEFAULT 0,
+	card            TEXT NOT NULL DEFAULT '{}',
+	archived_ts     INTEGER NOT NULL DEFAULT 0,
+	service         TEXT NOT NULL DEFAULT '',
+	service_ref     TEXT NOT NULL DEFAULT '',
+	next_poll_ts    INTEGER NOT NULL DEFAULT 0,
+	poll_error      TEXT NOT NULL DEFAULT '',
+	created_ts      INTEGER NOT NULL,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_tracking_key (
+	tracking_id INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	type        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	PRIMARY KEY (type, value, tracking_id)
+);
+CREATE INDEX IF NOT EXISTS most_tracking_key_row_idx ON most_tracking_key(tracking_id);
+CREATE TABLE IF NOT EXISTS most_tracking_source (
+	tracking_id    INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	item_native_id TEXT NOT NULL,
+	ts             INTEGER NOT NULL,
+	authenticated  INTEGER NOT NULL DEFAULT 0,
+	method         TEXT NOT NULL DEFAULT '',
+	finding        TEXT NOT NULL DEFAULT '{}',
+	PRIMARY KEY (tracking_id, item_native_id)
+);
+`,
+	// v15: sender logos (sender-logos.md, data-model.md "Sender logos"): Gmail's latest DMARC
 	// verdict per sender address and per domain, and the BIMI and website-icon cache per domain.
 	// New tables only, each IF NOT EXISTS, so it may be renumbered at merge.
 	`

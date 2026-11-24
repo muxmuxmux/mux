@@ -45,6 +45,9 @@ type Parsed struct {
 	To         []Address
 	Cc         []Address
 
+	// Auth is the topmost Authentication-Results header's verdict.
+	Auth AuthResult
+
 	PlainText    string
 	HTML         string
 	Calendars    [][]byte
@@ -90,6 +93,8 @@ func Parse(raw []byte) (*Parsed, error) {
 	}
 	p.References, _ = h.MsgIDList("References")
 	p.Subject, _ = h.Subject()
+	// The topmost header is the receiving server's own; lower ones may be the sender's.
+	p.Auth = ParseAuthResults(h.Get("Authentication-Results"))
 	p.Date, _ = h.Date()
 	p.From = addressList(h, "From")
 	p.ReplyTo = addressList(h, "Reply-To")

@@ -31,7 +31,7 @@ domain, as judged by Gmail.
 - Messages already on the device are read once for their results from the cached raw MIME, so
   existing senders count without waiting for new mail.
 - The parsing is one small helper in the email source (`sources/gmail/authresults.go`), shared with
-  every feature that needs Gmail's authentication verdict.
+  Tracking and every other feature that needs the authentication verdict.
 
 The **organisational domain** of an address is its registrable domain by the Public Suffix List
 (`mail.bank.example` → `bank.example`, `shop.example.co.uk` → `example.co.uk`). Lookups and the
@@ -104,15 +104,17 @@ to a domain that the domain heuristic marks as a candidate.
 
 ### The domain heuristic
 
-The heuristic applies whether website icons are on or off. Per organisational domain, `most` counts
+The heuristic applies to BIMI logos and website icons alike, whether website icons are on or off. Per organisational domain, `most` counts
 how many distinct **people** have an email address on it: any email of any of their identities,
 contact cards included. Several addresses on one person count once, so
 `notifications@bank.example` and `alerts@bank.example` merged into one "Bank" person count as one.
 
 - A domain used by more than one person is a **shared mail domain**: a free mail provider, a
-  company with many employees, a university. It never gets a website icon automatically. Free mail
+  company with many employees, a university. It never gets a BIMI logo or a website icon
+  automatically. Free mail
   providers are recognised this way, from the user's own data; no list is shipped.
-- A domain used by exactly one person is a **candidate**.
+- A domain used by exactly one person is a **candidate**. Only candidates get a BIMI logo or a
+  website icon automatically.
 - A person with email addresses on more than one organisational domain never gets a website icon,
   automatically or in the picker: the domains conflict.
 
@@ -123,8 +125,9 @@ A person's picture is the first of:
 1. the **pinned choice** on the contact profile (see [views.md](views.md#choose-photo)): an
    identity's picture, the user's own photo, the BIMI logo, the website icon, or initials;
 2. a **contact or network photo** (the Automatic choice of [people.md](people.md#person-name-and-picture));
-3. the **BIMI logo**, while BIMI is on: of the person's authenticated sender domains with a valid
-   logo, the one with the most recent authenticated mail;
+3. the **BIMI logo**, while BIMI is on: of the person's authenticated sender domains that are
+   candidates (used by this person only, see [the domain heuristic](#the-domain-heuristic)) and
+   have a valid logo, the one with the most recent authenticated mail;
 4. the **website icon**, while website icons are on, the person's only domain is a candidate and it
    has an authenticated sender;
 5. **initials**.
@@ -133,9 +136,10 @@ A pinned BIMI logo or website icon that is no longer available (the certificate 
 failed DMARC, the domain became shared) falls back to the order above, from step 2. A pinned website
 icon is shown even while the global switch is off: the user chose it for this person.
 
-The BIMI logo applies to shared domains too: the certificate vouches for the domain, whoever sends
-from it. A free mail provider that publishes BIMI would show its logo for its users who have no
-photo; pinning **Initials** on such a person keeps their initials.
+A shared domain's BIMI logo is never shown automatically: a friend on a free mail provider, or one
+of several people at a company, must not get the provider's or the company's logo. The picker still
+offers the **Brand logo** of any person whose authenticated domain has a valid BIMI logo, shared or
+not, so the user can pin it by hand.
 
 ## Lookups and caching
 
