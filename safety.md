@@ -8,7 +8,14 @@ those accounts.
 - `most` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
-  scheduled sends the user created (see [outbound.md](outbound.md)).
+  scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
+  by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
+  itself (see [suggested-replies.md](suggested-replies.md)).
+- The learned reply bank is on by default. It is built on the device, in the background, from the
+  user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
+  It only suggests; a suggestion shows only when the model is confident, and nothing is sent until
+  the user taps or long-presses it. The user can turn it off and clear it in Settings → Suggested
+  replies.
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.
@@ -134,7 +141,8 @@ those accounts.
   logged. The diagnostic log names only the item, the confidence and the code's length; the
   event field that carries the code (`otp`) is masked by the log redactor. Copying a code sends
   nothing: no read receipt, no `\Seen`, no message, in every receipt mode. `most` never sends,
-  forwards or shares a code; Telegram's own login code is never copied automatically.
+  forwards or shares a code; Telegram's own login code is never copied automatically. The recent
+  detections list stores only a masked code ("•••• 56"), never the code itself.
 - Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
   their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
   app's manifest or switched off in code.
@@ -200,14 +208,41 @@ those accounts.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
-  every 7 hours) on the Telegram connection the account already has, stopping at the first
-  flood-wait until it passes; the hosts of the ICS links the user added; and OpenStreetMap tiles,
+  every 7 hours, spacing kept across restarts so starting the app never calls) on the Telegram
+  connection the account already has, with no call per contact, and none at all for 1.5 times any
+  FLOOD_WAIT Telegram asks for; the hosts of the ICS links the user added; and OpenStreetMap tiles,
   as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
   LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
 - Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups only for the
+  organisational domains of senders Gmail authenticated, at most once a day per domain, in the
+  background and never because a message was opened: the domain's `default._bimi` and `_dmarc` TXT
+  records through the system resolver, then the logo and certificate URLs the BIMI record names.
+  Website icons, off by default, fetch only from the sender's own domain (its home page,
+  `/apple-touch-icon.png`, `/favicon.ico`), automatically only while the switch is on, and on demand
+  when the user opens a person's photo picker. No third-party favicon or logo service is used, and no
+  request carries anything about the user. Each lookup reveals to the resolver and to the domain that
+  this phone knows the domain, as opening its website would.
+- Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
+  never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC
+  for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
+  or business sender can create a tracking chat or change its card, so a phishing email cannot
+  plant a parcel or a flight; its card links are built by `most` or come from the authenticated
+  sender's own domain. Its server lookback for older bookings opens the mailbox read-only
+  (`EXAMINE`, `BODY.PEEK`), so it never marks, moves or labels anything, and fetches at most 600
+  messages per account, once. Live updates are off by default; with them on, only tracking numbers and
+  carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
+  own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
+  codes, names or text.
+- Links (see [links.md](links.md)) are checked on the device with no request: the suspicious-link
+  checks and redirect unwrapping never fetch the link or its target. `most` never opens a link by
+  itself; only the user's tap does. The optional Safe Browsing check, off by default, sends only
+  4-byte prefixes of SHA-256 hashes of the link's host and path expressions to
+  `safebrowsing.googleapis.com` with the user's own key; `most` never creates the key. Logs never
+  carry link addresses.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or

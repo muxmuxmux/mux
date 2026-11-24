@@ -1,0 +1,354 @@
+package tracking
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Card is the status card as the app shows it (tracking.md "Status card"; the tracking.card
+// answer). The core words every label so the app only lays it out.
+type Card struct {
+	ConversationID int64         `json:"conversation_id"`
+	Kind           string        `json:"kind"`
+	Title          string        `json:"title"`
+	Status         string        `json:"status"`
+	StatusLabel    string        `json:"status_label"`
+	Tone           string        `json:"tone"`
+	Stages         []string      `json:"stages"`
+	Stage          int           `json:"stage"`
+	Rows           []CardRow     `json:"rows"`
+	Links          []CardLink    `json:"links"`
+	Segments       []CardSegment `json:"segments"`
+	Barcode        *Barcode      `json:"barcode"`
+	Trip           []TripLink    `json:"trip"`
+	// TripTitle names the trip it is part of ("Trip to Vienna, Aug 2026"), or "".
+	TripTitle string `json:"trip_title"`
+	// TripConversationID is that trip's own chat, 0 for none.
+	TripConversationID int64 `json:"trip_conversation_id"`
+	// Legs are a trip card's itinerary rows.
+	Legs        []TripLeg `json:"legs"`
+	CanRefresh  bool      `json:"can_refresh"`
+	ServiceNote string    `json:"service_note"`
+}
+
+// CardRow is one labelled value, with Copy when it is a number or code.
+type CardRow struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	Copy  bool   `json:"copy"`
+}
+
+// CardLink is a button that opens a URL.
+type CardLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+	Kind  string `json:"kind"`
+}
+
+// CardSegment is one leg from a place to another.
+type CardSegment struct {
+	FromCode   string `json:"from_code"`
+	FromName   string `json:"from_name"`
+	FromDetail string `json:"from_detail"`
+	ToCode     string `json:"to_code"`
+	ToName     string `json:"to_name"`
+	ToDetail   string `json:"to_detail"`
+	Depart     string `json:"depart"`
+	DepartNote string `json:"depart_note"`
+	Arrive     string `json:"arrive"`
+	ArriveNote string `json:"arrive_note"`
+}
+
+// Barcode is a boarding pass or ticket code to draw.
+type Barcode struct {
+	Format string `json:"format"`
+	Data   string `json:"data"`
+}
+
+// TripLeg is one row of a trip's itinerary: a flight, stay or rental, tappable to its own chat.
+type TripLeg struct {
+	ConversationID int64  `json:"conversation_id"`
+	Kind           string `json:"kind"`
+	When           string `json:"when"`
+	What           string `json:"what"`
+	Code           string `json:"code"`
+	Status         string `json:"status"`
+	Tone           string `json:"tone"`
+}
+
+// LegWhen is a leg's time: "Sat 1 Aug 18:00", "1–15 Aug" for a stay, "Sat 1 Aug 10:00 – Sat 15 Aug
+// 08:00" for a rental.
+func LegWhen(d *Details) string {
+	switch d.Kind {
+	case KindLodging:
+		return RangeLabel(d.Start.Local, d.End.Local)
+	case KindCar:
+		if d.End.Local != "" {
+			return TimeLabel(d.Start.Local) + " – " + TimeLabel(d.End.Local)
+		}
+		return TimeLabel(d.Start.Local)
+	}
+	return TimeLabel(firstNonEmpty(d.Depart.Local, d.Date, d.Start.Local))
+}
+
+// LegWhat is a leg's route or place: "AC 856 YYZ→LHR", "Hotel Example", "Hertz · Vienna Airport (VIE)".
+func LegWhat(d *Details) string {
+	switch d.Kind {
+	case KindFlight, KindTrain, KindBus:
+		t := strings.TrimSpace(d.Airline + " " + d.Number)
+		from, to := firstNonEmpty(d.From.Code, d.From.Name), firstNonEmpty(d.To.Code, d.To.Name)
+		if from != "" && to != "" {
+			t = strings.TrimSpace(t + " " + from + "→" + to)
+		}
+		return t
+	case KindCar:
+		place := rentalEndLabel(Times{}, d.From)
+		if ret := rentalEndLabel(Times{}, d.To); ret != "" && ret != place {
+			place += " → " + ret
+		}
+		return strings.Trim(d.Company+" · "+place, " ·")
+	}
+	return firstNonEmpty(d.Name, d.Company, d.Address)
+}
+
+// TripLink is another chat of the same trip.
+type TripLink struct {
+	ConversationID int64  `json:"conversation_id"`
+	Title          string `json:"title"`
+}
+
+// ParseTicketToken reads a schema.org ticketToken ("qrCode:…", "aztecCode:…", "barcode128:…",
+// "pdf417:…"); nil for an unknown prefix.
+func ParseTicketToken(tok string) *Barcode {
+	prefix, data, ok := strings.Cut(strings.TrimSpace(tok), ":")
+	if !ok || data == "" {
+		return nil
+	}
+	switch strings.ToLower(prefix) {
+	case "qrcode":
+		return &Barcode{"qr", data}
+	case "aztecode", "azteccode":
+		return &Barcode{"aztec", data}
+	case "barcode128":
+		return &Barcode{"code128", data}
+	case "pdf417":
+		return &Barcode{"pdf417", data}
+	}
+	return nil
+}
+
+// StatusOf is a card's status label and tone.
+func StatusOf(d *Details) (label, tone string) {
+	label = StatusLabel(d.Kind, d.Status)
+	switch d.Status {
+	case StageDelivered, FlightLanded, StatusCompleted:
+		tone = "good"
+	case StageOutForDelivery, StagePickup, FlightBoarding:
+		tone = "good"
+	case StageException, StatusCancelled:
+		tone = "bad"
+	case FlightDelayed:
+		tone = "warn"
+	default:
+		tone = "neutral"
+	}
+	if d.Kind == KindFlight {
+		switch {
+		case d.Status == FlightDelayed || d.Status == FlightScheduled && d.DelayMin >= 15 || d.Status == FlightOnTime && d.DelayMin >= 15:
+			label, tone = "Delayed", "warn"
+			if d.DelayMin > 0 {
+				label += " " + strconv.Itoa(d.DelayMin) + " min"
+			}
+		case d.Status == FlightOnTime:
+			tone = "good"
+		}
+	}
+	if label == "" {
+		label = "Tracking"
+	}
+	return label, tone
+}
+
+// BuildCard words the card of folded details.
+func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
+	if loc == nil {
+		loc = time.Local
+	}
+	c := &Card{ConversationID: convID, Kind: d.Kind, Title: Title(d), Status: d.Status, Stage: -1,
+		Stages: []string{}, Rows: []CardRow{}, Links: []CardLink{}, Segments: []CardSegment{}, Trip: []TripLink{}, Legs: []TripLeg{}}
+	c.StatusLabel, c.Tone = StatusOf(d)
+	row := func(label, value string, copy bool) {
+		if strings.TrimSpace(value) != "" {
+			c.Rows = append(c.Rows, CardRow{label, value, copy})
+		}
+	}
+	switch d.Kind {
+	case KindDelivery:
+		c.Stages = append(c.Stages, StageLabels...)
+		c.Stage = StageRank(d.Status)
+		if c.Stage < 0 {
+			// An exception or a cancellation shows above the bar at the stage reached before it.
+			c.Stage = -1
+		}
+		var carriers []string
+		for _, p := range d.Parcels {
+			if cr := CarrierByID(p.Carrier); cr != nil && !contains(carriers, cr.Name) {
+				carriers = append(carriers, cr.Name)
+			}
+		}
+		row("Carrier", strings.Join(carriers, ", "), false)
+		label := "Tracking number"
+		for _, p := range d.Parcels {
+			row(label, p.Number, true)
+			if u := TrackURL(p.Carrier, p.Number); u != "" {
+				name := "carrier"
+				if cr := CarrierByID(p.Carrier); cr != nil {
+					name = cr.Name
+				}
+				c.Links = append(c.Links, CardLink{"Track on " + name, u, "track"})
+			}
+		}
+		if d.Status != StageDelivered && d.ExpectedTS > 0 {
+			row("Expected", expectedLabel(d.ExpectedTS, d.ExpectedEnd, loc), false)
+		}
+		if d.DeliveredTS > 0 && d.Status == StageDelivered {
+			row("Delivered", dayOf(d.DeliveredTS, loc), false)
+		}
+		row("Store", d.Store, false)
+		item := d.Item
+		if item != "" && d.MoreItems > 0 {
+			item += " and " + strconv.Itoa(d.MoreItems) + " more"
+		}
+		row("Item", item, false)
+		row("Order number", d.Order, true)
+	case KindFlight, KindTrain, KindBus:
+		if d.Kind == KindFlight {
+			row("Booking code", d.PNR, true)
+			row("Airline", firstNonEmpty(d.AirlineName, d.Airline), false)
+			row("Flight", strings.TrimSpace(d.Airline+" "+d.Number), false)
+		} else {
+			row("Confirmation", firstNonEmpty(d.Confirmation, d.PNR), true)
+			row("Operator", d.Company, false)
+			row("Number", d.Number, false)
+		}
+		seg := CardSegment{
+			FromCode: d.From.Code, FromName: firstNonEmpty(d.From.Name, AirportName(d.From.Code)), FromDetail: placeDetail(d.From, d.Kind),
+			ToCode: d.To.Code, ToName: firstNonEmpty(d.To.Name, AirportName(d.To.Code)), ToDetail: placeDetail(d.To, d.Kind),
+			Depart: TimeLabel(firstNonEmpty(d.Depart.Local, d.Date)), Arrive: TimeLabel(d.Arrive.Local),
+		}
+		seg.DepartNote = timeNote(d.Depart, d.DelayMin)
+		seg.ArriveNote = timeNote(d.Arrive, 0)
+		c.Segments = append(c.Segments, seg)
+		row("Seat", strings.Join(d.Seats, ", "), false)
+		row("Passengers", strings.Join(d.Passengers, ", "), false)
+		row("Baggage", d.Baggage, false)
+		row("Boarding group", d.BoardingGroup, false)
+		if d.CheckinURL != "" {
+			c.Links = append(c.Links, CardLink{"Check in", d.CheckinURL, "checkin"})
+		}
+		if d.ManageURL != "" {
+			c.Links = append(c.Links, CardLink{"Manage booking", d.ManageURL, "manage"})
+		}
+	default:
+		row("Confirmation", d.Confirmation, true)
+		switch d.Kind {
+		case KindLodging:
+			row("Hotel", d.Name, false)
+			row("Address", d.Address, false)
+			row("Check-in", TimeLabel(d.Start.Local), false)
+			row("Check-out", TimeLabel(d.End.Local), false)
+		case KindCar:
+			row("Company", d.Company, false)
+			row("Car class", d.Name, false)
+			row("Pick-up", rentalEndLabel(d.Start, d.From), false)
+			row("Return", rentalEndLabel(d.End, d.To), false)
+		case KindEvent:
+			row("Event", d.Name, false)
+			row("Place", d.Address, false)
+			row("Starts", TimeLabel(d.Start.Local), false)
+		case KindRestaurant:
+			row("Restaurant", d.Name, false)
+			row("Address", d.Address, false)
+			row("Time", TimeLabel(d.Start.Local), false)
+			if d.PartySize > 0 {
+				row("Party", strconv.Itoa(d.PartySize), false)
+			}
+		}
+		row("Name", strings.Join(d.Passengers, ", "), false)
+		if d.ManageURL != "" {
+			c.Links = append(c.Links, CardLink{"Manage booking", d.ManageURL, "manage"})
+		}
+	}
+	c.Barcode = ParseTicketToken(d.TicketToken)
+	for i := range c.Rows {
+		c.Rows[i].Value = strings.TrimSuffix(strings.TrimPrefix(c.Rows[i].Value, " · "), " · ")
+	}
+	return c
+}
+
+func contains(l []string, s string) bool {
+	for _, v := range l {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func placeDetail(p Place, kind string) string {
+	var parts []string
+	if p.Terminal != "" {
+		parts = append(parts, "Terminal "+p.Terminal)
+	}
+	if p.Gate != "" {
+		if kind == KindFlight {
+			parts = append(parts, "Gate "+p.Gate)
+		} else {
+			parts = append(parts, "Platform "+p.Gate)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func timeNote(t Times, delay int) string {
+	switch {
+	case t.ActLocal != "":
+		return "Actual " + ClockLabel(t.ActLocal)
+	case t.EstLocal != "" && t.EstLocal != t.Local:
+		n := "Est. " + ClockLabel(t.EstLocal)
+		if delay != 0 {
+			n += " (" + DelayText(delay) + ")"
+		}
+		return n
+	case t.Local != "" && !t.ZoneKnown && len(t.Local) > 10:
+		return "Local time as the email gave it"
+	}
+	return ""
+}
+
+func dayOf(ts int64, loc *time.Location) string {
+	return time.UnixMilli(ts).In(loc).Format("Mon 2 Jan")
+}
+
+// expectedLabel is "Tue 9 Dec", or "9–11 Dec" for a range.
+func expectedLabel(from, until int64, loc *time.Location) string {
+	a := time.UnixMilli(from).In(loc)
+	if until <= 0 {
+		return a.Format("Mon 2 Jan")
+	}
+	return RangeLabel(a.Format("2006-01-02"), time.UnixMilli(until).In(loc).Format("2006-01-02"))
+}
+
+// rentalEndLabel is "Sat 1 Aug 10:00 · Vienna Airport (VIE)", in the place's local time.
+func rentalEndLabel(t Times, p Place) string {
+	place := p.Name
+	if p.Code != "" {
+		if place != "" {
+			place += " (" + p.Code + ")"
+		} else {
+			place = p.Code
+		}
+	}
+	return strings.Trim(strings.TrimSpace(TimeLabel(t.Local)+" · "+place), " ·")
+}

@@ -28,6 +28,11 @@ and names the person.
 
 - Phones are normalized to E.164. A number written without a country code is read in the default
   region: the `default_region` in the core configuration, otherwise the device locale's country.
+  A contact card's number that is not a number there may still be read in a country the contact
+  hints (its address, or its person's other international numbers) when it is a valid number in
+  that country; it is then a key. Otherwise it is no key, and the card keeps it as written for
+  display only. No country is ever guessed without a hint (see
+  [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - Emails are lowercased. For Gmail addresses (`gmail.com`, `googlemail.com`) the matching form also
   drops dots and `+tags` in the local part, and other domains drop `+tags`; the stored address is
   never rewritten.
@@ -164,9 +169,13 @@ the same with Graph off.
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages and the rest. This is the **Automatic** choice.
+  WhatsApp, Telegram, Messenger, Google Messages and the rest. With no identity picture, an email
+  sender on a domain no other person uses can show a **sender logo**: its domain's BIMI logo, or,
+  when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
+  is the **Automatic** choice.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
-  person's identities, or a photo of their own (see [views.md](views.md#choose-photo)). A chosen
+  person's identities, a photo of their own, the person's BIMI logo or website icon, or initials
+  (see [views.md](views.md#choose-photo)). A chosen
   identity photo follows that identity's picture as it changes, but no other identity's picture
   replaces it; a photo of the user's own never changes. If the chosen identity leaves the person
   (a split) or loses its picture, the Automatic choice applies. **Automatic** clears the choice.
@@ -177,6 +186,10 @@ the same with Graph off.
   profile, search results and notifications.
 - A photo of the user's own is kept on the device as a local media file. It is never uploaded to
   any network.
+- **Sender domains.** The people grouping also feeds the sender-logo domain heuristic: per
+  organisational email domain, the number of distinct persons with an address on it (see
+  [sender-logos.md](sender-logos.md#the-domain-heuristic)). It is recomputed with the grouping, so
+  a merge or split changes which domains are shared.
 - Groups work the same way: a group thread's picture can be chosen from the pictures of its
   conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
 

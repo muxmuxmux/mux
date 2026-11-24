@@ -44,6 +44,7 @@ sealed interface Screen {
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     data class GraphMap(val query: String? = null) : Screen
+    data object GraphNetwork : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -54,6 +55,8 @@ sealed interface Screen {
     data class LicenceText(val component: Int) : Screen
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     data class Connect(val sharePersonId: Long? = null) : Screen
+    /** A one-time code's source view (views.md "One-time codes", Why?), with Not a code open when asked. */
+    data class CodeSource(val itemId: Long, val notACode: Boolean = false) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -94,6 +97,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
+            LinkSheetHost(api) // every link's tap and long-press (links.md)
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
@@ -120,6 +124,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onRailView = { v ->
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
+                            RailView.Network -> push(Screen.GraphNetwork)
                             RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
@@ -165,7 +170,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) },
-                    onOpenGroup = { push(Screen.GroupProfile(it)) })
+                    onOpenGroup = { push(Screen.GroupProfile(it)) },
+                    onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
@@ -201,6 +207,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
+                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -213,11 +220,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
                 is Screen.LicenceText -> LicenceTextScreen(s.component, onBack = { pop() })
+                is Screen.CodeSource -> CodeSourceScreen(api, s.itemId, s.notACode, onBack = { pop() },
+                    onOpenChat = { id, title -> push(Screen.Channel(id, title)) })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
-                OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) },
+                    onWhy = { push(Screen.CodeSource(it)) })
                 // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
@@ -256,7 +266,7 @@ fun networkColor(network: String): Color = when (network) {
     "kdeconnect" -> Color(0xFF1D99F3)
     "irc" -> Color(0xFF00897B)
     "xmpp" -> Color(0xFF002B5C)
-    "bonjour" -> Color(0xFF8E24AA)
+    "bonjour" -> Color(0xFFF57C00)
     "gmail" -> Color(0xFFD93025)
     "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)

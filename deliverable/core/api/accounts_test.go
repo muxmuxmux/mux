@@ -46,6 +46,7 @@ func TestAccountSettingsAndRemoval(t *testing.T) {
 	raw, _ := json.Marshal(resp.Result)
 	var views []AccountView
 	_ = json.Unmarshal(raw, &views)
+	views = withoutTracking(views)
 	if len(views) != 1 || views[0].Prefs.Label != "Home" || !views[0].Prefs.Muted || !views[0].CanRemove || views[0].CanReconnect {
 		t.Fatalf("accounts.list = %s", raw)
 	}

@@ -47,11 +47,14 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Contacts("Contacts", "Phone contacts, each account's contact list and live search"),
     Labels("Labels", "Create, rename and recolour labels", Screen.Labels),
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
+    Codes("One-time codes", "Copying codes, what is never a code, and recent detections"),
     Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
+    Replies("Suggested replies", "Smart replies in notifications, and replies learned on this device"),
     Appearance("Appearance", "Colour network icons"),
-    Privacy("Privacy", "Incognito and remote images"),
+    Privacy("Privacy", "Incognito, remote images, sender logos and links"),
     Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
+    Battery("Battery", "How often most wakes the phone, and every background feature"),
     Storage("Storage and diagnostics", "Logs and the debug level"),
     About("About", "Version, licences and source code"),
 }
@@ -170,23 +173,11 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         onClick = { nav.open(Screen.Profiles) })
                     PageRow("Event reminders", "In the calendar account's settings, on the Accounts page",
                         onClick = { nav.open(Screen.Accounts) })
-                    // One-time codes (views.md "One-time codes").
-                    IncognitoSync(api)
-                    val scope = rememberCoroutineScope()
-                    val p = IncognitoState.privacy
-                    fun setCodes(codes: Boolean? = null, autoCopy: Boolean? = null) {
-                        scope.launch {
-                            try { IncognitoState.privacy = api.setPrivacy(otpCodes = codes, otpAutoCopy = autoCopy) } catch (e: Exception) { e.rethrowCancellation() }
-                        }
-                    }
-                    PageRow("One-time codes", "Verification codes from texts, emails and chats, with a Copy button", trailing = {
-                        Switch(checked = p.otpCodes, onCheckedChange = { setCodes(codes = it) })
-                    })
-                    PageRow("Copy codes automatically", if (p.otpCodes) "Only while the phone is unlocked; the copy is marked sensitive"
-                        else "Turn on One-time codes first", trailing = {
-                        Switch(checked = p.otpAutoCopy && p.otpCodes, enabled = p.otpCodes, onCheckedChange = { setCodes(autoCopy = it) })
-                    })
+                    PageRow("One-time codes", "Copying codes, what is never a code, and recent detections",
+                        onClick = { nav.open(Screen.SettingsPage(SettingsSection.Codes)) })
                 }
+                // One-time codes (views.md "One-time codes").
+                SettingsSection.Codes -> OneTimeCodesPage(api) { nav.open(Screen.CodeSource(it)) }
                 SettingsSection.Contacts -> {
                     // views.md "Contact settings": phone contacts, live search and each account's directory.
                     Column(Modifier.padding(vertical = 6.dp)) {
@@ -228,9 +219,15 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         })
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
+                    // Sender logos (sender-logos.md "Settings").
+                    SenderLogosSettings(api)
+                    // Links (links.md "Settings").
+                    LinkSettingsSection(api)
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                     PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
+                SettingsSection.Battery -> BatteryPage(api, nav)
+                SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
                 }

@@ -244,7 +244,6 @@ fun rememberGitHubThread(api: Api, conv: Conversation?): GitHubThread? {
 fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLeave: () -> Unit, onError: (String?) -> Unit) {
     if (conv?.network != "github") return
     var open by remember { mutableStateOf(false) }
-    var link by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun run(action: String, leave: Boolean) {
         open = false
@@ -263,11 +262,10 @@ fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLea
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.BellOff), text = { Text("Unsubscribe") }, onClick = { run("unsubscribe", leave = true) })
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, onClick = { run("refresh", leave = false) })
             thread?.htmlUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { open = false; link = url })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { open = false; Links.tap(url) })
             }
         }
     }
-    LinkConfirmDialog(link) { link = null }
 }
 
 // ---- bubbles ----
@@ -283,7 +281,6 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
     val mine = item.fromMe
     var menu by remember(item.id) { mutableStateOf(false) }
     var picking by remember(item.id) { mutableStateOf(false) }
-    var link by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun react(key: String, on: Boolean) {
         scope.launch {
@@ -315,7 +312,7 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
                 Text(p.path + if (p.line > 0) ":${p.line}" else "", fontFamily = FontFamily.Monospace, fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (p.body.isNotBlank()) MarkdownView(p.body, p.repo, onLink = { link = it })
+            if (p.body.isNotBlank()) MarkdownView(p.body, p.repo)
             if (p.reactions.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((key, emoji) in GitHubReactions) {
@@ -341,11 +338,10 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
             } else {
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
                 if (p.type != "review") DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("React…") }, onClick = { picking = true })
-                if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; link = p.htmlUrl })
+                if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; Links.tap(p.htmlUrl) })
             }
         }
     }
-    LinkConfirmDialog(link) { link = null }
 }
 
 /** Opens GitHub's device sign-in page in the system browser, where the user enters the code. */

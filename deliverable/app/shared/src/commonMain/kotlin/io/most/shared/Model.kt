@@ -66,7 +66,13 @@ data class Item(
     val redacted: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
     val reply: ReplyPreview? = null,
+    /** Where a gathered item comes from, in a tracking chat or trip (tracking.md "What is in a chat"). */
+    val via: ItemVia? = null,
 )
+
+/** A gathered item's origin: "from Amazon email", whether it passed the authentication gate, and its own chat. */
+@Serializable
+data class ItemVia(val label: String = "", val authenticated: Boolean = true, val conversationId: Long = 0)
 
 @Serializable
 data class Account(
@@ -214,6 +220,7 @@ fun networkLabel(network: String): String = when (network) {
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     "androidcalllog" -> "Phone"
     "quickshare" -> "Quick Share"
+    TrackingNetwork -> "Tracking"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
     "outlook" -> "Outlook"

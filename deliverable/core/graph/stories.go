@@ -95,6 +95,14 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		}
 		ref := fmt.Sprintf("tg:%s:%d:%d", accountID, s.UserID, s.StoryID)
 		keep[ref] = true
+		if s.BlobRef == "" {
+			// Not downloaded this time because it is already stored: keep what is there.
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM g_observation WHERE source = ? AND source_ref = ?`,
+				SourceTGStories, ref).Scan(&n); err == nil && n > 0 {
+				continue
+			}
+		}
 		raw := map[string]any{"story_id": s.StoryID, "date": s.Date, "expire": s.Expire, "caption": s.Caption, "mime": s.Mime,
 			"blob": s.BlobRef, "access_hash": fmt.Sprint(s.AccessHash), "account": accountID, "user_id": fmt.Sprint(s.UserID)}
 		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceTGStories, AccountID: accountID, SourceRef: ref,

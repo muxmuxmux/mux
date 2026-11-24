@@ -224,7 +224,6 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
     var all by remember { mutableStateOf(false) }
     var why by remember { mutableStateOf<GraphMoment?>(null) }
     val scope = rememberCoroutineScope()
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     suspend fun load() { events = if (on) runCatching { api.graphLifeEvents(personId) }.getOrDefault(emptyList()) else emptyList() }
     LaunchedEffect(personId, on) { load() }
     if (events.isEmpty()) return
@@ -241,7 +240,7 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
                     TextButton(onClick = { why = m }) { Text("Why?") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (m.pointerUrl.isNotBlank()) TextButton(onClick = { runCatching { uri.openUri(m.pointerUrl) } }) { Text("Open in app") }
+                    if (m.pointerUrl.isNotBlank()) TextButton(onClick = { Links.tap(m.pointerUrl) }) { Text("Open in app") }
                     if (m.conversationId != 0L) TextButton(onClick = { onOpenConversation(m.conversationId, "") }) { Text("Open") }
                     for (a in m.actions) {
                         val label = when (a) { "confirm" -> "Confirm"; "reject" -> "Not right"; "dismiss" -> "Dismiss"; else -> a }
@@ -274,33 +273,16 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
     val line = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text("Connections", style = MaterialTheme.typography.titleSmall)
-        BoxWithConstraints(Modifier.fillMaxWidth().height(280.dp)) {
-            val wPx = constraints.maxWidth.toFloat()
-            val hPx = constraints.maxHeight.toFloat()
-            val c = Offset(wPx / 2, hPx / 2)
-            val r = minOf(wPx, hPx) / 2 - with(density) { 30.dp.toPx() }
-            val maxW = links.maxOf { it.weight }.coerceAtLeast(0.1)
-            val spots = links.mapIndexed { i, _ ->
-                val a = -PI / 2 + 2 * PI * i / links.size
-                Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
-            }
-            Canvas(Modifier.fillMaxSize()) {
-                links.forEachIndexed { i, l ->
-                    drawLine(line.copy(alpha = 0.55f), c, spots[i], strokeWidth = (1.5f + 5f * (l.weight / maxW).toFloat()).dp.toPx())
-                }
-            }
-            val half = with(density) { 20.dp.toPx() }
-            Box(Modifier.offset { IntOffset((c.x - with(density) { 26.dp.toPx() }).roundToInt(), (c.y - with(density) { 26.dp.toPx() }).roundToInt()) }) {
-                Avatar(name, "", avatar, api, size = 52)
-            }
-            links.forEachIndexed { i, l ->
-                val p = spots[i]
-                Column(Modifier.offset { IntOffset((p.x - half - with(density) { 10.dp.toPx() }).roundToInt(), (p.y - half).roundToInt()) }
-                    .width(60.dp).clickable { picked = l }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(l.person.name, "", l.person.avatar, api, size = 40)
-                    Text(l.person.name.substringBefore(' '), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+        // The same live picture as the Graph page: the person pinned in the middle, their links
+        // around them; drag people to pull them about (graph.md "Connections").
+        val forceNodes = remember(links, personId) {
+            val maxW = links.maxOfOrNull { it.weight }?.coerceAtLeast(0.1) ?: 1.0
+            listOf(ForceNode(personId, name, avatar, group = 0, weight = 1f)) +
+                links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
+        }
+        val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
+        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId) { tapped ->
+            links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
         }
         TextButton(onClick = {
             seeAll = true

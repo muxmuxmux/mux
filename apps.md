@@ -86,6 +86,9 @@ disclaimer.
 - A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
   automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects. A
   sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.
+- The app also reports the last unlock (`ACTION_USER_PRESENT`), Do Not Disturb changes, the
+  battery level, whether the network is metered and which message notification channels are off,
+  for the wake policy (see [battery.md](battery.md#inputs)).
 - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
   diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
   doing (see [login-and-health.md](login-and-health.md)).
@@ -111,6 +114,15 @@ disclaimer.
 - Each notification has two actions:
   - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
     sent automatically. The sent reply then shows in the notification, or why it failed.
+    - Its choices are the learned suggestions that clear the confidence threshold, at most 5. When
+      there are none, it has no choices, so the system's own smart replies can show instead (System
+      UI shows an app's choices in place of generated ones, not both); contextual actions may show
+      either way. **System suggestions in notifications** turns the system's off (see
+      [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
+      only when the user taps it, like typed text.
+    - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
+      receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
+      Instagram).
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
@@ -159,7 +171,9 @@ disclaimer.
     instead of its conversation's notification. The title is the grouped code, the text is the
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
-  - Its one action is **Copy 123 456**. The action starts `CopyCodeActivity`, a translucent
+  - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
+    open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+  - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
     in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
@@ -171,17 +185,20 @@ disclaimer.
   - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
     code.
   - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
-    if the keyguard is not locked. Writing the clipboard from the background is allowed on Android
+    if the keyguard is not locked. The core leaves out codes below the threshold and those a
+    user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
     10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
 
 ### Reminders and alarms (Android)
 
 - The core tells the app its next exact due time: the earliest snooze, send-later message,
-  connection keepalive (about every minute while a connection needs one; see
-  [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
+  connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets;
+  see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
   [architecture.md](architecture.md#timers-and-wake-ups)). The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
-  then asks the core to fire what is due.
+  then asks the core to fire what is due. When the core marks the wake-up not exact (a stretched
+  connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
+  `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
   If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
 - A snooze that comes due posts a notification on the "Reminders" channel, naming the chat

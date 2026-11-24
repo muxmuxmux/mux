@@ -391,6 +391,11 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A pending message request (bridgev2's message-request flag on the portal) never notifies as a
   message; its first message is announced once, quietly, as a new request (see
   [requests.md](requests.md#notifications)).
+- A message that notifies carries the reply suggestions for its notification (see
+  [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
+  and actions (on by default), the learned suggestions that clear the confidence threshold (also
+  on by default), and the Reply action's note when replying would reveal a read in Incognito or
+  Manual mode. Suggestions are computed only then, never in the background.
 
 ### Profiles and notifications
 
@@ -1182,7 +1187,12 @@ So `most` keeps Telegram's connection itself:
   connection that is reconnecting, as after a network change, is left to gotd, so the two never
   race (see [apps.md](apps.md#background-connection-android)). This replaces gotd's own
   dead-connection detection, which its ping loop did before.
-- While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
+- How often the keepalive runs while the phone is unused is set by the wake policy (see
+  [battery.md](battery.md)): 60 s while the phone is in use or charging, stretched up to 10 minutes
+  with the screen off, at night, under Do Not Disturb or Battery Saver, or when a network is muted.
+  Past about 115 s Telegram's connection drops between checks and reconnects and catches up at the
+  next one (see [battery.md](battery.md#stretched-checks-and-telegram)).
+- While the CPU sleeps, the keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
   the pings are answered.
