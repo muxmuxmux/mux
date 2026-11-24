@@ -336,6 +336,9 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false }
     PlatformBackHandler(enabled = !searchOpen) { close() }
+    // Share (graph.md "Sharing a picture"): the map as it is now, with the most branding.
+    val shareState = remember { ShareState() }
+    val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     Scaffold(topBar = {
         TopAppBar(title = { Text("Map") },
             navigationIcon = { IconButton(onClick = close) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
@@ -347,6 +350,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 d == null || cam == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 d.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 else -> {
+                    ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                     WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); camera = it.capped() },
                         modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it }, onGlide = { moveTo(it) }) { c ->
                         val points = c.people.mapNotNull { d.people[it.toString()] }.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.lat to it.lon }
@@ -355,6 +359,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             ClusterTap.Sheet -> sheet = c
                             is ClusterTap.Zoom -> moveTo(t.camera)
                         }
+                    }
                     }
                     if (d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
@@ -390,11 +395,13 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             val c = d.myCity
                             if (c != null) moveTo(GeoCamera(c.lat, c.lon, 10)) else askCity = true
                         },
-                        onZoom = { dz -> moveTo(cam.copy(zoom = cam.zoom + dz)) })
+                        onZoom = { dz -> moveTo(cam.copy(zoom = cam.zoom + dz)) },
+                        onShare = { shareState.open = true })
                 }
             }
         }
     }
+    ShareStep(shareState, shareLayer, "most map", onError = { error = it })
     if (askCity) {
         androidx.compose.material3.AlertDialog(onDismissRequest = { askCity = false },
             confirmButton = { TextButton(onClick = { askCity = false }) { Text("Close") } },
@@ -436,20 +443,22 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
 }
 
-/** The map's floating controls, bottom right: search, my location, zoom in, zoom out. */
+/** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
 @Composable
-fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit) {
+fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
+    onShare: (() -> Unit)? = null) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
         MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
         MapControlButton("Zoom out", enabled = state.canZoomOut, onClick = { onZoom(-1) }) { Text("−", fontSize = 22.sp) }
+        if (onShare != null) MapControlButton("Share", enabled = true, onClick = onShare) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
     }
 }
 
 @Composable
-private fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     androidx.compose.material3.Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
         modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {

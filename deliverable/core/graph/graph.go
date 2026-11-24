@@ -70,6 +70,10 @@ type Graph struct {
 	mapMu sync.Mutex
 	mapC  *mapCache
 
+	// netMu guards the Graph page's cached network (edges.go).
+	netMu sync.Mutex
+	netC  *networkCache
+
 	// noticeMu guards which days have a notification to announce (moments.go).
 	noticeMu sync.Mutex
 	notices  *noticeCache
