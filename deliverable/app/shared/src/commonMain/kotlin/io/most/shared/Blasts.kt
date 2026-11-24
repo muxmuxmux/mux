@@ -178,7 +178,7 @@ fun BlastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long)
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Blasts") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Blasts") }, navigationIcon = { BackIconButton(onBack) })
     }, floatingActionButton = {
         FloatingActionButton(onClick = onNew) { Icon(Glyphs.Add, contentDescription = "New blast", modifier = Modifier.size(24.dp)) }
     }) { padding ->
@@ -246,7 +246,7 @@ fun NewBlastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) {
     PlatformBackHandler(enabled = pv != null) { preview = null }
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (pv == null) "New blast" else "Review") },
-            navigationIcon = { TextButton(onClick = { if (pv != null) preview = null else onBack() }) { Text("Back") } })
+            navigationIcon = { BackIconButton { if (pv != null) preview = null else onBack() } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
@@ -399,7 +399,7 @@ fun BlastScreen(api: Api, blastId: Long, onBack: () -> Unit, onOpenConversation:
     }
     val b = blast
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Blast") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Blast") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }

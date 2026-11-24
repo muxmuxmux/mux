@@ -254,7 +254,7 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Archived") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Archived") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         val list = threads
         Column(Modifier.padding(padding).fillMaxSize()) {
