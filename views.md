@@ -921,6 +921,17 @@ view's reply composer.
   video opens it in the system's player. A received GIF shows its first frame until tapped.
 - Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
   person view and merged groups, and from an email's image attachment.
+- Files show a preview by type, in chat bubbles and as email attachments:
+  - **PDF:** the first page as a thumbnail, with the name, the page count and the size. Tapping it
+    opens the **PDF viewer**: its pages in a scrolling list, zoomable, with **Share**, **Save** (to
+    Downloads) and **Open with**.
+  - **Video:** its first frame with a play mark and its length.
+  - **Audio file:** the voice note player, inline.
+  - **Text and code** (`.txt`, `.md`, `.json`, `.csv`, `.log` and the like, up to 256 KB): the first
+    lines inline; tapping shows the whole text, in a monospace font for code and data.
+  - **Word, Excel and PowerPoint:** a card in the application's style (a "W", "X" or "P" mark), with
+    the name and size; tapping opens it in the phone's app. No document is rendered in the app.
+  - Contact cards and calendar events keep their cards; other files show a plain file card.
 
 ### Media viewer
 
