@@ -1054,7 +1054,8 @@ lacks three later fixes, which arrive when the release set moves past v0.33.0:
   has no wake check. When LINE ends the session, the account turns red with "log in again".
 - **Cost on the phone:** the translated crypto module allocates 16 MB of linear memory per runtime
   and embeds a 4 MB memory image, so each LINE account likely uses tens of MB of memory
-  **[unverified]**. The connector also links the AWS S3 client through
+  **[unverified]**. The connector grows the arm64 `libmost.so` by about 16 MB (116 MB to 133 MB in
+  the first build with it). The connector also links the AWS S3 client through
   `ffmpeg-go`; it is never called.
 - Whether the connector keeps its session through Android's Doze and network changes without a
   wake check, and whether LINE accepts the login from a phone's IP, is **[unverified]** until the
