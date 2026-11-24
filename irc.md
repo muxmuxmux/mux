@@ -31,7 +31,7 @@ The sign-in methods, each one user input step in the generic login UI (see
 | Method | Server | Fields |
 |---|---|---|
 | **Libera.Chat** | `irc.libera.chat:6697`, TLS | Nick; sign-in (SASL password, SASL client certificate, or none); account name (optional, the nick by default); password; channels |
-| **OFTC** | `irc.oftc.net:6697`, TLS | Nick; sign-in (NickServ password, client certificate, or none); password; channels |
+| **OFTC** | `irc.oftc.net:6697`, TLS | Nick; sign-in (NickServ password, client certificate, or none; OFTC offers no SASL **[unverified]**); password; channels |
 | **Bouncer (soju, ZNC)** (recommended) | The user's bouncer: host, port, TLS | Username; password; nick (optional); stay connected |
 | **Other server** | Host, port, TLS | Nick; sign-in (SASL password, SASL client certificate, client certificate only, NickServ password, server password, or none); account name; password; channels |
 
@@ -67,7 +67,7 @@ user runs (or rents) that stays connected and keeps the history; `most` connects
 
 - **soju** with `soju.im/bouncer-networks`: the login lists the bouncer's upstream networks
   (`BOUNCER LISTNETWORKS`) and opens one connection per network, authenticating as
-  `<username>/<network name>`, the way soju's other clients do. One account then covers every network
+  `<username>/<network name>`, the way soju's other clients do **[unverified]** on a real soju. One account then covers every network
   on the bouncer; each network's conversations and identities stay apart. Networks the user adds to
   soju later appear after logging in to the bouncer again.
 - **soju** without that extension, and **ZNC**: one connection, with the username as typed. For ZNC
