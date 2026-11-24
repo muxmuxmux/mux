@@ -299,7 +299,8 @@ Network identity is shown by each network's icon:
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
-  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
+  and Bitchat and IRC, which have none there, keep the app's own simple glyph (IRC's is a speech
+  bubble with a hash). Things that are not brands
   keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
   generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
@@ -308,7 +309,7 @@ Network identity is shown by each network's icon:
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
-  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  green on black, IRC teal #00897B, generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
   its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial

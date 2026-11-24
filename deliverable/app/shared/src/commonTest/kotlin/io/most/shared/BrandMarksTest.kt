@@ -28,6 +28,7 @@ class BrandMarksTest {
         assertSame(Glyphs.LinkedIn, networkGlyph("linkedin"))
         assertSame(Glyphs.Slack, networkGlyph("slack"))
         assertSame(Glyphs.Bitchat, networkGlyph("bitchat"))
+        assertSame(Glyphs.Irc, networkGlyph("irc"))
         assertSame(Glyphs.Mail, networkGlyph("imap"))
     }
 }

@@ -173,6 +173,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
 | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
+| IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
 The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
@@ -249,6 +250,9 @@ Each account has a settings screen with:
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).
+- An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
+  not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
+  closed"; a refused password or certificate is red with "log in again".
 
 ## Diagnostic log
 

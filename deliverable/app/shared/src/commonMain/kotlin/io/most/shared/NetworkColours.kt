@@ -120,6 +120,8 @@ fun networkColours(network: String): NetworkColours? {
         "slack" -> NetworkColours(Color(0xFF4A154B), backdrop = Backdrop.White, official = OfficialMarks.Slack)
         // Bitchat's own look: terminal green on black.
         "bitchat" -> NetworkColours(Color(0xFF0B0B0B), mark = Color(0xFF39D353))
+        // IRC has no brand: most's own teal.
+        "irc" -> NetworkColours(Color(0xFF00897B))
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))

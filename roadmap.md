@@ -35,6 +35,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
+| **P1** | IRC, direct (Libera.Chat, OFTC, other servers) or through the user's bouncer (soju, ZNC), at the user's request ([irc.md](irc.md)) | chat |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; the Connections view; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
@@ -127,6 +128,13 @@ The user also asked for Bitchat. It is a native peer on the Bluetooth mesh (see
 [bitchat.md](bitchat.md)): a Go protocol core and a Kotlin radio helper, with no account, server or
 cloud setup. It is opt-in and off by default; its battery cost in Always mode is measured on the
 test phone before that mode is recommended. Couriers, the Nostr fallback, files and voice are phase 2.
+
+The user also asked for IRC. IRC is simple and open, so `most` adds it with its own small
+connector on ergochat/irc-go (see [irc.md](irc.md)), with no account to create and no cloud setup.
+Direct connections stay open only while `most` is open, because IRC needs a live connection; the
+user's own bouncer (soju or ZNC) is recommended for history while the phone sleeps. Its battery cost
+with Always on is measured on the test phone before that choice is recommended for direct
+connections.
 
 The user also asked for Graph (see [graph.md](graph.md)), and for all of its green steps. They are
 built now and shown where the person already is (the profile, the thread, the hub row, a

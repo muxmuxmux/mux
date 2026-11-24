@@ -150,10 +150,11 @@ func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
 
 // noBlastNetworks never get blasts, each with the reason shown (outbound.md "Ban safety"): Discord
 // treats bulk messages from a user account as self-bot use, and X suspends accounts for bulk or
-// automated DMs (safety.md).
+// automated DMs (safety.md); on IRC repeated text gets the user banned (irc.md "Safety").
 var noBlastNetworks = map[string]string{
 	"discord": "Discord chats never get blasts",
 	"x":       "X chats never get blasts",
+	"irc":     "IRC chats never get blasts",
 }
 
 func networkOf(cv *store.Conversation) string {

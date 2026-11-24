@@ -101,3 +101,8 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   geonames admin1CodesASCII.txt                    sha256 2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3
 #   https://download.geonames.org/export/dump/
 #   output cities.tsv.gz  sha256 b24e2fb63253712e8bf14eb36abe60371d4fa6e3566f61aaa42cae1caa097c54
+
+# most's own IRC connector (irc.md): ergochat/irc-go, from the Ergo server's authors, used
+# unmodified from the Go module proxy (core/go.sum holds its content hash). ISC; its ircevent
+# package (from thoj/go-ircevent) is BSD-3-Clause. It has no dependencies of its own.
+github.com/ergochat/irc-go  v0.7.0  d7165282e8200220568bbab8ec3bb9b445ebaeb3  https://github.com/ergochat/irc-go

@@ -244,6 +244,7 @@ fun networkColor(network: String): Color = when (network) {
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
     "bitchat" -> Color(0xFF2FB872)
+    "irc" -> Color(0xFF00897B)
     "gmail" -> Color(0xFFD93025)
     else -> Color(0xFF888888)
 }

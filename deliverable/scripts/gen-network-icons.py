@@ -31,6 +31,7 @@ NETWORKS = {
     "x": "x",
     "github": "github",
     "bitchat": "bitchat",
+    "irc": "irc",
     "gmail": "gmail",
     "mail": "mail",
     "generic": "generic",

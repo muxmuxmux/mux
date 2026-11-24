@@ -198,6 +198,7 @@ fun networkLabel(network: String): String = when (network) {
     "discord" -> "Discord"
     "x" -> "X"
     "bitchat" -> "Bitchat"
+    "irc" -> "IRC"
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     "androidcalllog" -> "Phone"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
