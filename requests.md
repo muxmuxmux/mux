@@ -4,38 +4,55 @@
 (chats from people the user has not accepted), friend requests and invitations. They live in their
 own view, reached from the channel rail, and stay out of the hub until the user accepts them.
 
-Requests are P1 where the pinned connector already knows about them, and list-only elsewhere.
-`most` never accepts, declines or deletes a request by itself: every action is the user's tap on
-that one request.
+The user chose **Accept wherever the network's own client can accept**. `most` never accepts,
+declines or deletes a request by itself: every action is the user's tap on that one request, and
+each is the call the network's own client makes for the same button, sent through the connector's
+existing session with the headers it already sends (see [safety.md](safety.md)).
 
 ## What each network offers
 
 What the pinned connectors (see [deliverable/deps.lock](deliverable/deps.lock)) and their client
 libraries expose, and what `most` does with it. "Accept" and "Decline" are the calls `most` makes on
-the user's tap; everything else opens the network's own app or site.
+the user's tap; a request without a Decline call has **Open in app** for it.
 
-| Network | Request | Listed | Accept / decline from `most` | Ban risk and why |
-|---|---|---|---|---|
-| Messenger | Message requests (the pending folder) | Yes: the connector bridges pending threads and flags them as message requests (`FolderName = "pending"`, `MessageRequestStatus`); spam is never bridged | No: **Open in app**. The connector can accept (the web client's Lightspeed `AcceptMessageRequestTask`), but `most` keeps Meta accounts to the plainest use | Meta checkpoints new or unusual activity; listing makes no extra request |
-| Facebook | Friend requests | No: the connector has no friend-request call | Not offered | Would need GraphQL calls the connector does not make |
-| Instagram | Message requests (the PENDING and SPAM folders) | Yes, once a request's message arrives: the connector flags `SystemFolder` PENDING or SPAM. Requests are not backfilled; the initial sync reads only the Inbox | No: **Open in app**. The connector can accept (the web GraphQL `useIGDirectAcceptMessageRequestMutation`), but [safety.md](safety.md) keeps Instagram from accepting requests | Instagram is the likeliest network to checkpoint |
-| Instagram | Follow requests | No | Not offered | No call in the connector |
-| LinkedIn | Message requests (pending Inbox conversations, including InMail) | Yes: a conversation in state `PENDING` that the user never wrote in. Conversations outside the Inbox category (for example spam) are not synced | No button: **Open in app**, or reply in `most`, which accepts it as LinkedIn's web client does (the reply carries `conversationState: ACCEPTED`) | LinkedIn restricts accounts with unusual request patterns; a reply is the normal client behaviour |
-| LinkedIn | Invitations (connection requests) | No: the connector has no invitations call and ignores the realtime `invitationsTopic` | Not offered; **Open in app** from LinkedIn's own invitation emails | Paging invitations would be a call the connector does not make |
-| WhatsApp | Chats from numbers not in the address book | Yes, as **Not in contacts**: a 1:1 chat the user never wrote in, whose sender is not in WhatsApp's address book and not in the phone's contacts | No request concept; the chat stays in the hub. **Open chat**, **Dismiss** | None: computed on the device from what `most` already holds |
-| Telegram | Chats from non-contacts (the "Add contact / Block" bar) | Yes, as **Not in contacts**, the same way. The bar's own state (`messages.getPeerSettings`) is not read **[unverified]** whether it would add anything | No request concept; the chat stays in the hub. **Open chat**, **Dismiss** | None: no extra request |
-| Signal | Message requests | Yes: the connector flags a 1:1 chat whose sender is not whitelisted (`ProbablyMessageRequest`) | **Accept** and **Delete**: the connector's own message-request response (`ACCEPT`, `DELETE`), the sync message Signal's own clients send | Low: these are the normal linked-device responses |
-| Discord | Message requests (DMs from non-friends) | Yes: the connector flags a DM with `is_message_request` | **Accept**: the connector's own call (`PUT /channels/{id}/recipients/@me`, as the client's message-requests page does). No decline call exists: **Open in app** | Discord bans self-bots; one tap per request stays human-paced |
-| Discord | Friend requests | Yes: read from the session's own state (`READY` relationships, type incoming), no request | **Accept** (`PUT /users/@me/relationships/{id}`) and **Ignore** (`DELETE` the same), the client's own calls | As above; never in bulk |
-| X | Message requests (the DM requests inbox) | Yes: the connector syncs untrusted conversations and flags them | **Accept** (`POST /i/api/1.1/dm/conversation/{id}/accept.json`, the web client's call) and **Delete** (the connector's delete chat) | X suspends automated accounts; one tap per request |
-| Slack | Slack Connect invitations | No: the client library has no Connect-invite call | Not offered; **Open in app** | — |
-| Reddit | Chat requests | Yes: they arrive as Matrix invites in the chat sync; `most` keeps the inviter and the room's name | No: **Open in app**. [safety.md](safety.md) keeps Reddit from accepting chat requests | `most` is an unofficial Reddit chat client |
-| GitHub | Repository invitations | Yes: `GET /user/repository_invitations`, a conditional request | **Accept** (`PATCH /user/repository_invitations/{id}`) and **Decline** (`DELETE`), GitHub's public API | None: the official REST API, within its rate limits |
-| GitHub | Organization invitations | Yes: `GET /user/memberships/orgs?state=pending` | **Accept** (`PATCH /user/memberships/orgs/{org}` with state `active`). GitHub has no user call to decline: **Open in app** | None |
-| Google Messages, Gmail, Bitchat | — | No request concept | — | — |
+| Network | Request | Listed | Accept | Decline | Notes |
+|---|---|---|---|---|---|
+| Messenger | Message requests (the pending folder) | Yes: the connector bridges pending threads and flags them (`FolderName = "pending"`, `MessageRequestStatus`); spam is never bridged | Yes: the connector's accept, the Lightspeed `AcceptMessageRequestTask` the web client sends | **Delete**: the connector's delete chat, the Lightspeed `DeleteThreadTask` | Meta checkpoints unusual activity; one tap per request |
+| Facebook | Friend requests | No: the connector has no friend-request call | — | — | Would need GraphQL calls the connector does not make |
+| Instagram | Message requests (the PENDING and SPAM folders) | Yes, once a request's message arrives (`SystemFolder` PENDING or SPAM). Requests are not backfilled; the initial sync reads only the Inbox | Yes: the connector's accept, the web GraphQL `useIGDirectAcceptMessageRequestMutation` | **Delete**: the connector's delete chat, the web GraphQL delete-thread mutation | Instagram is the likeliest network to checkpoint; one tap per request |
+| Instagram | Follow requests | No | — | — | No call in the connector |
+| LinkedIn | Message requests (pending Inbox conversations, including InMail) | Yes: a conversation in state `PENDING` the user never wrote in. Conversations outside the Inbox category (for example spam) are not synced | Yes: a partial update of the conversation to state `ACCEPTED` on `voyagerMessagingDashMessengerConversations`, the endpoint and headers the connector already uses for renames, built in `most` because the connector has no accept call. That this is exactly the web client's Accept is **[unverified]**; a reply also accepts, as the web client does | **Delete**: the connector's delete conversation | LinkedIn restricts accounts with unusual request patterns |
+| LinkedIn | Invitations (connection requests) | No: the connector has no invitations call and ignores the realtime `invitationsTopic` | — | — | |
+| WhatsApp | Chats from numbers not in the address book | Yes, as **Not in contacts**: a 1:1 chat the user never wrote in, whose sender is not in WhatsApp's address book and not in the phone's contacts | No request concept; the chat stays in the hub | **Dismiss** (here only) | Computed on the device |
+| Telegram | Chats from non-contacts (the "Add contact / Block" bar) | Yes, as **Not in contacts**, the same way. The bar's own state (`messages.getPeerSettings`) is not read | No request concept | **Dismiss** (here only) | No extra request |
+| Signal | Message requests | Yes: a 1:1 chat whose sender is not whitelisted (`ProbablyMessageRequest`) | Yes: the connector's `ACCEPT` message-request response | **Delete**: the `DELETE` response | The normal linked-device responses |
+| Discord | Message requests (DMs from non-friends) | Yes: a DM with `is_message_request` | Yes: the connector's `PUT /channels/{id}/recipients/@me`, as the client's message-requests page does | No call exists: **Open in app** | Discord bans self-bots; one tap per request |
+| Discord | Friend requests | Yes: from the session's own state (`READY` relationships, type incoming), no request | Yes: `PUT /users/@me/relationships/{id}` | **Ignore**: `DELETE` the same | Never in bulk |
+| X | Message requests (the DM requests inbox) | Yes: the connector syncs untrusted conversations and flags them | Yes: `POST /i/api/1.1/dm/conversation/{id}/accept.json`, the web client's call | **Delete**: the connector's delete chat | X suspends automated accounts; one tap per request |
+| Slack | Slack Connect invitations | No: the client library has no Connect-invite call | — | — | |
+| Reddit | Chat requests | Yes: Matrix invites in the chat sync; `most` keeps the inviter and the room's name | Yes: join the invited room on Reddit's chat server. That this is exactly what Reddit's web client sends is **[unverified]** | **Decline**: leave (reject) the invite | `most` is an unofficial Reddit chat client |
+| GitHub | Repository invitations | Yes: `GET /user/repository_invitations`, a conditional request | Yes: `PATCH /user/repository_invitations/{id}` | **Decline**: `DELETE` the same | GitHub's public REST API |
+| GitHub | Organization invitations | Yes: `GET /user/memberships/orgs?state=pending` | Yes: `PATCH /user/memberships/orgs/{org}` with state `active` | No user call: **Open in app** | |
+| Google Messages, Gmail, Bitchat | — | No request concept | — | — | |
 
-The deep links of **Open in app** are **[unverified]** for each network's mobile app; they are the
-networks' web addresses, which the phone hands to the app when it is installed.
+## Open in app
+
+**Open in app** opens the exact thread or person in the network's app (or its site when the app is
+not installed), from the IDs `most` already holds. Each link form was checked on an Android phone
+for which app claims it; "docs" means the network documents the form.
+
+| Network | Link | Built from | Status |
+|---|---|---|---|
+| Messenger | `https://www.messenger.com/t/<thread id>` | The portal ID, which for a 1:1 thread is the other person's Facebook ID; an end-to-end encrypted thread uses `https://m.me/<their Facebook ID>` | The Messenger app claims both; opening the right thread is **[unverified]** |
+| Instagram | `https://ig.me/m/<username>` when the username is known, else `https://www.instagram.com/direct/t/<thread id>` | The identity's handle, or the portal ID | `ig.me/m/` is docs (Instagram's link to message an account); the thread form is **[unverified]**. The Instagram app claims both |
+| LinkedIn | `https://www.linkedin.com/messaging/thread/<thread id>/` | The thread part of the conversation URN | The LinkedIn app claims it; **[unverified]** |
+| X | `https://x.com/messages/<conversation id>` | The portal ID | The web client's thread URL; **[unverified]** |
+| Discord | `https://discord.com/channels/@me/<channel id>`; a friend request `https://discord.com/users/<user id>` | The portal ID; the user ID | docs (Discord's own link forms); the Discord app claims both |
+| Signal | none | Signal links need a phone number or username, which a request's sender has not shared | **Accept** and **Delete** are in `most` |
+| Reddit | `https://chat.reddit.com/room/<room id>` | The invited room's ID | **[unverified]** |
+| WhatsApp | `https://wa.me/<phone number>` | The sender's phone number | docs (WhatsApp's click to chat) |
+| Telegram | `https://t.me/<username>`, else `tg://user?id=<user id>` | The handle, else the user ID | docs (Telegram's deep links) |
+| GitHub | The invitation's `html_url`, an organization's `https://github.com/orgs/<org>/invitation` | GitHub's answer | docs |
 
 ## Requests view
 
@@ -46,8 +63,9 @@ the networks' usual order (see [views.md](views.md#channel-rail)).
   where the network gives one (the repository and permission for a GitHub invitation, the
   invitation's organization, "Friend request" on Discord), and when it arrived.
 - A message request also shows the first message's preview.
-- The actions are the ones the table allows: **Accept** and **Decline** (named **Delete** on Signal
-  and X, **Ignore** on Discord), otherwise **Open in app**. A message request can also be opened as
+- The actions are the ones the table allows: **Accept** and **Decline** (named **Delete** for
+  message requests, **Ignore** on Discord), and **Open in app** where a link exists (see
+  [Open in app](#open-in-app)). A message request can also be opened as
   a chat (**Open chat**) to read it; reading it sends no read receipt and no typing (see
   [chat-networks.md](chat-networks.md#incognito)), and replying in it is the network's own way to
   accept, where the network has one.
@@ -57,9 +75,9 @@ the networks' usual order (see [views.md](views.md#channel-rail)).
   nothing is retried automatically.
 - **Not in contacts** is a separate section at the end: WhatsApp and Telegram chats from people not
   in the user's contacts. They stay in the hub as usual; the section only points them out, with
-  **Open chat** and **Dismiss**, which hides the one chat from the section for good. Only chats with
-  a message in the last 30 days are listed, and only on accounts whose contact directory has synced
-  at least once (see [directory.md](directory.md)).
+  **Open chat**, **Open in app** and **Dismiss**, which hides the one chat from the section for
+  good. Only chats with a message in the last 30 days are listed, and only on accounts whose
+  contact directory has synced at least once (see [directory.md](directory.md)).
 - The view's menu has the notification switch (see [Notifications](#notifications)) and
   **Refresh**, which reads the polled sources now.
 
