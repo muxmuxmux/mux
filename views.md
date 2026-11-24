@@ -16,6 +16,7 @@ exactly one thread:
 | An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
+| A tracked delivery, flight or booking | a **standalone thread**, one per item (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec" |
 | An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -272,8 +273,10 @@ list) is narrowed to the space beside it.
 - Below the top section come the channels, in four groups, each under a thin divider:
   1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
      history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
-     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), then the
+     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
+     while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
+     Tracking's badge counts its active (not archived) chats rather than unread ones.
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
@@ -1117,11 +1120,14 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- **Suggested replies.** In the channel view, when learned suggestions are on for chats and the
-  last message is someone else's, a row of small chips sits above the toolbar, one per suggestion
-  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). Tapping a
-  chip puts its text in the field; long-pressing it sends it at once. The row hides while the field
-  has text, while replying to or editing a message, and in email and GitHub threads.
+- **Suggested replies.** When learned suggestions are on for chats and the last message in the
+  target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
+  channel view the target chat is the channel; in the person and merged group views it is the chat
+  the Send dropdown targets, and only that chat's messages count. Tapping a chip puts its text in
+  the field; long-pressing it sends it at once to that chat. The row hides while the field has
+  text, while replying to or editing a message, for a new chat or an email address, and in email
+  and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 
@@ -1136,7 +1142,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
-- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo).
+- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo). A sender logo from a
+  Verified Mark Certificate carries a small "verified" tick at the picture's foot (see
+  [sender-logos.md](sender-logos.md#bimi)).
 - **Default send channel.** The profile shows the person's default send channel (or "last used")
   with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
   This is the only place it is set (see [Reply channel](#reply-channel)).
@@ -1173,7 +1181,20 @@ and from the picture on a group's profile for that group.
 - A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
   Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
   current choice marked. For a group, the candidates are its conversations' pictures.
-- **Automatic** at the top restores the default, the best available network picture.
+- **Automatic** at the top restores the default: the best available network picture, then a sender
+  logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials. A person's grid
+  also offers, besides the network pictures:
+  - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
+    "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
+    shared domain too, where it is never shown without this pin;
+  - **Website icon from <domain>**, when the person has exactly one email domain, it is used by no
+    other person and it has an authenticated sender. The icon is fetched when the screen opens, even
+    while Settings' website icons are off (within the daily cache of
+    [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
+    or "No icon" when the site has none. A risk note sits under the grid: "Any website can use
+    another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this
+    if you're comfortable with that.";
+  - **Initials**, which keeps the person's initials whatever pictures appear later.
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
@@ -1766,7 +1787,10 @@ action. It is organised into sections.
   try a message, the current suggestions, every tracked phrase, pinned replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
+  [email.md](email.md#rendering)). Its **Sender logos** section (see
+  [sender-logos.md](sender-logos.md#settings)) has **Brand logos (BIMI)**, on by default; **Use
+  website icons for senders**, off by default, with its risk note; and a line saying logos are looked
+  up only for senders Gmail authenticated, at most once a day per domain. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.

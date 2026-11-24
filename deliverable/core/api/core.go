@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	srctracking "most/core/sources/tracking"
 	"os"
 	"path/filepath"
 	"sync"
@@ -148,9 +149,14 @@ type Core struct {
 	gmail        map[string]*gmailHandle
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
-	emailDrafts  emailDraftSync
+	// tracking is the Tracking source (tracking.md); trk its scan and poll state.
+	tracking    *srctracking.Engine
+	trk         trackingState
+	emailDrafts emailDraftSync
 	// requests remembers when each account's requests are next read (requests.go).
 	requests requestsRuntime
+	// logos runs the sender-logo lookups (logos.go, sender-logos.md).
+	logos logosRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).

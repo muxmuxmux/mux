@@ -1,0 +1,207 @@
+package io.most.shared
+
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Tracking in the shared UI (tracking.md), with a recording fake core. */
+class TrackingTest {
+    /** Answers every call with [answers] by method and records what was asked. */
+    private class RecordingCore(val answers: Map<String, JsonElement>) : CoreClient {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        override val events: SharedFlow<JsonObject> = MutableSharedFlow()
+        override suspend fun call(method: String, params: JsonObject): JsonElement {
+            calls += method to params
+            return answers[method] ?: throw CoreError("unknown method $method")
+        }
+    }
+
+    private fun json(s: String): JsonElement = MostJson.parseToJsonElement(s)
+
+    private val fullCard = """
+        {"conversation_id":7,"kind":"flight","title":"✈️ AC 848 YYZ → LHR","status":"delayed","status_label":"Delayed 35 min","tone":"warn",
+         "stages":[],"stage":-1,
+         "rows":[{"label":"Booking code","value":"ABC123","copy":true},{"label":"Seat","value":"23A","copy":false}],
+         "links":[{"label":"Check in","url":"https://example.com/checkin","kind":"checkin"}],
+         "segments":[{"from_code":"YYZ","from_name":"Toronto","from_detail":"Terminal 1 · Gate D41","to_code":"LHR","to_name":"London Heathrow",
+           "to_detail":"Terminal 2","depart":"Fri 12 Dec 18:30","depart_note":"Est. 19:05 (+35 min)","arrive":"Sat 13 Dec 06:40","arrive_note":""}],
+         "barcode":{"format":"aztec","data":"M1BOB/ALICE EABC123 YYZLHRAC 0848"},
+         "trip":[{"conversation_id":8,"title":"🏨 Hotel Example · 12–15 Dec"}],
+         "can_refresh":true,"service_note":"Live updates: AeroAPI · checked 12 min ago","unknown_field":1}
+    """.trimIndent()
+
+    private val status = """
+        {"enabled":true,"active":3,"deliveries":2,"flights":1,"other":0,
+         "backfill":{"state":"done","emails":892,"texts":122,"created":5,"linked":12,"finished_ts":1},
+         "checkin_reminder":true,"leave_reminder":false,"leave_minutes":180,
+         "delivery_service":"aftership","flight_service":"off",
+         "services":[{"id":"aftership","name":"AfterShip","for":"deliveries","has_key":true,"used":3,"budget":50,"month":"2026-11",
+           "error":"","free":"About 50 shipments a month","key_help":"Sign in, then Settings → API keys.","http_only":false},
+          {"id":"aviationstack","name":"AviationStack","for":"flights","has_key":false,"used":0,"budget":100,"month":"2026-11",
+           "error":"","free":"","key_help":"","http_only":true}]}
+    """.trimIndent()
+
+    @Test
+    fun aFullCardDecodes() {
+        val c = MostJson.decodeFromJsonElement<TrackingCard>(json(fullCard))
+        assertEquals(7, c.conversationId)
+        assertEquals("flight", c.kind)
+        assertEquals("Delayed 35 min", c.statusLabel)
+        assertEquals(TrackingTone.Warn, trackingTone(c.tone))
+        assertEquals(listOf(true, false), c.rows.map { it.copy })
+        assertEquals("checkin", c.links.single().kind)
+        val s = c.segments.single()
+        assertEquals("YYZ", s.fromCode); assertEquals("Terminal 2", s.toDetail); assertEquals("Est. 19:05 (+35 min)", s.departNote)
+        assertEquals(BarcodeKind.Aztec, barcodeKind(c.barcode!!.format))
+        assertEquals(8, c.trip.single().conversationId)
+        assertTrue(c.canRefresh)
+        assertEquals(emptyList(), stageStates(c))
+    }
+
+    @Test
+    fun aMinimalCardDecodesWithDefaults() {
+        val c = MostJson.decodeFromJsonElement<TrackingCard>(json("""{"conversation_id":3,"barcode":null}"""))
+        assertEquals(3, c.conversationId)
+        assertEquals(-1, c.stage)
+        assertEquals(TrackingTone.Neutral, trackingTone(c.tone))
+        assertNull(c.barcode)
+        assertTrue(c.rows.isEmpty() && c.links.isEmpty() && c.segments.isEmpty() && c.trip.isEmpty())
+        assertFalse(c.canRefresh)
+    }
+
+    @Test
+    fun theStatusDecodes() {
+        val s = MostJson.decodeFromJsonElement<TrackingStatus>(json(status))
+        assertEquals(3, s.active)
+        assertEquals("Read 892 emails and 122 texts: 5 created, 12 linked", trackingBackfillLine(s.backfill))
+        assertEquals("deliveries", s.services.first().forWhat)
+        assertTrue(s.services.first().hasKey)
+        assertTrue(s.services.last().httpOnly)
+        assertEquals("3 / 50 this month", trackingUsageLine(s.services.first()))
+        assertEquals(listOf("off", "aftership"), trackingServiceChoices(s, "deliveries").map { it.first })
+        assertEquals(listOf("off", "aviationstack"), trackingServiceChoices(s, "flights").map { it.first })
+        // A status without services offers the documented ones.
+        assertEquals(listOf("off", "aviationstack", "aeroapi"), trackingServiceChoices(TrackingStatus(), "flights").map { it.first })
+        assertEquals(TrackingStatus(), MostJson.decodeFromJsonElement<TrackingStatus>(json("{}")))
+    }
+
+    @Test
+    fun theBackfillLineSaysWhatItIsDoing() {
+        assertEquals("Reading…", trackingBackfillLine(TrackingBackfill(state = "running")))
+        assertEquals("Read 1 email and 0 texts: 0 created", trackingBackfillLine(TrackingBackfill(state = "done", emails = 1)))
+    }
+
+    @Test
+    fun anUpdateDecodesFromItsItem() {
+        val payload = json("""{"source":"email","source_item_id":123,"source_conversation_id":45,"source_native_id":"m1","network":"gmail",
+            "sender":"Example Shop","subject":"Your order shipped","authenticated":false,"method":"rules","status":"shipped",
+            "status_label":"Shipped","text":"On its way","place":"Ottawa, ON"}""")
+        val item = Item(id = 1, kind = "tracking", summary = "Shipped · Your order is on the way", payload = payload)
+        val u = assertNotNull(item.trackingUpdate())
+        assertEquals(45, u.sourceConversationId)
+        assertEquals(false, u.authenticated)
+        assertEquals("Ottawa, ON", u.place)
+        assertEquals("Open email", trackingSourceAction(u))
+        assertEquals("Open text", trackingSourceAction(u.copy(source = "sms")))
+        assertNull(trackingSourceAction(u.copy(source = "service")))
+        assertNull(trackingSourceAction(u.copy(sourceConversationId = 0)))
+        // Other items have no update; a missing authenticated field is not "not verified".
+        assertNull(item.copy(kind = "message").trackingUpdate())
+        assertNull(Item(id = 2, kind = "tracking", payload = json("{}")).trackingUpdate()!!.authenticated)
+    }
+
+    @Test
+    fun theStageBarMarksDoneCurrentAndUpcoming() {
+        val c = TrackingCard(stages = listOf("Ordered", "Shipped", "In transit", "Out for delivery", "Delivered"), stage = 2)
+        assertEquals(listOf(StageState.Done, StageState.Done, StageState.Current, StageState.Upcoming, StageState.Upcoming), stageStates(c))
+        assertEquals(StageState.Current, stageState(4, 4))
+        assertEquals(List(3) { StageState.Upcoming }, stageStates(TrackingCard(stages = listOf("a", "b", "c"), stage = -1)))
+    }
+
+    @Test
+    fun barcodeFormatsAreNamedByTheCore() {
+        assertEquals(listOf(BarcodeKind.Qr, BarcodeKind.Aztec, BarcodeKind.Pdf417, BarcodeKind.Code128),
+            listOf("qr", "aztec", "PDF417", "code128").map { barcodeKind(it) })
+        assertNull(barcodeKind("datamatrix"))
+        assertTrue(BarcodeKind.Code128.linear)
+        assertFalse(BarcodeKind.Qr.linear)
+    }
+
+    @Test
+    fun theNetworkHasItsOwnLabelGlyphAndColour() {
+        assertEquals("Tracking", networkLabel("tracking"))
+        assertSame(Glyphs.Parcel, networkGlyph("tracking"))
+        assertEquals(Color(0xFF8D6E63), networkColours("tracking")?.background)
+    }
+
+    @Test
+    fun theRailHasATrackingEntryAfterQuickShareOnceTheAccountExists() {
+        val chat = Account(id = "whatsapp:1", kind = "chat", network = "whatsapp")
+        val arrivals = Account(id = "quickshare:device", kind = "files", network = "quickshare")
+        val bitchat = Account(id = "bitchat:device", kind = "chat", network = "bitchat")
+        val tracking = Account(id = "tracking:device", kind = "tracking", network = "tracking")
+        assertFalse(TrackingChannel in railChannels(listOf(chat, arrivals, bitchat)))
+        val rail = railChannels(listOf(tracking, chat, bitchat, arrivals))
+        assertEquals(listOf("net:quickshare", "net:tracking", "net:bitchat", "net:whatsapp"), rail.map { it.key })
+        assertEquals(RailGroup.Device, railGroupOf(TrackingChannel))
+        assertEquals("Tracking", rail[1].label)
+    }
+
+    @Test
+    fun theTrackingBadgeIsTheActiveCountNotUnread() {
+        val views = RailViewState(trackingActive = 4)
+        val unread: (RailChannel?) -> Int = { 9 }
+        assertEquals(4, railChannelBadge(TrackingChannel, views, unread))
+        assertEquals(9, railChannelBadge(ArrivalsChannel, views, unread))
+        assertEquals(0, railChannelBadge(TrackingChannel, RailViewState(), unread))
+    }
+
+    @Test
+    fun theApiCallsTheRightMethods() = runTest {
+        val core = RecordingCore(mapOf(
+            "tracking.status" to json(status), "tracking.set" to json(status), "tracking.set_key" to json(status),
+            "tracking.rescan" to json(status), "tracking.card" to json(fullCard), "tracking.refresh" to json(fullCard),
+        ))
+        val api = Api(core)
+        assertEquals(3, api.trackingStatus().active)
+        api.trackingSet(enabled = false, leaveMinutes = 240, budgets = mapOf("aftership" to 80))
+        api.trackingSet(deliveryService = "ship24", flightService = "aeroapi", checkinReminder = false, leaveReminder = true)
+        api.trackingSetKey("aftership", "")
+        api.trackingRescan()
+        assertEquals(7, api.trackingCard(7)?.conversationId)
+        assertEquals("ABC123", api.trackingRefresh(7)?.rows?.first()?.value)
+        assertEquals(listOf("tracking.status", "tracking.set", "tracking.set", "tracking.set_key", "tracking.rescan", "tracking.card", "tracking.refresh"),
+            core.calls.map { it.first })
+        assertEquals(json("""{"enabled":false,"leave_minutes":240,"budgets":{"aftership":80}}"""), core.calls[1].second)
+        assertEquals(json("""{"delivery_service":"ship24","flight_service":"aeroapi","checkin_reminder":false,"leave_reminder":true}"""),
+            core.calls[2].second)
+        assertEquals(json("""{"service":"aftership","key":""}"""), core.calls[3].second)
+        assertEquals(json("{}"), core.calls[4].second)
+        assertEquals(json("""{"conversation_id":7}"""), core.calls[5].second)
+        assertEquals(json("""{"conversation_id":7}"""), core.calls[6].second)
+    }
+
+    @Test
+    fun aChatWithoutACardAnswersNull() = runTest {
+        val api = Api(RecordingCore(mapOf("tracking.card" to JsonNull)))
+        assertNull(api.trackingCard(1))
+    }
+
+    @Test
+    fun aCoreWithoutTrackingFails() = runTest {
+        val api = Api(FakeCore())
+        assertTrue(runCatching { api.trackingStatus() }.isFailure)
+    }
+}

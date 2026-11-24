@@ -292,7 +292,17 @@ fun GroupScreen(
                     onSchedule = { text, due, original -> pendingSends.schedule(target.channel.id, text, due, original) },
                     pending = pendingSends,
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
+                    contextBar = {
+                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
+                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                            onPick = { draft = it }, onSend = { conv, text ->
+                                // A long-press is the user's explicit send of that chip.
+                                scope.launch {
+                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
                     onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()

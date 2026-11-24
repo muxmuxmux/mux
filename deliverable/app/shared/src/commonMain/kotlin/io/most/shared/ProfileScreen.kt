@@ -153,15 +153,35 @@ fun ProfileScreen(
                     Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
                         Box(Modifier.storyRing(stories.isNotEmpty()).then(
                             if (stories.isNotEmpty()) Modifier.clickable { storyAt = 0 } else Modifier)) {
-                            Avatar(p.displayName, "", p.avatar, api, size = 84)
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Avatar(p.displayName, "", p.avatar, api, size = 84)
+                                // A logo from a Verified Mark Certificate (sender-logos.md "BIMI").
+                                if (p.logoVerified) VerifiedBadge(24)
+                            }
                         }
                     }
                     if (choosingPhoto) {
+                        // The person's sender logos (views.md "Choose photo"): read at once, then the
+                        // website icon is fetched while the picker is open.
+                        var logoOptions by remember(p.id) { mutableStateOf<PersonLogoOptions?>(null) }
+                        LaunchedEffect(p.id) {
+                            logoOptions = try { api.personLogos(p.id, fetch = false) } catch (e: Exception) { e.rethrowCancellation(); null }
+                            if (needsWebsiteIconFetch(logoOptions)) {
+                                logoOptions = try { api.personLogos(p.id, fetch = true) } catch (e: Exception) {
+                                    e.rethrowCancellation(); logoOptions?.let { it.copy(favicon = it.favicon?.copy(status = "none")) }
+                                }
+                            }
+                        }
                         ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
                             current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
-                            onPick = { key -> api.setPersonPhoto(p.id, identity = key); load() },
+                            onPick = { key ->
+                                val logo = logoKind(key)
+                                if (logo != null) api.setPersonPhoto(p.id, logo = logo) else api.setPersonPhoto(p.id, identity = key)
+                                load()
+                            },
                             onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
-                            onDismiss = { choosingPhoto = false })
+                            onDismiss = { choosingPhoto = false },
+                            logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions))
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

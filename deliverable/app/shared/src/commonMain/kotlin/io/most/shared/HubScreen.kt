@@ -303,7 +303,8 @@ fun HubScreen(
             bottomContent = railBottomContent,
             views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
                 scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-                requests = railCounts.requestsShown, requestCount = railCounts.requests),
+                requests = railCounts.requestsShown, requestCount = railCounts.requests,
+                trackingActive = railCounts.trackingActive),
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
         )
     }, profileSwipe = profileSwipe) {

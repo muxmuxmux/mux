@@ -12,13 +12,15 @@ The core's schedules fall into three kinds (see
 [architecture.md](architecture.md#timers-and-wake-ups)):
 
 - **Exact schedules** are work the user expects at its time: snoozes, send later, profile summary
-  edges, calendar surfaces and event reminders, and Graph's 9:00 announcement. They always wake the
+  edges, calendar surfaces and event reminders, Graph's 9:00 announcement, and Tracking's check-in
+  and leave-for-the-airport reminders. They always wake the
   phone on time, with an exact alarm, whatever the policy says.
 - **The connection check** (the keepalive) keeps chat connections open while the CPU sleeps (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
-  stories and birthdays) never wake the phone themselves. The policy decides whether they run at
+  stories and birthdays, sender-logo lookups, Tracking's live updates) never wake the phone
+  themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
 
@@ -118,7 +120,8 @@ way. A poll that waits runs on the next allowed pass; nothing is skipped.
 
 ### Exact schedules
 
-Always on time: "Snoozes, send later, reminders and calendar always wake on time."
+Always on time: "Snoozes, send later, reminders and calendar always wake on time." Tracking's
+reminders are among them.
 
 ## Alarms on Android
 
@@ -185,6 +188,11 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Email (IMAP IDLE);
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
    - GitHub, message requests and the contact directory (polls);
+   - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
+     [sender-logos.md](sender-logos.md#lookups-and-caching));
+   - Tracking: reading new emails and texts (when they arrive), live updates (polls at the
+     cadence in [tracking.md](tracking.md#live-updates), shown only while a service is set) and
+     reminders (exact);
    - Transcription and translation: only when asked, never in the background.
    - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
      updated once per sent message, and Rebuild only when asked (see

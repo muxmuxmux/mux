@@ -212,6 +212,24 @@ those accounts.
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups only for the
+  organisational domains of senders Gmail authenticated, at most once a day per domain, in the
+  background and never because a message was opened: the domain's `default._bimi` and `_dmarc` TXT
+  records through the system resolver, then the logo and certificate URLs the BIMI record names.
+  Website icons, off by default, fetch only from the sender's own domain (its home page,
+  `/apple-touch-icon.png`, `/favicon.ico`), automatically only while the switch is on, and on demand
+  when the user opens a person's photo picker. No third-party favicon or logo service is used, and no
+  request carries anything about the user. Each lookup reveals to the resolver and to the domain that
+  this phone knows the domain, as opening its website would.
+- Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
+  never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC
+  for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
+  or business sender can create a tracking chat or change its card, so a phishing email cannot
+  plant a parcel or a flight; its card links are built by `most` or come from the authenticated
+  sender's own domain. Live updates are off by default; with them on, only tracking numbers and
+  carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
+  own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
+  codes, names or text.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or
