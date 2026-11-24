@@ -34,7 +34,7 @@ private fun date(p: LocalParts, now: LocalParts) =
     "${Months[p.month - 1]} ${p.day}" + if (p.year != now.year) ", ${p.year}" else ""
 
 /**
- * "now", "5 min ago", "2 h ago", "Yesterday", "3 days ago", "Mar 14", "Mar 14, 2025" for the past;
+ * "now", "5 min ago", "2h ago", "Yesterday", "3 days ago", "Mar 14", "Mar 14, 2025" for the past;
  * "in 5 min", "in 2 h", "Today 18:00", "Tomorrow 9:00", "Mon 9:00", "Mar 14 9:00" for the future.
  */
 fun friendlyTime(ts: Long, now: Long = nowMillis()): String {
@@ -48,16 +48,16 @@ fun friendlyTime(ts: Long, now: Long = nowMillis()): String {
         return when {
             ago < 60_000 -> "now"
             ago < 3_600_000 -> "${ago / 60_000} min ago"
-            ago < 24 * 3_600_000L && days == 0L -> "${ago / 3_600_000} h ago"
+            ago < 24 * 3_600_000L && days == 0L -> "${ago / 3_600_000}h ago"
             days == -1L -> "Yesterday"
-            ago < 24 * 3_600_000L -> "${ago / 3_600_000} h ago"
+            ago < 24 * 3_600_000L -> "${ago / 3_600_000}h ago"
             days > -7 -> "${-days} days ago"
             else -> date(t, n)
         }
     }
     return when {
         diff < 3_600_000 -> "in ${(diff + 59_999) / 60_000} min"
-        diff < 6 * 3_600_000L -> "in ${diff / 3_600_000} h"
+        diff < 6 * 3_600_000L -> "in ${diff / 3_600_000}h"
         days == 0L -> "Today ${clock(t)}"
         days == 1L -> "Tomorrow ${clock(t)}"
         days < 7 -> "${Weekdays[t.weekday - 1]} ${clock(t)}"
