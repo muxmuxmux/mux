@@ -2,7 +2,8 @@
 
 Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
 the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
-`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)).
+`most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
+IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
 ## `localmx`
 
@@ -128,6 +129,11 @@ takes it. Each is sent only after the user picks or records it and taps Send.
   only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
   kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
   fails gets an error and is not sent; it never appears as a failed message.
+- A chat with no conversation yet (a "new chat" channel, see
+  [views.md](views.md#reply-channel)) offers what the network takes in a 1:1: the room features of
+  one of the account's existing 1:1s, or the connector's 1:1 features when it has none. The same
+  applies to a chat whose own features are unavailable (its account is not connected) or list
+  nothing. Sending there first starts the 1:1, then sends the file.
 
 | Kind | Matrix event | Sent as |
 |---|---|---|
@@ -246,6 +252,8 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 - **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
 - **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
 - **Google Messages** sends reads only through receipts, so the modes cover it fully.
+- **Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with
+  Private read receipts on; see [matrix.md](matrix.md#messages)).
 
 ## Networks and priorities
 
@@ -258,13 +266,17 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
+| **P1** | Matrix (any homeserver) | `most`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Not `localmx`. See [matrix.md](matrix.md) |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
 | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
 | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
-| P3 | LINE | beeper/line | Single session |
+| **P1** | IRC | `most`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
+| **P1** | LINE | Beeper's `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user's request. One desktop-class session, unofficial-client risk. See below |
+| **P1** | XMPP (Jabber) | keplersj/mautrix-xmpp (community, one pinned release) | Pure Go on mellium.im/xmpp; P1 at the user's request. No OMEMO yet. See [xmpp.md](xmpp.md) |
+| **P1** | Bonjour chat (link-local XMPP) | `most`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
-| P3 | Google Chat | — | The bridge is stale Python |
+| P3 | Google Chat | — (not built) | No maintained connector; the account risk is too high. See below |
 | P3 | Teams | beeper/teams | Personal accounts only |
 
 ## Starting chats and groups
@@ -297,7 +309,8 @@ people, Telegram groups need a name, Signal groups need a name of at most 32 cha
 groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
 people. `most` never creates Slack channels. Reddit starts no chats or groups in `most` (see
 [Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
-groups (see [Discord](#discord-p1)).
+groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
+other person (see [LINE](#line-p1)).
 
 ## WhatsApp LIDs
 
@@ -375,6 +388,14 @@ the portal and drops the live copy), or the catch-up after a reconnect.
   [views.md](views.md#archive)).
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
+- A pending message request (bridgev2's message-request flag on the portal) never notifies as a
+  message; its first message is announced once, quietly, as a new request (see
+  [requests.md](requests.md#notifications)).
+- A message that notifies carries the reply suggestions for its notification (see
+  [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
+  and actions (on by default), the learned suggestions that clear the confidence threshold (also
+  on by default), and the Reply action's note when replying would reveal a read in Incognito or
+  Manual mode. Suggestions are computed only then, never in the background.
 
 ### Profiles and notifications
 
@@ -415,6 +436,8 @@ A message that passes the rules above is then delivered by the profiles its conv
   when they are missing; Homebrew's `cargo` is not used, because it ignores the pin. The first build
   takes a few minutes per target and several GB of temporary space, which the script frees. Building
   with the `no_signal` tag leaves Signal out where no Rust toolchain is available.
+- The Matrix network builds only with the `goolm` tag, which its end-to-end encryption needs; the
+  host tests run with it too (`go test -tags goolm ./...`). A build without it leaves Matrix out.
 
 ## Google Messages: SMS, MMS and RCS (P1)
 
@@ -713,9 +736,9 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   muted**, like Slack channels; the user can unmute them. Whether Reddit still offers community
   chat channels, and the exact state Reddit uses to mark them, is **[unverified]** until the first
   login.
-- **Chat requests** (invites from people the user has not chatted with) are not accepted by `most`.
-  They stay in Reddit until the user accepts or declines them there; an accepted request then
-  appears like any other chat.
+- **Chat requests** (invites from people the user has not chatted with) are listed in Requests (see
+  [requests.md](requests.md)). They are accepted (joined) or declined (left) only on the user's tap
+  there, or in Reddit; an accepted request then appears like any other chat.
 - **Identities** are Reddit users, keyed by their `t2_` ID, named by their Reddit username without a
   prefix, with their chat avatar. They carry no keys, so they join persons only by a name suggestion
   or a manual merge (see [people.md](people.md#merge-rules)). Reddit's system account is named
@@ -947,10 +970,196 @@ terms (see [safety.md](safety.md)).
 - Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
   and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
 
+## Google Chat (P3, not built)
+
+`most` has no Google Chat connector. A Google Chat login would hand a little-known connector the
+session of the user's main Google account, which also holds Gmail, Drive and everything else, and
+there is no maintained connector to justify that. This section records the options, checked on
+2026-11-24, and what would change the decision.
+
+### Options
+
+| Option | State | Login | Embeddable? | Verdict |
+|---|---|---|---|---|
+| mautrix/googlechat `master` | Python (hangups-style client of the internal web API); last release v0.5.2 (2024-07), last commit 2025-07. A Beeper fix branch to the Python code was pushed 2026-04 | Cookies | No: Python | Not usable |
+| mautrix/googlechat `megabridge` | Go bridgev2 port, unreleased, stale since 2025-04-30. Its licence exceptions cover only Beeper and Element | Cookies | Would build, but abandoned | Not usable |
+| Deniel9204/mautrix-googlechat | Go bridgev2, AGPL-3.0, one main author (215 of 245 commits), started 2026-07-14, release v0.2609.2, last push 2026-10-28, self-described "pre-alpha". Not a mautrix or Beeper project | Five cookies from `chat.google.com` (`COMPASS`, `SSID`, `SID`, `OSID`, `HSID`) through bridgev2's cookie step, plus the browser's User-Agent | Yes: its packages build unchanged on `most`'s mautrix-go v0.33.0 and go.mau.fi/util v0.11.1 with `-tags goolm` (one test file does not compile against v0.33.0) | Technically possible; rejected for account risk and maintenance, below |
+| Google Chat API (official) | Supported REST API | OAuth client in the user's own Google Cloud project; per Google's documentation it serves Google Workspace (Business or Enterprise) accounts, not consumer Gmail **[unverified for consumer accounts]**; live events need the Workspace Events API with Pub/Sub, or polling | n/a | Rejected: `most` has no Google OAuth (see [email.md](email.md)), it needs a cloud project the user creates, and it likely cannot see a consumer account at all |
+| Gmail notification emails | Google Chat can email unread messages to the account's Gmail, which `most` already syncs | None beyond Gmail | n/a | The only zero-risk path; see below |
+
+### Why the community connector is not embedded
+
+- **Blast radius.** `SID`, `HSID`, `SSID` and `OSID` are `.google.com` session cookies: whoever
+  holds them can act as the whole Google account, not just Chat. The connector would keep them in
+  its login metadata, and 65,000 lines of young, single-author code would run with them. A bad
+  release, a bug that logs them, or a compromise of the author's repository would expose the user's
+  main account. Pinning a commit limits sudden changes but not that exposure, and reviewing the
+  code is a large job.
+- **Ban and lock risk.** The connector talks to Google's private web API from Go's HTTP stack, with
+  Go's TLS fingerprint, under a Chrome User-Agent, from cookies minted in a different client (the
+  webview). Google watches for session cookies replayed from another client and may sign the
+  session out, ask for re-verification or lock the account **[unverified how strictly for Chat
+  traffic]**. Losing or locking this account would cost far more than Chat is worth. The connector's
+  own guide warns that Google can invalidate cookie logins early and that a browser session still
+  in use rotates the cookies and logs the bridge out.
+- **The webview login is doubtful.** Google blocks sign-in in some embedded browsers ("This browser
+  or app may not be secure"); the connector's own code notes that forcing a desktop User-Agent onto
+  a webview trips that block. Whether `accounts.google.com` signs in inside the phone's webview, as
+  the Meta and LinkedIn cookie steps do, is **[unverified]**, and the test would need a real login to
+  the main account.
+- **Maintenance.** The upstream mautrix port is abandoned; Beeper runs Google Chat only in its
+  cloud (see [plan/beeper-chesly-features.md](plan/beeper-chesly-features.md)). The community port
+  is three months old, pre-alpha and depends on one person. Every other connector in `most` comes
+  from mautrix's monthly release set or a pinned mautrix branch commit.
+- `most` does not reverse-engineer Google's private protocol itself.
+
+### Recommendation
+
+- Do not build a Google Chat connector now.
+- If Google Chat matters to the user, the next step is the read-only Gmail path below, which needs
+  no new login and touches no Google API beyond the Gmail IMAP `most` already uses.
+- Revisit a connector only if mautrix or Beeper publishes a maintained Go bridgev2 Google Chat
+  connector (for example a released `megabridge`), and then only with a separate Google account the
+  user can afford to lose, never the main one, after the user approves a first login test.
+
+### Read-only path through Gmail (proposed, not built)
+
+Google Chat sends email notifications for messages left unread for a while, when the account's
+Chat notification settings allow it **[unverified: sender, subject, delay and body format]**. These
+arrive in a Gmail account `most` already syncs. `most` could show them as Google Chat
+conversations, pointer-only:
+
+- a notification email from Google Chat's sender becomes an item in a Google Chat conversation keyed
+  by the space or person it names, not an email thread;
+- the item shows the sender and the text the email carries, and an **Open in Google Chat** action
+  that opens the link in the email (the Google Chat app or `chat.google.com`);
+- there is no reply, reaction or read sync: replying needs Google Chat itself.
+
+Before any code depends on it, the user forwards or exports one such notification email (with the
+content removed) so its sender, headers, link format and body structure can be checked; the parser
+is then tested with fakes built from that structure, never with real messages.
+
+## LINE (P1)
+
+LINE runs through Beeper's LINE connector (`github.com/beeper/line`), a pure Go bridgev2 connector
+under the MIT licence, pulled forward from P3 at the user's request. `most`'s network ID is `line`
+and its label is "LINE". The connector talks to LINE's own servers the way LINE's Chrome extension
+does: it presents itself as that extension (application type `CHROMEOS`), speaks LINE's
+Thrift-over-HTTPS API, and handles Letter Sealing, LINE's end-to-end encryption, with LINE's own
+extension crypto module translated to Go (`pkg/ltsm`), so no WebAssembly runtime or browser runs.
+LINE has no official API for personal accounts (its Messaging API is for bot and business
+accounts), so there is no sanctioned path. Using a personal account through an unofficial client
+is outside LINE's terms (see [safety.md](safety.md)).
+
+### Why Beeper's connector
+
+- **Beeper's connector is the only maintained one.** matrix.org lists it as the recommended, stable
+  LINE bridge, and Beeper offers LINE to its users through it (cloud-only, since June 2026). Its
+  `main` had commits on 2026-11-23. The older `matrix-puppeteer-line` (Python and Node, a fork of
+  mautrix-amp that drove the real Chrome extension in Puppeteer) is listed as obsolete; it needs
+  Node and Chrome, which the phone cannot run. No other Go LINE library is maintained: the old
+  community Thrift clients (linepy and its forks) are Python, unmaintained, and were used mostly
+  for self-bots.
+- **It fits `localmx` unchanged.** The connector starts only when the Matrix side implements
+  `MatrixConnectorWithServer`; it uses neither of its methods, so `localmx` implements the
+  interface with no public address and a router nothing serves. The connector is used unmodified.
+- **The fallback** is the NotificationListener (see
+  [NotificationListener fallback](#notificationlistener-fallback-p3-android)): receive-only, no
+  history, no media, no session taken from LINE. It stays P3 and is the path to take if LINE
+  starts suspending accounts that use the connector.
+
+### The pin
+
+The connector's releases (`1.2.0`, 2026-05-17) are not Go module tags and lag six months of fixes,
+so `deps.lock` pins one commit of `main` as a branch-commit pin beside the monthly release set, like
+X's (see [architecture.md](architecture.md)). The pinned commit (`1941271`, 2026-11-19) is the last
+one that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer
+mautrix-go pseudo-version, which would move every connector off the release set. The pinned commit
+lacks three later fixes, which arrive when the release set moves past v0.33.0:
+
+- when a token refresh fails, it signs in again with the stored email and password, which makes
+  LINE ask for a PIN on the phone (fixed in `d94e2b4`). A QR login stores no password, so this
+  applies only to the email-and-password flow;
+- when its Letter Sealing keys are not loaded yet, it can send a message without Letter Sealing,
+  readable by LINE's servers, instead of waiting for them (fixed in `a037325`);
+- removing the login disconnects without logging out of LINE (fixed in `332d8cb`), so the session
+  stays listed in LINE until LINE expires it or the user logs it out in the LINE app.
+
+### Login and the one desktop-class session
+
+- LINE allows one primary phone and a few secondary logins, at most one of each kind. The
+  connector takes the **Chrome extension** slot. Logging in to `most` signs out LINE's Chrome
+  extension, and logging in to the extension signs `most` out (Beeper's README says so). Whether it
+  also signs out LINE for Windows or Mac is **[unverified]**: one Japanese guide counts the Chrome
+  extension, Windows and Mac apps as one "PC" kind with a single slot, while Beeper names only the
+  extension. The iPad and a second Android phone use other slots and are not affected.
+- Because each device logs in to each account on its own (see
+  [login-and-health.md](login-and-health.md#login-flows)), the Android and macOS apps would each
+  take that one slot: **only one `most` install can hold a LINE account at a time.** LINE on the Mac
+  later needs the user to choose which device keeps it.
+- In LINE on the phone, **Settings → Account → Allow login** must be on, or LINE refuses every
+  secondary login.
+- **Flows**, in this order:
+  - **QR code** (recommended): the core shows LINE's QR code; the user scans it with LINE on the
+    phone, then types the PIN `most` shows into the LINE app. No password passes through `most`. The
+    code is a `line.me` link, so the step also offers **Open in LINE on this device**, since LINE is
+    usually on the same phone as `most`; whether LINE accepts its own login link opened that way
+    is **[unverified]**. The connector's QR login needs the account to have a Letter Sealing key
+    chain, which LINE accounts have by default; if LINE signs the new QR session out at once, the
+    connector asks for the email login instead.
+  - **Email and password**: the email set in LINE (Settings → Account → Email address) and the
+    password, then a PIN shown here to type into the LINE app. **The connector keeps the email and
+    password in the login's record on the device** (the core's database), to sign in again when
+    LINE asks; `most`'s note on the step says so. Accounts created with a phone number or Google
+    have no email until the user sets one.
+- `most` adds its own hint to the QR step (turn on Allow login; signing in here signs out the Chrome
+  extension) and to the email step (the password is kept on this device).
+- **Several accounts** are several logins, one per LINE account, named by the LINE display name.
+  Each one takes that account's Chrome slot.
+
+### Conversations, identities and capabilities
+
+- **Conversations:** a 1:1 chat is a `dm` conversation, keyed by the other person's LINE MID; a group
+  is a group. A pending group invitation arrives as a message request, which the user can accept.
+  Official and business accounts arrive as `dm`s too.
+- **Identities** are LINE users, keyed by their MID and named by their LINE display name. LINE
+  exposes no phones or emails of other users, so LINE identities carry no keys and join persons only
+  by a name suggestion or a manual merge (see [people.md](people.md#merge-rules)).
+- **Directory and search:** there is no directory sync (no LINE policy, so the default of none) and
+  people search never calls the connector's search, because it looks every query up as a LINE ID
+  and reloads the whole friends list; LINE limits ID searches. Friends appear as their chats sync.
+  At this pin the connector resolves only MIDs, so new 1:1 chats start only with identities `most`
+  already has.
+- **Capabilities** come from the connector's room features: text up to 10,000 characters, replies,
+  one reaction per person from LINE's set of about 120 emoji, deletes within 24 hours, read
+  receipts, deleting the chat on this side, locations (received; sending lands in a later commit),
+  images, stickers, files, videos, audio and voice notes. Captions are dropped. Groups can be
+  created with a name of 1 to 50 characters and at least one other person, renamed and given a
+  picture.
+- **Media without ffmpeg:** on the phone, sending a video uses a blank thumbnail (the connector's
+  thumbnail needs the `ffmpeg` binary), audio that is not in a LINE format is sent unconverted, and
+  HEIC photos cannot be sent (they need `heif-dec`). Received media needs neither.
+- **Blasts never send on LINE** (see [outbound.md](outbound.md#ban-safety)).
+- **Health:** the connector polls LINE's event stream, refreshes its token itself and reports a
+  logout with LINE's reason (another Chrome login, a password change, LINE ending the session), so it
+  has no wake check. When LINE ends the session, the account turns red with "log in again".
+- **Cost on the phone:** the translated crypto module allocates 16 MB of linear memory per runtime
+  and embeds a 4 MB memory image, so each LINE account likely uses tens of MB of memory
+  **[unverified]**. The connector grows the arm64 `libmost.so` by about 16 MB (116 MB to 133 MB in
+  the first build with it). The connector also links the AWS S3 client through
+  `ffmpeg-go`; it is never called.
+- Whether the connector keeps its session through Android's Doze and network changes without a
+  wake check, and whether LINE accepts the login from a phone's IP, is **[unverified]** until the
+  first login on the phone.
+
 ## NotificationListener fallback (P3, Android)
 
 For long-tail apps, a `NotificationListenerService` reads incoming notifications and replies through
 `RemoteInput`. It has no history and no media.
+
+The listener that names the devices of Quick Share arrivals (see
+[nearby-share.md](nearby-share.md#device-names)) is the same Android service, limited today to the
+Quick Share packages; this fallback would widen it.
 
 ## Telegram keepalive
 
@@ -978,7 +1187,12 @@ So `most` keeps Telegram's connection itself:
   connection that is reconnecting, as after a network change, is left to gotd, so the two never
   race (see [apps.md](apps.md#background-connection-android)). This replaces gotd's own
   dead-connection detection, which its ping loop did before.
-- While the CPU sleeps, the 60 s keepalive needs a wake-up: it is part of the core's one shared
+- How often the keepalive runs while the phone is unused is set by the wake policy (see
+  [battery.md](battery.md)): 60 s while the phone is in use or charging, stretched up to 10 minutes
+  with the screen off, at night, under Do Not Disturb or Battery Saver, or when a network is muted.
+  Past about 115 s Telegram's connection drops between checks and reconnects and catches up at the
+  next one (see [battery.md](battery.md#stretched-checks-and-telegram)).
+- While the CPU sleeps, the keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
   the pings are answered.

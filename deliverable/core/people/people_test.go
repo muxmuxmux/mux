@@ -260,12 +260,12 @@ func TestRenameWinsAndClears(t *testing.T) {
 	a := f.ident("whatsapp", "16135550122", "Nadja", "phone:+16135550122")
 	f.recompute()
 	p := f.personOf(a)
-	if _, err := f.e.Rename(f.ctx, p, "Nomi"); err != nil {
+	if _, err := f.e.Rename(f.ctx, p, "Nadi"); err != nil {
 		t.Fatal(err)
 	}
 	f.ident("androidcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
 	f.recompute()
-	if got := f.person(f.personOf(a)).DisplayName; got != "Nomi" {
+	if got := f.person(f.personOf(a)).DisplayName; got != "Nadi" {
 		t.Errorf("rename should win over the card: %q", got)
 	}
 	if _, err := f.e.Rename(f.ctx, f.personOf(a), ""); err != nil {
@@ -278,12 +278,12 @@ func TestRenameWinsAndClears(t *testing.T) {
 
 func TestSuggestionsApproveDismissEdit(t *testing.T) {
 	f := newFixture(t)
-	msgr := f.ident("messenger", "100", "Nadia Nadja")
-	wa := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
-	tg := f.ident("telegram", "200", "Nadja")
-	f.ident("whatsapp", "16135550134", "Adam", "phone:+16135550134")
-	f.ident("messenger", "101", "Al") // too short to suggest
-	f.ident("whatsapp", "16135550135", "Al")
+	msgr := f.chatIdent("messenger:me", "messenger", "100", "Nadia Nadja")
+	wa := f.chatIdent("whatsapp:me", "whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	tg := f.chatIdent("telegram:me", "telegram", "200", "Nadja")
+	f.chatIdent("whatsapp:me", "whatsapp", "16135550134", "Adam", "phone:+16135550134")
+	f.chatIdent("messenger:me", "messenger", "101", "Al") // too short to suggest
+	f.chatIdent("whatsapp:me", "whatsapp", "16135550135", "Al")
 	f.recompute()
 
 	sugg := f.e.Suggestions()
@@ -351,8 +351,8 @@ func TestSuggestionsApproveDismissEdit(t *testing.T) {
 
 func TestAcceptEditedSuggestion(t *testing.T) {
 	f := newFixture(t)
-	a := f.ident("messenger", "100", "Nadia Nadja")
-	b := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	a := f.chatIdent("messenger:me", "messenger", "100", "Nadia Nadja")
+	b := f.chatIdent("whatsapp:me", "whatsapp", "16135550133", "Nadja", "phone:+16135550133")
 	extra := f.ident("telegram", "500", "N. F.")
 	f.recompute()
 	s := f.e.Suggestions()
@@ -1018,7 +1018,7 @@ func TestNameWords(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	f := newFixture(t)
-	a := f.ident("whatsapp", "16135550123", "Nomín", "phone:+16135550123")
+	a := f.ident("whatsapp", "16135550123", "Nadjá", "phone:+16135550123")
 	f.ident("gmail", "eve@example.com", "Eve", "email:eve@example.com")
 	f.recompute()
 	for _, q := range []string{"nadja", "555-0123", "16135550123"} {

@@ -40,9 +40,40 @@ suspend fun Api.emailLabels(conversationId: Long): EmailLabels =
 
 /** The header menu of an email thread; nothing for other conversations. */
 @Composable
-fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit) {
+fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
     if (conv == null || conv.kind != "email_thread") return
-    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave)
+    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, extra = extra)
+}
+
+/**
+ * The actions every email account offers (email.md): the menu shows these until the account's own
+ * list arrives. Gmail adds Move to Inbox and its labels; Outlook has no more (email.md, Outlook).
+ */
+val CommonEmailActions = listOf("archive", "delete", "read", "unread", "star", "unstar", "spam")
+
+/**
+ * The entries of the email actions menu, in order, for an account that [offered] these actions
+ * (empty while they load). A thread offers Unstar beside Star; Move to Inbox replaces Archive on an
+ * archived thread where the account can do it.
+ */
+fun emailMenuEntries(offered: List<String>, thread: Boolean, starred: Boolean, archived: Boolean, hasUserLabels: Boolean): List<String> {
+    val can = offered.ifEmpty { CommonEmailActions }.toSet()
+    return buildList {
+        if (archived) {
+            if ("inbox" in can) add("inbox")
+        } else if ("archive" in can) add("archive")
+        if ("delete" in can) add("delete")
+        if ("read" in can) add("read")
+        if ("unread" in can) add("unread")
+        if (starred) {
+            if ("unstar" in can) add("unstar")
+        } else if ("star" in can) add("star")
+        if (thread && "unstar" in can && "unstar" !in this) add("unstar")
+        if ("label" in can) add("label")
+        if ("move" in can) add("move")
+        if (hasUserLabels && "unlabel" in can) add("unlabel")
+        if ("spam" in can) add("spam")
+    }
 }
 
 /**
@@ -57,11 +88,14 @@ fun EmailActionsMenu(
     onReply: ((Boolean) -> Unit)? = null,
     /** Lets the caller open the menu, for example on long-press. */
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
+    /** More items at the end, such as Open in Gmail on a thread (views.md "Open in app"). */
+    extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val ownOpen = remember { mutableStateOf(false) }
     var open by (openState ?: ownOpen)
     var picking by remember { mutableStateOf<String?>(null) } // "label", "unlabel" or "move"
     var labels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var offered by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val thread = itemId == 0L
@@ -80,30 +114,37 @@ fun EmailActionsMenu(
     }
 
     Box {
-        TextButton(onClick = {
+        MoreIconButton({
             open = true
-            scope.launch { labels = runCatching { api.emailLabels(conversationId).labels }.getOrDefault(emptyList()) }
-        }) { Text("⋯") }
+            scope.launch {
+                val got = runCatching { api.emailLabels(conversationId) }.getOrNull()
+                labels = got?.labels.orEmpty()
+                offered = got?.actions.orEmpty()
+            }
+        })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
             if (onReply != null) {
-                DropdownMenuItem(text = { Text("Reply") }, onClick = { open = false; onReply(false) })
-                DropdownMenuItem(text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { open = false; onReply(false) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ReplyAll), text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
             }
-            if (archived) DropdownMenuItem(text = { Text("Move to Inbox") }, onClick = { run("inbox") })
-            else DropdownMenuItem(text = { Text("Archive") }, onClick = { run("archive") })
-            DropdownMenuItem(text = { Text("Delete $what") }, onClick = { run("delete") })
-            DropdownMenuItem(text = { Text("Mark read") }, onClick = { run("read") })
-            DropdownMenuItem(text = { Text("Mark unread") }, onClick = { run("unread") })
-            if (starred) DropdownMenuItem(text = { Text("Unstar") }, onClick = { run("unstar") })
-            else DropdownMenuItem(text = { Text("Star") }, onClick = { run("star") })
-            if (thread) DropdownMenuItem(text = { Text("Unstar") }, onClick = { run("unstar") })
-            DropdownMenuItem(text = { Text("Label…") }, onClick = { open = false; picking = "label" })
-            DropdownMenuItem(text = { Text("Move to…") }, onClick = { open = false; picking = "move" })
-            if (labelsOfTarget.any { !it.startsWith("\\") }) {
-                DropdownMenuItem(text = { Text("Remove label…") }, onClick = { open = false; picking = "unlabel" })
+            val hasUserLabels = labelsOfTarget.any { !it.startsWith("\\") }
+            for (entry in emailMenuEntries(offered, thread, starred, archived, hasUserLabels)) {
+                when (entry) {
+                    "inbox" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Inbox), text = { Text("Move to Inbox") }, onClick = { run("inbox") })
+                    "archive" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Archive") }, onClick = { run("archive") })
+                    "delete" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete $what") }, onClick = { run("delete") })
+                    "read" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkRead), text = { Text("Mark read") }, onClick = { run("read") })
+                    "unread" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { run("unread") })
+                    "star" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Star), text = { Text("Star") }, onClick = { run("star") })
+                    "unstar" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Star), text = { Text("Unstar") }, onClick = { run("unstar") })
+                    "label" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Label…") }, onClick = { open = false; picking = "label" })
+                    "move" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Folder), text = { Text("Move to…") }, onClick = { open = false; picking = "move" })
+                    "unlabel" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Remove label…") }, onClick = { open = false; picking = "unlabel" })
+                    "spam" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report spam") }, onClick = { run("spam") })
+                }
             }
-            DropdownMenuItem(text = { Text("Report spam") }, onClick = { run("spam") })
+            extra?.invoke { open = false }
         }
     }
     picking?.let { mode ->
@@ -113,7 +154,7 @@ fun EmailActionsMenu(
             title = { Text(when (mode) { "move" -> "Move to label"; "unlabel" -> "Remove label"; else -> "Add label" }) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (choices.isEmpty()) Text("This Gmail account has no labels of its own.")
+                    if (choices.isEmpty()) Text("This account has no labels of its own.")
                     for (l in choices) TextButton(onClick = { run(mode, l) }) { Text(l) }
                 }
             },

@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 9
+const schemaVersion = 19
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -322,6 +322,218 @@ END;
 CREATE TRIGGER IF NOT EXISTS most_identity_fts_ad AFTER DELETE ON most_identity BEGIN
 	DELETE FROM most_identity_fts WHERE rowid = old.id;
 END;
+`,
+	// v10: Snooze replaces Remind me and the notification-less snooze (views.md "Reminders and
+	// snooze"): every snooze notifies at its time. Data only, so it may be renumbered at merge.
+	`
+UPDATE most_reminder SET notify = 1 WHERE notify = 0;
+`,
+	// v11: voice-note transcripts in the full-text index (views.md "Search"), as rows of kind
+	// 'transcript' whose ref is the item, at 2^62 + the item's ID. Self-contained, so it may be
+	// renumbered at merge.
+	`
+INSERT INTO most_fts(rowid, text, kind, ref)
+	SELECT 4611686018427387904 + it.id, t.text, 'transcript', it.id
+	FROM most_item_text t JOIN most_item it ON it.native_id = t.item_native_id
+	WHERE t.kind = 'transcript' AND t.text <> '';
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ai AFTER INSERT ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_au AFTER UPDATE ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ad AFTER DELETE ON most_item_text WHEN old.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_transcript_fts_ad AFTER DELETE ON most_item BEGIN
+	DELETE FROM most_fts WHERE rowid = 4611686018427387904 + old.id;
+END;
+`,
+	// v12: requests (requests.md, data-model.md "Conversation"): the chats that are pending message
+	// requests, filled from the stored m.bridge state, and the requests that are not chats. New
+	// tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_request_chat (
+	conversation_id INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+INSERT OR IGNORE INTO most_request_chat (conversation_id) SELECT c.id FROM most_conversation c WHERE c.native_id IN (
+	SELECT room_id FROM most_mx_state WHERE type = 'm.bridge' AND state_key = '' AND json_valid(content)
+		AND json_extract(content, '$.channel."com.beeper.message_request"') = 1);
+CREATE TABLE IF NOT EXISTS most_request (
+	id         INTEGER PRIMARY KEY,
+	account_id TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	native_id  TEXT NOT NULL,
+	name       TEXT NOT NULL DEFAULT '',
+	handle     TEXT NOT NULL DEFAULT '',
+	avatar     TEXT NOT NULL DEFAULT '',
+	context    TEXT NOT NULL DEFAULT '',
+	url        TEXT NOT NULL DEFAULT '',
+	ts         INTEGER NOT NULL,
+	notified   INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (account_id, kind, native_id)
+);
+`,
+	// v13: the learned reply bank (suggested-replies.md, data-model.md "Reply bank"). New tables
+	// only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_reply_group (
+	id         INTEGER PRIMARY KEY,
+	norm       TEXT NOT NULL UNIQUE,
+	intent     TEXT NOT NULL DEFAULT '',
+	lang       TEXT NOT NULL DEFAULT '',
+	uses       INTEGER NOT NULL DEFAULT 0,
+	score      REAL NOT NULL DEFAULT 0,
+	score_ts   INTEGER NOT NULL DEFAULT 0,
+	last_ts    INTEGER NOT NULL DEFAULT 0,
+	pinned     INTEGER NOT NULL DEFAULT 0,
+	pin_text   TEXT NOT NULL DEFAULT '',
+	suppressed INTEGER NOT NULL DEFAULT 0,
+	updated_ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_reply_variant (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	text     TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	last_ts  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, text)
+);
+CREATE TABLE IF NOT EXISTS most_reply_stat (
+	group_id INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	kind     TEXT NOT NULL,
+	key      TEXT NOT NULL,
+	uses     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (group_id, kind, key)
+);
+CREATE TABLE IF NOT EXISTS most_reply_use (
+	item_native_id TEXT PRIMARY KEY,
+	group_id       INTEGER NOT NULL REFERENCES most_reply_group(id) ON DELETE CASCADE,
+	ts             INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_reply_use_group_idx ON most_reply_use(group_id);
+`,
+	// v14: Tracking (tracking.md, data-model.md "Tracking"): tracked deliveries, flights and
+	// bookings, their match keys and the sources that spoke of them. New tables only, each IF NOT
+	// EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking (
+	id              INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL UNIQUE REFERENCES most_conversation(id) ON DELETE CASCADE,
+	kind            TEXT NOT NULL,
+	status          TEXT NOT NULL DEFAULT '',
+	start_ts        INTEGER NOT NULL DEFAULT 0,
+	end_ts          INTEGER NOT NULL DEFAULT 0,
+	done_ts         INTEGER NOT NULL DEFAULT 0,
+	card            TEXT NOT NULL DEFAULT '{}',
+	archived_ts     INTEGER NOT NULL DEFAULT 0,
+	service         TEXT NOT NULL DEFAULT '',
+	service_ref     TEXT NOT NULL DEFAULT '',
+	next_poll_ts    INTEGER NOT NULL DEFAULT 0,
+	poll_error      TEXT NOT NULL DEFAULT '',
+	created_ts      INTEGER NOT NULL,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_tracking_key (
+	tracking_id INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	type        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	PRIMARY KEY (type, value, tracking_id)
+);
+CREATE INDEX IF NOT EXISTS most_tracking_key_row_idx ON most_tracking_key(tracking_id);
+CREATE TABLE IF NOT EXISTS most_tracking_source (
+	tracking_id    INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	item_native_id TEXT NOT NULL,
+	ts             INTEGER NOT NULL,
+	authenticated  INTEGER NOT NULL DEFAULT 0,
+	method         TEXT NOT NULL DEFAULT '',
+	finding        TEXT NOT NULL DEFAULT '{}',
+	PRIMARY KEY (tracking_id, item_native_id)
+);
+`,
+	// v15: sender logos (sender-logos.md, data-model.md "Sender logos"): Gmail's latest DMARC
+	// verdict per sender address and per domain, and the BIMI and website-icon cache per domain.
+	// New tables only, each IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_sender_auth (
+	address    TEXT PRIMARY KEY,
+	domain     TEXT NOT NULL,
+	org_domain TEXT NOT NULL,
+	result     TEXT NOT NULL,
+	ts         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_sender_auth_org_idx ON most_sender_auth(org_domain);
+CREATE TABLE IF NOT EXISTS most_domain_auth (
+	org_domain   TEXT PRIMARY KEY,
+	result       TEXT NOT NULL,
+	ts           INTEGER NOT NULL,
+	last_fail_ts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS most_sender_logo (
+	org_domain TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	status     TEXT NOT NULL,
+	blob       TEXT NOT NULL DEFAULT '',
+	verified   INTEGER NOT NULL DEFAULT 0,
+	detail     TEXT NOT NULL DEFAULT '',
+	checked_ts INTEGER NOT NULL,
+	PRIMARY KEY (org_domain, kind)
+);
+`,
+	// v16: a scheduled message remembers the draft it was translated from (outbound.md "Send
+	// later"), for the pending bubble's translate badge. A new table only, IF NOT EXISTS, so it may
+	// be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_scheduled_original (
+	scheduled_id INTEGER PRIMARY KEY REFERENCES most_scheduled_send(id) ON DELETE CASCADE,
+	original     TEXT NOT NULL
+);
+`,
+	// v17: the reply bank's baseline (suggested-replies.md "Confidence", data-model.md "Reply
+	// bank"): how many messages the user answered, with any reply, per feature. A new table only,
+	// IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_reply_context (
+	key  TEXT PRIMARY KEY,
+	uses INTEGER NOT NULL DEFAULT 0
+);
+`,
+	// v18: Tracking's trips (tracking.md "Trips"): each item chat that a trip gathers, with the
+	// trip's own conversation. New table only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking_trip (
+	conversation_id      INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE,
+	trip_conversation_id INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS most_tracking_trip_trip_idx ON most_tracking_trip(trip_conversation_id);
+`,
+	// v19: one-time codes (views.md "One-time codes", data-model.md "One-time codes"): the user's
+	// Not a code rules and the recent detections. New tables only, IF NOT EXISTS, so it may be
+	// renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_otp_rule (
+	id         INTEGER PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	label      TEXT NOT NULL DEFAULT '',
+	created_ts INTEGER NOT NULL,
+	UNIQUE (kind, value)
+);
+CREATE TABLE IF NOT EXISTS most_otp_detection (
+	id              INTEGER PRIMARY KEY,
+	item_id         INTEGER NOT NULL,
+	conversation_id INTEGER NOT NULL,
+	network         TEXT NOT NULL DEFAULT '',
+	sender          TEXT NOT NULL DEFAULT '',
+	sender_name     TEXT NOT NULL DEFAULT '',
+	subject         TEXT NOT NULL DEFAULT '',
+	masked          TEXT NOT NULL DEFAULT '',
+	why             TEXT NOT NULL DEFAULT '',
+	score           INTEGER NOT NULL DEFAULT 0,
+	ts              INTEGER NOT NULL
+);
 `,
 }
 

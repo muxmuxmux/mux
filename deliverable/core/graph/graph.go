@@ -30,12 +30,17 @@ const (
 // FileName is Graph's database file in the data directory.
 const FileName = "graph.db"
 
+// DisabledMarker is the file that says the user turned Graph off (graph.md "On and off"). Without
+// it and without graph.db, Graph starts on.
+const DisabledMarker = "graph.disabled"
+
 // ErrOff is returned by requests that need Graph's data while Graph is off.
 var ErrOff = errors.New("graph is off")
 
 // Graph is one data directory's Graph.
 type Graph struct {
-	path string
+	path   string
+	marker string
 	// main is the main store's database, read only.
 	main *sql.DB
 	// Location returns the phone's time zone, for days and birthdays.
@@ -57,17 +62,44 @@ type Graph struct {
 
 	// edges is the connections cache (edges.go).
 	edges edgeCache
+
+	// search is hub search's index (searchindex.go).
+	search searchIndexCache
+
+	// mapMu guards the map's cache (mapview.go).
+	mapMu sync.Mutex
+	mapC  *mapCache
+
+	// netMu guards the Graph page's cached network (edges.go).
+	netMu sync.Mutex
+	netC  *networkCache
+
+	// noticeMu guards which days have a notification to announce (moments.go).
+	noticeMu sync.Mutex
+	notices  *noticeCache
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file
 // is missing is off.
 func New(dataDir string, main *sql.DB) (*Graph, error) {
-	g := &Graph{path: filepath.Join(dataDir, FileName), main: main, state: StateOff,
+	g := &Graph{path: filepath.Join(dataDir, FileName), marker: filepath.Join(dataDir, DisabledMarker), main: main, state: StateOff,
 		Location: func() *time.Location { return time.Local }, Now: time.Now}
-	if _, err := os.Stat(g.path); err == nil {
-		if err = g.open(context.Background()); err != nil {
+	_, errFile := os.Stat(g.path)
+	_, errMarker := os.Stat(g.marker)
+	switch {
+	case errFile == nil:
+		if err := g.open(context.Background()); err != nil {
 			return g, err
 		}
+	case errors.Is(errMarker, os.ErrNotExist):
+		// On by default (graph.md "On and off"): no data and no off marker starts Graph.
+		if err := g.open(context.Background()); err != nil {
+			return g, err
+		}
+		if err := metaSet(context.Background(), g.db, "state", StateOn); err != nil {
+			return g, err
+		}
+		g.state = StateOn
 	}
 	return g, nil
 }
@@ -147,6 +179,8 @@ func (g *Graph) SetState(ctx context.Context, state string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.check()
+	// What Graph shows may change with its state, so the caches built from it are dropped.
+	defer g.gen.Add(1)
 	switch state {
 	case StateOn, StatePaused:
 		if g.db == nil {
@@ -161,6 +195,7 @@ func (g *Graph) SetState(ctx context.Context, state string) error {
 			return err
 		}
 		g.state = state
+		_ = os.Remove(g.marker)
 		g.dropRhythm()
 		return nil
 	case StateOff:
@@ -178,6 +213,10 @@ func (g *Graph) deleteLocked() error {
 	g.state = StateOff
 	g.dropRhythm()
 	var first error
+	// Off stays off across restarts.
+	if err := os.WriteFile(g.marker, []byte("off\n"), 0o600); err != nil {
+		first = err
+	}
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if err := os.Remove(g.path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
 			first = err

@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 // Moments, inbox lifts, the Moments filter, starred people and the Reconnect screen (graph.md
@@ -61,32 +64,30 @@ data class GraphMoment(
     val lift: Boolean = false,
     val pointerUrl: String = "",
     val actions: List<String> = emptyList(),
+    /** The item a fact came from, to open it. */
+    val conversationId: Long = 0,
 )
 
 @Serializable
 data class GraphDecoration(val personId: Long = 0, val line: String = "", val kind: String = "", val lift: Boolean = false)
 
 @Serializable
-data class GraphKeep(val starred: Boolean = false, val cadenceDays: Int = 0)
-
-@Serializable
-data class GraphReconnect(
-    val state: String = "off",
-    val fading: List<GraphCard> = emptyList(),
-    val waiting: List<GraphCard> = emptyList(),
-    val starred: List<GraphCard> = emptyList(),
-)
+data class GraphKeep(val starred: Boolean = false, val cadenceDays: Int = 0, val rhythm: String = "", val due: Boolean = false,
+    val dueLine: String = "", val key: String = "", val lastTs: Long = 0)
 
 suspend fun Api.graphMoments(personId: Long): List<GraphMoment> =
     client.request("graph.moments", buildJsonObject { put("person_id", personId) })
 suspend fun Api.graphDecorate(): List<GraphDecoration> = client.request("graph.decorate")
-suspend fun Api.graphReconnect(): GraphReconnect = client.request("graph.reconnect")
+suspend fun Api.graphStoryRings(): Set<Long> =
+    (client.call("graph.story_rings") as? kotlinx.serialization.json.JsonObject)?.get("person_ids")
+        ?.let { MostJson.decodeFromJsonElement<List<Long>>(it) }?.toSet() ?: emptySet()
 suspend fun Api.graphKeep(personId: Long): GraphKeep = client.request("graph.keep", buildJsonObject { put("person_id", personId) })
 suspend fun Api.graphStar(personId: Long, on: Boolean): GraphKeep =
     client.request("graph.star", buildJsonObject { put("person_id", personId); put("on", on) })
 suspend fun Api.graphCadence(personId: Long, days: Int): GraphKeep =
     client.request("graph.cadence", buildJsonObject { put("person_id", personId); put("days", days) })
-suspend fun Api.graphNotify(on: Boolean): GraphStatus = client.request("graph.notify.set", buildJsonObject { put("on", on) })
+suspend fun Api.graphNotify(on: Boolean, kind: String = "birthdays"): GraphStatus =
+    client.request("graph.notify.set", buildJsonObject { put("on", on); put("kind", kind) })
 
 /** Graph's state for screens that only decorate (the hub, the person view); null outside the app root. */
 val LocalGraph = compositionLocalOf<GraphUiState?> { null }
@@ -150,12 +151,11 @@ fun momentsBetween(moments: List<GraphMoment>, afterTs: Long, beforeTs: Long?): 
     moments.filter { it.ts > afterTs && (beforeTs == null || it.ts <= beforeTs) }
 
 /** Moments in a thread (graph.md "Moments in threads"): system lines, not bubbles. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MomentLines(api: Api, moments: List<GraphMoment>) {
     if (moments.isEmpty()) return
     val scope = rememberCoroutineScope()
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val openUrl = { u: String -> runCatching { uri.openUri(u) }; Unit }
     var why by remember { mutableStateOf<GraphMoment?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -163,21 +163,22 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
             var menu by remember(m.key) { mutableStateOf(false) }
             Box {
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .clickable { if (m.pointerUrl.isNotBlank()) openUrl(m.pointerUrl) else why = m }
+                    .combinedClickable(onClick = { if (m.pointerUrl.isNotBlank()) Links.tap(m.pointerUrl) else why = m },
+                        onLongClick = { if (m.pointerUrl.isNotBlank()) Links.longPress(m.pointerUrl) else menu = true })
                     .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(TodayGlyph, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(MomentGlyph, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
                     Column {
                         Text(m.line, style = MaterialTheme.typography.bodySmall)
                         Text(m.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { menu = true }) { Text("⋯") }
+                    MoreIconButton({ menu = true })
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Help), text = { Text("Why do I see this?") }, onClick = { menu = false; why = m })
                     for (a in m.actions) {
                         val label = when (a) { "dismiss" -> "Dismiss"; "confirm" -> "Confirm"; "reject" -> "Not right"; else -> a }
-                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                        DropdownMenuItem(leadingIcon = menuIcon(when (a) { "confirm" -> Glyphs.Check; "reject" -> MenuGlyphs.Block; else -> Glyphs.Close }), text = { Text(label) }, onClick = {
                             menu = false
                             scope.launch { runCatching { api.graphAct(m.key, a) } }
                         })
@@ -201,6 +202,20 @@ fun GraphKeepRow(api: Api, personId: Long) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(personId, on) { keep = if (on) runCatching { api.graphKeep(personId) }.getOrNull() else null }
     val k = keep ?: return
+    Text("Keep in touch", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+    if (k.rhythm.isNotBlank()) Text(k.rhythm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp))
+    if (k.due) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(k.dueLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
+            TextButton(onClick = { scope.launch { runCatching { api.graphAct(k.key, "snooze") }; keep = runCatching { api.graphKeep(personId) }.getOrDefault(k) } }) {
+                Text("Snooze a month")
+            }
+            TextButton(onClick = { scope.launch { runCatching { api.graphAct(k.key, "fine", k.lastTs) }; keep = runCatching { api.graphKeep(personId) }.getOrDefault(k) } }) {
+                Text("Fine as it is")
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { scope.launch { keep = runCatching { api.graphStar(personId, !k.starred) }.getOrDefault(k) } }) {
@@ -211,71 +226,11 @@ fun GraphKeepRow(api: Api, personId: Long) {
                 Text("Keep in touch: " + (cadences.firstOrNull { it.first == k.cadenceDays }?.second ?: "Every ${k.cadenceDays} days"))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((days, label) in cadences) DropdownMenuItem(text = { Text(label) }, onClick = {
+                for ((days, label) in cadences) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text(label) }, onClick = {
                     menu = false
                     scope.launch { keep = runCatching { api.graphCadence(personId, days) }.getOrDefault(k) }
                 })
             }
         }
     }
-}
-
-/** The Reconnect screen (graph.md "The Reconnect screen"): Fading, Waiting on you, Starred. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReconnectScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit) {
-    var data by remember { mutableStateOf<GraphReconnect?>(null) }
-    var why by remember { mutableStateOf<GraphCard?>(null) }
-    val scope = rememberCoroutineScope()
-    suspend fun load() { data = runCatching { api.graphReconnect() }.getOrDefault(data) }
-    LaunchedEffect(Unit) { load() }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Reconnect") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
-    }) { padding ->
-        val d = data
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            if (d == null) { item { Text("Loading…", modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
-            for ((title, cards) in listOf("Fading" to d.fading, "Waiting on you" to d.waiting, "Starred" to d.starred)) {
-                item(key = title) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
-                }
-                if (cards.isEmpty()) item(key = "$title-empty") {
-                    Text(if (title == "Starred") "Star people on their profile to keep them here." else "Nobody right now.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp))
-                }
-                items(cards, key = { title + it.key }) { c ->
-                    Row(Modifier.fillMaxWidth().clickable { c.person?.let { onOpenPerson(it.id) } }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(c.title, "", c.person?.avatar ?: "", api, size = 40)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (c.detail.isNotBlank()) Text(c.detail, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if ("snooze" in c.actions) {
-                            var menu by remember(c.key) { mutableStateOf(false) }
-                            Box {
-                                TextButton(onClick = { menu = true }) { Text("⋯") }
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; why = c })
-                                    DropdownMenuItem(text = { Text("Snooze a month") }, onClick = {
-                                        menu = false; scope.launch { runCatching { api.graphAct(c.key, "snooze") }; load() }
-                                    })
-                                    DropdownMenuItem(text = { Text("Fine as it is") }, onClick = {
-                                        menu = false; scope.launch { runCatching { api.graphAct(c.key, "fine", c.lastTs) }; load() }
-                                    })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    why?.let { c -> WhyDialog(c.title, c.why, onDismiss = { why = null }) }
 }

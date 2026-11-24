@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,6 +91,8 @@ fun GroupScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
@@ -118,7 +121,7 @@ fun GroupScreen(
                 merged?.let { entries = it }
                 merged != null
             },
-            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
+            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
@@ -171,6 +174,8 @@ fun GroupScreen(
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     val g = group
+    // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
+    val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     // The channel rail replaces the network chips (views.md "Network filter and search").
     TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
@@ -190,26 +195,33 @@ fun GroupScreen(
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this group", modifier = Modifier.size(22.dp))
-                }
-                ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss -> ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss) })
+                // Search lives in the "…" menu; a group has no Call options (views.md "Call").
+                // Open in <Network>, for the member chats that have a link (views.md "Open in app").
+                val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())
+                val openUrl = rememberUrlOpener { error = it }
+                ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
+                    ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                    OpenInAppMenuItems(openInApp, dismiss, openUrl)
+                })
             },
         )
-    }) { padding ->
+    }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (searchOpen) {
-                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}")
+                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}",
+                    onClose = { searchOpen = false; searchQuery = "" })
                 if (searchQuery.isNotBlank()) {
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {
                             try {
+                                val since = rowKeys.version
                                 entries = jumpPage(hit, { q -> api.groupTimeline(conversationId, q) }, nets)
                                 hasOlder = true
                                 highlight = hit.id
                                 searchOpen = false; searchQuery = ""
-                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
-                                if (idx >= 0) listState.scrollToItem(idx)
+                                // By the row's key, so pending bubbles never shift it.
+                                rowKeys.awaitIndex(personRowKey(hit.id), since)?.let { listState.scrollToItem(it) }
                             } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                         }
                     }
@@ -222,10 +234,21 @@ fun GroupScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
-                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
+                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
+                })
+                if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
+                    val convs = g?.conversations.orEmpty()
+                    PendingSendBubbles(pendingSends, convs.associate { it.id to it.network }) { m ->
+                        convs.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
+                        draft = m.text
+                        pendingSends.startEdit(m)
+                    }
+                }
+                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
@@ -234,6 +257,8 @@ fun GroupScreen(
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
+                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -246,16 +271,18 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                badge = { SourceBadge(e.network, onBadge) })
+                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
+                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) {
+                            GroupBubble(api, item, onSender = onSender)
+                        }
                     }
                     }
                 }
-            }
+            } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
@@ -268,14 +295,24 @@ fun GroupScreen(
             if (g != null && target is ReplyTarget.Existing) {
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
-                        val f = timeline.featuresFor(target.channel.id)
-                        ComposerMediaButtons(api, target.channel.id.takeIf { f.chat }, f, onInsertText = { draft += it },
+                        ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },
-                    onSchedule = { text, due -> api.scheduleSend(target.channel.id, text, due) },
+                    onSchedule = { text, due, original -> pendingSends.schedule(target.channel.id, text, due, original) },
+                    pending = pendingSends,
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
+                    contextBar = {
+                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
+                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                            onPick = { draft = it }, onSend = { conv, text ->
+                                // A long-press is the user's explicit send of that chip.
+                                scope.launch {
+                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
                     onSend = {
                     if (translateSend.interceptSend()) return@ReplyComposer
                     val text = draft.trim()
@@ -302,7 +339,7 @@ fun GroupScreen(
 }
 
 @Composable
-private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Unit, onSender: (Long) -> Unit) {
+private fun GroupBubble(api: Api, item: Item, onSender: (Long) -> Unit) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -322,11 +359,9 @@ private fun GroupBubble(api: Api, item: Item, network: String, onBadge: () -> Un
                 item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
-            Row(Modifier.clickable(onClick = onBadge), verticalAlignment = Alignment.CenterVertically) {
-                NetworkIcon(network, 12)
-                Text(" " + friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
+            Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -1,0 +1,376 @@
+package io.most.shared
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+// Hub search's look (views.md "Search and filters", "Hub search"): the search bar, the type chips,
+// and the results as their own kind of content: thumbnails, players, maps, files and link cards.
+
+/** The rounded, filled search bar: a search glyph (or a back arrow in search mode) and an ✕. */
+@Composable
+fun HubSearchBar(session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier) {
+    TextField(
+        value = session.query,
+        onValueChange = { session.edit(it) },
+        singleLine = true,
+        placeholder = { Text("Search people, chats and messages", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = {
+            if (session.searching) IconButton(onClick = onExit) {
+                Icon(Glyphs.Back, contentDescription = "Exit search", modifier = Modifier.size(22.dp))
+            } else Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+        trailingIcon = if (!session.searching) null else { {
+            IconButton(onClick = { if (session.query.isEmpty()) onExit() else session.clearOrExit() }) {
+                Icon(Glyphs.Close, contentDescription = if (session.query.isEmpty()) "Exit search" else "Clear search", modifier = Modifier.size(20.dp))
+            }
+        } },
+        shape = RoundedCornerShape(28.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(focus)
+            .onFocusChanged { if (it.isFocused) session.focused() },
+    )
+}
+
+/** The type chips: All and one per content type, single-select (views.md "Search and filters"). */
+@Composable
+fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyList(), onPick: (String?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for ((type, label) in searchChips(trackingAvailable)) {
+            val on = type == selected
+            FilterChip(
+                selected = on,
+                onClick = { onPick(type) },
+                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                leadingIcon = if (on) { { Icon(Glyphs.Check, contentDescription = null, modifier = Modifier.size(16.dp)) } } else null,
+                shape = RoundedCornerShape(16.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Hub search results (views.md "Hub search"): one list of people, chats, content and live network
+ * results ranked together, or, for a type, only that type laid out as itself.
+ */
+@Composable
+fun UnifiedSearchResults(
+    api: Api,
+    query: String,
+    /** The active profile, or null to search everywhere (views.md "Search and filters"). */
+    profileId: String? = null,
+    type: String? = null,
+    /** The channel rail's filter, which search follows. */
+    rail: HubFilter? = null,
+    onOpenThread: (Thread) -> Unit,
+    onOpenPerson: (Long) -> Unit,
+    onOpenConversation: (Conversation) -> Unit,
+    onOpenChannel: (Long, String) -> Unit,
+    onAddTo: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
+    val scope = rememberCoroutineScope()
+    val openItem: (Item) -> Unit = { item -> scope.launch { api.conversation(item.conversationId)?.let(onOpenConversation) } }
+    if (res == null) {
+        SearchNote("Searching…", modifier)
+        return
+    }
+    val liveHits = live.results.values.flatMap { it.results }
+    val rows = blendSearchRows(res.results, liveHits, type)
+    val nothing = rows.isEmpty() && live.pending.isEmpty()
+    if (nothing) {
+        SearchEmpty(query, type, modifier)
+        return
+    }
+    if (type == "media") {
+        val media = res.results.mapNotNull { it.message?.item }
+        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(media, key = { _, it -> it.id }) { i, item ->
+                SearchThumb(api, item, Modifier.fillMaxWidth().aspectRatio(1f)) { openMediaList(media, i) }
+            }
+        }
+        return
+    }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        items(rows, key = { it.key }) { row ->
+            when (row) {
+                is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
+                is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson, onAddTo)
+                is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson, onOpenChannel, openItem)
+            }
+        }
+        // Networks still searching, out of budget or backing off: one line each, under the list.
+        if (type == null && live.pending.isNotEmpty()) item(key = "live-pending") {
+            SearchNote("Searching " + live.pending.values.map { networkLabel(it.network) }.distinct().joinToString(", ") + "…")
+        }
+        if (type == null) {
+            val limited = live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
+            listItemsIndexed(limited, key = { _, r -> "live-limit-${r.accountId}" }) { _, r ->
+                LiveLimitRow(api, live, r, onDone = { done -> live.results[r.accountId] = done })
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, onOpenPerson: (Long) -> Unit,
+    onOpenChannel: (Long, String) -> Unit, openItem: (Item) -> Unit) {
+    val person = r.person
+    val chat = r.chat
+    val item = r.message?.item
+    val tracking = r.tracking
+    when {
+        tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
+        person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
+        chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Avatar(chat.title, chat.networks.firstOrNull() ?: "", chat.avatar, api, size = 40)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(chat.title.ifBlank { "Unnamed" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NetworkBadges(chat.networks)
+            }
+        }
+        item != null && r.type == "audio" -> ContentCard(r, item, openItem) {
+            VoiceNotePlayer(api, item)
+            Snippet(r)
+        }
+        item != null && r.type == "location" -> ContentCard(r, item, openItem) {
+            Box(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(12.dp))) { LocationPreview(item) }
+        }
+        item != null && r.type == "file" -> ContentCard(r, item, openItem) { FileResult(api, item) }
+        item != null && r.type == "link" -> ContentCard(r, item, openItem) {
+            Snippet(r)
+            val features by produceState(ChatFeatures(), item.conversationId) {
+                value = runCatching { api.features(item.conversationId) }.getOrDefault(ChatFeatures())
+            }
+            LinkPreviewCard(api, item, features)
+        }
+        item != null && r.type == "media" -> MediaStrip(api, listOf(item))
+        else -> ContentCard(r, item, openItem) { Snippet(r) }
+    }
+}
+
+/** A delivery, flight, booking or trip: the status card's one line, its status in the card's tone. */
+@Composable
+private fun TrackingResult(t: TrackingHit, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(t.summary, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val color = when (t.tone) {
+            "good" -> MaterialTheme.colorScheme.primary
+            "bad" -> MaterialTheme.colorScheme.error
+            "warn" -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        val line = listOfNotNull(if (t.active) null else "Past", t.matched.ifBlank { null }).joinToString(" · ")
+        if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.labelMedium, color = color)
+    }
+}
+
+/** A message-like result: who and where, a small type label, then its content. */
+@Composable
+private fun ContentCard(r: RankedResult, item: Item?, openItem: (Item) -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let(openItem) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        val sender = item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else ""
+        val head = listOf(sender, r.conversationTitle).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(head, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            typeLabel(r.type)?.let {
+                Spacer(Modifier.width(8.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+            item?.let {
+                Spacer(Modifier.weight(1f))
+                Text(friendlyTime(it.ts), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun Snippet(r: RankedResult) {
+    val hit = r.message ?: return
+    Text(hit.snippet.ifBlank { hit.text }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+}
+
+/** The label of a result's content type, or null for plain text. */
+fun typeLabel(type: String): String? = when (type) {
+    "media" -> "Photo or video"
+    "file" -> "File"
+    "audio" -> "Audio"
+    "location" -> "Location"
+    "link" -> "Link"
+    "event" -> "Event"
+    "call" -> "Call"
+    else -> null
+}
+
+/** A file: its type's icon, its name and size; tapping opens it. */
+@Composable
+private fun FileResult(api: Api, item: Item) {
+    val path by produceState<String?>(null, item.blobRef) {
+        value = if (item.blobRef.isBlank()) null else runCatching { api.mediaPath("mxc://most.local/${item.blobRef}") }.getOrNull()
+    }
+    val open = rememberFileOpener {}
+    val name = item.fileName().ifBlank { item.summary.removePrefix("File:").trim() }.ifBlank { "File" }
+    Row(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        .clickable(enabled = path != null) { path?.let { open(it, item.mime().ifBlank { "application/octet-stream" }) } }
+        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Text(fileTypeLabel(name, item.mime()), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            val size = item.fileSize()
+            Text(listOfNotNull(if (size > 0) humanSize(size) else null, if (path == null && item.blobRef.isNotBlank()) "Not on this device" else null)
+                .joinToString(" · ").ifBlank { " " }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Photos and videos in a compact horizontal strip; tapping one opens the viewer over all of them. */
+@Composable
+private fun MediaStrip(api: Api, items: List<Item>) {
+    LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listItemsIndexed(items, key = { _, it -> it.id }) { i, item ->
+            SearchThumb(api, item, Modifier.size(84.dp)) { openMediaList(items, i) }
+        }
+    }
+}
+
+/** Opens the media viewer on the search's photos and videos, swipeable between them. */
+private fun openMediaList(items: List<Item>, index: Int) {
+    val media = items.filter { it.blobRef.isNotBlank() }.map { it.toViewerMedia().let { m ->
+        if (it.isVideo() && !m.mime.startsWith("video/")) m.copy(mime = "video/mp4") else m } }
+    val at = media.indexOfFirst { it.key == "i${items.getOrNull(index)?.id}" }.coerceAtLeast(0)
+    MediaViewerState.openList(media, at)
+}
+
+/** A photo or video's thumbnail, cropped square, with a play mark on videos. */
+@Composable
+private fun SearchThumb(api: Api, item: Item, modifier: Modifier, onClick: () -> Unit) {
+    val frame by produceState<ImageBitmap?>(null, item.blobRef) {
+        val path = if (item.blobRef.isBlank()) null else runCatching { api.mediaPath("mxc://most.local/${item.blobRef}") }.getOrNull()
+        value = path?.let { if (item.isVideo()) loadVideoFrame(it, 320) else loadImageFile(it, 320) }
+    }
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        frame?.let { Image(it, contentDescription = item.caption().ifBlank { item.summary }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        if (item.isVideo()) Box(Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+            Text("▶", color = Color.White, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun SearchNote(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+}
+
+/** Before anything is typed: what search finds. */
+@Composable
+fun SearchStart(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
+        Spacer(Modifier.height(32.dp))
+        Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Search people, chats and messages", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text("Names, handles, cities and employers, words in messages and voice notes. Pick a type to browse photos, files, links and more.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+/** A search that found nothing. */
+@Composable
+private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(32.dp))
+        Text(if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
+            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(if (type != null) "Try All, or another type." else "Check the spelling, or try Search everywhere.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}

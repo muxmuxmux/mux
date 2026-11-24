@@ -17,16 +17,23 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 @Composable
 expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
 
+/** The hub's card for the most important background fix (the battery exemption), when it is missing. */
+@Composable
+expect fun BackgroundHealthCard()
+
 /**
- * The platform's background-execution checks, if any. With [onOpenDoctor], a summary that opens the
- * connection doctor; without it, only the most important fix.
+ * The platform's failing background checks (login-and-health.md "Background checks"), each as an
+ * inline warning row with its fix, under [title] when there are any. Nothing while all pass.
  */
 @Composable
-expect fun BackgroundHealthCard(onOpenDoctor: (() -> Unit)? = null)
+expect fun BackgroundIssues(title: String? = null)
 
-/** The connection doctor screen (login-and-health.md); Android only. */
+/**
+ * Every background check with its state, passing ones included, for Settings → Battery's System
+ * part (battery.md); a failing one has its fix.
+ */
 @Composable
-expect fun ConnectionDoctorScreen(onBack: () -> Unit)
+expect fun BackgroundCheckList()
 
 /** Shared UI state that platform code (notifications) reads. */
 object UiState {

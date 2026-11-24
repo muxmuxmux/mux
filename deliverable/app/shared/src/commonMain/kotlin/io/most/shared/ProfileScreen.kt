@@ -60,7 +60,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "discord", "x")
+    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "matrix", "discord", "x", "irc", "line")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -100,6 +100,8 @@ fun ProfileScreen(
     onShare: ((Long) -> Unit)? = null,
     /** Opens another person's profile, from Graph's Connections (graph.md "On the profile"). */
     onOpenProfile: (Long) -> Unit = {},
+    /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
+    onOpenMap: (String) -> Unit = {},
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -140,19 +142,46 @@ fun ProfileScreen(
             return@Scaffold
         }
         val rows = identityRows(p.identities)
+        // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
+        val stories = rememberPersonStories(api, p.id)
+        var storyAt by remember { mutableStateOf<Int?>(null) }
+        storyAt?.let { i -> StoryViewer(api, p.displayName, stories, i, onDismiss = { storyAt = null }) }
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     // Tapping the picture opens Choose photo (views.md "Contact profile").
                     Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
-                        Avatar(p.displayName, "", p.avatar, api, size = 84)
+                        Box(Modifier.storyRing(stories.isNotEmpty()).then(
+                            if (stories.isNotEmpty()) Modifier.clickable { storyAt = 0 } else Modifier)) {
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Avatar(p.displayName, "", p.avatar, api, size = 84)
+                                // A logo from a Verified Mark Certificate (sender-logos.md "BIMI").
+                                if (p.logoVerified) VerifiedBadge(24)
+                            }
+                        }
                     }
                     if (choosingPhoto) {
+                        // The person's sender logos (views.md "Choose photo"): read at once, then the
+                        // website icon is fetched while the picker is open.
+                        var logoOptions by remember(p.id) { mutableStateOf<PersonLogoOptions?>(null) }
+                        LaunchedEffect(p.id) {
+                            logoOptions = try { api.personLogos(p.id, fetch = false) } catch (e: Exception) { e.rethrowCancellation(); null }
+                            if (needsWebsiteIconFetch(logoOptions)) {
+                                logoOptions = try { api.personLogos(p.id, fetch = true) } catch (e: Exception) {
+                                    e.rethrowCancellation(); logoOptions?.let { it.copy(favicon = it.favicon?.copy(status = "none")) }
+                                }
+                            }
+                        }
                         ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
                             current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
-                            onPick = { key -> api.setPersonPhoto(p.id, identity = key); load() },
+                            onPick = { key ->
+                                val logo = logoKind(key)
+                                if (logo != null) api.setPersonPhoto(p.id, logo = logo) else api.setPersonPhoto(p.id, identity = key)
+                                load()
+                            },
                             onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
-                            onDismiss = { choosingPhoto = false })
+                            onDismiss = { choosingPhoto = false },
+                            logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions))
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -166,9 +195,12 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                GraphKeepRow(api, p.id) // Star and Keep in touch while Graph is on (graph.md "Starred and cadence")
-                GraphConnectionsSection(api, p.id, onOpenProfile = onOpenProfile) // graph.md "On the profile"
-                GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
+                // Graph's sections (graph.md "On the profile"); none of them shows while Graph is off.
+                GraphStoriesStrip(api, stories) { storyAt = it }
+                GraphAbout(api, p.id, onMap = onOpenMap)
+                GraphLifeEvents(api, p.id, onOpenConversation)
+                GraphKeepRow(api, p.id)
+                GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
                 // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val d = p.defaultChannel

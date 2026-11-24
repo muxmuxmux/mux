@@ -35,7 +35,9 @@ type Thread struct {
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
 	Reminder *Reminder `json:"reminder,omitempty"`
-	Labels   []int64   `json:"labels,omitempty"`
+	// Scheduled counts the thread's pending send-later messages, for the row's clock mark.
+	Scheduled int     `json:"scheduled,omitempty"`
+	Labels    []int64 `json:"labels,omitempty"`
 	// GitHubRepos are the repositories ("owner/name") of the thread's GitHub conversations.
 	GitHubRepos []string `json:"github_repos,omitempty"`
 	// Spaces are the Discord guilds of the thread's guild channels (chat-networks.md "Discord").
@@ -58,6 +60,12 @@ type HubFilter struct {
 	IncludeArchived bool `json:"include_archived,omitempty"`
 	// ArchivedOnly lists only the threads the user archived (views.md "Archive").
 	ArchivedOnly bool `json:"archived_only,omitempty"`
+	// PastOnly lists only conversations their source archived, such as Tracking's past trips
+	// (tracking.md "Past trips").
+	PastOnly bool `json:"past_only,omitempty"`
+	// SnoozedOnly lists only the threads with a snooze not yet due, archived or not (views.md
+	// "Reminders and snooze").
+	SnoozedOnly bool `json:"snoozed_only,omitempty"`
 	// LabelIDs keeps the threads with any of these user labels (views.md "Labels").
 	LabelIDs []int64 `json:"label_ids,omitempty"`
 	// ProfileID keeps only the profile's conversations (views.md "Profiles"); empty or
@@ -76,6 +84,13 @@ type HubFilter struct {
 	MutedAccounts map[string]bool `json:"-"`
 	MutedConvs    map[int64]bool  `json:"-"`
 	MutedPersons  map[int64]bool  `json:"-"`
+}
+
+// IsHubList reports whether f asks for the hub list itself, narrowed or not by the rail's channel
+// or the filter chips, rather than for the Archived or Snoozed lists and the rail's counts of
+// them, which also use hub.threads.
+func (f HubFilter) IsHubList() bool {
+	return !f.ArchivedOnly && !f.SnoozedOnly && !f.IncludeArchived && !f.PastOnly
 }
 
 // ThreadSpace is a Discord guild a thread's conversation belongs to.
@@ -124,9 +139,14 @@ func ThreadIDOf(c *Conversation) string {
 
 // ListThreads returns the hub: pinned threads first in their order, then the rest by last activity.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
-	where := []string{`c.last_activity_ts > 0`}
+	// A pending message request lives in Requests, not in the hub (requests.md).
+	where := []string{`c.last_activity_ts > 0`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`,
+		// A tracking chat that a trip gathers is listed as the trip (tracking.md "Trips").
+		`NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`}
 	var args []any
-	if !f.IncludeArchived {
+	if f.PastOnly {
+		where = append(where, `c.archived = 1`)
+	} else if !f.IncludeArchived {
 		where = append(where, `c.archived = 0`)
 	}
 	if len(f.Networks) > 0 {
@@ -267,7 +287,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 	out := make([]*Thread, 0, len(order))
 	for _, t := range order {
-		if f.ArchivedOnly && !t.Archived || !f.ArchivedOnly && !f.IncludeArchived && t.Archived {
+		if f.SnoozedOnly {
+			// A snoozed chat is listed whether it is hidden until its time or came back early.
+			if t.Reminder == nil || t.Reminder.DueTS == 0 || t.Reminder.FiredTS != 0 {
+				continue
+			}
+		} else if f.ArchivedOnly && !t.Archived || !f.ArchivedOnly && !f.IncludeArchived && t.Archived {
 			continue
 		}
 		if len(f.Kinds) > 0 && !containsStr(f.Kinds, t.Kind) {

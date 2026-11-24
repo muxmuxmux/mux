@@ -33,14 +33,15 @@ class TimelineActions internal constructor(private val api: Api, private val sco
     var replyingTo by mutableStateOf<Item?>(null)
     var editing by mutableStateOf<Item?>(null)
 
+    /** A conversation's features; [ChatFeatures.Unknown] while they load or when the core failed to answer. */
     fun featuresFor(conversationId: Long): ChatFeatures {
         features[conversationId]?.let { return it }
         if (loading.add(conversationId)) {
             scope.launch {
-                features[conversationId] = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
+                features[conversationId] = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
             }
         }
-        return ChatFeatures()
+        return ChatFeatures.Unknown
     }
 
     /** Forget loaded features (Incognito changed). */
@@ -120,10 +121,3 @@ fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActio
     return actions
 }
 
-/** The person view's and merged group's source badge: the network, opening that chat. */
-@Composable
-fun SourceBadge(network: String, onClick: () -> Unit) {
-    Row(Modifier.clickable(onClick = onClick).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(network, 12)
-    }
-}

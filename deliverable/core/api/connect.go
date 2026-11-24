@@ -9,13 +9,18 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/people"
 	"most/core/sources/bitchat"
+	"most/core/sources/kdeconnect"
+	"most/core/sources/localsend"
 	"most/core/store"
 )
 
@@ -40,6 +45,9 @@ type SelfAccount struct {
 	Email    string `json:"email,omitempty"`
 	Username string `json:"username,omitempty"`
 	Name     string `json:"name,omitempty"`
+	// Link is the network's own link to the account when it can't be built from the username,
+	// such as Signal's username link.
+	Link string `json:"link,omitempty"`
 }
 
 // SelfCodes is what the user's own codes are built from.
@@ -56,7 +64,55 @@ type SelfCodes struct {
 }
 
 // remoteProfile is the connector's view of a login's own profile.
-type remoteProfile struct{ phone, email, username, name string }
+type remoteProfile struct{ phone, email, username, name, link string }
+
+// ownHandleTTL is how long an account's own handle is kept before it is read again, and
+// ownHandleRetry how long after a failed read.
+const (
+	ownHandleTTL   = 6 * time.Hour
+	ownHandleRetry = 10 * time.Minute
+)
+
+type ownHandleEntry struct {
+	h  networks.OwnHandle
+	at time.Time
+	ok bool
+}
+
+// ownHandles caches each account's own handle (networks.Network.OwnHandle), by account ID.
+type ownHandles struct {
+	mu sync.Mutex
+	m  map[string]ownHandleEntry
+}
+
+// ownHandle returns the login's own handle from the cache, reading it at most once per TTL.
+func (c *Core) ownHandle(n *networks.Network, accountID string, l *bridgev2.UserLogin) networks.OwnHandle {
+	if n == nil || n.OwnHandle == nil {
+		return networks.OwnHandle{}
+	}
+	c.handles.mu.Lock()
+	e, ok := c.handles.m[accountID]
+	c.handles.mu.Unlock()
+	if ok && (e.ok && time.Since(e.at) < ownHandleTTL || !e.ok && time.Since(e.at) < ownHandleRetry) {
+		return e.h
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 8*time.Second)
+	defer cancel()
+	h, err := n.OwnHandle(ctx, l)
+	if err != nil {
+		c.log.Debug().Err(err).Str("account", accountID).Msg("Couldn't read the account's own handle for Connect")
+		if ok && e.ok {
+			h = e.h // keep the last good one
+		}
+	}
+	c.handles.mu.Lock()
+	if c.handles.m == nil {
+		c.handles.m = map[string]ownHandleEntry{}
+	}
+	c.handles.m[accountID] = ownHandleEntry{h: h, at: time.Now(), ok: err == nil}
+	c.handles.mu.Unlock()
+	return h
+}
 
 // loginProfiles returns the remote profile of every running bridge login, by account ID.
 func (c *Core) loginProfiles() map[string]remoteProfile {
@@ -76,7 +132,15 @@ func (c *Core) loginProfiles() map[string]remoteProfile {
 		}
 		for _, l := range user.GetUserLogins() {
 			rp := l.RemoteProfile
-			out[localmx.AccountID(network, l.ID)] = remoteProfile{phone: rp.Phone, email: rp.Email, username: rp.Username, name: rp.Name}
+			id := localmx.AccountID(network, l.ID)
+			p := remoteProfile{phone: rp.Phone, email: rp.Email, username: rp.Username, name: rp.Name}
+			if own := c.ownHandle(h.net, id, l); own.Username != "" || own.Link != "" {
+				if own.Username != "" {
+					p.username = own.Username
+				}
+				p.link = own.Link
+			}
+			out[id] = p
 		}
 	}
 	return out
@@ -104,13 +168,13 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		}
 	}
 	for _, a := range accounts {
-		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network ||
+		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network || a.Network == kdeconnect.Network || a.Network == localsend.Network || a.Network == "bonjour" ||
 			a.State == "LOGGED_OUT" || a.State == "BAD_CREDENTIALS" || a.LoginID == "" {
 			continue
 		}
 		sa := &SelfAccount{Network: a.Network, AccountID: a.ID, AccountName: a.RemoteName, NativeID: a.LoginID}
 		if rp, ok := profiles[a.ID]; ok {
-			sa.Phone, sa.Email, sa.Username, sa.Name = rp.phone, rp.email, rp.username, rp.name
+			sa.Phone, sa.Email, sa.Username, sa.Name, sa.Link = rp.phone, rp.email, rp.username, rp.name, rp.link
 		}
 		switch a.Network {
 		case "whatsapp":
@@ -118,9 +182,12 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 			if sa.Phone == "" {
 				sa.Phone = "+" + a.LoginID
 			}
-		case "gmail":
+		case "gmail", "outlook":
 			sa.Email = a.LoginID
 		case "github":
+			sa.Username = a.LoginID
+		case "xmpp":
+			// The login ID is the account's bare JID, which others add as user@server.
 			sa.Username = a.LoginID
 		case "reddit":
 			if sa.Username == "" {

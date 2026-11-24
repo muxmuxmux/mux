@@ -42,6 +42,56 @@ import kotlinx.serialization.json.put
 
 // Send later on the device (outbound.md): schedule from the composer, and the Scheduled screen.
 
+/**
+ * Send later's starting time at [now] in [zone] (views.md "Composer"): the next 9:00, today when it
+ * is before 8:00 and otherwise tomorrow, so it is never in the past. Weekends are no different.
+ */
+fun defaultSendLaterTime(now: Long, zone: String): Long {
+    val p = zoneParts(now, zone)
+    return zoneMillis(if (p.hour < 8) p.epochDay else p.epochDay + 1, 9, 0, zone)
+}
+
+/**
+ * Send later's presets at [now] in [zone], resolved like the Snooze sheet's: In 1 hour (to the
+ * minute), This evening (18:00, before 17:00 only), Tomorrow 9:00 and Monday 9:00 (the next Monday).
+ */
+fun sendLaterPresets(now: Long, zone: String): List<SnoozePreset> {
+    val p = zoneParts(now, zone)
+    val minute = now - now.mod(60_000L)
+    return buildList {
+        add(SnoozePreset("In 1 hour", minute + 3_600_000L))
+        if (p.hour < 17) add(SnoozePreset("This evening", zoneMillis(p.epochDay, 18, 0, zone)))
+        add(SnoozePreset("Tomorrow 9:00", zoneMillis(p.epochDay + 1, 9, 0, zone)))
+        add(SnoozePreset("Monday 9:00", zoneMillis(p.epochDay + 8 - p.weekday, 9, 0, zone)))
+    }
+}
+
+/** Why a picked send time is refused, or null when it is in the future. */
+fun sendTimeError(due: Long, now: Long): String? = if (due <= now) "Pick a time in the future." else null
+
+/**
+ * The text send-later mode schedules (outbound.md "Send later"): with translate mode on, only a
+ * ready translation, never the original; otherwise the trimmed draft. Null when there is nothing to
+ * schedule yet.
+ */
+fun textToSchedule(draft: String, translating: Boolean, preview: TranslatePreview?): String? =
+    if (translating) (preview as? TranslatePreview.Ready)?.text?.takeIf { it.isNotBlank() }
+    else draft.trim().ifEmpty { null }
+
+/** What the Send button does with the composer's modes on, and the badges its icon carries (views.md "Composer"). */
+data class SendIconState(val translate: Boolean, val later: Boolean) {
+    /** The translate badge ("文A") at the icon's top corner. */
+    val translateBadge: Boolean get() = translate
+    /** The clock badge at the icon's bottom corner. */
+    val clockBadge: Boolean get() = later
+    val description: String get() = when {
+        translate && later -> "Schedule translation"
+        later -> "Schedule"
+        translate -> "Send translation"
+        else -> "Send"
+    }
+}
+
 @Serializable
 data class ScheduledSend(
     val id: Long,
@@ -53,12 +103,23 @@ data class ScheduledSend(
     val error: String = "",
     val itemId: Long? = null,
     val sentTs: Long? = null,
+    /** The draft a translated message was translated from; blank when not translated. */
+    val original: String = "",
 )
 
-suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long): ScheduledSend =
-    client.request("scheduled.add", buildJsonObject { put("conversation_id", conversationId); put("text", text); put("due_ts", dueTs) })
+suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long, original: String = ""): ScheduledSend =
+    client.request("scheduled.add", buildJsonObject {
+        put("conversation_id", conversationId); put("text", text); put("due_ts", dueTs)
+        if (original.isNotBlank()) put("original", original)
+    })
 
 suspend fun Api.scheduledList(): List<ScheduledSend> = client.request("scheduled.list")
+
+/** The pending and sending messages of [conversationIds], soonest first (views.md "Pending scheduled messages"). */
+suspend fun Api.scheduledList(conversationIds: Collection<Long>): List<ScheduledSend> =
+    if (conversationIds.isEmpty()) emptyList() else client.request("scheduled.list", buildJsonObject {
+        put("conversation_ids", kotlinx.serialization.json.JsonArray(conversationIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+    })
 
 suspend fun Api.scheduleUpdate(id: Long, text: String, dueTs: Long): ScheduledSend =
     client.request("scheduled.update", buildJsonObject { put("id", id); put("text", text); put("due_ts", dueTs) })
@@ -182,7 +243,7 @@ fun ScheduledScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, Str
         api.client.events.collect { if (it.type() == "scheduled.changed") load() }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -256,6 +317,7 @@ class SendLaterState {
     /** Only an existing conversation can be scheduled to; a new chat is started by Send itself. */
     fun entry(draft: String, conversationId: Long?) = ComposerEntry(
         label = "Send later…",
+        icon = Glyphs.Clock,
         enabled = draft.isNotBlank() && conversationId != null,
         onClick = { this.conversationId = conversationId },
     )

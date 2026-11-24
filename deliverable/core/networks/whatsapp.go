@@ -4,11 +4,15 @@ package networks
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 func init() {
@@ -90,4 +94,22 @@ func wakeWhatsApp(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
 		return WakeResult{}
 	}
 	return wakeWhatsmeow(ctx, wc.Client)
+}
+
+func init() { Graph.WhatsAppMarkStatusSeen = whatsAppMarkStatusSeen }
+
+// whatsAppMarkStatusSeen sends the read receipt of exactly one status (graph.md "Stories and
+// statuses"): the connector's own Matrix receipt would mark every status in its time window, so
+// the login's whatsmeow client is asked for just this one, as the WhatsApp app does when the user
+// views it. Only the user's Mark seen tap calls it.
+func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) error {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
+	if !ok || wc.Client == nil {
+		return errors.New("whatsapp is not connected")
+	}
+	parsed, err := waid.ParseMessageID(msgID)
+	if err != nil {
+		return err
+	}
+	return wc.Client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), types.StatusBroadcastJID, parsed.Sender)
 }

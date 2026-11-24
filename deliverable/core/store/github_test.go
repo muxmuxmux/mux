@@ -95,7 +95,7 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 		t.Fatalf("members = %+v", p.Members)
 	}
 
-	// A repository member against another profile's account member is ambiguous.
+	// An organization member outranks another profile's member of the whole account: not ambiguous.
 	if err = s.SetAccountMember(ctx, personal.ID, "github:matus-work", true); err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +103,17 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(matches) != 2 || !matches[0].Ambiguous || matches[0].Reason != "repository" || len(matches[0].Repos) != 1 {
+	if len(matches) != 2 || matches[0].Ambiguous || matches[0].Reason != "repository" || len(matches[0].Repos) != 1 {
 		t.Fatalf("matches = %+v", matches[0])
 	}
-	if o := matches[0].Others; len(o) != 1 || o[0].ProfileID != personal.ID || !o[0].ByAccount {
+	if o := matches[0].Others; len(o) != 0 {
 		t.Fatalf("others = %+v", o)
+	}
+	if out := matches[0].Outranks; len(out) != 1 || out[0] != personal.ID {
+		t.Fatalf("outranks = %v", out)
+	}
+	if sc := matches[0].Scopes; len(sc) != 1 || sc[0] != "repo:github:matus-work/initech/*" {
+		t.Fatalf("scopes = %v", sc)
 	}
 
 	// The hub filters to one repository or a whole owner.
@@ -131,8 +137,9 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	if len(repos) != 4 || repos[0].Repo != "initech/api" || repos[0].AccountID != "github:matus-work" || repos[0].UnreadThreads != 1 {
 		t.Fatalf("repos = %+v", repos[0])
 	}
+	// Personal has the rest of the work account; initech is Work's.
 	repos, _ = s.GitHubRepos(ctx, "", personal.ID)
-	if len(repos) != 3 {
+	if len(repos) != 1 || repos[0].Repo != "matus/most" {
 		t.Fatalf("personal repos = %d", len(repos))
 	}
 	conv, _ := s.GetConversation(ctx, own)

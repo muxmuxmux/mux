@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,37 @@ import (
 // Graph for things when the UI does, and hands it the extra card fields while it is on; nothing
 // else in the core consults it.
 
+// graphWarmDelay is how long after start Graph's network is computed in the background.
+var graphWarmDelay = 20 * time.Second
+
+// warmGraph computes the Graph page's network in the background shortly after start (graph.md
+// "Graph page"), so the first open finds the gazetteer, the edges and the network already in
+// memory. It runs once, off the main thread, and only when the wake policy allows background work.
+func (c *Core) warmGraph() {
+	if c.graph == nil {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(graphWarmDelay):
+		}
+		if c.graph.State() != graph.StateOn || !c.pollsAllowed() {
+			return
+		}
+		start := time.Now()
+		r, err := c.graph.Network(c.ctx, 0)
+		if err != nil {
+			c.log.Debug().Err(err).Msg("Graph's network warm-up failed")
+			return
+		}
+		c.log.Info().Int("people", len(r.Nodes)).Int("links", len(r.Links)).Dur("took", time.Since(start)).Msg("Graph's network warmed")
+	}()
+}
+
 // openGraph opens Graph beside the main store. A Graph that fails to open is left off: chat never
 // depends on it.
 func (c *Core) openGraph() {
@@ -22,6 +54,9 @@ func (c *Core) openGraph() {
 	}
 	if g != nil {
 		g.Location = c.location
+		g.Now = c.now
+		// Hub search's Graph terms are ready before the first search (graph.md "In search").
+		g.WarmSearchIndex()
 	}
 	c.graph = g
 }
@@ -69,15 +104,17 @@ func (c *Core) graphCards(network string, params json.RawMessage) {
 type graphStatus struct {
 	State   string `json:"state"`
 	HasData bool   `json:"has_data"`
-	// NotifyBirthdays is Notify me of birthdays (graph.md "Birthday notifications").
+	// NotifyBirthdays and NotifyInTown are the notification switches (graph.md "Notifications").
 	NotifyBirthdays bool                 `json:"notify_birthdays"`
+	NotifyInTown    bool                 `json:"notify_in_town"`
+	MyCity          *graph.City          `json:"my_city,omitempty"`
 	Sources         []graph.Source       `json:"sources"`
 	Hidden          []graph.HiddenPerson `json:"hidden"`
 }
 
 func (c *Core) graphStatus() (*graphStatus, error) {
 	st := &graphStatus{State: c.graph.State(), HasData: c.graph.HasData(), Sources: c.graph.SourceList(c.ctx),
-		NotifyBirthdays: c.graph.NotifyBirthdays(c.ctx)}
+		NotifyBirthdays: c.graph.NotifyBirthdays(c.ctx), NotifyInTown: c.graph.NotifyInTown(c.ctx), MyCity: c.graph.MyCity(c.ctx)}
 	hidden, err := c.graph.HiddenPeople(c.ctx)
 	if err != nil {
 		return nil, err
@@ -251,12 +288,45 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.connections":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
+			Limit    int   `json:"limit"` // 0 for 12, -1 for all
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		cs, err := c.graph.Connections(ctx, p.PersonID)
+		cs, err := c.graph.Connections(ctx, p.PersonID, p.Limit)
 		return cs, ok, err
+
+	case "graph.network":
+		p, err := parse[struct {
+			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		r, err := c.graph.Network(ctx, p.Limit)
+		if err != nil || r == nil || len(r.Nodes) == 0 {
+			return r, ok, err
+		}
+		// Each person's profiles, for the page's profile filter; on a copy, the result is cached.
+		out := *r
+		out.Nodes = make([]graph.NetworkNode, len(r.Nodes))
+		copy(out.Nodes, r.Nodes)
+		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
+			in := map[int64][]string{}
+			for _, pr := range profiles {
+				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
+					for id := range persons {
+						in[id] = append(in[id], pr.ID)
+					}
+				}
+			}
+			for i := range out.Nodes {
+				if ps := in[out.Nodes[i].Person.ID]; len(ps) > 0 {
+					out.Nodes[i].Profiles = ps
+				}
+			}
+		}
+		return &out, ok, nil
 
 	case "graph.circles":
 		cs, err := c.graph.Circles(ctx)
@@ -296,6 +366,64 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		c.graphChanged()
 		return c.graph.Feeds(ctx), ok, nil
 
+	case "graph.stories":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		st, err := c.graph.PersonStories(ctx, p.PersonID)
+		return st, ok, err
+
+	case "graph.story_rings":
+		rings, err := c.graph.StoryPeople(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		ids := make([]int64, 0, len(rings))
+		for id := range rings {
+			ids = append(ids, id)
+		}
+		return map[string]any{"person_ids": ids}, ok, nil
+
+	case "graph.story.seen":
+		// The only Graph request that tells a network anything, and only on the user's tap.
+		p, err := parse[struct {
+			Key string `json:"key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.markStorySeen(p.Key)
+
+	case "graph.life_events":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ev, err := c.graph.PersonLifeEvents(ctx, p.PersonID)
+		return ev, ok, err
+
+	case "graph.map":
+		m, err := c.graph.Map(ctx)
+		return m, ok, err
+
+	case "graph.map.search":
+		p, err := parse[struct {
+			Query string `json:"query"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		pl, found := graph.SearchMap(p.Query)
+		if !found {
+			return nil, ok, errors.New("no such place")
+		}
+		return pl, ok, nil
+
 	case "graph.moments":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
@@ -321,7 +449,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		k, err := c.graph.PersonKeepInfo(ctx, p.PersonID)
 		return k, ok, err
 
 	case "graph.star", "graph.cadence":
@@ -342,17 +470,23 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		c.graphChanged()
-		k, err := c.graph.PersonKeep(ctx, p.PersonID)
+		k, err := c.graph.PersonKeepInfo(ctx, p.PersonID)
 		return k, ok, err
 
 	case "graph.notify.set":
 		p, err := parse[struct {
-			On bool `json:"on"`
+			On   bool   `json:"on"`
+			Kind string `json:"kind"` // birthdays (default) or in_town
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		if err = c.graph.SetNotifyBirthdays(ctx, p.On); err != nil {
+		if p.Kind == "in_town" {
+			err = c.graph.SetNotifyInTown(ctx, p.On)
+		} else {
+			err = c.graph.SetNotifyBirthdays(ctx, p.On)
+		}
+		if err != nil {
 			return nil, ok, err
 		}
 		c.publishNextTimer()
@@ -387,6 +521,7 @@ func (c *Core) fireGraph() {
 			"avatar": n.Avatar})
 	}
 	c.fetchGraphFeeds()
+	c.pollGraphTelegram()
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
 	// pass at a time, off the timer's goroutine.
 	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {

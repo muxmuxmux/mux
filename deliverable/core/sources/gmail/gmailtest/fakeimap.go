@@ -5,6 +5,7 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -42,6 +43,15 @@ type IMAP struct {
 	stalled        bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
+
+	// outlook makes it Outlook's IMAP (email.md, Outlook): XOAUTH2 instead of LOGIN, no X-GM-*
+	// items, folders named as Outlook names them, and a Sent Items folder of its own.
+	outlook bool
+	token   string
+	sent    []*Msg
+	auths   []string
+	// searches are the lookback searches received.
+	searches []string
 }
 
 // Msg is one message in All Mail.
@@ -61,15 +71,26 @@ type fakeConn struct {
 	r      *bufio.Reader
 	wmu    sync.Mutex
 	idling bool
-	// inDrafts is set while the Drafts mailbox is selected; lits are the current command's literals.
+	// inDrafts is set while the Drafts mailbox is selected, inSent while Outlook's Sent Items is;
+	// lits are the current command's literals.
 	inDrafts bool
+	inSent   bool
 	lits     []string
+	// told is how many messages the client was last told the selected mailbox has; missed holds the
+	// untagged responses (EXPUNGE, FETCH) it was not sent because it was not idling. A real server
+	// sends them with its next response; this one does when IDLE starts. Guarded by f.mu.
+	told    int
+	missed  []string
+	inInbox bool
 }
 
 // box is the selected mailbox's message list.
 func (c *fakeConn) box() *[]*Msg {
 	if c.inDrafts {
 		return &c.f.drafts
+	}
+	if c.inSent {
+		return &c.f.sent
 	}
 	return &c.f.msgs
 }
@@ -102,6 +123,91 @@ func New(t *testing.T, user, pass string) *IMAP {
 		f.mu.Unlock()
 	})
 	return f
+}
+
+// NewOutlook starts a fake Outlook server that accepts XOAUTH2 for one user with token.
+func NewOutlook(t *testing.T, user, token string) *IMAP {
+	f := New(t, user, "")
+	f.mu.Lock()
+	f.outlook, f.token = true, token
+	f.mu.Unlock()
+	return f
+}
+
+// SetToken changes the access token the server accepts, as when the old one expires.
+func (f *IMAP) SetToken(token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.token = token
+}
+
+// Auths lists the tokens of every AUTHENTICATE XOAUTH2, accepted or not.
+func (f *IMAP) Auths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.auths...)
+}
+
+// AddSent puts a message in Outlook's Sent Items.
+func (f *IMAP) AddSent(m *Msg) uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m.UID = f.nextUID
+	f.nextUID += 3
+	if m.Date.IsZero() {
+		m.Date = time.Now()
+	}
+	f.sent = append(f.sent, m)
+	return m.UID
+}
+
+// Sent returns a copy of Outlook's Sent Items.
+func (f *IMAP) Sent() []Msg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Msg, 0, len(f.sent))
+	for _, m := range f.sent {
+		out = append(out, *m)
+	}
+	return out
+}
+
+// Inbox returns a copy of the Inbox (All Mail for Gmail).
+func (f *IMAP) Inbox() []Msg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Msg, 0, len(f.msgs))
+	for _, m := range f.msgs {
+		out = append(out, *m)
+	}
+	return out
+}
+
+// xoauth2 checks one XOAUTH2 initial response.
+func (c *fakeConn) xoauth2(b64 string) bool {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return false
+	}
+	var user, tok string
+	for _, part := range strings.Split(string(raw), "\x01") {
+		if v, ok := strings.CutPrefix(part, "user="); ok {
+			user = v
+		} else if v, ok := strings.CutPrefix(part, "auth=Bearer "); ok {
+			tok = v
+		}
+	}
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	c.f.auths = append(c.f.auths, tok)
+	return user == c.f.user && tok != "" && tok == c.f.token
+}
+
+func (f *IMAP) capabilities() string {
+	if f.outlook {
+		return "IMAP4rev1 IDLE MOVE UIDPLUS AUTH=XOAUTH2 SASL-IR"
+	}
+	return "IMAP4rev1 IDLE MOVE X-GM-EXT-1"
 }
 
 // Addr is the server's host:port.
@@ -142,6 +248,9 @@ func (f *IMAP) Add(m *Msg) uint32 {
 	}
 	f.mu.Unlock()
 	for _, c := range idlers {
+		f.mu.Lock()
+		c.told = n
+		f.mu.Unlock()
 		c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
 	}
 	return m.UID
@@ -157,15 +266,21 @@ func (f *IMAP) SetFlags(uid uint32, flags ...string) {
 			seq = i + 1
 		}
 	}
+	line := fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " "))
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, line)
 		}
 	}
 	f.mu.Unlock()
 	for _, c := range idlers {
-		c.write(fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " ")))
+		c.write(line)
 	}
 }
 
@@ -278,7 +393,11 @@ func (c *fakeConn) run() {
 		c.f.mu.Unlock()
 		_ = c.c.Close()
 	}()
-	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] fake Gmail ready\r\n")
+	c.f.mu.Lock()
+	caps := c.f.capabilities()
+	outlook := c.f.outlook
+	c.f.mu.Unlock()
+	c.write("* OK [CAPABILITY " + caps + "] fake server ready\r\n")
 	selected := false
 	for {
 		line, err := c.readCommand()
@@ -296,11 +415,37 @@ func (c *fakeConn) run() {
 		}
 		switch cmd {
 		case "CAPABILITY":
-			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
+			c.write("* CAPABILITY " + caps + "\r\n" + tag + " OK done\r\n")
+		case "AUTHENTICATE":
+			if !outlook || len(args) == 0 || !strings.EqualFold(args[0], "XOAUTH2") {
+				c.write(tag + " NO unsupported mechanism\r\n")
+				continue
+			}
+			resp := ""
+			if len(args) > 1 {
+				resp = args[1]
+			} else {
+				c.write("+ \r\n")
+				line, err := c.r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				resp = line
+			}
+			if c.xoauth2(resp) {
+				c.write(tag + " OK AUTHENTICATE completed.\r\n")
+				continue
+			}
+			// Outlook sends an error challenge, then NO once the client answers it.
+			c.write("+ eyJzdGF0dXMiOiI0MDEiLCJzY2hlbWVzIjoiQmVhcmVyIiwic2NvcGUiOiIifQ==\r\n")
+			if _, err := c.r.ReadString('\n'); err != nil {
+				return
+			}
+			c.write(tag + " NO AUTHENTICATE failed.\r\n")
 		case "LOGIN":
 			c.f.mu.Lock()
 			c.f.logins++
-			ok := len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
+			ok := !c.f.outlook && len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
 				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] logged in\r\n")
@@ -308,6 +453,13 @@ func (c *fakeConn) run() {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}
 		case "LIST":
+			if outlook {
+				c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasNoChildren \\Sent) \"/\" \"Sent Items\"\r\n" +
+					"* LIST (\\HasNoChildren \\Trash) \"/\" \"Deleted Items\"\r\n* LIST (\\HasNoChildren \\Junk) \"/\" \"Junk Email\"\r\n" +
+					"* LIST (\\HasNoChildren \\Archive) \"/\" \"Archive\"\r\n* LIST (\\HasNoChildren \\Drafts) \"/\" \"Drafts\"\r\n" +
+					"* LIST (\\HasNoChildren) \"/\" \"Projects\"\r\n" + tag + " OK LIST completed.\r\n")
+				continue
+			}
 			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n" +
 				"* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n* LIST (\\Trash \\HasNoChildren) \"/\" \"[Gmail]/Trash\"\r\n" +
 				"* LIST (\\Junk \\HasNoChildren) \"/\" \"[Gmail]/Spam\"\r\n* LIST (\\Drafts \\HasNoChildren) \"/\" \"[Gmail]/Drafts\"\r\n* LIST (\\HasNoChildren) \"/\" \"Work\"\r\n" +
@@ -315,10 +467,17 @@ func (c *fakeConn) run() {
 		case "SELECT", "EXAMINE":
 			c.f.mu.Lock()
 			c.inDrafts = len(args) > 0 && strings.Contains(args[0], "Drafts")
+			c.inSent = c.f.outlook && len(args) > 0 && strings.Contains(c.arg(args[0]), "Sent Items")
 			n, v, next := len(*c.box()), c.f.validity, c.f.nextUID
 			if c.inDrafts {
 				v = 3
 			}
+			if c.inSent {
+				v = 5
+			}
+			c.told = n
+			c.missed = nil
+			c.inInbox = !c.inDrafts && !c.inSent
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
@@ -328,6 +487,60 @@ func (c *fakeConn) run() {
 				if strings.EqualFold(args[k], "SINCE") {
 					since, _ = time.Parse("2-Jan-2006", strings.Trim(args[k+1], `"`))
 				}
+			}
+			// Gmail's X-GM-RAW: any quoted phrase of the query in the message (newer_than is ignored);
+			// an OR of SUBJECT, BODY or HEADER terms: any of them.
+			var anyOf []string
+			for k := 0; k+1 < len(args); k++ {
+				switch strings.ToUpper(args[k]) {
+				case "X-GM-RAW":
+					for _, p := range strings.Split(c.arg(args[k+1]), `"`)[1:] {
+						if p = strings.TrimSpace(p); p != "" && p != "OR" && p != ")" {
+							anyOf = append(anyOf, strings.ToLower(p))
+						}
+					}
+				}
+			}
+			if len(anyOf) == 0 && strings.Contains(strings.ToUpper(line), " OR ") {
+				toks := tokens(strings.NewReplacer("(", " ", ")", " ").Replace(line))
+				for k := 0; k+1 < len(toks); k++ {
+					switch strings.ToUpper(toks[k]) {
+					case "SUBJECT", "BODY":
+						anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+1])))
+					case "HEADER":
+						if k+2 < len(toks) {
+							anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+2])))
+						}
+					}
+				}
+			}
+			if len(anyOf) > 0 {
+				var ids []string
+				c.f.mu.Lock()
+				for i, m := range *c.box() {
+					if !since.IsZero() && m.Date.Before(since) {
+						continue
+					}
+					low := strings.ToLower(string(m.Raw))
+					hit := false
+					for _, p := range anyOf {
+						if strings.Contains(low, p) {
+							hit = true
+						}
+					}
+					if !hit {
+						continue
+					}
+					if uid {
+						ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
+					} else {
+						ids = append(ids, strconv.Itoa(i+1))
+					}
+				}
+				c.f.mu.Unlock()
+				c.f.searches = append(c.f.searches, line)
+				c.write("* SEARCH " + strings.Join(ids, " ") + "\r\n" + tag + " OK searched\r\n")
+				continue
 			}
 			var headerName, headerVal string
 			for k := 0; k+2 < len(args); k++ {
@@ -365,6 +578,10 @@ func (c *fakeConn) run() {
 		case "FETCH":
 			if !selected || len(args) < 2 {
 				c.write(tag + " BAD fetch\r\n")
+				continue
+			}
+			if outlook && strings.Contains(strings.ToUpper(strings.Join(args[1:], " ")), "X-GM-") {
+				c.write(tag + " BAD Command Argument Error. 11\r\n")
 				continue
 			}
 			c.fetch(uid, args[0], strings.Join(args[1:], " "))
@@ -410,8 +627,22 @@ func (c *fakeConn) run() {
 		case "IDLE":
 			c.f.mu.Lock()
 			c.idling = true
+			// A message that arrived while the client was not idling is reported now, as a real
+			// server reports new messages with its next response.
+			n, grew := len(*c.box()), false
+			if n > c.told {
+				c.told, grew = n, true
+			}
+			missed := c.missed
+			c.missed = nil
 			c.f.mu.Unlock()
 			c.write("+ idling\r\n")
+			for _, line := range missed {
+				c.write(line)
+			}
+			if grew {
+				c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
+			}
 			select {
 			case c.f.Idling <- struct{}{}:
 			default:
@@ -564,9 +795,21 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 					c.f.partFetches++
 					c.f.mu.Unlock()
 				case strings.HasPrefix(section, "HEADER.FIELDS"):
+					want := map[string]bool{}
+					for _, f := range strings.Fields(strings.Trim(strings.TrimPrefix(section, "HEADER.FIELDS"), " ()")) {
+						want[f] = true
+					}
+					keep := false
 					for _, l := range strings.Split(string(header), "\r\n") {
-						if strings.HasPrefix(strings.ToUpper(l), "MESSAGE-ID:") {
-							data = []byte(l + "\r\n")
+						if l == "" {
+							continue
+						}
+						if l[0] != ' ' && l[0] != '\t' {
+							k, _, _ := strings.Cut(l, ":")
+							keep = want[strings.ToUpper(strings.TrimSpace(k))]
+						}
+						if keep {
+							data = append(data, []byte(l+"\r\n")...)
 						}
 					}
 					data = append(data, '\r', '\n')
@@ -642,14 +885,19 @@ func (f *IMAP) Expunge(uid uint32) {
 	}
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
+		if c.told > 0 {
+			c.told--
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 		}
 	}
 	f.mu.Unlock()
-	if seq == 0 {
-		return
-	}
 	for _, c := range idlers {
 		c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 	}
@@ -682,6 +930,13 @@ func (f *IMAP) Stall(on bool) {
 }
 
 // Conns counts open client connections.
+// Searches are the lookback searches the server received.
+func (f *IMAP) Searches() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.searches...)
+}
+
 func (f *IMAP) Conns() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

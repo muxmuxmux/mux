@@ -141,7 +141,7 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
             if (html) {
                 HtmlEmailBody(api, item, email.subject.ifBlank { threadSubject }, images)
             } else {
-                PlainEmailBody(email.text, email.quoted)
+                PlainEmailBody(email.text, email.quoted, item.id)
             }
             if (email.attachments.isNotEmpty()) EmailAttachmentCards(api, item.id)
             if (email.calendar) Text("Calendar invitation", style = MaterialTheme.typography.labelSmall)
@@ -168,17 +168,15 @@ private fun sameSubject(a: String, b: String): Boolean =
 
 /** A plain-text email: linkified text, with the quoted history behind a control. */
 @Composable
-private fun PlainEmailBody(text: String, quoted: String) {
-    var link by remember { mutableStateOf<String?>(null) }
+private fun PlainEmailBody(text: String, quoted: String, itemId: Long) {
     var showQuoted by rememberSaveable { mutableStateOf(false) }
-    LinkConfirmDialog(link) { link = null }
-    if (text.isNotBlank()) Text(linkify(text) { link = it }) else Text("(no text)", fontStyle = FontStyle.Italic)
+    if (text.isNotBlank()) LinkText(remember(text) { linkify(text) }, itemId = itemId) else Text("(no text)", fontStyle = FontStyle.Italic)
     if (quoted.isNotBlank()) {
         TextButton(onClick = { showQuoted = !showQuoted }) {
             Text(if (showQuoted) "Hide quoted text" else "Show quoted text", style = MaterialTheme.typography.labelMedium)
         }
         if (showQuoted) {
-            Text(linkify(quoted) { link = it }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinkText(remember(quoted) { linkify(quoted) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, itemId = itemId)
         }
     }
 }
@@ -194,7 +192,6 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
     val approvals = images?.version ?: 0
     var showQuoted by rememberSaveable(item.id) { mutableStateOf(false) }
     var fullScreen by remember(item.id) { mutableStateOf(false) }
-    var link by remember { mutableStateOf<String?>(null) }
     var error by remember(item.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val prepared by produceState(EmailRenderCache.get("${item.id}/$allowRemote"), item.id, allowRemote, approvals) {
@@ -205,7 +202,6 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
             null
         }
     }
-    LinkConfirmDialog(link) { link = null }
     val p = prepared
     val remoteOn = p?.response?.remoteAllowed == true
     // Tell the view's banner which emails still have blocked images.
@@ -213,13 +209,13 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
     LaunchedEffect(images, item.id, blocked) { images?.setBlocked(item.id, blocked) }
     DisposableEffect(images, item.id) { onDispose { images?.setBlocked(item.id, false) } }
     if (p != null && p.response.rendered.plain) {
-        PlainEmailBody(p.response.rendered.text, p.response.rendered.quotedText)
+        PlainEmailBody(p.response.rendered.text, p.response.rendered.quotedText, item.id)
         return
     }
     error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
     val heights = remember(item.id, item.payload) { item.emailPayload()?.viewHeights.orEmpty() }
     // Until the email is prepared the view is a placeholder of its stable height (email.md, Rendering).
-    InlineEmailView(api, item.id, "main", p?.body, remoteOn, heights, onPinch = { fullScreen = true }) { link = it }
+    InlineEmailView(api, item.id, "main", p?.body, remoteOn, heights, onPinch = { fullScreen = true })
     // One action row of constant height, so buttons appearing never move the thread.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
         if (p?.quoted != null) {
@@ -229,14 +225,14 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
         }
         TextButton(onClick = { fullScreen = true }, enabled = p != null) { Text("Full screen", style = MaterialTheme.typography.labelMedium) }
     }
-    if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights, onPinch = { fullScreen = true }) { link = it }
+    if (p?.quoted != null && showQuoted) InlineEmailView(api, item.id, "quoted", p.quoted, remoteOn, heights, onPinch = { fullScreen = true })
     if (p == null) return
     if (fullScreen) {
         Dialog(onDismissRequest = { fullScreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { fullScreen = false }) { Text("Close") }
+                        CloseIconButton({ fullScreen = false })
                         Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
                     }
                     val whole = if (p.quoted != null && showQuoted) {
@@ -244,9 +240,8 @@ private fun HtmlEmailBody(api: Api, item: Item, subject: String, images: RemoteI
                     } else {
                         p.body
                     }
-                    EmailWebView(whole, remoteOn, inline = false, heightPx = 0, onHeight = {}, onLink = { link = it },
-                        modifier = Modifier.fillMaxSize())
-                    LinkConfirmDialog(link) { link = null }
+                    EmailWebView(whole, remoteOn, inline = false, heightPx = 0, onHeight = {}, onLink = { Links.tap(it, itemId = item.id) },
+                        modifier = Modifier.fillMaxSize(), onLinkLongPress = { Links.longPress(it, itemId = item.id) })
                 }
             }
         }
@@ -269,7 +264,7 @@ private const val SETTLE_MS = 1200L
 @Composable
 private fun InlineEmailView(
     api: Api, itemId: Long, part: String, document: String?, allowRemote: Boolean,
-    stored: Map<String, ViewHeight>, onPinch: () -> Unit = {}, onLink: (String) -> Unit,
+    stored: Map<String, ViewHeight>, onPinch: () -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value.toInt()
@@ -327,7 +322,8 @@ private fun InlineEmailView(
                 EmailWebView(
                     document, allowRemote, inline = true, heightPx = innerPx,
                     onHeight = { if (it > innerPx) innerPx = it },
-                    onLink = onLink,
+                    onLink = { Links.tap(it, itemId = itemId) },
+                    onLinkLongPress = { Links.longPress(it, itemId = itemId) },
                     // Measured at its natural height: it starts tiny so the page is not stretched.
                     modifier = Modifier.fillMaxWidth().height(if (innerPx > 0) innerDp else 1.dp),
                     zoom = zoom,

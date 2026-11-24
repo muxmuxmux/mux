@@ -87,7 +87,7 @@ private fun <T> Choice(label: String, options: List<T>, name: (T) -> String, onP
     Box {
         Text(label, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { open = true }.padding(vertical = 8.dp))
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
-            for (o in options) DropdownMenuItem(text = { Text(name(o)) }, onClick = { open = false; onPick(o) })
+            for (o in options) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(name(o)) }, onClick = { open = false; onPick(o) })
         }
     }
 }

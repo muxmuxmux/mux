@@ -156,6 +156,15 @@ fun LabelEditDialog(initial: Label?, onSave: (name: String, color: String) -> Un
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
+/** What labels are for, at the top of the Labels screen and in an empty Labels… picker (views.md "Labels"). */
+const val LabelsExplainer = "Labels are your own tags for chats and people, like Family or Climbing. A label works " +
+    "across every network, so labelling a person tags their WhatsApp, Telegram and email together. Use them to " +
+    "filter the inbox from the sidebar, or as the recipient list for a broadcast. Labels stay on this device and " +
+    "never reach the networks."
+
+/** How to add the first label, on the Labels screen while there is none. */
+const val LabelsHint = "Long-press a chat → Labels… to add one, or tap New label."
+
 /**
  * Labels… for a thread: every label with a check box, and New label…. Saving makes the checked
  * labels exactly the thread's labels.
@@ -195,7 +204,8 @@ fun LabelPickerDialog(api: Api, threadId: String?, conversationId: Long, onDone:
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 val list = all
                 if (list == null) Text("Loading…")
-                else if (list.isEmpty()) Text("No labels yet.")
+                else if (list.isEmpty()) Text("No labels yet. $LabelsExplainer", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (l in list.orEmpty()) {
                     Row(Modifier.fillMaxWidth().clickable { checked = if (l.id in checked) checked - l.id else checked + l.id },
                         verticalAlignment = Alignment.CenterVertically) {
@@ -243,17 +253,20 @@ fun LabelsScreen(api: Api, onBack: () -> Unit, onOpenLabel: (Label) -> Unit = {}
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Labels") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Labels") }, navigationIcon = { BackIconButton(onBack) })
     }, floatingActionButton = {
         FloatingActionButton(onClick = { creating = true }) { Icon(Glyphs.Add, contentDescription = "New label", modifier = Modifier.size(24.dp)) }
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = labels
+            // What labels are for, always at the top (views.md "Labels").
+            Text(LabelsExplainer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             when {
                 list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() -> Text("No labels yet. Create one with +, or from a chat's long-press menu, Labels….",
-                    modifier = Modifier.padding(16.dp))
+                list.isEmpty() -> Text(LabelsHint, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { l ->
                         Row(Modifier.fillMaxWidth().clickable { onOpenLabel(l) }.padding(horizontal = 16.dp, vertical = 12.dp),

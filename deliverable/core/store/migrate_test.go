@@ -78,7 +78,7 @@ func TestUpgradeFromV1(t *testing.T) {
 	if err != nil || len(srcs[1]) != 1 || srcs[1][0].Origin != OriginChat || srcs[1][0].AccountID != "whatsapp:1613" {
 		t.Fatalf("backfilled provenance: %+v %v", srcs[1], err)
 	}
-	if ids, err := s.SearchIdentityIDs(ctx, "nom", 5); err != nil || len(ids) != 1 || ids[0] != 1 {
+	if ids, err := s.SearchIdentityIDs(ctx, "nad", 5); err != nil || len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("identity index after upgrade: %v %v", ids, err)
 	}
 	if err = s.Upgrade(ctx); err != nil {

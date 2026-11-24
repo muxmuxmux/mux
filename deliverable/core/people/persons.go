@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -75,7 +76,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	}
 	rows, err = db.QueryContext(ctx, `
 		SELECT pi.person_id, pi.source, i.id, i.network, i.native_id, i.display_name, i.avatar,
-			COALESCE(json_extract(i.extra, '$.handle'), '')
+			COALESCE(json_extract(i.extra, '$.handle'), ''), COALESCE(json_extract(i.extra, '$.raw_phones'), '')
 		FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 		JOIN most_person p ON p.id = pi.person_id`+filter+`
 		ORDER BY i.network, i.native_id`, args...)
@@ -83,12 +84,20 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 		return nil, err
 	}
 	byIdent := map[int64]*IdentityInfo{}
+	rawPhones := map[int64][]string{}
 	for rows.Next() {
 		var pid int64
+		var raw string
 		ii := &IdentityInfo{Phones: []string{}, Emails: []string{}}
-		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar, &ii.Username); err != nil {
+		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar, &ii.Username, &raw); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if raw != "" {
+			var list []string
+			if json.Unmarshal([]byte(raw), &list) == nil && len(list) > 0 {
+				rawPhones[ii.ID] = list
+			}
 		}
 		p := out[pid]
 		if p == nil {
@@ -147,7 +156,19 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 			ii.Emails = append(ii.Emails, value)
 		}
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// A card's numbers that are not E.164 are shown as written after its keys (contacts.md).
+	for id, list := range rawPhones {
+		ii := byIdent[id]
+		for _, ph := range list {
+			if !containsString(ii.Phones, ph) {
+				ii.Phones = append(ii.Phones, ph)
+			}
+		}
+	}
+	return out, nil
 }
 
 // Summaries returns the given persons with their identities.
@@ -364,6 +385,9 @@ func tierRank(p *PersonSummary) int {
 	}
 	return best
 }
+
+// TierRank is tierRank for hub search's closeness (views.md "Ranking").
+func TierRank(p *PersonSummary) int { return tierRank(p) }
 
 func relationStrength(relation string) int {
 	switch relation {

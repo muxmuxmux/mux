@@ -85,6 +85,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		directory bool
 		// relation is the strongest directory relation of its identities.
 		relation int
+		// known is true when the user has a real relationship with one of its identities
+		// (people.md "Suggestions"); only known persons are suggested.
+		known bool
 	}
 	cands := make([]*cand, len(plans))
 	index := map[string][]int{}  // word → candidate indexes, ascending
@@ -119,9 +122,12 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		}
 		for _, i := range p.members {
 			id := snap.idents[i]
-			// Identities known only from a live search are never suggested.
+			// Identities known only from a live search or lookup are never suggested.
 			if id.searchOnly {
 				continue
+			}
+			if id.known {
+				c.known = true
 			}
 			// Contact cards count as names, not as networks (people.md "Suggestions"), so a contact
 			// saved twice, or a card and a chat identity, can still be suggested.
@@ -162,7 +168,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 	seen := map[[2]int]bool{}
 	var out []*Suggestion
 	for ai, a := range cands {
-		if a.plan.self {
+		// Strangers (search results, lookups, workspace members, people seen only in big groups)
+		// are never suggested, nor pulled into a cluster (people.md "Suggestions").
+		if a.plan.self || !a.known {
 			continue
 		}
 		// A directory person only pairs with persons that are not, so it searches the smaller index.
@@ -194,6 +202,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 					continue
 				}
 				b := cands[bi]
+				if !b.known {
+					continue
+				}
 				// Two persons without chats are suggested only when one is a contact card and the
 				// other a directory person; two directory persons never are.
 				cardAndDirectory := (a.hasCard && !a.hasChat && b.directory) || (b.hasCard && !b.hasChat && a.directory)

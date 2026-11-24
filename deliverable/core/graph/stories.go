@@ -1,0 +1,482 @@
+package graph
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Stories and statuses (graph.md "Stories and statuses"): WhatsApp statuses from the status chat
+// the WhatsApp connection already fills, and Telegram stories Graph fetches through the Telegram
+// connection. Viewing never sends a receipt; only MarkSeen's caller does, on the user's tap.
+
+const (
+	SourceTGStories   = "tg.stories"
+	SourceTGBirthdays = "tg.birthdays"
+	PredStory         = "story"
+	storyWindow       = 24 * time.Hour
+)
+
+func init() {
+	Sources = append(Sources,
+		Source{ID: SourceTGStories, Name: "Telegram stories", Group: "Stories and statuses",
+			Reads: "Your Telegram contacts' active stories (photo, video, caption), asked from Telegram at most every 45 minutes through your logged-in account. Listing them does not mark them seen.",
+			Gives: "Each person's current stories on their profile, played without a seen receipt.", Class: "green",
+			Handling: "ingest", Hosts: []string{"Telegram"}, Needs: "Telegram", DefaultOn: true, Stored: true},
+		Source{ID: SourceTGBirthdays, Name: "Telegram birthdays", Group: "Contacts and calendar",
+			Reads: "Your Telegram contacts' birthdays as they share them, asked at most every 7 hours.",
+			Gives: "Birthdays on profiles and as notifications.", Class: "green", Handling: "ingest",
+			Hosts: []string{"Telegram"}, Needs: "Telegram", DefaultOn: true, Stored: true},
+	)
+	for i := range Predicates {
+		if Predicates[i].ID == PredBornOn {
+			// Telegram's birthday is the person's own; trusted right after the phone card.
+			Predicates[i].Trust = append([]string{"user", SourceContacts, SourceTGBirthdays}, Predicates[i].Trust[2:]...)
+		}
+	}
+	Predicates = append(Predicates, Predicate{ID: PredStory, Label: "Story", Many: true, Sensitivity: "normal",
+		Trust: []string{SourceTGStories}})
+}
+
+// Story is one status or story to play.
+type Story struct {
+	Key      string `json:"key"`
+	PersonID int64  `json:"person_id"`
+	Network  string `json:"network"`
+	TS       int64  `json:"ts"`
+	Expire   int64  `json:"expire,omitempty"`
+	// Kind is text, image or video.
+	Kind    string `json:"kind"`
+	Text    string `json:"text,omitempty"`
+	BlobRef string `json:"blob_ref,omitempty"`
+	Mime    string `json:"mime,omitempty"`
+	// CanMarkSeen is true when the network takes a seen receipt for it.
+	CanMarkSeen bool `json:"can_mark_seen"`
+}
+
+// TelegramStoryIn is one fetched story, its media already in the blob store.
+type TelegramStoryIn struct {
+	UserID     int64
+	AccessHash int64
+	StoryID    int
+	Date       int64
+	Expire     int64
+	Caption    string
+	Mime       string
+	BlobRef    string
+}
+
+// IngestTelegramStories replaces what one Telegram account's last poll gave: the stories it
+// returned, and nothing that has expired.
+func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, stories []TelegramStoryIn) (bool, error) {
+	db, err := g.conn(true)
+	if err != nil || !g.SourceOn(ctx, SourceTGStories) {
+		return false, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	nowMS := g.now().UnixMilli()
+	keep := map[string]bool{}
+	changed := false
+	for _, s := range stories {
+		anchor := fmt.Sprintf("telegram/%d", s.UserID)
+		if hidden[anchor] || (s.Expire > 0 && s.Expire < nowMS) {
+			continue
+		}
+		ref := fmt.Sprintf("tg:%s:%d:%d", accountID, s.UserID, s.StoryID)
+		keep[ref] = true
+		if s.BlobRef == "" {
+			// Not downloaded this time because it is already stored: keep what is there.
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM g_observation WHERE source = ? AND source_ref = ?`,
+				SourceTGStories, ref).Scan(&n); err == nil && n > 0 {
+				continue
+			}
+		}
+		raw := map[string]any{"story_id": s.StoryID, "date": s.Date, "expire": s.Expire, "caption": s.Caption, "mime": s.Mime,
+			"blob": s.BlobRef, "access_hash": fmt.Sprint(s.AccessHash), "account": accountID, "user_id": fmt.Sprint(s.UserID)}
+		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceTGStories, AccountID: accountID, SourceRef: ref,
+			ObservedTS: s.Date, Extractor: SourceTGStories, ExtractorVersion: 1, Raw: raw})
+		if err != nil {
+			return false, err
+		}
+		if !isNew {
+			continue
+		}
+		subject, err := ensureEntity(ctx, tx, EntityIdentity, anchor, "")
+		if err != nil {
+			return false, err
+		}
+		if _, err = insertClaim(ctx, tx, subject, newClaim{Predicate: PredStory, Value: raw, Method: MethodObserved, Confidence: 1}, obsID, s.Date); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT source_ref FROM g_observation WHERE source = ? AND source_ref LIKE ?`,
+		SourceTGStories, "tg:"+accountID+":%")
+	if err != nil {
+		return false, err
+	}
+	var gone []string
+	for rows.Next() {
+		var ref string
+		if err = rows.Scan(&ref); err != nil {
+			rows.Close()
+			return false, err
+		}
+		if !keep[ref] {
+			gone = append(gone, ref)
+		}
+	}
+	rows.Close()
+	for _, ref := range gone {
+		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	if changed {
+		g.dropMoments()
+	}
+	return changed, nil
+}
+
+// TelegramBirthdayIn is one contact's birthday from Telegram.
+type TelegramBirthdayIn struct {
+	UserID           int64
+	Day, Month, Year int
+}
+
+// IngestTelegramBirthdays records the birthdays one poll returned. Telegram returns those near
+// today, so a missing one is not a removal; a changed one supersedes the old claim.
+func (g *Graph) IngestTelegramBirthdays(ctx context.Context, accountID string, bs []TelegramBirthdayIn) (bool, error) {
+	db, err := g.conn(true)
+	if err != nil || !g.SourceOn(ctx, SourceTGBirthdays) {
+		return false, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	nowMS := g.now().UnixMilli()
+	changed := false
+	for _, b := range bs {
+		if b.Month < 1 || b.Month > 12 || b.Day < 1 || b.Day > daysIn(b.Month) {
+			continue
+		}
+		anchor := fmt.Sprintf("telegram/%d", b.UserID)
+		if hidden[anchor] {
+			continue
+		}
+		v := map[string]any{"month": b.Month, "day": b.Day}
+		if b.Year >= 1900 {
+			v["year"] = b.Year
+		}
+		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceTGBirthdays, AccountID: accountID, SourceRef: anchor,
+			ObservedTS: nowMS, Extractor: SourceTGBirthdays, ExtractorVersion: 1, Raw: v})
+		if err != nil {
+			return false, err
+		}
+		if !isNew {
+			continue
+		}
+		subject, err := ensureEntity(ctx, tx, EntityIdentity, anchor, "")
+		if err != nil {
+			return false, err
+		}
+		c, err := reconcileClaims(ctx, tx, subject, SourceTGBirthdays, anchor, obsID,
+			[]newClaim{{Predicate: PredBornOn, Value: v, Method: MethodStated, Confidence: 1}}, nowMS)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || c
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	if changed {
+		g.dropMoments()
+	}
+	return changed, nil
+}
+
+// PersonStories are a person's statuses and stories of the last 24 hours, oldest first.
+func (g *Graph) PersonStories(ctx context.Context, personID int64) ([]Story, error) {
+	out := []Story{}
+	if g.State() != StateOn {
+		return out, nil
+	}
+	ps, err := g.loadPeople(ctx, []int64{personID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	p := ps.byID[personID]
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil || p.hidden(hidden) || p.self {
+		return out, nil
+	}
+	if g.SourceOn(ctx, SourceStatus) {
+		ws, err := g.whatsAppStatuses(ctx, []int64{personID})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ws[personID]...)
+	}
+	if g.SourceOn(ctx, SourceTGStories) {
+		ts, err := g.telegramStories(ctx, p.anchors)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range ts {
+			s.PersonID = personID
+			out = append(out, s)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	return out, nil
+}
+
+// StoryPeople are the persons with a status or story of the last 24 hours, with its newest time,
+// for the rings on hub rows and headers.
+func (g *Graph) StoryPeople(ctx context.Context) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if g.State() != StateOn {
+		return out, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if g.SourceOn(ctx, SourceStatus) {
+		ws, err := g.whatsAppStatuses(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		for pid, list := range ws {
+			for _, s := range list {
+				if s.TS > out[pid] {
+					out[pid] = s.TS
+				}
+			}
+		}
+	}
+	if g.SourceOn(ctx, SourceTGStories) {
+		ts, err := g.telegramStories(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range ts {
+			pids := g.personsOfAnchors(ctx, []string{storyAnchor(s.Key)})
+			for _, pid := range pids {
+				if s.TS > out[pid] {
+					out[pid] = s.TS
+				}
+			}
+		}
+	}
+	// Hidden people and the user get no ring.
+	if len(out) > 0 {
+		var ids []int64
+		for id := range out {
+			ids = append(ids, id)
+		}
+		ps, err := g.loadPeople(ctx, ids, nil)
+		if err != nil {
+			return nil, err
+		}
+		for id := range out {
+			if p := ps.byID[id]; p == nil || p.self || p.hidden(hidden) || p.tier == "directory" {
+				delete(out, id)
+			}
+		}
+	}
+	return out, nil
+}
+
+// whatsAppStatuses reads the status chat's items of the last 24 hours, per poster's person (only
+// these persons when personIDs is set).
+func (g *Graph) whatsAppStatuses(ctx context.Context, personIDs []int64) (map[int64][]Story, error) {
+	since := g.now().Add(-storyWindow).UnixMilli()
+	q := `SELECT it.native_id, it.ts, it.payload, it.summary, it.blob_ref, pi.person_id
+		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
+		JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
+		WHERE c.native_id LIKE '%status@broadcast%' AND it.kind = 'message' AND it.relation_type = '' AND it.from_me = 0
+			AND it.ts >= ?
+			AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = it.native_id AND d.relation_type = 'redaction')`
+	args := []any{since}
+	if personIDs != nil {
+		q += ` AND pi.person_id IN (` + placeholders(len(personIDs)) + `)`
+		for _, id := range personIDs {
+			args = append(args, id)
+		}
+	}
+	rows, err := g.main.QueryContext(ctx, q+` ORDER BY it.ts`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Story{}
+	for rows.Next() {
+		var native, payload, summary, blob string
+		var ts, pid int64
+		if err = rows.Scan(&native, &ts, &payload, &summary, &blob, &pid); err != nil {
+			return nil, err
+		}
+		var c struct {
+			MsgType string `json:"msgtype"`
+			Body    string `json:"body"`
+			Info    struct {
+				Mime string `json:"mimetype"`
+			} `json:"info"`
+		}
+		_ = json.Unmarshal([]byte(payload), &c)
+		s := Story{Key: "wa:" + native, PersonID: pid, Network: "whatsapp", TS: ts, Expire: ts + storyWindow.Milliseconds(),
+			Kind: "text", Text: c.Body, CanMarkSeen: true}
+		switch c.MsgType {
+		case "m.image":
+			s.Kind, s.BlobRef, s.Mime = "image", blob, c.Info.Mime
+		case "m.video":
+			s.Kind, s.BlobRef, s.Mime = "video", blob, c.Info.Mime
+		case "m.text", "m.notice", "":
+		default:
+			continue // audio, files, stickers: not statuses to play
+		}
+		if s.Kind != "text" && (s.Text == "" || strings.HasPrefix(s.Text, "IMG-") || strings.Contains(s.Text, ".jpg") || strings.Contains(s.Text, ".mp4")) {
+			s.Text = "" // the body of a media message is its file name
+		}
+		if s.Kind == "text" && s.Text == "" {
+			s.Text = summary
+		}
+		out[pid] = append(out[pid], s)
+	}
+	return out, rows.Err()
+}
+
+// storyAnchor is the identity of a Telegram story key "tg:<account>:<user>:<story>".
+func storyAnchor(key string) string {
+	parts := strings.Split(key, ":")
+	if len(parts) < 4 {
+		return ""
+	}
+	return "telegram/" + parts[len(parts)-2]
+}
+
+// telegramStories are the unexpired Telegram stories of some identities (all when nil).
+func (g *Graph) telegramStories(ctx context.Context, anchors []string) ([]Story, error) {
+	db, err := g.conn(true)
+	if err != nil {
+		return nil, nil
+	}
+	q := `SELECT o.source_ref, o.raw FROM g_observation o
+		JOIN g_claim_evidence ev ON ev.observation_id = o.id JOIN g_claim c ON c.id = ev.claim_id AND c.status = 'active'
+		JOIN g_entity e ON e.id = c.subject WHERE o.source = ?`
+	args := []any{SourceTGStories}
+	if anchors != nil {
+		if len(anchors) == 0 {
+			return nil, nil
+		}
+		q += ` AND e.key IN (` + placeholders(len(anchors)) + `)`
+		for _, a := range anchors {
+			args = append(args, a)
+		}
+	}
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	nowMS := g.now().UnixMilli()
+	var out []Story
+	for rows.Next() {
+		var ref, raw string
+		if err = rows.Scan(&ref, &raw); err != nil {
+			return nil, err
+		}
+		var r struct {
+			Date    int64  `json:"date"`
+			Expire  int64  `json:"expire"`
+			Caption string `json:"caption"`
+			Mime    string `json:"mime"`
+			Blob    string `json:"blob"`
+		}
+		_ = json.Unmarshal([]byte(raw), &r)
+		if r.Expire > 0 && r.Expire < nowMS {
+			continue
+		}
+		s := Story{Key: ref, Network: "telegram", TS: r.Date, Expire: r.Expire, Text: r.Caption, BlobRef: r.Blob, Mime: r.Mime,
+			Kind: "image", CanMarkSeen: true}
+		if strings.HasPrefix(r.Mime, "video/") {
+			s.Kind = "video"
+		}
+		if r.Blob == "" {
+			s.Kind = "text"
+			if s.Text == "" {
+				s.Text = "A story (its media could not be loaded)"
+			}
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// SeenTarget is what the API needs to send one seen receipt.
+type SeenTarget struct {
+	Network string
+	// ItemNativeID is a WhatsApp status's item.
+	ItemNativeID string
+	// AccountID, UserID, AccessHash and StoryID address a Telegram story.
+	AccountID  string
+	UserID     int64
+	AccessHash int64
+	StoryID    int
+}
+
+// SeenTargetOf resolves a story key for Mark seen.
+func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, error) {
+	if strings.HasPrefix(key, "wa:") {
+		return &SeenTarget{Network: "whatsapp", ItemNativeID: strings.TrimPrefix(key, "wa:")}, nil
+	}
+	if !strings.HasPrefix(key, "tg:") {
+		return nil, errUnknown("story", key)
+	}
+	db, err := g.conn(true)
+	if err != nil {
+		return nil, err
+	}
+	var raw string
+	if err = db.QueryRowContext(ctx, `SELECT raw FROM g_observation WHERE source = ? AND source_ref = ?`, SourceTGStories, key).Scan(&raw); err != nil {
+		return nil, errUnknown("story", key)
+	}
+	var r struct {
+		StoryID    int    `json:"story_id"`
+		AccessHash string `json:"access_hash"`
+		Account    string `json:"account"`
+		UserID     string `json:"user_id"`
+	}
+	_ = json.Unmarshal([]byte(raw), &r)
+	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID}
+	_, _ = fmt.Sscan(r.AccessHash, &t.AccessHash)
+	_, _ = fmt.Sscan(r.UserID, &t.UserID)
+	return t, nil
+}

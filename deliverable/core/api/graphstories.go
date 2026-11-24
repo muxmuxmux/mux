@@ -1,0 +1,252 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/graph"
+	"most/core/networks"
+)
+
+// Graph's stories, statuses and Telegram birthdays (graph.md "Stories and statuses", "Telegram
+// stories and birthdays"): the Telegram polls, within Telegram's limits, and the one explicit write,
+// Mark seen.
+
+const (
+	tgStoriesEvery   = 45 * time.Minute
+	tgBirthdaysEvery = 7 * time.Hour
+	tgStoryMaxBytes  = 20 << 20
+	// tgStoriesTimeout and tgBirthdaysTimeout bound one poll, so a stuck call never blocks the next.
+	tgStoriesTimeout   = 3 * time.Minute
+	tgBirthdaysTimeout = time.Minute
+)
+
+// graphTelegram guards against two polls at once; when each fetch is next due lives in graph.db
+// (graph.TelegramDue), so it survives restarts.
+type graphTelegram struct {
+	mu      sync.Mutex
+	running bool
+}
+
+// tgMaxDownloads bounds the story files one stories fetch downloads.
+const tgMaxDownloads = 10
+
+// pollGraphTelegram runs the Telegram story and birthday fetches that are due, one run at a time,
+// off the timer's goroutine (graph.md "Telegram stories and birthdays"). A fetch is due only past
+// its spacing since the last attempt, kept across restarts, and past any FLOOD_WAIT; starting the
+// app never causes one by itself.
+func (c *Core) pollGraphTelegram() {
+	if c.graph == nil || c.graph.State() != graph.StateOn || networks.Graph.TelegramStories == nil {
+		return
+	}
+	wantStories := c.graph.SourceOn(c.ctx, graph.SourceTGStories)
+	wantBirthdays := c.graph.SourceOn(c.ctx, graph.SourceTGBirthdays)
+	if !wantStories && !wantBirthdays {
+		return
+	}
+	// A poll: only at the passes the wake policy allows (battery.md "Polls").
+	if !c.pollsAllowed() {
+		return
+	}
+	t := &c.graphTG
+	t.mu.Lock()
+	if t.running {
+		t.mu.Unlock()
+		return
+	}
+	t.running = true
+	t.mu.Unlock()
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer func() { t.mu.Lock(); t.running = false; t.mu.Unlock() }()
+		if c.runGraphTelegram(c.ctx, c.graph, wantStories, wantBirthdays, networks.Graph) {
+			c.graphChanged()
+		}
+	}()
+}
+
+// runGraphTelegram does one pass over the Telegram accounts with the given Graph and hooks; it
+// reports whether Graph learned something.
+func (c *Core) runGraphTelegram(ctx context.Context, g *graph.Graph, wantStories, wantBirthdays bool, hooks networks.GraphHooks) bool {
+	accounts, err := c.Store.ListAccountsByNetwork(ctx, "telegram")
+	if err != nil {
+		return false
+	}
+	changed := false
+	for _, acc := range accounts {
+		storiesDue := wantStories && g.TelegramDue(ctx, graph.TGFetchStories, acc.ID)
+		birthdaysDue := wantBirthdays && hooks.TelegramBirthdays != nil && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID)
+		if !storiesDue && !birthdaysDue {
+			continue
+		}
+		loginOf := c.bridgeLogin
+		if c.graphTGLogin != nil {
+			loginOf = c.graphTGLogin
+		}
+		login, err := loginOf(acc)
+		if err != nil {
+			c.log.Debug().Str("account", acc.ID).Err(err).Msg("Graph's Telegram poll waits for the account")
+			continue
+		}
+		if storiesDue {
+			// The attempt is recorded before the call, so a crash or restart cannot repeat it.
+			_ = g.TelegramStarted(ctx, graph.TGFetchStories, acc.ID)
+			start := time.Now()
+			fctx, cancel := context.WithTimeout(ctx, tgStoriesTimeout)
+			ch, n, calls, err := c.fetchTelegramStories(fctx, g, acc.ID, login, hooks)
+			cancel()
+			if err != nil {
+				c.log.Warn().Err(err).Str("account", acc.ID).Int("stories", n.stories).Int("list_calls", calls.Lists).
+					Int("downloads", calls.Downloads).Msg("Graph could not read Telegram stories")
+				if c.telegramFlood(ctx, g, err, hooks) {
+					return changed
+				}
+			} else {
+				c.log.Info().Str("account", acc.ID).Int("stories", n.stories).Int("people", n.people).Int("media", n.media).
+					Int("list_calls", calls.Lists).Int("downloads", calls.Downloads).Bool("changed", ch).
+					Dur("took", time.Since(start)).Msg("Graph read Telegram stories")
+			}
+			changed = changed || ch
+		}
+		if birthdaysDue && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID) {
+			_ = g.TelegramStarted(ctx, graph.TGFetchBirthdays, acc.ID)
+			fctx, cancel := context.WithTimeout(ctx, tgBirthdaysTimeout)
+			bs, err := hooks.TelegramBirthdays(fctx, login) // one contacts.getBirthdays call
+			cancel()
+			if err != nil {
+				c.log.Warn().Err(err).Str("account", acc.ID).Msg("Graph could not read Telegram birthdays")
+				if c.telegramFlood(ctx, g, err, hooks) {
+					return changed
+				}
+				continue
+			}
+			in := make([]graph.TelegramBirthdayIn, 0, len(bs))
+			for _, b := range bs {
+				in = append(in, graph.TelegramBirthdayIn{UserID: b.UserID, Day: b.Day, Month: b.Month, Year: b.Year})
+			}
+			ch, err := g.IngestTelegramBirthdays(ctx, acc.ID, in)
+			if err != nil {
+				c.log.Err(err).Msg("Graph failed to store Telegram birthdays")
+			}
+			c.log.Info().Str("account", acc.ID).Int("birthdays", len(in)).Int("calls", 1).Bool("changed", ch).Msg("Graph read Telegram birthdays")
+			changed = changed || ch
+		}
+	}
+	return changed
+}
+
+// telegramFlood records a FLOOD_WAIT so no Graph call goes to Telegram before it has passed (×1.5),
+// logged once; it reports whether err was one.
+func (c *Core) telegramFlood(ctx context.Context, g *graph.Graph, err error, hooks networks.GraphHooks) bool {
+	if hooks.FloodWait == nil {
+		return false
+	}
+	wait, ok := hooks.FloodWait(err)
+	if !ok {
+		return false
+	}
+	until, serr := g.TelegramFlood(ctx, wait)
+	if serr != nil {
+		c.log.Err(serr).Msg("Graph failed to remember Telegram's flood wait")
+	}
+	c.log.Warn().Dur("wait", wait).Time("not_before", until).Msg("Telegram asked Graph to wait; no Graph call to Telegram before then")
+	return true
+}
+
+// storyCounts is what one poll found, for its log line (counts only, never names).
+type storyCounts struct{ stories, people, media int }
+
+// fetchTelegramStories lists one account's contacts' stories, downloads only new ones' media into
+// the blob store, and hands Graph the list.
+func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, accountID string, login *bridgev2.UserLogin, hooks networks.GraphHooks) (bool, storyCounts, networks.TelegramCalls, error) {
+	var n storyCounts
+	known := g.KnownTelegramStories(ctx, accountID)
+	stories, calls, err := hooks.TelegramStories(ctx, login, tgStoryMaxBytes, tgMaxDownloads, known)
+	if err != nil && len(stories) == 0 {
+		return false, n, calls, err
+	}
+	in := make([]graph.TelegramStoryIn, 0, len(stories))
+	people := map[int64]bool{}
+	for _, s := range stories {
+		blob := ""
+		if len(s.Data) > 0 {
+			if h, perr := c.blobs.Put(s.Data); perr == nil {
+				blob = h
+				n.media++
+			}
+		}
+		people[s.UserID] = true
+		in = append(in, graph.TelegramStoryIn{UserID: s.UserID, AccessHash: s.AccessHash, StoryID: s.StoryID, Date: s.Date,
+			Expire: s.Expire, Caption: s.Caption, Mime: s.Mime, BlobRef: blob})
+	}
+	n.stories, n.people = len(in), len(people)
+	// Storing must not be cut short by the poll's deadline.
+	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in)
+	if ierr != nil {
+		return changed, n, calls, ierr
+	}
+	return changed, n, calls, err
+}
+
+// markStorySeen sends the network's seen receipt for one status or story, on the user's tap.
+func (c *Core) markStorySeen(key string) error {
+	t, err := c.graph.SeenTargetOf(c.ctx, key)
+	if err != nil {
+		return err
+	}
+	switch t.Network {
+	case "whatsapp":
+		if networks.Graph.WhatsAppMarkStatusSeen == nil {
+			return errors.New("WhatsApp is not part of this build")
+		}
+		it, err := c.Store.ItemByNativeID(c.ctx, t.ItemNativeID)
+		if err != nil || it == nil {
+			return errors.New("this status is gone")
+		}
+		acc, err := c.Store.GetAccount(c.ctx, it.AccountID)
+		if err != nil || acc == nil {
+			return errors.New("the WhatsApp account is gone")
+		}
+		login, err := c.bridgeLogin(acc)
+		if err != nil {
+			return err
+		}
+		h, err := c.bridge(acc.BridgeID)
+		if err != nil {
+			return err
+		}
+		msg, err := h.br.DB.Message.GetPartByMXID(c.ctx, id.EventID(t.ItemNativeID))
+		if err != nil || msg == nil {
+			return errors.New("WhatsApp does not know this status any more")
+		}
+		if err = networks.Graph.WhatsAppMarkStatusSeen(c.ctx, login, msg.ID); err != nil {
+			return err
+		}
+		c.log.Info().Msg("Marked a WhatsApp status seen at the user's request")
+		return nil
+	case "telegram":
+		if networks.Graph.TelegramMarkStorySeen == nil {
+			return errors.New("Telegram is not part of this build")
+		}
+		acc, err := c.Store.GetAccount(c.ctx, t.AccountID)
+		if err != nil || acc == nil {
+			return errors.New("the Telegram account is gone")
+		}
+		login, err := c.bridgeLogin(acc)
+		if err != nil {
+			return err
+		}
+		if err = networks.Graph.TelegramMarkStorySeen(c.ctx, login, t.UserID, t.AccessHash, t.StoryID); err != nil {
+			return err
+		}
+		c.log.Info().Msg("Marked a Telegram story seen at the user's request")
+		return nil
+	}
+	return errors.New("this story cannot be marked seen")
+}

@@ -118,9 +118,9 @@ func TestXLoginFlow(t *testing.T) {
 	}
 }
 
-// TestXNeverGetsBlasts checks that a person reachable only on X is not eligible for a blast, and
+// TestXNeverGetsBroadcasts checks that a person reachable only on X is not eligible for a broadcast, and
 // that one with a WhatsApp chat too gets it there (outbound.md "Ban safety").
-func TestXNeverGetsBlasts(t *testing.T) {
+func TestXNeverGetsBroadcasts(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
 	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "x:1", Kind: "chat", Network: "x"})
@@ -145,16 +145,16 @@ func TestXNeverGetsBlasts(t *testing.T) {
 	}
 	onlyX, _ := res.LastInsertId()
 	addX(onlyX, "100")
-	both := blastPerson(t, c, "Both Nets", "7", true)
+	both := broadcastPerson(t, c, "Both Nets", "7", true)
 	addX(both, "200")
 
-	var pv blastPreview
-	_ = json.Unmarshal(call(t, c, "blast.preview", map[string]any{"person_ids": []int64{onlyX, both}, "body": "Hi"}), &pv)
-	byName := map[string]*blastPreviewRecipient{}
+	var pv broadcastPreview
+	_ = json.Unmarshal(call(t, c, "broadcast.preview", map[string]any{"person_ids": []int64{onlyX, both}, "body": "Hi"}), &pv)
+	byName := map[string]*broadcastPreviewRecipient{}
 	for _, r := range pv.Recipients {
 		byName[r.Name] = r
 	}
-	if r := byName["Only X"]; r == nil || r.Eligible || r.Reason != "X chats never get blasts" {
+	if r := byName["Only X"]; r == nil || r.Eligible || r.Reason != "X chats never get broadcasts" {
 		t.Fatalf("only-X recipient = %+v", r)
 	}
 	if r := byName["Both Nets"]; r == nil || !r.Eligible || r.Network != "whatsapp" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // ScheduledSend is one send-later message (outbound.md, data-model.md).
@@ -19,17 +20,20 @@ type ScheduledSend struct {
 	SentTS         *int64 `json:"sent_ts,omitempty"`
 	CreatedTS      int64  `json:"created_ts"`
 	UpdatedTS      int64  `json:"updated_ts"`
+	// Original is the draft a translated message was translated from; empty when not translated.
+	Original string `json:"original,omitempty"`
 }
 
 // ErrNotPending is returned when a scheduled message is no longer pending.
 var ErrNotPending = errors.New("this message is no longer scheduled")
 
-const scheduledCols = `id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts, created_ts, updated_ts`
+const scheduledCols = `id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts, created_ts, updated_ts,
+	COALESCE((SELECT o.original FROM most_scheduled_original o WHERE o.scheduled_id = most_scheduled_send.id), '')`
 
 func scanScheduled(row interface{ Scan(...any) error }) (*ScheduledSend, error) {
 	var s ScheduledSend
 	var itemID, sentTS sql.NullInt64
-	if err := row.Scan(&s.ID, &s.ConversationID, &s.Text, &s.ReplyTo, &s.DueTS, &s.Status, &s.Error, &itemID, &sentTS, &s.CreatedTS, &s.UpdatedTS); err != nil {
+	if err := row.Scan(&s.ID, &s.ConversationID, &s.Text, &s.ReplyTo, &s.DueTS, &s.Status, &s.Error, &itemID, &sentTS, &s.CreatedTS, &s.UpdatedTS, &s.Original); err != nil {
 		return nil, err
 	}
 	if itemID.Valid {
@@ -41,8 +45,8 @@ func scanScheduled(row interface{ Scan(...any) error }) (*ScheduledSend, error) 
 	return &s, nil
 }
 
-// AddScheduled queues a message for dueTS.
-func (s *Store) AddScheduled(ctx context.Context, convID int64, text, replyTo string, dueTS int64) (*ScheduledSend, error) {
+// AddScheduled queues a message for dueTS; original is the draft a translated text came from.
+func (s *Store) AddScheduled(ctx context.Context, convID int64, text, replyTo, original string, dueTS int64) (*ScheduledSend, error) {
 	ts := now()
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO most_scheduled_send (conversation_id, text, reply_to, due_ts, status, created_ts, updated_ts)
 		VALUES (?, ?, ?, ?, 'pending', ?, ?)`, convID, text, replyTo, dueTS, ts, ts)
@@ -50,6 +54,11 @@ func (s *Store) AddScheduled(ctx context.Context, convID int64, text, replyTo st
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	if original != "" {
+		if _, err = s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO most_scheduled_original (scheduled_id, original) VALUES (?, ?)`, id, original); err != nil {
+			return nil, err
+		}
+	}
 	return s.GetScheduled(ctx, id)
 }
 
@@ -79,6 +88,56 @@ func (s *Store) ListScheduled(ctx context.Context, sinceTS int64) ([]*ScheduledS
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// PendingScheduledOf returns the pending and sending messages of the given conversations, soonest
+// first: the pending bubbles of a chat (views.md "Pending scheduled messages").
+func (s *Store) PendingScheduledOf(ctx context.Context, convIDs []int64) ([]*ScheduledSend, error) {
+	out := []*ScheduledSend{}
+	if len(convIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(convIDs))
+	marks := make([]string, len(convIDs))
+	for i, id := range convIDs {
+		args[i], marks[i] = id, "?"
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+scheduledCols+` FROM most_scheduled_send
+		WHERE status IN ('pending', 'sending') AND conversation_id IN (`+strings.Join(marks, ",")+`)
+		ORDER BY due_ts, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := scanScheduled(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// PendingScheduledCounts counts the pending and sending messages per conversation, for the hub
+// row's clock mark.
+func (s *Store) PendingScheduledCounts(ctx context.Context) (map[int64]int, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT conversation_id, COUNT(*) FROM most_scheduled_send
+		WHERE status IN ('pending', 'sending') GROUP BY conversation_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err = rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
 	}
 	return out, rows.Err()
 }

@@ -66,7 +66,13 @@ data class Item(
     val redacted: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
     val reply: ReplyPreview? = null,
+    /** Where a gathered item comes from, in a tracking chat or trip (tracking.md "What is in a chat"). */
+    val via: ItemVia? = null,
 )
+
+/** A gathered item's origin: "from Amazon email", whether it passed the authentication gate, and its own chat. */
+@Serializable
+data class ItemVia(val label: String = "", val authenticated: Boolean = true, val conversationId: Long = 0)
 
 @Serializable
 data class Account(
@@ -185,6 +191,12 @@ data class LoginStepResponse(
 @Serializable
 data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
 
+/** The networks the email source runs (email.md): Gmail and Outlook. */
+val EmailNetworks = setOf("gmail", "outlook")
+
+/** The email network of an account ID ("outlook:…" or "gmail:…"), Gmail when it names neither. */
+fun emailNetworkOf(accountId: String): String = accountId.substringBefore(':').takeIf { it in EmailNetworks } ?: "gmail"
+
 fun networkLabel(network: String): String = when (network) {
     "whatsapp" -> "WhatsApp"
     "telegram" -> "Telegram"
@@ -193,15 +205,25 @@ fun networkLabel(network: String): String = when (network) {
     "linkedin" -> "LinkedIn"
     "slack" -> "Slack"
     "reddit" -> "Reddit"
+    "matrix" -> "Matrix"
     "instagram" -> "Instagram"
     "signal" -> "Signal"
     "discord" -> "Discord"
     "x" -> "X"
+    "line" -> "LINE"
     "bitchat" -> "Bitchat"
+    "localsend" -> "LocalSend"
+    "kdeconnect" -> "KDE Connect"
+    "irc" -> "IRC"
+    "xmpp" -> "XMPP"
+    "bonjour" -> "Bonjour"
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     "androidcalllog" -> "Phone"
+    "quickshare" -> "Quick Share"
+    TrackingNetwork -> "Tracking"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     "gmail" -> "Gmail"
+    "outlook" -> "Outlook"
     "github" -> "GitHub"
     "discord" -> "Discord"
     else -> network.replaceFirstChar { it.uppercase() }

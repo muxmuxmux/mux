@@ -80,7 +80,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x", "irc", "line", "matrix", "xmpp", "bonjour")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile
@@ -92,6 +92,8 @@ object Notifications {
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
+    /** Each conversation's Reply action offer from its latest message's event (suggested-replies.md). */
+    private val replySpecs = HashMap<Long, io.most.shared.NotificationReplySpec>()
     /** Conversations just replied to: the read that follows the reply keeps their notification. */
     private val keepOnNextRead = HashSet<Long>()
     private val avatars = object : LinkedHashMap<String, Bitmap?>(32, 0.75f, true) {
@@ -286,6 +288,7 @@ object Notifications {
             lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             conversations[conv.id] = conv
+            replySpecs[conv.id] = io.most.shared.notificationReplySpec(evt)
             val owner = ownerOf(evt)
             owners[conv.id] = owner
             // A renamed Global renames every Global notification, so they stay in one stack.
@@ -373,7 +376,10 @@ object Notifications {
 
     /** Read here or on another device: the notification goes away. */
     fun dismiss(context: Context, conversationId: Long) {
-        val removed = synchronized(this) { keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); history.remove(conversationId) != null }
+        val removed = synchronized(this) {
+            keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); replySpecs.remove(conversationId)
+            history.remove(conversationId) != null
+        }
         NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
         if (removed) postSummary(context)
     }
@@ -396,7 +402,7 @@ object Notifications {
         post(context, conversationId, alert = false)
     }
 
-    /** A reminder came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
+    /** A snooze came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
     fun onReminder(context: Context, evt: JsonObject) {
         if (!canPost(context)) return
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
@@ -406,8 +412,8 @@ object Notifications {
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Reminder: $title")
-            .setContentText("You asked to be reminded about this chat")
+            .setContentTitle("Snoozed: $title")
+            .setContentText("You snoozed this chat until now")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -463,6 +469,7 @@ object Notifications {
     /** Graph's birthday channel, made the first time one is announced (graph.md "Birthday notifications"). */
     private const val CHANNEL_BIRTHDAYS = "graph_birthdays"
     const val EXTRA_SCREEN = "io.most.app.SCREEN"
+    const val EXTRA_PERSON = "io.most.app.PERSON"
 
     /** A birthday of the day (graph.md "Birthday notifications"); tapping it opens Today. */
     fun onGraphBirthday(context: Context, evt: JsonObject) {
@@ -470,25 +477,103 @@ object Notifications {
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_BIRTHDAYS) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Birthdays of the day, from Graph"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays and visitors", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Birthdays of the day and people in town, from Graph"
             })
         }
         val id = 700_000 + (str("key").hashCode() and 0xffff)
+        val personId = str("person_id").toLongOrNull() ?: 0L
         val open = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .setData(android.net.Uri.parse("most://today"))
-            .putExtra(EXTRA_SCREEN, "today")
+            .setData(android.net.Uri.parse("most://person/$personId"))
+            .putExtra(EXTRA_SCREEN, "person")
+            .putExtra(EXTRA_PERSON, personId)
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val n = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(str("title").ifBlank { "A birthday today" })
-            .setContentText("Say happy birthday")
+            .setContentText(if (str("kind") == "in_town") "Say hello" else "Say happy birthday")
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply { avatarIcon(context, str("avatar"))?.let { setLargeIcon(it.toIcon(context)) } }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    private const val CHANNEL_KDECONNECT_PAIR = "kdeconnect_pair"
+
+    /**
+     * A computer asks to pair while the app is not on screen (kdeconnect.md "Pairing"): the tap
+     * opens the app, where the pair dialog with the verification key waits.
+     */
+    fun onKdeConnectPairRequest(context: Context, evt: JsonObject) {
+        if (appResumed || !canPost(context)) return
+        val device = evt["device"] as? JsonObject ?: return
+        val name = (device["name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A computer" }
+        val key = (device["verification_key"] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_KDECONNECT_PAIR) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_KDECONNECT_PAIR, "KDE Connect pairing", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A computer on the network asks to pair"
+            })
+        }
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val n = NotificationCompat.Builder(context, CHANNEL_KDECONNECT_PAIR)
+            .setSmallIcon(R.drawable.ic_net_kdeconnect)
+            .setContentTitle("Pair with $name?")
+            .setContentText(if (key.isBlank()) "Open most to answer" else "Key $key. Open most to answer")
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .setContentIntent(PendingIntent.getActivity(context, 699_999, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(699_999, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    private const val CHANNEL_REQUESTS = "requests"
+
+    /**
+     * A new request (requests.md "Notifications"): one quiet notification, no sound or vibration, on
+     * its own channel; tapping it opens Requests. The core says whether the user's switch allows it.
+     */
+    fun onRequest(context: Context, evt: JsonObject) {
+        if ((evt["notify"] as? JsonPrimitive)?.content != "true" || !canPost(context)) return
+        val req = evt["request"] as? JsonObject ?: return
+        fun str(key: String) = (req[key] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_REQUESTS) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_REQUESTS, "Requests", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Message requests, friend requests and invitations"
+                setSound(null, null)
+                enableVibration(false)
+            })
+        }
+        val id = 800_000 + (str("id").hashCode() and 0xffff)
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://requests/" + str("id")))
+            .putExtra(EXTRA_SCREEN, "requests")
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val who = str("name").ifBlank { "Someone" }
+        val text = str("preview").ifBlank { str("context") }.ifBlank { "New request" }
+        val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("$who · ${io.most.shared.networkLabel(str("network"))}")
+            .setContentText(text)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         try {
             NotificationManagerCompat.from(context).notify(id, n)
@@ -529,7 +614,12 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "today") io.most.shared.NavRequest.Today
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
+        io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests
+        else if ((intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not") &&
+            intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0) != 0L)
+            io.most.shared.NavRequest.CodeSource(intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0), intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )
@@ -537,6 +627,9 @@ object Notifications {
     private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
+        // After the user's own reply, the choices go: they answered the message they were for.
+        val spec = synchronized(this) { replySpecs[conversationId] }?.let { if (lines?.lastOrNull()?.sender == null) it.copy(choices = emptyList()) else it }
+            ?: io.most.shared.NotificationReplySpec(emptyList(), allowGenerated = true, label = "Reply")
         if (conv == null || lines.isNullOrEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val profile = profileFor(conv)
@@ -575,17 +668,22 @@ object Notifications {
         val requestCode = conversationId.toInt()
         val openPi = PendingIntent.getActivity(context, requestCode, openIntent(context, conv),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed and
-        // only when the user taps send; generated (smart) replies are off.
+        // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed or the
+        // choice the user tapped, never by itself. The choices are the learned suggestions that cleared
+        // the threshold. Android's System UI shows an app's choices instead of the assistant's
+        // generated replies, never both, so a message with none of ours carries no choices and the
+        // system's own smart replies may appear (suggested-replies.md "System suggestions").
         val replyPi = PendingIntent.getBroadcast(
             context, requestCode,
             Intent(context, ReplyReceiver::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_CONVERSATION, conversationId),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val reply = NotificationCompat.Action.Builder(0, "Reply", replyPi)
-            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build())
+        val reply = NotificationCompat.Action.Builder(0, spec.label, replyPi)
+            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(spec.label)
+                .apply { if (spec.choices.isNotEmpty()) setChoices(spec.choices.toTypedArray()) }
+                .build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
-            .setAllowGeneratedReplies(false)
+            .setAllowGeneratedReplies(spec.allowGenerated)
             .setShowsUserInterface(false)
             .build()
         val markReadPi = PendingIntent.getBroadcast(
@@ -622,6 +720,7 @@ object Notifications {
             .setSilent(silent)
             .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
             .setSubText(header)
             .setShortcutId(shortcut.id)
             .setGroup(profile.groupKey(GROUP_KEY))

@@ -1,24 +1,25 @@
 # Outbound features
 
-Message blasts and send later on the device are P1; incognito mode and network-native scheduling
+Broadcasts and send later on the device are P1; incognito mode and network-native scheduling
 are P2. Their tables are listed in [data-model.md](data-model.md).
 
-## Message blasts
+## Broadcasts
 
-A blast composes one message once and sends it to a list of persons or groups. These rules are
+A broadcast composes one message once and sends it to a list of persons or groups. These rules are
 mandatory; no feature overrides them.
 
 ### Recipients and channels
 
-- **Blasts**, in Settings → Messaging, lists past blasts with their progress and starts a **New
-  blast**.
+- **Broadcasts**, in Settings → Messaging, lists past broadcasts with their progress and starts a **New
+  broadcast**. **New broadcast** is also a row of the New conversation screen (see
+  [views.md](views.md#new-conversation)).
 - The recipients are persons picked by search, the threads of one or more user labels (see
   [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
 - Each person gets an individual 1:1 message on one of their existing 1:1 conversations: by
   default the one the user last sent on, else the most recently active one. The user can change it
   per recipient, among that person's existing 1:1 chats and 1:1 email threads (see
-  [views.md](views.md#reply-channel)). A blast never creates a group and never starts a new 1:1: a
-  "new chat" channel is not offered to a blast.
+  [views.md](views.md#reply-channel)). A broadcast never creates a group and never starts a new 1:1: a
+  "new chat" channel is not offered to a broadcast.
 - A group chat from a label gets the message in that group, on the member conversation chosen like
   a merged group's reply channel. Group email threads, Marketplace chats, standalone threads and the
   user's own person are never recipients.
@@ -37,14 +38,14 @@ Nothing is sent until the user confirms the review.
 - The review shows the warnings (see [Ban safety](#ban-safety)) and how long the throttled sends
   will take.
 - **Send to N** asks once more ("Send N messages? This cannot be undone"). Only that confirmation
-  creates the blast. The core checks every recipient again and refuses the blast if any is not
+  creates the broadcast. The core checks every recipient again and refuses the broadcast if any is not
   allowed.
 
 ### Sending, status and retry
 
 - The core sends each message through the same path as Send, one recipient at a time per network,
   in the review's order.
-- The blast's screen lists every recipient with its status: queued, sending, sent or failed with the
+- The broadcast's screen lists every recipient with its status: queued, sending, sent or failed with the
   error, and delivered or read where the network reports it.
 - **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
   again. **Stop** cancels every recipient still queued.
@@ -59,17 +60,22 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 
 - Sends are throttled per network: after each send, the next one on that network waits a random
   20 to 60 seconds.
-- A hard cap limits blast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
+- A hard cap limits broadcast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
   Instagram) and 60 on every other network. Sends over the cap wait for the next hour.
-- A warning appears when a blast has more than 20 recipients on Meta networks.
-- A blast never sends to an identity the user has no prior conversation with: the recipient's
+- A warning appears when a broadcast has more than 20 recipients on Meta networks.
+- A broadcast never sends to an identity the user has no prior conversation with: the recipient's
   conversation must already hold at least one message.
-- A blast never sends on Discord, which treats bulk messages from a user account as self-bot use
+- A broadcast never sends on Discord, which treats bulk messages from a user account as self-bot use
   (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
-  a recipient reachable only on Discord is shown as not eligible: "Discord chats never get blasts".
-- A blast never sends on X either, whose automation rules forbid bulk or automated DMs (see
+  a recipient reachable only on Discord is shown as not eligible: "Discord chats never get broadcasts".
+- A broadcast never sends on X either, whose automation rules forbid bulk or automated DMs (see
   [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
-  get blasts".
+  get broadcasts".
+- A broadcast never sends on IRC, where repeated text in queries looks like spam and gets the user
+  banned from the network (see [irc.md](irc.md#safety)): "IRC chats never get broadcasts".
+- A broadcast never sends on LINE, whose terms forbid operating the service with bots or other
+  technical means (see [safety.md](safety.md)). A recipient reachable only on LINE is shown as not
+  eligible: "LINE chats never get broadcasts".
 
 ## Incognito mode
 
@@ -92,8 +98,22 @@ Send later schedules one message in one conversation for a time the user picks.
 
 ### Send later on the device (P1)
 
-- The composer's Send menu has a **Send later…** entry. It asks for a date and time and schedules
-  the composer's text on the composer's channel. The composer then clears.
+- The composer's Send menu has a **Send later…** entry. It starts at the next 9:00 (today before
+  8:00, otherwise tomorrow), never a time in the past, and offers presets (In 1 hour, This evening,
+  Tomorrow 9:00, Monday 9:00) and a custom date and time; a time in the past is refused (see
+  [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
+  channel, and the composer clears.
+- Send later combines with the composer's translate mode: what is scheduled is the translation the
+  preview shows, not the original. The scheduled message is sent as the translated text; it
+  remembers that it was translated, and keeps the original only for that mark.
+- After scheduling, a snackbar confirms the time ("Scheduled for Tomorrow 9:00") with **Undo**,
+  which cancels it.
+- Each pending message shows in its chat as a pending bubble, in the channel, person and merged
+  group views, with **Send now**, **Edit**, **Change time** and **Cancel** (see
+  [views.md](views.md#pending-scheduled-messages)), and the hub row of its thread carries a clock
+  mark. The UI lists one chat's pending messages with `scheduled.list` given its conversations, and
+  follows the `scheduled.changed` event, which names the conversations whose queue changed: on
+  scheduling, editing, cancelling, and when a message is claimed, sent or fails.
 - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.

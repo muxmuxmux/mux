@@ -63,7 +63,7 @@ func TestConnectionsAndCircles(t *testing.T) {
 	f.email("Intro: Ana meet Gus", "email/ana@x.com", "email/gus@x.com")
 	f.on()
 	f.ingest(ContactCard{NativeID: "device/Eva", Company: "Stripe, Inc."}, ContactCard{NativeID: "device/Fay", Company: "Stripe"})
-	cs, err := f.g.Connections(f.ctx, ids["Ana"])
+	cs, err := f.g.Connections(f.ctx, ids["Ana"], 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestConnectionsAndCircles(t *testing.T) {
 }
 
 func mustConn(t *testing.T, f *fixture, id int64, name string) Connection {
-	cs, _ := f.g.Connections(f.ctx, id)
+	cs, _ := f.g.Connections(f.ctx, id, 0)
 	for _, c := range cs {
 		if c.Person.Name == name {
 			return c
@@ -120,4 +120,61 @@ func mustConn(t *testing.T, f *fixture, id int64, name string) Connection {
 	}
 	t.Fatalf("no connection to %s: %+v", name, cs)
 	return Connection{}
+}
+
+// The Graph page's whole network: linked people with their circle, links among them, and a limit.
+func TestNetwork(t *testing.T) {
+	f := newFixture(t)
+	ids := map[string]int64{}
+	for _, n := range []string{"Ana", "Ben", "Cid", "Dan", "Eva", "Fay", "Gus"} {
+		ids[n] = f.person(n, "engaged", "whatsapp/"+n, "email/"+strings.ToLower(n)+"@x.com")
+	}
+	f.person("Loner", "engaged", "whatsapp/L")
+	f.group("Climbing", "whatsapp/Ana", "whatsapp/Ben", "whatsapp/Cid", "whatsapp/Dan")
+	f.group("Climbing trip", "whatsapp/Ana", "whatsapp/Ben", "whatsapp/Cid")
+	f.group("Work", "whatsapp/Dan", "whatsapp/Eva", "whatsapp/Fay", "whatsapp/Gus")
+	f.group("Work lunch", "whatsapp/Eva", "whatsapp/Fay", "whatsapp/Gus")
+	f.on()
+	res, err := f.g.Network(f.ctx, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 7 || len(res.Nodes) != 7 {
+		t.Fatalf("nodes %d total %d", len(res.Nodes), res.Total)
+	}
+	circle := map[string]int64{}
+	for _, n := range res.Nodes {
+		if n.Person.Name == "Loner" {
+			t.Fatal("a person with no links is on the graph")
+		}
+		circle[n.Person.Name] = n.Circle
+	}
+	if circle["Ana"] != circle["Ben"] || circle["Eva"] != circle["Fay"] || circle["Ana"] == circle["Eva"] {
+		t.Fatalf("circles %v", circle)
+	}
+	for _, l := range res.Links {
+		if l.A >= l.B || l.Weight <= 0 {
+			t.Fatalf("link %+v", l)
+		}
+	}
+	// A limit keeps the most connected people and only the links among them.
+	small, err := f.g.Network(f.ctx, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := map[int64]bool{}
+	for _, n := range small.Nodes {
+		in[n.Person.ID] = true
+	}
+	if len(small.Nodes) != 3 || small.Total != 7 {
+		t.Fatalf("limited %d of %d", len(small.Nodes), small.Total)
+	}
+	for _, l := range small.Links {
+		if !in[l.A] || !in[l.B] {
+			t.Fatalf("link outside the limit %+v", l)
+		}
+	}
+	if !in[ids["Dan"]] {
+		t.Fatalf("the bridge between both circles is among the strongest: %+v", small.Nodes)
+	}
 }

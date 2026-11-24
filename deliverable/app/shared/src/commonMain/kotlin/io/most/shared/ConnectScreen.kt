@@ -1,5 +1,9 @@
 package io.most.shared
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +39,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -56,6 +61,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,6 +147,8 @@ fun ConnectScreen(
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openUrl = rememberUrlOpener { notice = it }
+    val shareCode = rememberQrSharer { notice = it }
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(sharePersonId) {
         try {
@@ -229,26 +238,16 @@ fun ConnectScreen(
                             val code = list.firstOrNull { it.key == picked } ?: list.first()
                             // While a scan's card is open the code shrinks so both fit, and stays scannable.
                             val qrMax = if (scan != null) minOf(180.dp, screenHeight * 0.25f) else screenHeight * 0.5f
-                            CodeCard(code, ownerName, ownerAvatar, api, qrMax)
+                            CodeCard(code, ownerName, ownerAvatar, api, qrMax, own = !share,
+                                onShare = {
+                                    shareCode(QrSharePayload(slot = code.network, content = code.content,
+                                        title = ownerName.ifBlank { if (share) "" else "My code" },
+                                        caption = "${code.label} · ${code.handle}",
+                                        text = shareText(code, ownerName, own = !share)))
+                                },
+                                onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
                             if (scan == null) {
-                                FlowRow(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.55f))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                ) {
-                                    for (c in list) {
-                                        FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
-                                            leadingIcon = { ChipIcon(c.network, 16) },
-                                            label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                labelColor = Color.White,
-                                                iconColor = Color.White,
-                                                selectedContainerColor = Color.White,
-                                                selectedLabelColor = Color.Black,
-                                                selectedLeadingIconColor = Color.Black,
-                                            ))
-                                    }
-                                }
+                                NetworkChipWave(list, code.key, onPick = { pick(it) })
                             }
                         }
                     }
@@ -303,6 +302,54 @@ fun ConnectScreen(
     }
 }
 
+/**
+ * The network chips in a zig-zag wave (views.md "Connect"): rows of up to three aligned left,
+ * centre, right, centre, left down the screen. Each chip rises and fades in just after the one
+ * before it, so they arrive along the wave, unless the system's animations are off.
+ */
+@Composable
+private fun NetworkChipWave(list: List<QrCode>, picked: String, onPick: (String) -> Unit) {
+    val reduced = rememberReducedMotion()
+    ZigZagRows(Modifier.fillMaxWidth().padding(vertical = 4.dp), maxPerRow = 3, gap = 8.dp, rowGap = 6.dp) {
+        list.forEachIndexed { i, c ->
+            key(c.key) {
+                val shown = remember { Animatable(if (reduced) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (!reduced) {
+                        delay(40L * i)
+                        shown.animateTo(1f, tween(durationMillis = 320))
+                    }
+                }
+                val selected = c.key == picked
+                FilterChip(
+                    selected = selected,
+                    onClick = { onPick(c.key) },
+                    leadingIcon = { ChipIcon(c.network, 18) },
+                    label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.heightIn(min = 40.dp).graphicsLayer {
+                        val t = shown.value
+                        alpha = t
+                        translationY = (1f - t) * 14.dp.toPx()
+                        val s = 0.9f + 0.1f * t
+                        scaleX = s; scaleY = s
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected,
+                        borderColor = Color.White.copy(alpha = 0.35f), selectedBorderColor = Color.White, selectedBorderWidth = 2.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Black.copy(alpha = 0.6f),
+                        labelColor = Color.White,
+                        iconColor = Color.White,
+                        selectedContainerColor = Color.White,
+                        selectedLabelColor = Color.Black,
+                        selectedLeadingIconColor = Color.Black,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 /** A short line over the camera, light on a translucent dark backdrop. */
 @Composable
 private fun OverlayText(text: String, color: Color = Color.White) {
@@ -311,8 +358,18 @@ private fun OverlayText(text: String, color: Color = Color.White) {
 }
 
 /** The solid white card with whose code it is and the code itself, scannable over any background. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CodeCard(code: QrCode, ownerName: String, ownerAvatar: String, api: Api, qrMax: Dp) {
+private fun CodeCard(
+    code: QrCode,
+    ownerName: String,
+    ownerAvatar: String,
+    api: Api,
+    qrMax: Dp,
+    own: Boolean,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -335,6 +392,21 @@ private fun CodeCard(code: QrCode, ownerName: String, ownerAvatar: String, api: 
             Spacer(Modifier.height(4.dp))
             Text(code.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1A56DB))
             Text(code.handle, fontWeight = FontWeight.Medium, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Codes that only work in some conditions, or open a profile rather than a chat, say so.
+            codeCaption(code, own)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF555555), textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            val accent = Color(0xFF1A56DB)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                Button(onClick = onShare, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)) {
+                    Text(shareLabel(code, ownerName, own), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(onClick = onCopy, colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) {
+                    Text(copyLabel(code), maxLines = 1)
+                }
+            }
         }
     }
 }

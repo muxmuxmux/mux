@@ -3,7 +3,12 @@
 package networks
 
 import (
+	"context"
+	"errors"
+	"strings"
+
 	linkedin "go.mau.fi/mautrix-linkedin/pkg/connector"
+	"go.mau.fi/mautrix-linkedin/pkg/linkedingo"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 )
@@ -33,7 +38,43 @@ func init() {
 			Description: "LinkedIn often refuses this sign-in; you then continue on linkedin.com",
 		}},
 		AdjustLoginStep: adjustLinkedInStep,
+		OwnHandle:       linkedInOwnHandle,
+		// Message requests (requests.md).
+		AcceptMessageRequest: LinkedInAcceptMessageRequest,
 	})
+}
+
+// linkedInOwnHandle reads the account's public profile slug, the <slug> of linkedin.com/in/<slug>,
+// with the login's own session: one request to LinkedIn's "me" endpoint, the one the connector
+// makes at login. The login ID is the member URN, which no profile link accepts.
+func linkedInOwnHandle(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error) {
+	meta, ok := login.Metadata.(*linkedin.UserLoginMetadata)
+	if !ok || meta == nil || meta.Cookies == nil {
+		return OwnHandle{}, errors.New("LinkedIn is not logged in")
+	}
+	c := linkedingo.NewClient(ctx, linkedingo.NewURN(string(login.ID)), meta.Cookies, meta.XLIPageInstance, meta.XLITrack, "", linkedingo.Handlers{})
+	if len(meta.BrowserHeaders) > 0 {
+		c.SetBrowserHeaders(meta.BrowserHeaders)
+	}
+	p, err := c.GetCurrentUserProfile(ctx)
+	if err != nil {
+		return OwnHandle{}, err
+	}
+	return OwnHandle{Username: linkedInSlug(p.MiniProfile.PublicIdentifier)}, nil
+}
+
+// linkedInSlug keeps a public profile slug: letters, digits, "-" and "_", never a member URN.
+func linkedInSlug(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.HasPrefix(s, "ACoA") || strings.HasPrefix(s, "urn:") {
+		return ""
+	}
+	for _, r := range s {
+		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r > 127) {
+			return ""
+		}
+	}
+	return s
 }
 
 func adjustLinkedInStep(step *bridgev2.LoginStep) {

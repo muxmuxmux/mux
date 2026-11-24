@@ -1,0 +1,328 @@
+package io.most.shared
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+// What Graph shows on a person's profile (graph.md "On the profile"): stories and statuses, life
+// events and the connections graph. All of it is absent while Graph is off.
+
+@Serializable
+data class GraphStory(
+    val key: String = "",
+    val personId: Long = 0,
+    val network: String = "",
+    val ts: Long = 0,
+    val expire: Long = 0,
+    val kind: String = "text",
+    val text: String = "",
+    val blobRef: String = "",
+    val mime: String = "",
+    val canMarkSeen: Boolean = false,
+)
+
+suspend fun Api.graphStories(personId: Long): List<GraphStory> =
+    client.request("graph.stories", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphStorySeen(key: String) { client.call("graph.story.seen", buildJsonObject { put("key", key) }) }
+suspend fun Api.graphLifeEvents(personId: Long): List<GraphMoment> =
+    client.request("graph.life_events", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphAllConnections(personId: Long, limit: Int): List<GraphConnection> =
+    client.request("graph.connections", buildJsonObject { put("person_id", personId); put("limit", limit) })
+
+/** A person's current stories, refreshed on graph.changed; empty while Graph is off. */
+@Composable
+fun rememberPersonStories(api: Api, personId: Long): List<GraphStory> {
+    val on = LocalGraph.current?.state == "on"
+    var stories by remember(personId) { mutableStateOf<List<GraphStory>>(emptyList()) }
+    LaunchedEffect(personId, on) {
+        if (!on) { stories = emptyList(); return@LaunchedEffect }
+        stories = runCatching { api.graphStories(personId) }.getOrDefault(emptyList())
+        api.client.events.collect {
+            if (it.type() == "graph.changed") stories = runCatching { api.graphStories(personId) }.getOrDefault(stories)
+        }
+    }
+    return stories
+}
+
+/** The ring around a picture of someone with a new status or story (graph.md "Stories and statuses"). */
+fun Modifier.storyRing(on: Boolean): Modifier = if (!on) this else this.border(2.5.dp,
+    Brush.sweepGradient(listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366))), CircleShape).padding(3.dp)
+
+/** Whether a person has a status or story now, for the rings on hub rows and headers. */
+@Composable
+fun hasStory(personId: Long?): Boolean {
+    val g = LocalGraph.current ?: return false
+    return g.state == "on" && personId != null && personId in g.storyPeople
+}
+
+/** The profile's stories strip: one thumbnail per status or story, oldest first. */
+@Composable
+fun GraphStoriesStrip(api: Api, stories: List<GraphStory>, onOpen: (Int) -> Unit) {
+    if (stories.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Stories and status", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            stories.forEachIndexed { i, s ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp).clickable { onOpen(i) }) {
+                    Box(Modifier.size(72.dp, 104.dp).clip(RoundedCornerShape(10.dp)).background(storyColor(s)), contentAlignment = Alignment.Center) {
+                        StoryThumb(api, s)
+                        Box(Modifier.align(Alignment.TopStart).padding(4.dp)) { NetworkIcon(s.network, 14) }
+                    }
+                    Text(friendlyTime(s.ts), fontSize = 10.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+private fun storyColor(s: GraphStory): Color = if (s.network == "telegram") Color(0xFF1F6FA8) else Color(0xFF128C7E)
+
+@Composable
+private fun StoryThumb(api: Api, s: GraphStory) {
+    if (s.kind == "text" || s.blobRef.isBlank()) {
+        Text(s.text.take(60), color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 5,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
+        return
+    }
+    val img by produceState<ImageBitmap?>(null, s.blobRef) {
+        value = runCatching { api.mediaPath("mxc://most.local/${s.blobRef}") }.getOrNull()?.let {
+            if (s.kind == "video") loadVideoFrame(it, 240) else loadImageFile(it, 240)
+        }
+    }
+    img?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    if (s.kind == "video") Text("▶", color = Color.White, fontSize = 20.sp)
+}
+
+/** most's story viewer: photo, video or text, next and previous by edge taps, Mark seen on request. */
+@Composable
+fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, onDismiss: () -> Unit) {
+    var index by remember { mutableIntStateOf(start.coerceIn(0, stories.lastIndex)) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val s = stories.getOrNull(index) ?: return
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            val w = constraints.maxWidth
+            Box(Modifier.fillMaxSize().background(if (s.kind == "text") storyColor(s) else Color.Black)
+                .pointerInput(index, w) {
+                    detectTapGestures { at ->
+                        if (at.x < w * 0.3f) { if (index > 0) index-- } else { if (index < stories.lastIndex) index++ else onDismiss() }
+                        note = null
+                    }
+                }, contentAlignment = Alignment.Center) {
+                when {
+                    s.kind == "text" || s.blobRef.isBlank() -> Text(s.text, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(32.dp))
+                    else -> {
+                        val path by produceState<String?>(null, s.blobRef) {
+                            value = runCatching { api.mediaPath("mxc://most.local/${s.blobRef}") }.getOrNull()
+                        }
+                        val p = path
+                        if (p == null) Text("Loading…", color = Color.White)
+                        else if (s.kind == "video") VideoPlayer(p, Modifier.fillMaxSize())
+                        else {
+                            val img by produceState<ImageBitmap?>(null, p) { value = loadImageFile(p, 2048) }
+                            img?.let { Image(it, contentDescription = s.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                        }
+                    }
+                }
+            }
+            // Progress, who and when, and the actions.
+            Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.35f)).padding(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                    stories.indices.forEach { i ->
+                        Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (i <= index) Color.White else Color.White.copy(alpha = 0.35f)))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    NetworkIcon(s.network, 16)
+                    Text("  $name · " + friendlyTime(s.ts), color = Color.White, modifier = Modifier.weight(1f))
+                    CloseIconButton(onDismiss, tint = Color.White)
+                }
+            }
+            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.35f)).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (s.kind != "text" && s.text.isNotBlank()) Text(s.text, color = Color.White, textAlign = TextAlign.Center)
+                Text("Viewing here does not tell ${networkLabel(s.network)}.", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                if (s.canMarkSeen) TextButton(onClick = {
+                    scope.launch {
+                        note = try { api.graphStorySeen(s.key); "Marked seen on ${networkLabel(s.network)}" } catch (e: Exception) { e.message }
+                    }
+                }) { Text("Mark seen on ${networkLabel(s.network)}", color = Color.White) }
+                note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
+/** The profile's Life events (graph.md "Life events"): the 5 newest, with See all. */
+@Composable
+fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String) -> Unit) {
+    val on = LocalGraph.current?.state == "on"
+    var events by remember(personId) { mutableStateOf<List<GraphMoment>>(emptyList()) }
+    var all by remember { mutableStateOf(false) }
+    var why by remember { mutableStateOf<GraphMoment?>(null) }
+    val scope = rememberCoroutineScope()
+    suspend fun load() { events = if (on) runCatching { api.graphLifeEvents(personId) }.getOrDefault(emptyList()) else emptyList() }
+    LaunchedEffect(personId, on) { load() }
+    if (events.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Life events", style = MaterialTheme.typography.titleSmall)
+        for (m in if (all) events else events.take(5)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.line, style = MaterialTheme.typography.bodyMedium)
+                        Text(m.source + " · " + friendlyDay(m.ts), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { why = m }) { Text("Why?") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (m.pointerUrl.isNotBlank()) TextButton(onClick = { Links.tap(m.pointerUrl) }) { Text("Open in app") }
+                    if (m.conversationId != 0L) TextButton(onClick = { onOpenConversation(m.conversationId, "") }) { Text("Open") }
+                    for (a in m.actions) {
+                        val label = when (a) { "confirm" -> "Confirm"; "reject" -> "Not right"; "dismiss" -> "Dismiss"; else -> a }
+                        TextButton(onClick = { scope.launch { runCatching { api.graphAct(m.key, a) }; load() } }) { Text(label) }
+                    }
+                }
+            }
+        }
+        if (events.size > 5) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "See all ${events.size}") }
+    }
+    why?.let { m -> WhyDialog(m.line, m.why, onDismiss = { why = null }) }
+}
+
+/**
+ * The profile's connections graph (graph.md "Connections" on the profile): the person in the
+ * centre, their strongest links around them, line thickness by weight. Tapping someone shows how
+ * they are connected, with Open profile to walk on.
+ */
+@Composable
+fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String, onOpenProfile: (Long) -> Unit) {
+    val on = LocalGraph.current?.state == "on"
+    var links by remember(personId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
+    var everyone by remember(personId) { mutableStateOf<List<GraphConnection>?>(null) }
+    var picked by remember { mutableStateOf<GraphConnection?>(null) }
+    var seeAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(personId, on) { links = if (on) runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(emptyList()) else emptyList() }
+    if (links.isEmpty()) return
+    val density = LocalDensity.current
+    val line = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Connections", style = MaterialTheme.typography.titleSmall)
+        // The same live picture as the Graph page: the person pinned in the middle, their links
+        // around them; drag people to pull them about (graph.md "Connections").
+        val forceNodes = remember(links, personId) {
+            val maxW = links.maxOfOrNull { it.weight }?.coerceAtLeast(0.1) ?: 1.0
+            listOf(ForceNode(personId, name, avatar, group = 0, weight = 1f)) +
+                links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
+        }
+        val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
+        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId) { tapped ->
+            links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
+        }
+        TextButton(onClick = {
+            seeAll = true
+            scope.launch { everyone = runCatching { api.graphAllConnections(personId, -1) }.getOrDefault(links) }
+        }) { Text("See all") }
+    }
+    picked?.let { l ->
+        AlertDialog(onDismissRequest = { picked = null },
+            title = { Text("How they're connected") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(l.person.name, "", l.person.avatar, api, size = 36)
+                        Text("  ${name.substringBefore(' ')} and ${l.person.name}", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(l.line, style = MaterialTheme.typography.bodyMedium)
+                    for (e in l.why) Text("· " + e.label, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { picked = null; onOpenProfile(l.person.id) }) { Text("Open profile") } },
+            dismissButton = { TextButton(onClick = { picked = null }) { Text("Close") } })
+    }
+    if (seeAll) {
+        AlertDialog(onDismissRequest = { seeAll = false },
+            title = { Text("All connections") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (l in everyone ?: links) {
+                        Row(Modifier.fillMaxWidth().clickable { seeAll = false; picked = l }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(l.person.name, "", l.person.avatar, api, size = 32)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(l.person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(l.line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { seeAll = false }) { Text("Close") } })
+    }
+}

@@ -23,6 +23,13 @@ into Matrix events.
 - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
   subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
   back through IMAP is the same item.
+- **Authentication:** each fetched message keeps the result of its topmost `Authentication-Results`
+  header, the one the user's mail server added (`mx.google.com` for Gmail): the DMARC result and
+  the From domain it was checked for. Tracking uses it as its anti-phishing gate (see
+  [tracking.md](tracking.md#the-authentication-gate)), and sender logos keep the latest Gmail
+  verdict per sender address and domain (see
+  [sender-logos.md](sender-logos.md#authenticated-senders)). One shared helper of the email source
+  parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
 - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
   the lowercased address and whose `email` key is that address. The account's own address is the
   account's login, so it belongs to the self person.
@@ -86,6 +93,17 @@ into Matrix events.
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
   unless its login was rejected.
 
+### Lookback for Tracking
+
+When Tracking is turned on, and again on its **Scan again** (see
+[tracking.md](tracking.md#lookback)), each Gmail and Outlook account searches its server once for
+likely bookings and orders of the last two years (Tracking's setting): Gmail with `UID SEARCH X-GM-RAW` on All Mail,
+Outlook with `UID SEARCH SINCE` and an OR of `SUBJECT` and `BODY` phrases. It uses a separate,
+short-lived, read-only connection (`EXAMINE`, `BODY.PEEK`), fetches at most the newest 600 matches
+not stored yet, and stores them like a first sync: in their threads, silently, with their
+authentication result. It runs as a poll, never in Doze or offline, and resumes after an
+interruption because stored messages are skipped by Message-ID.
+
 ### Actions
 
 Email threads and single messages offer these actions. Each runs only on the user's tap, takes
@@ -121,6 +139,124 @@ with an app password, the only method. The credential goes to the secret store (
   client, which is not worth its setup here.
 - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
   [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
+
+## Outlook (P1, at the user's request)
+
+`most` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
+(outlook.com, hotmail.com, live.com, msn.com) and, where the work tenant allows it, Microsoft 365
+work or school accounts. Outlook runs the same email code as Gmail: the same items, rendering,
+attachments, read state, notifications, replies and new emails. Only what Outlook's IMAP server lacks
+differs, as listed below.
+
+### Why OAuth
+
+Outlook cannot use an app password the way Gmail does:
+
+- Microsoft ended Basic authentication (a username and password sent to the server) for
+  outlook.com accounts on 16 September 2024, for every protocol: "Basic Authentication no longer
+  available to access any Outlook account". POP and IMAP clients must use Modern Authentication
+  (OAuth 2.0) instead ([Microsoft
+  support](https://support.microsoft.com/en-US/support/known-issues/modern-authentication-methods-now-needed-to-continue-syncing-outlook-email-in-non-microsoft-email-ap)).
+- App passwords count as Basic authentication there. Users report that IMAP logins with an app
+  password get `NO LOGIN` from `outlook.office365.com` since about 1 October 2024, and a Microsoft
+  support answer of February 2026 says IMAP and POP are blocked at the server for username-and-
+  password apps even though Outlook's settings page still offers them. Microsoft's app-password page
+  still says app passwords work with IMAP, but no current report of that working was found.
+  SMTP with an app password may still work **[unverified]**; it is not used.
+- Microsoft 365 work accounts lost Basic authentication for IMAP and POP in October 2022. Basic
+  authentication for SMTP AUTH stays until December 2026, when it is turned off by default for
+  existing tenants; the final removal date is to be announced in the second half of 2027. OAuth
+  SMTP is not affected.
+
+So Outlook signs in with OAuth 2.0 (XOAUTH2 over IMAP and SMTP). That needs a Microsoft Entra app
+registration with a client ID, and `most` never creates one (see [safety.md](safety.md)). The user
+registers their own, following [outlook-setup.md](outlook-setup.md). Until a client ID is entered,
+the Outlook login stops at its first step and nothing is sent to Microsoft.
+
+- Public client IDs of other mail apps (for example Thunderbird's) would work technically, but using
+  another publisher's registration breaks Microsoft's terms and that publisher's, and the consent
+  screen would name the other app. `most` does not use them.
+- Microsoft Graph mail would need the same app registration and adds nothing that IMAP lacks for
+  this source, so it is not used.
+
+### Login
+
+- **Steps:** the first step asks for the Outlook address and the client ID of the user's own app
+  registration (filled in from the last time). The second step opens Microsoft's sign-in page in the
+  login webview (see [login-and-health.md](login-and-health.md)), with the address as the login hint.
+  The user signs in and consents there, with whatever second factor the account uses.
+- **Flow:** the authorization code flow with PKCE (S256) against the `common` endpoint
+  (`login.microsoftonline.com/common/oauth2/v2.0/authorize`). The redirect URI is
+  `https://login.microsoftonline.com/common/oauth2/nativeclient`. The webview reads the `code` (or
+  the `error`) from the redirect's address and hands it to the core, which checks the `state` and
+  redeems the code with the PKCE verifier. No client secret exists or is needed.
+- **Scopes:** `https://outlook.office.com/IMAP.AccessAsUser.All`,
+  `https://outlook.office.com/SMTP.Send`, `offline_access` and `openid`.
+- **Verification:** the new token logs in to IMAP before the account is saved; a rejected login
+  shows Microsoft's answer and asks again.
+- **Tokens:** the refresh token goes to the secret store (see [data-model.md](data-model.md#secrets))
+  under the account, never the database, the settings file or the log. The client ID of the user's
+  registration is kept under `outlook/oauth_client_id`. Access tokens live only in memory, are renewed
+  a few minutes before they expire, and a renewed refresh token replaces the stored one. When
+  Microsoft refuses the refresh token (revoked, expired after about 90 days unused, password
+  changed), the account turns red with "log in again".
+- **Personal or work:** the ID token's tenant tells them apart. The personal-account tenant
+  (`9188040d-6c67-4c5b-b112-36a304b66dad`) uses `outlook.office365.com:993` and
+  `smtp-mail.outlook.com:587`; any other tenant uses `outlook.office365.com:993` and
+  `smtp.office365.com:587`. SMTP on port 587 starts TLS with STARTTLS.
+- **Work accounts** work only when the tenant allows it: IMAP and authenticated SMTP must be on for
+  the mailbox, and the tenant must let users consent to the app (or an admin consents for it).
+  Whether a given tenant allows this is **[unverified]** until tried.
+
+### What differs from Gmail
+
+Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels and no All Mail.
+
+- **Push:** IMAP IDLE on the Inbox, one connection per account, with the same reconnect, backoff,
+  waking and `BAD_CREDENTIALS` handling as Gmail.
+- **First sync:** the newest 200 messages of the Inbox and the newest 50 of Sent Items. Later syncs
+  fetch every newer message. Sent Items is read on connect and every 15 minutes, so replies sent
+  from other Outlook apps join their threads.
+- **Mailboxes** are found by their special-use attributes (`\Sent`, `\Trash`, `\Junk`, `\Archive`,
+  `\Drafts`), else by Outlook's English names (Sent Items, Deleted Items, Junk Email, Archive,
+  Drafts).
+- **Threads** come from `References` and `In-Reply-To`: a message joins the conversation of any
+  stored message it refers to, else the thread of the first `References` entry, else a thread of its
+  own. A new email sent from `most` stays in its own conversation, which replies join.
+- **Participants** are `outlook` identities, keyed by the lowercased address with its `email` key,
+  so they merge with the same person's Gmail and chat identities by email.
+- **Sent copies:** Outlook files a message sent over SMTP in Sent Items itself, with the same
+  `Message-ID` **[unverified]**; a sent copy whose `Message-ID` is already stored is not stored again.
+- **Archive and leaving the Inbox:** a message that leaves the Inbox elsewhere (archived, moved to
+  a folder, deleted) stays in `most` as archived, because the Inbox connection cannot tell where it
+  went. **Delete** in `most` still deletes it.
+- **Unread count** and archive state follow the Gmail rules, with "in the Inbox" meaning in
+  Outlook's Inbox folder.
+- **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `most` are not
+  saved to Outlook.
+- **Actions:**
+
+| Action | On Outlook | On a thread |
+|---|---|---|
+| Delete | moves the message to Deleted Items (`\Trash`) | every message in the Inbox |
+| Archive | moves the message to Archive (`\Archive`) | every message in the Inbox |
+| Mark read | sets `\Seen` | every unseen message |
+| Mark unread | clears `\Seen` | the latest message from someone else |
+| Star, Unstar | sets or clears `\Flagged` (Outlook's flag) | star: the latest message; unstar: every message |
+| Report spam | moves the message to Junk Email (`\Junk`) | every message in the Inbox |
+
+  Move to Inbox and labels are not offered: Outlook has folders, not labels, and `most` does not
+  track messages outside the Inbox. Messages that are not in the Inbox (sent copies, archived
+  messages) change only in `most`.
+
+### Look
+
+- Outlook's colour is Microsoft's Outlook blue, #0078D4 **[unverified as the official value]**.
+- Microsoft's marks are not in Simple Icons, so Outlook uses the app's own glyph (an envelope with
+  an "O" tile), like LinkedIn and Slack, in both the one-colour and the colour icons: white on the
+  Outlook blue in colour. Microsoft's own Outlook logo is not bundled.
+- Each Outlook account is one rail entry, like a Gmail account (see
+  [views.md](views.md#channel-rail)), titled with its address.
 
 ## Rendering
 
@@ -189,8 +325,11 @@ with an app password, the only method. The credential goes to the secret store (
   - Tracking pixels stay removed either way.
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
   contact profile.
-- **Links** never open inside the web view. Tapping one shows the real URL, and opens it in the
-  system browser after the user confirms.
+- **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
+  the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
+  shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
+  link's text in the email's HTML with its address, and a link in an email that failed DMARC always
+  warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
 - **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
   text bubbles, and the email fills the bubble edge to edge.
 - **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with
@@ -220,7 +359,7 @@ with an app password, the only method. The credential goes to the secret store (
 
 ## Generic IMAP and POP3 (P2)
 
-- Generic IMAP and POP3 reuse the same email code as Gmail.
+- Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.
 - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
   participants.
 - POP3 polls, and keeps read state locally.

@@ -65,7 +65,7 @@ data class ViewerMedia(
 }
 
 /** Whether a message opens in the viewer: pictures, stickers and GIFs stored here. */
-fun Item.opensInViewer(): Boolean = !redacted && blobRef.isNotBlank() && (isPicture() || isGif())
+fun Item.opensInViewer(): Boolean = !redacted && blobRef.isNotBlank() && !isArrival() && (isPicture() || isGif())
 
 fun Item.toViewerMedia(): ViewerMedia = ViewerMedia(
     key = "i$id", blobRef = blobRef, mime = mime().ifBlank { if (isGif()) "video/mp4" else "image/jpeg" },
@@ -132,7 +132,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
     val fileName = media.name.takeIf { '.' in it } ?: (media.name + "." + media.mime.substringAfter('/').substringBefore(';').replace("*", "jpg"))
     Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { MediaViewerState.close() }) { Text("✕", color = Color.White) }
+            CloseIconButton({ MediaViewerState.close() }, tint = Color.White)
             Column(Modifier.weight(1f)) {
                 if (media.sender.isNotBlank()) Text(media.sender, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (media.ts > 0) Text(friendlyTime(media.ts, MinuteClock.now), color = Color.White.copy(alpha = 0.7f),
@@ -143,12 +143,12 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
             Box {
                 TextButton(onClick = { more = true }) { Text("⋯", color = Color.White) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    DropdownMenuItem(text = { Text("Save to gallery") }, enabled = p != null, onClick = {
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to gallery") }, enabled = p != null, onClick = {
                         more = false
                         p?.let { scope.launch { note = save(it, media.mime, fileName) ?: "Saved to Pictures" } }
                     })
-                    DropdownMenuItem(text = { Text("Open with") }, enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
-                    if (media.item != null) DropdownMenuItem(text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
+                    if (media.item != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
                 }
             }
         }

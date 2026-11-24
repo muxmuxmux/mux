@@ -1,0 +1,142 @@
+{
+  "_comment": [
+    "The open-source licences screen's entries that no package manager reports (views.md 'About'):",
+    "native libraries, C code embedded in Go modules, data, models and artwork. gen-licenses.py merges",
+    "them with the Go modules and Android libraries it finds itself. Keep them in step with ../NOTICE",
+    "and ../deps.lock. A text is a path under deliverable/, 'go:<module>/<file>' (a file of a Go",
+    "module linked into libmost.so), 'tp:<path>' (under build/third_party) or 'tar:<tarball>!<member>'",
+    "(a member of a tarball under build/third_party); 'a | b' tries a, then b. Several texts are joined.",
+    "A version is literal, 'go:<module>' (that module's version) or 'go-re:<module>/<file>!<regex>'."
+  ],
+  "components": [
+    {
+      "group": "native",
+      "name": "libsignal-ffi (libsignal)",
+      "version": "0.106.1",
+      "license": "AGPL-3.0-only",
+      "url": "https://github.com/signalapp/libsignal",
+      "note": "Signal's Rust protocol library, linked into libmost.so for the Signal connector. Its Rust crates are listed under \"Rust crates in libsignal-ffi\".",
+      "texts": ["tp:libsignal-0.106.1/LICENSE | tar:dl/libsignal-v0.106.1.tar.gz!libsignal-0.106.1/LICENSE | LICENSE"]
+    },
+    {
+      "group": "native",
+      "name": "whisper.cpp and ggml",
+      "version": "1.9.5",
+      "license": "MIT",
+      "url": "https://github.com/ggml-org/whisper.cpp",
+      "note": "On-device voice transcription, built into libmost_whisper.so.",
+      "texts": ["tar:whisper.cpp-1.9.5.tar.gz!whisper.cpp-1.9.5/LICENSE | tp:whisper.cpp-1.9.5/LICENSE"]
+    },
+    {
+      "group": "native",
+      "name": "SQLite",
+      "version": "go-re:github.com/mattn/go-sqlite3/sqlite3-binding.c!#define SQLITE_VERSION\\s+\"([^\"]+)\"",
+      "license": "blessing (public domain)",
+      "url": "https://www.sqlite.org",
+      "note": "The database engine, compiled into libmost.so from go-sqlite3's amalgamation.",
+      "texts": ["licenses/texts/SQLite-blessing.txt"]
+    },
+    {
+      "group": "native",
+      "name": "libwebp",
+      "version": "1.6.0",
+      "license": "BSD-3-Clause",
+      "url": "https://chromium.googlesource.com/webm/libwebp",
+      "note": "WebP image encoding and decoding, compiled into libmost.so from go.mau.fi/webp.",
+      "texts": ["go:go.mau.fi/webp/internal/libwebp-1.6.0/COPYING", "go:go.mau.fi/webp/internal/libwebp-1.6.0/PATENTS"]
+    },
+    {
+      "group": "native",
+      "name": "LLVM libc++ (Android NDK 27.1)",
+      "version": "27.1.12297006",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "url": "https://libcxx.llvm.org",
+      "note": "The C++ standard library, linked statically into libmost.so and libmost_whisper.so.",
+      "texts": ["licenses/texts/Apache-2.0-WITH-LLVM-exception.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Whisper speech models (ggml-base-q5_1, ggml-small-q5_1)",
+      "version": "ggerganov/whisper.cpp",
+      "license": "MIT",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp",
+      "note": "OpenAI's Whisper weights in ggml format, downloaded on the user's tap; not in the APK.",
+      "texts": ["licenses/texts/Whisper-MIT.txt"]
+    },
+    {
+      "group": "data",
+      "name": "OPUS-MT translation models (mul-en, en-mul)",
+      "version": "Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/Helsinki-NLP/opus-mt-mul-en",
+      "note": "Mongolian translation models by Jörg Tiedemann and the Language Technology Research Group at the University of Helsinki (OPUS-MT, Tatoeba Translation Challenge), exported to int8 ONNX by Xenova; downloaded on the user's tap, not in the APK. The Hugging Face model cards state Apache-2.0; the OPUS-MT project also publishes its models under CC-BY 4.0, whose text follows.",
+      "texts": ["licenses/texts/Apache-2.0.txt", "licenses/texts/CC-BY-4.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "ML Kit models and Gemini Nano",
+      "version": "Google Play services",
+      "license": "ML Kit Terms of Service",
+      "url": "https://developers.google.com/ml-kit/terms",
+      "note": "Translation models and Gemini Nano are downloaded by Google Play services and AICore; the libraries are listed under Android libraries.",
+      "texts": ["licenses/texts/ML-Kit-terms.txt"]
+    },
+    {
+      "group": "data",
+      "name": "GeoNames gazetteer",
+      "version": "cities15000, dump of 2026-11-23",
+      "license": "CC-BY-4.0",
+      "url": "https://www.geonames.org",
+      "note": "Graph's on-device gazetteer (cities15000, countryInfo, admin1CodesASCII), compacted by deliverable/scripts/build-gazetteer.py: Latin-script alternate names, rounded coordinates. Data © GeoNames contributors.",
+      "texts": ["licenses/texts/CC-BY-4.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "MVARCS mark-certificate roots",
+      "version": "482fffe",
+      "license": "Unlicense",
+      "url": "https://github.com/markcerts/mvarcs",
+      "note": "The root certificates the BIMI Mark Verifying Authorities (DigiCert, Entrust, GlobalSign, SSL.com) publish, embedded in libmost.so to validate senders' brand logos.",
+      "texts": ["licenses/texts/Unlicense.txt"]
+    },
+    {
+      "group": "data",
+      "name": "OpenStreetMap map tiles",
+      "version": "tile.openstreetmap.org",
+      "license": "ODbL-1.0 (data), CC-BY-SA-2.0 (cartography)",
+      "url": "https://www.openstreetmap.org/copyright",
+      "note": "Graph's map and location messages draw OpenStreetMap tiles, fetched when shown; not in the APK. © OpenStreetMap contributors.",
+      "texts": ["licenses/texts/ODbL-1.0.txt", "licenses/texts/CC-BY-SA-2.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Simple Icons network marks",
+      "version": "16.38.1",
+      "license": "CC0-1.0 (trademarks of their owners)",
+      "url": "https://simpleicons.org",
+      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). most is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with most's own glyphs.",
+      "texts": ["licenses/texts/CC0-1.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Bonjour network mark",
+      "version": "supplied",
+      "license": "Not licensed (trademark of Apple Inc.)",
+      "url": "https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff",
+      "note": "Apple's Bonjour mark, a bitmap supplied by the project owner and bundled unaltered for the colour network icon only. Wikipedia lists the file as non-free (fair use). Bonjour and the Bonjour logo are trademarks of Apple Inc.; used to identify the network.",
+      "texts": ["licenses/texts/Bonjour-mark.txt"]
+    }
+  ],
+  "go_overrides": {
+    "github.com/ergochat/irc-go": {
+      "license": "ISC AND BSD-3-Clause",
+      "note": "The IRC client of most's own IRC connector. The module is ISC; its ircevent package, which descends from thoj/go-ircevent, carries its own BSD-3-Clause licence.",
+      "texts": ["go:github.com/ergochat/irc-go/LICENSE", "go:github.com/ergochat/irc-go/ircevent/LICENSE"]
+    },
+    "github.com/beeper/poly1305": {
+      "license": "BSD-3-Clause",
+      "note": "A fork of golang.org/x/crypto's chacha20poly1305 that ships no licence file; its sources carry the Go Authors' BSD-style header, so golang.org/x/crypto's licence is shown.",
+      "texts": ["go:golang.org/x/crypto/LICENSE"]
+    }
+  }
+}

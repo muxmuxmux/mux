@@ -18,7 +18,7 @@ import (
 func TestSearchQueryLocalSections(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
-	blastPerson(t, c, "Nadja Bell", "nadja", true)
+	broadcastPerson(t, c, "Nadja Bell", "nadja", true)
 	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_nadja:most.local"); id != nil {
 		_ = c.Store.SetIdentityName(ctx, id.ID, "Nadja Bell")
 	}
@@ -153,7 +153,7 @@ func TestBridgeTargetEntries(t *testing.T) {
 func TestPeopleDirectory(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
-	blastPerson(t, c, "Eve Roe", "eve", false)
+	broadcastPerson(t, c, "Eve Roe", "eve", false)
 	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_eve:most.local"); id != nil {
 		_ = c.Store.SetIdentityName(ctx, id.ID, "Eve Roe")
 	}
@@ -196,6 +196,7 @@ func TestAccountContactsSyncIsDirectoryMode(t *testing.T) {
 	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"})
 	var views []AccountView
 	_ = json.Unmarshal(call(t, c, "accounts.list", nil), &views)
+	views = withoutTracking(views)
 	if len(views) != 1 || views[0].Prefs.ContactsSync != "weekly" {
 		t.Fatalf("default: %+v", views)
 	}

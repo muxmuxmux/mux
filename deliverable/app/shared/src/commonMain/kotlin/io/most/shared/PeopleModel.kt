@@ -36,6 +36,8 @@ data class Thread(
     val draft: String = "",
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
+    /** The thread's pending send-later messages, for the row's clock mark (views.md "Hub list"). */
+    val scheduled: Int = 0,
     val labels: List<Long> = emptyList(),
     /** owner/name of the thread's GitHub conversations. */
     val githubRepos: List<String> = emptyList(),
@@ -149,18 +151,27 @@ data class PersonDetail(
     val defaultChannel: DefaultChannel? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
+    val logoVerified: Boolean = false,
 )
 
-/** A chosen photo: an identity's ("network/native") or a group conversation's picture, or the user's own blob. */
+/**
+ * A chosen photo: an identity's ("network/native") or a group conversation's picture, the user's own
+ * blob, or a pinned sender logo or initials ([logo] "bimi", "favicon" or "initials").
+ */
 @Serializable
-data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "")
+data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "", val logo: String = "")
 
-/** Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file ([path]), or Automatic. */
-suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "") {
+/**
+ * Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file
+ * ([path]), a sender logo or initials ([logo]), or Automatic.
+ */
+suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "", logo: String = "") {
     client.call("person.set_photo", buildJsonObject {
         put("person_id", personId)
         if (identity.isNotBlank()) put("identity", identity)
         if (path.isNotBlank()) put("path", path)
+        if (logo.isNotBlank()) put("logo", logo)
     })
 }
 
@@ -201,6 +212,8 @@ data class NewChatOption(
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
     val known: String = "",
+    /** What the network takes in a 1:1, offered before the chat exists (chat-networks.md "Sending media"). */
+    val media: MediaFeatures? = null,
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */
@@ -232,6 +245,24 @@ data class TimelineEntry(
 @Serializable
 data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
+/** An account a 1:1 conversation with the identity belongs to. */
+@Serializable
+data class IdentityAccount(val identityId: Long, val accountId: String = "")
+
+/** A card member's context: its 1:1 message count and the accounts its identities talk through. */
+@Serializable
+data class MemberDetail(val personId: Long, val messages: Int = 0, val accounts: List<IdentityAccount> = emptyList())
+
+/** A cluster of persons that look like the same person (people.md "Suggestions"), anchor first. */
+@Serializable
+data class ClusterView(
+    val id: String,
+    val title: String = "",
+    val reasons: List<String> = emptyList(),
+    val persons: List<PersonSummary> = emptyList(),
+    val details: List<MemberDetail> = emptyList(),
+)
+
 @Serializable
 data class MergeResult(val personId: Long = 0)
 
@@ -246,6 +277,8 @@ data class HubFilter(
     val hasDraft: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
+    /** Only threads with a snooze not yet due, archived or not (views.md "Reminders and snooze"). */
+    val snoozedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
     /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
     val profileId: String? = null,
@@ -255,6 +288,8 @@ data class HubFilter(
     val spaces: List<String> = emptyList(),
     /** Only threads whose person has a Graph moment today; applied in the app (graph.md "Moments"). */
     val momentsOnly: Boolean = false,
+    /** Only conversations their source archived: Tracking's past trips (tracking.md "Past trips"). */
+    val pastOnly: Boolean = false,
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -270,6 +305,8 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.mutedOnly) put("muted_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
+        if (filter.snoozedOnly) put("snoozed_only", true)
+        if (filter.pastOnly) put("past_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
@@ -402,6 +439,18 @@ suspend fun Api.acceptSuggestion(id: String, personIds: List<Long> = emptyList()
 
 suspend fun Api.dismissSuggestion(id: String) {
     client.call("people.dismiss", buildJsonObject { put("suggestion_id", id) })
+}
+
+/** The open suggestions as clusters, one suggestion card each (people.md "Suggestions"). */
+suspend fun Api.suggestionClusters(): List<ClusterView> = client.request("people.clusters")
+
+/** Merges the ticked members of a card and dismisses each of them against the unticked [rest]. */
+suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>): MergeResult =
+    client.request("people.cluster_merge", buildJsonObject { put("person_ids", longs(chosen)); put("rest_ids", longs(rest)) })
+
+/** Dismisses every given person against every other (a card's Dismiss). */
+suspend fun Api.dismissCluster(personIds: List<Long>) {
+    client.call("people.cluster_dismiss", buildJsonObject { put("person_ids", longs(personIds)) })
 }
 
 suspend fun Api.merge(personIds: List<Long>, identityIds: List<Long> = emptyList()): MergeResult =

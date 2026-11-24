@@ -219,13 +219,26 @@ func TestRemindersDueFireAndSort(t *testing.T) {
 		t.Fatalf("fired reminder of dm = %q", key)
 	}
 
-	// A new message ends a snooze.
+	// A new message brings a snoozed thread back early, still marked: it fires at its time unless
+	// the user opens the thread first (views.md "Reminders and snooze").
 	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder == nil {
 		t.Fatal("snooze not shown")
 	}
+	_ = s.ArchiveThread(ctx, pid) // snoozing hides the chat
+	if th := f.thread(t, HubFilter{SnoozedOnly: true}, pid); th == nil || !th.Archived {
+		t.Fatalf("snoozed_only misses the pending snooze: %+v", th)
+	}
 	f.message(t, f.dm, "reply", time.Now().Add(time.Second).UnixMilli())
-	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder != nil {
-		t.Fatalf("snooze survived a new message: %+v", th.Reminder)
+	if th := f.thread(t, HubFilter{IncludeArchived: true}, pid); th.Reminder == nil || th.Reminder.FiredTS != 0 {
+		t.Fatalf("snooze after a new message = %+v", th.Reminder)
+	}
+	// The Snoozed filter keeps the pending snooze, back early or not, and drops the fired one.
+	snoozed, err := s.ListThreads(ctx, HubFilter{SnoozedOnly: true})
+	if err != nil || len(snoozed) != 1 || snoozed[0].ID != pid {
+		t.Fatalf("snoozed_only = %+v, %v", snoozed, err)
+	}
+	if r, _ := s.ReminderOfConversation(ctx, f.dm); r == nil || r.ThreadID != pid {
+		t.Fatalf("snooze of the dm = %+v", r)
 	}
 
 	r, err := s.ClearReminder(ctx, gid)
@@ -242,5 +255,47 @@ func TestCuratedSchemaIsSafeToRerun(t *testing.T) {
 	// The v7 statements are IF NOT EXISTS, so running them again (a renumbered upgrade) is harmless.
 	if _, err := s.DB.Exec(curatedSchema); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestUpgradeMakesSnoozesNotify checks the v10 upgrade (views.md "Reminders and snooze"): a timed
+// snooze from before becomes one that notifies, a fired one keeps its mark, and a reminder that did
+// not archive keeps firing without hiding its thread.
+func TestUpgradeMakesSnoozesNotify(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	for _, q := range []string{
+		`UPDATE most_version SET version = 9`,
+		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!a:most.local', 500, 0, 1, 1, NULL)`,
+		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!b:most.local', 600, 1, 0, 1, NULL)`,
+		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!c:most.local', 400, 0, 1, 1, 450)`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		notify, archive bool
+		fired           int64
+	}
+	want := map[string]row{
+		"conv:!a:most.local": {true, true, 0},
+		"conv:!b:most.local": {true, false, 0},
+		"conv:!c:most.local": {true, true, 450},
+	}
+	for key, w := range want {
+		r, err := s.reminderByKey(ctx, key)
+		if err != nil || r == nil {
+			t.Fatalf("%s: %+v %v", key, r, err)
+		}
+		if got := (row{r.Notify, r.Archive, r.FiredTS}); got != w {
+			t.Errorf("%s = %+v, want %+v", key, got, w)
+		}
+	}
+	if next, _ := s.NextReminderDue(ctx); next != 500 {
+		t.Fatalf("next due = %d, want 500", next)
 	}
 }

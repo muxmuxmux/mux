@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Where the next message goes: an existing 1:1, a network to start one on, or an email address. */
@@ -62,7 +64,7 @@ sealed interface ReplyTarget {
 
     /** A new email to one of the person's addresses (views.md "Reply channel"). */
     data class Email(val option: EmailAddressOption) : ReplyTarget {
-        override val network get() = "gmail"
+        override val network get() = emailNetworkOf(option.defaultAccountId)
     }
 }
 
@@ -83,8 +85,8 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
         null -> {}
     }
     defaultTarget(p, emails)?.let { return it }
-    p.channels.firstOrNull { it.id == p.replyConversationId }?.let { return ReplyTarget.Existing(it) }
-    p.channels.firstOrNull()?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.id == p.replyConversationId && it.canSend() }?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.canSend() }?.let { return ReplyTarget.Existing(it) }
     emails.firstOrNull()?.let { return ReplyTarget.Email(it) }
     return p.newChats.firstOrNull { it.available }?.let { ReplyTarget.New(it) }
 }
@@ -99,7 +101,10 @@ fun defaultTarget(p: PersonDetail, emails: List<EmailAddressOption>): ReplyTarge
 /** The channel a network filter picks (views.md): that network's 1:1, or for email the first address. */
 fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: String): ReplyTarget? {
     p.channels.firstOrNull { it.network == network && it.kind == "dm" }?.let { return ReplyTarget.Existing(it) }
-    if (network in setOf("gmail", "imap", "email")) emails.firstOrNull()?.let { return ReplyTarget.Email(it) }
+    if (network in EmailNetworks || network in setOf("imap", "email")) {
+        // An Outlook filter picks an address whose default account is Outlook, if there is one.
+        (emails.firstOrNull { emailNetworkOf(it.defaultAccountId) == network } ?: emails.firstOrNull())?.let { return ReplyTarget.Email(it) }
+    }
     return p.channels.firstOrNull { it.network == network }?.let { ReplyTarget.Existing(it) }
 }
 
@@ -167,13 +172,14 @@ fun ReplyComposer(
     emailReply: EmailReplyTarget? = null,
     onCancelEmailReply: () -> Unit = {},
     contextBar: @Composable () -> Unit = {},
-    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    onSchedule: (suspend (text: String, dueTs: Long, original: String) -> Unit)? = null,
     translate: TranslateSend? = null,
     onSentInMode: () -> Unit = {},
     api: Api? = null,
+    pending: PendingSends? = null,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api)
+    onSchedule, translate, onSentInMode, api, pending)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -202,26 +208,29 @@ fun ReplyComposer(
     defaultChannel: DefaultChannel? = null,
     /** Bars above the toolbar, such as "Replying to …" or "Editing". */
     contextBar: @Composable () -> Unit = {},
-    /** Schedules [text] for a time (send-later mode); null when the target can't be scheduled. */
-    onSchedule: (suspend (text: String, dueTs: Long) -> Unit)? = null,
+    /**
+     * Schedules [text] for a time (send-later mode); [original] is the draft a translation came from,
+     * blank otherwise. Null when the target can't be scheduled.
+     */
+    onSchedule: (suspend (text: String, dueTs: Long, original: String) -> Unit)? = null,
     /** The conversation's translate-and-send (translate mode); null when not offered. */
     translate: TranslateSend? = null,
     /** After translate mode sent: the caller scrolls to the newest message. */
     onSentInMode: () -> Unit = {},
     /** For translate mode's live preview (the item-text state). */
     api: Api? = null,
+    /** The chat's pending scheduled messages; Edit on one puts it here in send-later mode. */
+    pending: PendingSends? = null,
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
     val scope = rememberCoroutineScope()
     var modeError by remember { mutableStateOf<String?>(null) }
     var modeBusy by remember { mutableStateOf(false) }
-    // Send later mode (views.md "Composer"): the chosen time, and whether the picker is open.
+    // Send later mode (views.md "Composer"): the chosen time; it combines with translate mode.
     var laterAt by remember { mutableStateOf<Long?>(null) }
-    var pickingTime by remember { mutableStateOf(false) }
     if (onSchedule == null && laterAt != null) laterAt = null
-    if (pickingTime) {
-        SendTimePicker(initialMillis = laterAt, onDismiss = { pickingTime = false }, onPicked = { laterAt = it; pickingTime = false })
-    }
+    // Edit on a pending bubble: send-later mode at its time (views.md "Pending scheduled messages").
+    LaunchedEffect(pending?.editRequest) { pending?.editing?.let { laterAt = it.dueTs } }
     // Translate mode: the target language and a live preview of the draft's translation, from G's
     // engine. Only a Ready preview may be sent (views.md "Composer").
     val tr = LanguageTools.translation
@@ -243,16 +252,20 @@ fun ReplyComposer(
             .collect { preview = it }
     }
 
-    // Send, in whichever mode is on.
+    // Send, in whichever modes are on.
     fun sendNow() {
         val due = laterAt
         val to = translateTo
         when {
             due != null && onSchedule != null -> {
-                val text = draft.trim()
+                // With translate mode on too, the translation is scheduled, never the original.
+                val translating = to != null && translate != null
+                val text = textToSchedule(draft, translating, preview) ?: return
+                val original = if (translating) draft.trim() else ""
+                sendTimeError(due, nowMillis())?.let { modeError = it; return }
                 modeBusy = true
                 scope.launch {
-                    try { onSchedule(text, due); onDraft(""); laterAt = null; modeError = null }
+                    try { onSchedule(text, due, original); onDraft(""); laterAt = null; preview = null; modeError = null }
                     catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
                     finally { modeBusy = false }
                 }
@@ -277,10 +290,12 @@ fun ReplyComposer(
 
     // The dropdown's top entries, above the channels (views.md "Composer").
     val modeEntries = buildList {
-        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) { translateTo = null; pickingTime = true })
+        // Each mode leaves the other as it is, so a translation can be scheduled.
+        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) {
+            if (laterAt == null) laterAt = defaultSendLaterTime(nowMillis(), localZoneId())
+        })
         if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate) {
-                laterAt = null
                 // The conversation's stored pair is the default: Always, then the last pair picked here.
                 val (f, t) = translate.startPair()
                 translateFrom = f?.ifBlank { null }
@@ -303,7 +318,8 @@ fun ReplyComposer(
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }
             laterAt?.let { due ->
-                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null })
+                // Closing the bar also abandons an edit of a pending message.
+                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null; pending?.editing = null })
             }
             translateTo?.let { to ->
                 var askDownload by remember { mutableStateOf<List<String>?>(null) }
@@ -347,17 +363,19 @@ fun ReplyComposer(
             if (selected is ReplyTarget.Email && emailReply == null) {
                 RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
             }
-            // The field and Send are one pill: rounded outer corners, small inner ones, a 2 dp seam.
+            // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
-                RoundedField(draft, onDraft, "Message", Modifier.weight(1f),
-                    shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 5.dp, bottomEnd = 5.dp))
-                Spacer(Modifier.width(2.dp))
+                RoundedField(draft, onDraft, "Message", Modifier.weight(1f), shape = ComposerShape)
+                Spacer(Modifier.width(4.dp))
                 SendButton(p, emails, selected, sending || modeBusy, (if (translateTo != null) preview is TranslatePreview.Ready else draft.isNotBlank()), emailReply != null, ::sendNow, onPick,
-                    modeEntries, otherEntries, mode = when { laterAt != null -> Glyphs.Clock; translateTo != null -> Glyphs.Translate; else -> null })
+                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null))
             }
         }
     }
 }
+
+/** The one shape of the composer's field and Send button: half the 44 dp line height on every corner. */
+private val ComposerShape = RoundedCornerShape(22.dp)
 
 /** A rounded, borderless text field on a raised container. */
 @Composable
@@ -367,7 +385,7 @@ private fun RoundedField(
     placeholder: String,
     modifier: Modifier,
     singleLine: Boolean = false,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
+    shape: androidx.compose.ui.graphics.Shape = ComposerShape,
 ) {
     // A compact field (views.md "Composer"): 10 dp vertical padding instead of a 56 dp text field.
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
@@ -386,8 +404,8 @@ private fun RoundedField(
 }
 
 /**
- * Send, the right half of the field's pill: a paper plane (a clock in send-later mode, the translate
- * icon in translate mode), then the channel chip and its dropdown.
+ * Send, beside the field in the same shape: a paper plane with the modes' badges, then the compact
+ * channel control (the network icon alone) and its dropdown.
  */
 @Composable
 private fun SendButton(
@@ -401,36 +419,36 @@ private fun SendButton(
     onPick: (ReplyTarget) -> Unit,
     modeEntries: List<ComposerEntry> = emptyList(),
     otherEntries: List<ComposerEntry> = emptyList(),
-    mode: ImageVector? = null,
+    state: SendIconState = SendIconState(translate = false, later = false),
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val choices = p.channels.size + p.newChats.size + emails.size
-    Row(Modifier.height(44.dp).clip(RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp, topEnd = 22.dp, bottomEnd = 22.dp))
-        .background(MaterialTheme.colorScheme.primary),
+    Row(Modifier.height(44.dp).clip(ComposerShape).background(MaterialTheme.colorScheme.primary),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
-        Box(Modifier.size(width = 46.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = "Send", onClick = onSend),
+        val label = if (sending) "Sending" else state.description
+        Box(Modifier.size(width = 44.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = label, onClick = onSend),
             contentAlignment = Alignment.Center) {
-            Icon(mode ?: Glyphs.SendPlane, contentDescription = if (sending) "Sending" else "Send",
-                tint = onPrimary.copy(alpha = if (enabled) 1f else 0.55f), modifier = Modifier.size(22.dp))
+            SendIcon(state, label, onPrimary.copy(alpha = if (enabled) 1f else 0.55f))
         }
-        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) {
-            Spacer(Modifier.width(4.dp))
-            return@Row
-        }
-        Box(Modifier.width(1.dp).height(24.dp).background(onPrimary.copy(alpha = 0.35f)))
+        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) return@Row
         Box {
-            Row(Modifier.clickable { menu = true }.padding(start = 8.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                NetworkIconChip(if (replyingToEmail) "gmail" else selected.network, 22)
-                Icon(Glyphs.ArrowDown, contentDescription = "Choose channel", tint = onPrimary, modifier = Modifier.size(16.dp))
+            // Just the network icon: compact, no chevron, still opening the menu (views.md "Composer").
+            val network = if (replyingToEmail) "gmail" else selected.network
+            val channelName = if (replyingToEmail) "Email" else replyLabel(p, selected)
+            Box(Modifier.size(width = 34.dp, height = 44.dp)
+                .clickable(onClickLabel = "Change channel") { menu = true }
+                .semantics { contentDescription = "Send via $channelName, change" }
+                .padding(end = 6.dp),
+                contentAlignment = Alignment.Center) {
+                NetworkIconChip(network, 20)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 @Composable
                 fun Feature(x: ComposerEntry) = DropdownMenuItem(
                     enabled = x.enabled,
-                    leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                    leadingIcon = menuIcon(x.icon),
                     text = { Text(x.label) },
                     onClick = { menu = false; x.onClick() },
                 )
@@ -461,7 +479,7 @@ private fun SendButton(
                     )
                 }
                 // Email goes by address, not by thread (views.md "Reply channel").
-                for (c in p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
+                for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
                 for (e in emails) {
                     val t = ReplyTarget.Email(e)
                     Entry(t, replyLabel(p, t), e.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })
@@ -474,6 +492,25 @@ private fun SendButton(
                 for (x in otherEntries) Feature(x)
             }
         }
+    }
+}
+
+/**
+ * The send icon: always the paper plane, with a small translate badge ("文A") at the top corner in
+ * translate mode and a clock badge at the bottom corner in send-later mode; both when both are on.
+ */
+@Composable
+private fun SendIcon(state: SendIconState, description: String, tint: androidx.compose.ui.graphics.Color) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(28.dp).semantics { contentDescription = description }) {
+        Icon(Glyphs.SendPlane, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp).align(Alignment.Center))
+        @Composable
+        fun Badge(icon: ImageVector, at: Alignment) = Box(
+            Modifier.align(at).size(13.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tint),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(10.dp)) }
+        if (state.translateBadge) Badge(Glyphs.Translate, Alignment.TopEnd)
+        if (state.clockBadge) Badge(Glyphs.Clock, Alignment.BottomEnd)
     }
 }
 

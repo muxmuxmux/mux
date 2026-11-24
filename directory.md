@@ -59,6 +59,9 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
   conversation with; everyone else is found through live search.
 - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
   is the same address book.
+- LINE has no directory sync and is never searched live: its connector looks every search query up
+  as a LINE ID and reloads the whole friends list, and LINE limits ID searches (see
+  [chat-networks.md](chat-networks.md#line-p1)). LINE friends become identities as their chats sync.
 
 ## Sync modes
 
@@ -102,8 +105,8 @@ Rules for every network:
   unhealthy, nor within 2 minutes of its connect or of the user's last send on it.
 - **One at a time.** At most one directory request is in flight per network.
 - **Budgets** count per account per local day.
-- The connection doctor shows each account's directory: its mode, count, last full pass, the next
-  step, today's budget use and the last error.
+- Each account's settings show its directory: its mode, count, last full pass, the next step,
+  today's budget use and the last error. Settings → Contacts shows one status line per account.
 
 ## Triggers
 
@@ -118,8 +121,9 @@ by the network's minimum interval and daily budget:
 
 ## Scheduler
 
-- The core's directory scheduler wakes with the core's other timers: its next due step is one more
-  source of the core's next wake time, so the reminder loop and Android's exact alarm wake it too.
+- The core's directory scheduler runs on the core's timer loop. Its steps are polls, so they never
+  set the exact wake-up alarm (see [architecture.md](architecture.md#timers-and-wake-ups)): a step
+  that came due while the phone slept runs when the core is next awake.
 - Each step runs one page, writes its identities in one transaction, saves the cursor, and computes
   the next due time from the pause and the budget. Person grouping is recomputed once per page.
 - Its state is kept per account in the source state (see [data-model.md](data-model.md)), so it
@@ -161,7 +165,9 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 
 ### Results
 
-Results are grouped in this order:
+Hub search ranks everything in one list, live results from every network mixed into it below the
+good local matches (see [views.md](views.md#hub-search)). Live search there follows the channel
+rail: only the filtered network's or account's accounts are asked. The other search fields group their results in this order:
 
 1. **Chats:** threads whose title or person matches.
 2. **People:** persons matching locally, including directory-only ones, each with the glyphs of the

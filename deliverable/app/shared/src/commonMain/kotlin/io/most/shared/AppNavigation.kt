@@ -15,8 +15,14 @@ sealed interface NavRequest {
     /** Go back to the hub, in a profile. */
     data class Hub(val profileId: String) : NavRequest
 
-    /** Open Graph's Today (a birthday notification's tap, graph.md "Birthday notifications"). */
-    data object Today : NavRequest
+    /** Open a person's view (a birthday notification's tap, graph.md "Notifications"). */
+    data class Person(val personId: Long) : NavRequest
+
+    /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
+    data object Requests : NavRequest
+
+    /** A one-time code's source view: its notification's Why? or Not a code (views.md "One-time codes"). */
+    data class CodeSource(val itemId: Long, val notACode: Boolean) : NavRequest
 }
 
 object AppNavigation {
@@ -55,6 +61,12 @@ fun applyNavRequest(stack: MutableList<Screen>, r: NavRequest) {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             if (stack.isEmpty()) stack.add(Screen.Hub)
         }
-        NavRequest.Today -> if (stack.lastOrNull() != Screen.Today) stack.add(Screen.Today)
+        is NavRequest.Person -> if (stack.lastOrNull() != Screen.Person(r.personId)) stack.add(Screen.Person(r.personId))
+        NavRequest.Requests -> while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        is NavRequest.CodeSource -> {
+            val top = stack.lastOrNull()
+            if (top is Screen.CodeSource && top.itemId == r.itemId) stack.removeAt(stack.lastIndex)
+            stack.add(Screen.CodeSource(r.itemId, r.notACode))
+        }
     }
 }

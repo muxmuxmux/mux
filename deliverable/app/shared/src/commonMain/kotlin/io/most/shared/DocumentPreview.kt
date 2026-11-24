@@ -93,7 +93,7 @@ fun humanSize(bytes: Long): String = when {
 fun excerpt(text: String, lines: Int = 6, chars: Int = 400): String =
     text.replace("\r\n", "\n").lineSequence().take(lines).joinToString("\n").take(chars).trimEnd()
 
-private fun Item.fileSize(): Long =
+internal fun Item.fileSize(): Long =
     (((payload as? JsonObject)?.get("info") as? JsonObject)?.get("size") as? JsonPrimitive)?.content?.toLongOrNull() ?: 0
 
 /** The PDF and text viewers, opened from cards anywhere. */
@@ -219,7 +219,7 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF303030)) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("✕", color = Color.White) }
+                    CloseIconButton(onClose, tint = Color.White)
                     Text(name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = { actions.share(path, "application/pdf", fileName) }) { Text("Share", color = Color.White) }
                     TextButton(onClick = { scope.launch { actions.saveToDownloads(path, "application/pdf", fileName) } }) { Text("Save", color = Color.White) }

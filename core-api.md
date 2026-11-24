@@ -25,32 +25,58 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 The API answers at least these queries:
 
-- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`)
+- the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`), the
+  archived ones (`archived_only`), the ones with a pending snooze, hidden or not (`snoozed_only`), and
+  the muted ones (`muted_only`)
 - a person timeline
 - a channel view of one conversation
 - full-text search over items and person names
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as
   events per network and account (results, or limited, or error), and the UI cancels a search when
-  its query changes. A separate request runs the explicit "Search <network> for …" tap
+  its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
+  search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
+  each result has its kind (person, chat or message), its score, its content type (message, media,
+  file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
+  content types to keep only messages of those types, which works with an empty query too, and the
+  channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
+  Archived, Muted), which
+  scopes local and live results to it. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
+  their one-line summary, and `search.types` lists the tracking chips the user has items for
 
 It also offers the actions the hub, person view and merge screens need:
 
 - merge management (see [people.md](people.md)): search persons and identities, get a person, list
-  suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
-  merge, split and rename
+  suggestions and their clusters, accept or dismiss a suggestion, merge chosen members of a
+  cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
+  split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
+  (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker
+  (`person.logos`, which with `fetch` looks the person's website icon up on demand). A person's
+  answer says whether its picture is a verified BIMI logo; `person.set_photo` takes `logo`
+  (`bimi`, `favicon` or `initials`) to pin one
+- links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
+  its text and, for an email, its item) and set the link settings (`settings.set_links`)
+- one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
+  its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
+  its why line, the text that was read and the rule choices for the source view; `otp.rules`,
+  `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
+  lists the recent detections
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
-- reminders and snooze (see [views.md](views.md#reminders-and-snooze)): set and clear a thread's
-  reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
-  an event, so the platform can wake it with an alarm, and pushes each fired reminder that
-  notifies, for the platform to show
-- blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
-  and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
-  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's
-  queue itself, throttled, and never creates a blast on its own
+- requests (see [requests.md](requests.md)): list the pending requests with their allowed actions
+  and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
+  notification switch. The core pushes `requests.changed` with the count when the set changes, and
+  `request.new` for each new request, with whether it notifies
+- snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
+  its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
+  so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
+- broadcasts (see [outbound.md](outbound.md#broadcasts)): preview a broadcast's recipients, channels
+  and texts; create it, which needs the explicit confirmation flag; list broadcasts; get one with each
+  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed broadcast's
+  queue itself, throttled, and never creates a broadcast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
 - profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
@@ -94,6 +120,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- Tracking (see [tracking.md](tracking.md#core-api)): its status and settings, a service's key,
+  running the backfill again, a tracking chat's status card and a live refresh, and the
+  `tracking.changed` event
 - GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
   action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
   seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
@@ -105,6 +134,25 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- LocalSend (see [localsend.md](localsend.md)): its state (on or off, mode, alias, fingerprint,
+  port, devices nearby, running), turning it on or off and setting the mode and alias, the devices
+  nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
+  (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
+  PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
+  its end, and each send's progress (waiting, PIN required, sending, sent, failed)
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
+  device ID, the devices with their pairing state and verification key), turning it on or off, the
+  mode, the device name and the addresses to announce to, forgetting the identity, and per device
+  **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
+  any of these or a device's reachability changes, and a pair-request event the app turns into the
+  pair dialog or a notification. Sending text and files uses the usual send requests
+- The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
+  and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
+  index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)
+- Battery (see [battery.md](battery.md#core-api)): the wake policy's inputs, decision with reasons,
+  schedules and background features (`battery.status`), the in-memory wake history
+  (`battery.history`) and the Wake-ups settings (`battery.set`). `device.state` carries the phone's
+  signals for the policy; `timers.next` answers the next wake-up's `due_ts` and whether it is `exact`
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked
@@ -117,17 +165,23 @@ It also offers the actions the hub, person view and merge screens need:
 
 - Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
   source registry with each source's switch, turning it on, pausing it or turning it off with its
-  data deleted, switching a source and forgetting what a source gave; the Today feed (its day
-  sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
-  fine as it is); the places people live, filtered by a query, with coordinates from the on-device gazetteer;
-  Nearby (setting the user's city from a name or a point, who is there, in town and trips); facts
-  from text and pointers with confirm and reject; the ICS feeds (add, remove, list); a
-  person's connections with their evidence, the circles with their bridges, and Who do I know at…; the Reconnect screen; the moments of one person, and
-  the hub's lifts and moment lines; starring a person and setting their cadence; the birthday
-  notification switch, with a `graph.notify` event per birthday announced; hiding a person from Graph and showing them again; and a person's facts with
-  their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
-  changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
-  Every Graph request answers "off" (or empty) while Graph is off
+  data deleted, switching a source and forgetting what a source gave; a person's stories and
+  statuses (with their media), and marking one seen on its network; a person's facts with their
+  sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
+  connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
+  right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
+  cluster's people; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links); the circles with their bridges
+  and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
+  them again; and the notification switches, with a `graph.notify` event per birthday or visitor
+  announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
+  and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
+  request answers "off" (or empty) while Graph is off
+
+- suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
+  settings; the reply bank's status and Rebuild progress; list the candidates or every tracked
+  group; the suggestions for a conversation's latest message or a typed one; pin, unpin, edit a
+  pin, delete and restore a group; rebuild and clear. Each notifying message's event carries its
+  notification's reply suggestions
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
@@ -165,7 +219,8 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   file or sticker, with an optional caption and reply target; send a location; and list the
   stickers and GIFs the user has received (see
   [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
-  takes, with their file types and limits.
+  takes, with their file types and limits. A person's "new chat" options carry the same list for
+  the network's 1:1s, so the composer can offer them before the chat exists.
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.

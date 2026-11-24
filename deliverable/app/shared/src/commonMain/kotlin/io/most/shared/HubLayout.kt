@@ -129,8 +129,9 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val rail = SnapReveal()
     val search = SnapReveal()
     val listState = LazyListState()
-    var query by mutableStateOf("")
     var filter by mutableStateOf(HubFilter())
+    /** Search mode, the query and the type chip (views.md "Search and filters"). */
+    val searchSession = SearchSession()
     var channel by mutableStateOf<RailChannel?>(null)
         private set
     /** The remembered channel's key until the accounts and labels it names are loaded. */

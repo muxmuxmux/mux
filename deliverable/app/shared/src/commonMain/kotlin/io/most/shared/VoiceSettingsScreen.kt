@@ -38,7 +38,7 @@ fun VoiceSettingsScreen(api: Api, onBack: () -> Unit) {
     val st = api.itemTextState
     LaunchedEffect(Unit) { st.loadGlobal() }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Voice and translation") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Voice and translation") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,7 +109,7 @@ internal fun TranslationSettings(api: Api) {
             TextButton(onClick = { pick = true }) { Text(languageName(st.translationTarget())) }
             DropdownMenu(expanded = pick, onDismissRequest = { pick = false }, modifier = Modifier.heightIn(max = 360.dp)) {
                 for (l in tr.languages.sortedBy { languageName(it) }) {
-                    DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pick = false; st.setGlobal(TranslatePrefs.TARGET, l) })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(languageName(l)) }, onClick = { pick = false; st.setGlobal(TranslatePrefs.TARGET, l) })
                 }
             }
         }

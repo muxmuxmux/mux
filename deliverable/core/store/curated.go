@@ -202,11 +202,15 @@ func (s *Store) ThreadDrafts(ctx context.Context) (map[string]ThreadDraft, error
 
 // ArchiveThread archives a thread now. A message after this moment unarchives it (views.md).
 func (s *Store) ArchiveThread(ctx context.Context, threadID string) error {
+	return s.ArchiveThreadAt(ctx, threadID, now())
+}
+
+// ArchiveThreadAt archives the thread as of ts: activity after ts brings it back.
+func (s *Store) ArchiveThreadAt(ctx context.Context, threadID string, ts int64) error {
 	key, err := s.keyForThread(ctx, "most_archive", threadID)
 	if err != nil {
 		return err
 	}
-	ts := now()
 	_, err = s.DB.ExecContext(ctx, `
 		INSERT INTO most_archive (thread_key, archived, archived_ts, updated_ts) VALUES (?, 1, ?, ?)
 		ON CONFLICT (thread_key) DO UPDATE SET archived = 1, archived_ts = excluded.archived_ts, updated_ts = excluded.updated_ts`,
@@ -265,7 +269,8 @@ func (s *Store) ArchivedThreads(ctx context.Context) (map[string]int64, error) {
 
 // ---- reminders ----
 
-// Reminder is a thread's reminder or snooze (views.md "Reminders and snooze").
+// Reminder is a thread's snooze (views.md "Reminders and snooze"). Notify and Archive are true for
+// every snooze set now; Archive is false on rows from the earlier Remind me without archiving.
 type Reminder struct {
 	Key       string `json:"-"`
 	ThreadID  string `json:"-"`
@@ -276,8 +281,13 @@ type Reminder struct {
 	FiredTS   int64  `json:"fired_ts,omitempty"`
 }
 
-// SetReminder gives a thread one reminder (notify) or snooze (!notify), replacing any other.
+// SetReminder gives a thread one snooze, replacing any other.
 func (s *Store) SetReminder(ctx context.Context, threadID string, dueTS int64, notify, archive bool) error {
+	return s.SetReminderAt(ctx, threadID, dueTS, notify, archive, now())
+}
+
+// SetReminderAt is SetReminder with the time it is set at (its created_ts).
+func (s *Store) SetReminderAt(ctx context.Context, threadID string, dueTS int64, notify, archive bool, createdTS int64) error {
 	keys, err := s.keysOf(ctx, "most_reminder", threadID, false)
 	if err != nil {
 		return err
@@ -297,7 +307,7 @@ func (s *Store) SetReminder(ctx context.Context, threadID string, dueTS int64, n
 		INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES (?, ?, ?, ?, ?, NULL)
 		ON CONFLICT (thread_key) DO UPDATE SET due_ts = excluded.due_ts, notify = excluded.notify, archive = excluded.archive,
 			created_ts = excluded.created_ts, fired_ts = NULL`,
-		key, dueTS, notify, archive, now())
+		key, dueTS, notify, archive, createdTS)
 	return err
 }
 
@@ -405,27 +415,36 @@ func (s *Store) ThreadReminders(ctx context.Context) (map[string]*Reminder, erro
 	return out, nil
 }
 
-// FiredReminderOf returns the key of the fired reminder of the conversation's thread, or "".
-func (s *Store) FiredReminderOf(ctx context.Context, convID int64) (string, error) {
+// ReminderOfConversation returns the snooze of the conversation's thread, fired or not, or nil.
+func (s *Store) ReminderOfConversation(ctx context.Context, convID int64) (*Reminder, error) {
 	var n int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_reminder WHERE fired_ts IS NOT NULL`).Scan(&n); err != nil || n == 0 {
-		return "", err
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_reminder`).Scan(&n); err != nil || n == 0 {
+		return nil, err
 	}
 	c, err := s.GetConversation(ctx, convID)
 	if err != nil || c == nil {
-		return "", err
+		return nil, err
 	}
 	tid := ThreadIDOf(c)
-	fired, err := s.queryReminders(ctx, `WHERE fired_ts IS NOT NULL`)
+	all, err := s.queryReminders(ctx, ``)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, r := range fired {
+	for _, r := range all {
 		if r.ThreadID == tid {
-			return r.Key, nil
+			return r, nil
 		}
 	}
-	return "", nil
+	return nil, nil
+}
+
+// FiredReminderOf returns the key of the fired reminder of the conversation's thread, or "".
+func (s *Store) FiredReminderOf(ctx context.Context, convID int64) (string, error) {
+	r, err := s.ReminderOfConversation(ctx, convID)
+	if err != nil || r == nil || r.FiredTS == 0 {
+		return "", err
+	}
+	return r.Key, nil
 }
 
 // sortTS is the hub sort key of an unpinned thread: its last activity, or the time its reminder
@@ -455,8 +474,15 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 	if err != nil {
 		return err
 	}
+	scheduled, err := s.PendingScheduledCounts(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range threads {
 		t.Labels = labels[t.ID]
+		for _, c := range t.ConversationIDs {
+			t.Scheduled += scheduled[c]
+		}
 		if d, ok := drafts[t.ID]; ok {
 			t.Draft = d.Text
 		}
@@ -464,10 +490,8 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 			t.Archived = true
 		}
 		if r, ok := reminders[t.ID]; ok {
-			// A new message ends a snooze (views.md); a reminder still fires at its time.
-			if !r.Notify && r.FiredTS == 0 && t.LastActivityTS > r.CreatedTS {
-				continue
-			}
+			// A new message brings a snoozed thread back early, still marked; it fires at its time
+			// unless the user opens the thread first (views.md "Reminders and snooze").
 			t.Reminder = r
 		}
 	}

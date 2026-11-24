@@ -10,7 +10,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 ## Goals
 
-- One hub list that mixes chats, email threads, GitHub threads and, later, calendar events and meetings.
+- One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+  later, calendar events and meetings.
 - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
   events and meetings in one timeline, with each per-channel conversation still reachable.
 - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
@@ -22,7 +23,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 - No hosted backend and no relay in v1.
 - `most` never becomes Android's default SMS app.
-- No automated or bulk sending outside the throttled, user-initiated blast feature.
+- No automated or bulk sending outside the throttled, user-initiated broadcast feature.
 
 ## Documents
 
@@ -37,21 +38,46 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
-- [email.md](email.md): Gmail, and later generic IMAP and POP3.
+- [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+- [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
+  verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.
+- [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
+  needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
+- [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
+  as threads per sending device; AirDrop arrivals on the Mac later.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
+  chat each with a status card, optional live updates, reminders, past trips and a two-year backfill.
+- [requests.md](requests.md): message requests, friend requests and invitations per network, and
+  the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
+- [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
+  encryption and verification by recovery key.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
+- [xmpp.md](xmpp.md): XMPP (Jabber) accounts, and Bonjour chat with nearby clients on the same Wi-Fi.
+- [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
+- [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
+- [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
+  battery cost of a live connection.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
+- [battery.md](battery.md): the wake policy (how often the phone wakes, and why), Settings → Battery
+  and the wake history.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
-  and the Today feed of birthdays, events and reconnect picks.
-- [outbound.md](outbound.md): message blasts, incognito mode and send later.
+  shown on each person's profile (stories and statuses, facts, life events, connections), as
+  birthday notifications, and on a world map.
+- [outbound.md](outbound.md): broadcasts, incognito mode and send later.
+- [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
+  replies learned on the device from the user's own short messages (on by default), shown in chats
+  and notifications only when the model is confident.
 - [sync.md](sync.md): syncing user-curated state between devices.
+- [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
+  suspicious links and the optional Google Safe Browsing check.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
@@ -69,3 +95,5 @@ Every feature carries a priority:
 
 `most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
 mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
+Settings → About links the source code and lists every bundled component with its licence (see
+[views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.

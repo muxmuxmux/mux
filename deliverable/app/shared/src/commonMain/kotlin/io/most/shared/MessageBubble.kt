@@ -70,16 +70,25 @@ import kotlin.time.ExperimentalTime
 // Message bubbles and message actions of the channel view (views.md "Message bubbles", "Message
 // actions", "Typing and read receipts").
 
-/** How far the message list is swiped left to reveal sent times; it springs back on release. */
+/**
+ * How far the message list is swiped left to reveal times and networks (views.md "Message
+ * bubbles"); it follows the finger and springs back on release, or snaps back with reduced motion.
+ */
 class TimeReveal(private val scope: CoroutineScope) {
     val offset = Animatable(0f)
 
+    /** Set from the system's reduced-motion setting. */
+    var reducedMotion = false
+
     fun drag(dx: Float, maxPx: Float) {
-        scope.launch { offset.snapTo((offset.value + dx).coerceIn(-maxPx, 0f)) }
+        scope.launch { offset.snapTo(revealOffset(offset.value, dx, maxPx)) }
     }
 
     fun release() {
-        scope.launch { offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+        scope.launch {
+            if (reducedMotion) offset.snapTo(0f)
+            else offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+        }
     }
 }
 
@@ -88,10 +97,12 @@ val TimeRevealWidth = 84.dp
 @Composable
 fun rememberTimeReveal(): TimeReveal {
     val scope = rememberCoroutineScope()
-    return remember { TimeReveal(scope) }
+    val reveal = remember { TimeReveal(scope) }
+    reveal.reducedMotion = rememberReducedMotion()
+    return reveal
 }
 
-/** Swiping left on the list reveals the sent times (views.md). */
+/** Swiping left on the list reveals the times and networks (views.md); a horizontal drag only, so vertical scrolling keeps working. */
 @Composable
 fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     val maxPx = with(LocalDensity.current) { TimeRevealWidth.toPx() }
@@ -128,16 +139,16 @@ class MessageActions(
 @Composable
 fun MessageRow(
     api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
-    /** Shown before the time, such as the person view's source badge. */
-    badge: (@Composable () -> Unit)? = null,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
+    /** The message's network and account label, shown in the swipe-left reveal (not on the bubble). */
+    network: String? = null,
+    account: String? = null,
 ) {
     val mine = item.fromMe
-    val shift = reveal.offset.value
-    Box(Modifier.fillMaxWidth()) {
+    RevealRow(reveal, item.ts, network, account) {
         Column(
-            Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) },
+            Modifier.fillMaxWidth(),
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         ) {
             val startsRun = older == null || older.fromMe || older.kind == "email" || older.senderIdentityId != item.senderIdentityId
@@ -151,22 +162,15 @@ fun MessageRow(
             // An album shows the reactions of all its items; toggling one acts on its first item.
             val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
                 .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
-            MessageBubble(api, shown, actions, badge, album)
+            MessageBubble(api, shown, actions, album)
             if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }
-        if (shift < 0f) {
-            val alpha = (-shift / with(LocalDensity.current) { TimeRevealWidth.toPx() }).coerceIn(0f, 1f)
-            Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { this.alpha = alpha }
-                .padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null, album: Album? = null) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album? = null) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -188,12 +192,14 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
             if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
-            if (item.hasFileChip()) DocumentCard(api, item)
+            // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
+            if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
+            if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                 if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                 if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
-                BubbleMeta(item, badge)
+                BubbleMeta(item)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
@@ -240,7 +246,7 @@ private fun networkOfAccount(accountId: String): String = accountId.substringBef
 fun BubbleText(item: Item, hasMedia: Boolean = false, api: Api? = null) {
     when {
         item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { Text(it) }
+        hasMedia -> item.caption().takeIf { it.isNotBlank() }?.let { LinkText(remember(it) { linkify(it) }, itemId = item.id) }
         item.summary.isNotBlank() -> if (api != null) MessageText(api, item, ownMenu = false) else Text(item.summary)
         else -> Text("Unsupported message (${item.msgType().ifBlank { item.eventType.ifBlank { item.kind } }})", fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -271,15 +277,14 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** The bubble's foot: source badge, "edited" and, for the user's own messages, the status ticks.
+/** The bubble's foot: "edited" and, for the user's own messages, the status ticks.
  * No time: swiping left shows it (views.md "Times"). */
 @Composable
-private fun BubbleMeta(item: Item, badge: (@Composable () -> Unit)? = null) {
+private fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val edited = item.edited && !item.redacted
-    if (badge == null && !edited && !item.fromMe) return
+    if (!edited && !item.fromMe) return
     Row(verticalAlignment = Alignment.CenterVertically) {
-        badge?.invoke()
         if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
         if (item.fromMe) {
             val (mark, color) = when (item.sendStatus) {
@@ -351,13 +356,13 @@ private fun MessageMenu(
             }
             HorizontalDivider()
         }
-        if (f.reply && sent && !item.redacted) DropdownMenuItem(text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
+        if (f.reply && sent && !item.redacted) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
         editOption(item, f, now)?.let { edit ->
             if (edit.enabled) {
-                DropdownMenuItem(text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
             } else {
                 // Greyed out with the network's reason (views.md "Message actions").
-                DropdownMenuItem(enabled = false, onClick = {}, text = {
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), enabled = false, onClick = {}, text = {
                     Column {
                         Text("Edit")
                         Text(edit.reason, style = MaterialTheme.typography.bodySmall)
@@ -366,26 +371,26 @@ private fun MessageMenu(
             }
         }
         if (!item.redacted && item.summary.isNotBlank()) {
-            DropdownMenuItem(text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Copy), text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
         }
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
-            DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }
         if (actions.onForward != null && sent && !item.redacted) {
-            DropdownMenuItem(text = { Text("Forward…") }, onClick = onForward)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = onForward)
         }
         extra(onDismiss)
         if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
-            DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for me") }, onClick = onDeleteForMe)
         }
         if (actions.onMarkUnread != null && item.sendStatus != "pending") {
-            DropdownMenuItem(text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },
                 onClick = { onDismiss(); actions.onMarkUnread.invoke(item) })
         }
-        DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
-        DropdownMenuItem(text = { Text("View raw data") }, onClick = onRaw)
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Info), text = { Text("Info") }, onClick = onInfo)
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Code), text = { Text("View raw data") }, onClick = onRaw)
         if (!sent && item.sendStatus == "failed") {
-            DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Warning), text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }
     }
 }
@@ -419,7 +424,7 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onClick = onClose) { Text("✕") }
+        CloseIconButton(onClose, description = "Cancel")
     }
 }
 

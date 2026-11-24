@@ -29,6 +29,8 @@ kotlin {
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.10.1")
             implementation("androidx.webkit:webkit:1.14.0")
+            // Links open in Chrome Custom Tabs (links.md "Tap and long-press").
+            implementation("androidx.browser:browser:1.10.0")
             // Email HTML sanitizer (email.md, Rendering).
             implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20261110.1")
             // On-device translation and language ID (apps.md "On-device language tools").
@@ -50,11 +52,24 @@ kotlin {
     }
 }
 
+// The git commit the About page shows (views.md "About"); empty outside a git checkout.
+val gitCommit: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short=7", "HEAD")
+        workingDir = rootProject.projectDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
 android {
     namespace = "io.most.shared"
     compileSdk = 36
     defaultConfig {
         minSdk = 29
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+    }
+    buildFeatures {
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

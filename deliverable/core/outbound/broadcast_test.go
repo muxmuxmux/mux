@@ -1,0 +1,248 @@
+package outbound
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+
+	"most/core/store"
+)
+
+// fakeSender records sends; nothing reaches a network.
+type fakeSender struct {
+	sent    []string
+	offline map[string]bool // network -> offline
+	fail    map[string]bool // text -> fails
+}
+
+func (f *fakeSender) Ready(_ context.Context, conv *store.Conversation) error {
+	if f.offline[conv.Network] {
+		return fmt.Errorf("%s: %w", conv.Network, ErrOffline)
+	}
+	return nil
+}
+
+func (f *fakeSender) Send(_ context.Context, conv *store.Conversation, text string) (string, error) {
+	if f.fail[text] {
+		return "", errors.New("network said no")
+	}
+	f.sent = append(f.sent, text)
+	return fmt.Sprintf("$sent-%d", len(f.sent)), nil
+}
+
+type fixture struct {
+	st     *store.Store
+	sender *fakeSender
+	r      *Runner
+	now    time.Time
+	convs  map[string]int64
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st := store.New(db)
+	ctx := context.Background()
+	if err = st.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{st: st, sender: &fakeSender{offline: map[string]bool{}, fail: map[string]bool{}}, now: time.Now(), convs: map[string]int64{}}
+	for _, n := range []string{"whatsapp", "telegram"} {
+		_ = st.UpsertAccount(ctx, &store.Account{ID: n + ":1", Kind: "chat", Network: n})
+	}
+	f.r = NewRunner(st, f.sender)
+	f.r.Now = func() time.Time { return f.now }
+	f.r.Delay = func() time.Duration { return 30 * time.Second }
+	return f
+}
+
+func (f *fixture) conv(t *testing.T, network, name string) int64 {
+	t.Helper()
+	id, _, err := f.st.EnsureConversation(context.Background(), "!"+name+":"+network, network+":1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.convs[name] = id
+	return id
+}
+
+func (f *fixture) broadcast(t *testing.T, recipients ...[2]string) int64 {
+	t.Helper()
+	var rs []*store.BroadcastRecipient
+	for _, r := range recipients {
+		c, _ := f.st.GetConversation(context.Background(), f.convs[r[0]])
+		rs = append(rs, &store.BroadcastRecipient{ConversationID: c.ID, Network: c.Network, Name: r[0], Text: r[1]})
+	}
+	id, err := f.st.CreateBroadcast(context.Background(), "Hi {first_name}", rs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) step(t *testing.T) time.Time {
+	t.Helper()
+	next, err := f.r.Step(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return next
+}
+
+func TestThrottlePerNetwork(t *testing.T) {
+	f := newFixture(t)
+	f.conv(t, "whatsapp", "nadja")
+	f.conv(t, "whatsapp", "eve")
+	f.conv(t, "telegram", "adam")
+	id := f.broadcast(t, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"}, [2]string{"adam", "Hi Adam"})
+
+	// One send per network per step: Nadja on WhatsApp and Adam on Telegram go now; Eve waits.
+	next := f.step(t)
+	if len(f.sender.sent) != 2 || f.sender.sent[0] != "Hi Nadja" || f.sender.sent[1] != "Hi Adam" {
+		t.Fatalf("sent = %v", f.sender.sent)
+	}
+	if want := f.now.Add(30 * time.Second); !next.Equal(want) {
+		t.Fatalf("next = %v, want %v", next, want)
+	}
+	f.step(t)
+	if len(f.sender.sent) != 2 {
+		t.Fatal("sent before the throttle delay")
+	}
+	f.now = f.now.Add(31 * time.Second)
+	if next = f.step(t); len(f.sender.sent) != 3 || f.sender.sent[2] != "Hi Eve" {
+		t.Fatalf("sent = %v", f.sender.sent)
+	}
+	if next = f.step(t); !next.IsZero() {
+		t.Fatalf("next = %v with an empty queue", next)
+	}
+	b, _ := f.st.GetBroadcast(context.Background(), id)
+	if b.Sent != 3 || b.Queued != 0 || b.Status != "done" || b.Recipients[0].ItemNativeID != "$sent-1" {
+		t.Fatalf("broadcast = %+v", b)
+	}
+}
+
+func TestHourlyCap(t *testing.T) {
+	f := newFixture(t)
+	f.r.Delay = func() time.Duration { return 0 }
+	var rs [][2]string
+	for i := 0; i < MetaCap+2; i++ {
+		name := fmt.Sprintf("p%d", i)
+		f.conv(t, "whatsapp", name)
+		rs = append(rs, [2]string{name, "hi " + name})
+	}
+	f.broadcast(t, rs...)
+	for i := 0; i < MetaCap+5; i++ {
+		f.step(t)
+	}
+	if len(f.sender.sent) != MetaCap {
+		t.Fatalf("sent %d in an hour, cap is %d", len(f.sender.sent), MetaCap)
+	}
+	next := f.step(t)
+	if next.Before(f.now.Add(59 * time.Minute)) {
+		t.Fatalf("next = %v, want about an hour later", next)
+	}
+	f.now = f.now.Add(61 * time.Minute)
+	f.step(t)
+	f.step(t)
+	if len(f.sender.sent) != MetaCap+2 {
+		t.Fatalf("sent %d after the hour", len(f.sender.sent))
+	}
+}
+
+func TestOfflineQueueRetryAndStop(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.conv(t, "telegram", "adam")
+	f.conv(t, "whatsapp", "nadja")
+	f.conv(t, "whatsapp", "eve")
+	f.sender.offline["telegram"] = true
+	f.sender.fail["Hi Nadja"] = true
+	id := f.broadcast(t, [2]string{"adam", "Hi Adam"}, [2]string{"nadja", "Hi Nadja"}, [2]string{"eve", "Hi Eve"})
+
+	f.step(t)
+	b, _ := f.st.GetBroadcast(ctx, id)
+	if b.Recipients[0].Status != "queued" || b.Recipients[1].Status != "failed" || b.Recipients[1].Error != "network said no" {
+		t.Fatalf("after first step = %+v %+v", b.Recipients[0], b.Recipients[1])
+	}
+	// The offline account comes back: the waiting recipient is sent.
+	f.sender.offline["telegram"] = false
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	b, _ = f.st.GetBroadcast(ctx, id)
+	if b.Recipients[0].Status != "sent" || b.Recipients[2].Status != "sent" {
+		t.Fatalf("after reconnect = %+v", b.Recipients)
+	}
+	// Retry re-queues only the failed one.
+	f.sender.fail["Hi Nadja"] = false
+	if n, _ := f.st.RetryFailed(ctx, id); n != 1 {
+		t.Fatalf("retried %d", n)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	if len(f.sender.sent) != 3 {
+		t.Fatalf("sent = %v; sent ones must never be resent", f.sender.sent)
+	}
+
+	// Stop cancels what is still queued.
+	id2 := f.broadcast(t, [2]string{"adam", "Again"})
+	if n, _ := f.st.StopBroadcast(ctx, id2); n != 1 {
+		t.Fatalf("stopped %d", n)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	if len(f.sender.sent) != 3 {
+		t.Fatal("a stopped broadcast sent")
+	}
+}
+
+func TestInterruptedSendIsNeverRepeated(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.conv(t, "whatsapp", "nadja")
+	id := f.broadcast(t, [2]string{"nadja", "Hi"})
+	b, _ := f.st.GetBroadcast(ctx, id)
+	if ok, _ := f.st.MarkRecipientSending(ctx, b.Recipients[0].ID); !ok {
+		t.Fatal("not marked sending")
+	}
+	// The core stopped mid-send; on the next start the recipient is failed, not queued.
+	r2 := NewRunner(f.st, f.sender)
+	if n, _ := r2.Start(ctx); n != 1 {
+		t.Fatalf("recovered %d", n)
+	}
+	if _, err := r2.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = f.st.GetBroadcast(ctx, id)
+	if len(f.sender.sent) != 0 || b.Recipients[0].Status != "failed" || b.Recipients[0].Error != store.InterruptedSendError {
+		t.Fatalf("interrupted = %+v, sent %v", b.Recipients[0], f.sender.sent)
+	}
+}
+
+func TestThrottleContinuesAfterRestart(t *testing.T) {
+	f := newFixture(t)
+	f.conv(t, "whatsapp", "nadja")
+	f.conv(t, "whatsapp", "eve")
+	f.broadcast(t, [2]string{"nadja", "a"}, [2]string{"eve", "b"})
+	f.now = time.Now()
+	f.step(t)
+	// A new runner (restart) right after must still wait at least MinDelay.
+	r2 := NewRunner(f.st, f.sender)
+	r2.Now = func() time.Time { return f.now.Add(time.Second) }
+	next, err := r2.Step(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.sent) != 1 || next.Before(f.now.Add(MinDelay-time.Second)) {
+		t.Fatalf("sent %v, next %v", f.sender.sent, next)
+	}
+}
