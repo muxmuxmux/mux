@@ -151,9 +151,11 @@ fun momentsBetween(moments: List<GraphMoment>, afterTs: Long, beforeTs: Long?): 
 
 /** Moments in a thread (graph.md "Moments in threads"): system lines, not bubbles. */
 @Composable
-fun MomentLines(api: Api, moments: List<GraphMoment>, openUrl: (String) -> Unit = {}) {
+fun MomentLines(api: Api, moments: List<GraphMoment>) {
     if (moments.isEmpty()) return
     val scope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val openUrl = { u: String -> runCatching { uri.openUri(u) }; Unit }
     var why by remember { mutableStateOf<GraphMoment?>(null) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {

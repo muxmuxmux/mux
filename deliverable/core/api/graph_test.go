@@ -96,6 +96,8 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "graph.circles", nil)
 	call(t, c, "graph.connections", map[string]any{"person_id": 1})
 	call(t, c, "graph.who", map[string]any{"query": "Stripe"})
+	call(t, c, "graph.source.set", map[string]any{"id": "text.messages", "on": true})
+	call(t, c, "timers.tick", nil)
 
 	if err := os.Remove(dbPath); err != nil {
 		t.Fatal(err)

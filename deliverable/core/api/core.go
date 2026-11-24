@@ -132,6 +132,8 @@ type Core struct {
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph
+	// graphScanning is set while a Graph scan pass runs (graph.go).
+	graphScanning atomic.Bool
 
 	// Blasts (blasts.go): the throttled sender of confirmed blasts.
 	blasts    *outbound.Runner

@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -200,6 +201,13 @@ func (g *Graph) Act(ctx context.Context, key, action string, refTS int64) error 
 	}
 	nowMS := g.now().UnixMilli()
 	g.dropMoments()
+	if kind == KindFact && (action == "confirm" || action == "reject") {
+		var id int64
+		if _, err := fmt.Sscan(subject, &id); err != nil {
+			return errUnknown("fact", key)
+		}
+		return g.actOnFact(ctx, id, action)
+	}
 	var state string
 	var until int64
 	switch action {

@@ -360,6 +360,21 @@ func (c *Core) fireGraph() {
 		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
 			"avatar": n.Avatar})
 	}
+	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
+	// pass at a time, off the timer's goroutine.
+	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {
+		c.sourcesWG.Add(1)
+		go func() {
+			defer c.sourcesWG.Done()
+			defer c.graphScanning.Store(false)
+			learned, err := c.graph.ScanPass(c.ctx)
+			if err != nil {
+				c.log.Err(err).Msg("Graph failed to read stored items")
+			} else if learned {
+				c.graphChanged()
+			}
+		}()
+	}
 }
 
 // nextGraphDue is when the birthday notification is next due, 0 for never.

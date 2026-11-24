@@ -43,6 +43,8 @@ type Card struct {
 	ThreadPersonID int64  `json:"thread_person_id,omitempty"`
 	// LastTS is a Reconnect card's last conversation, passed back with "fine".
 	LastTS int64 `json:"last_ts,omitempty"`
+	// PointerURL opens the network's own app, for a pointer.
+	PointerURL string `json:"pointer_url,omitempty"`
 }
 
 // Section is one day (or Reconnect).
@@ -155,6 +157,35 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 		}
 		if len(cards) > 0 {
 			feed.Sections = append(feed.Sections, Section{ID: "reconnect", Title: "Reconnect", Cards: cards})
+		}
+	}
+	// Recently: the last 14 days' facts from text, network pointers and statuses, newest first.
+	if moments, err := g.AllMoments(ctx); err == nil {
+		var recent []Card
+		for i := len(moments) - 1; i >= 0; i-- {
+			m := moments[i]
+			if m.Kind != KindFact {
+				continue
+			}
+			pp, err := g.loadPeople(ctx, []int64{m.PersonID}, nil)
+			if err != nil || pp.byID[m.PersonID] == nil {
+				continue
+			}
+			p := pp.byID[m.PersonID]
+			actions := []string{"message"}
+			if m.PointerURL != "" {
+				actions = append(actions, "pointer")
+			}
+			if m.ConversationID != 0 {
+				actions = append(actions, "open")
+			}
+			actions = append(actions, m.Actions...)
+			recent = append(recent, Card{Key: m.Key, Kind: KindFact, Day: time.UnixMilli(m.TS).In(loc).Format(time.DateOnly), TS: m.TS,
+				Person: p, Title: p.Name, Line: m.Line, Source: m.Source, Why: m.Why, Actions: actions, PointerURL: m.PointerURL,
+				ConversationID: m.ConversationID})
+		}
+		if len(recent) > 0 {
+			feed.Sections = append(feed.Sections, Section{ID: "recently", Title: "Recently", Cards: recent})
 		}
 	}
 	for si := range feed.Sections {
@@ -281,8 +312,12 @@ func (g *Graph) dateCards(ctx context.Context, day0 time.Time, hidden map[string
 				if !occursOn(m, d, date) {
 					continue
 				}
+				source := "From your phone contacts"
+				if len(c.sources) > 0 && c.sources[0] != SourceContacts {
+					source = factSource(c.sources[0], c)
+				}
 				card := Card{Day: date.Format(time.DateOnly), TS: date.UnixMilli(), Person: p, Title: p.Name,
-					Source: "From your phone contacts", Actions: []string{"message", "dismiss", "hide_person"}}
+					Source: source, Actions: []string{"message", "dismiss", "hide_person"}}
 				card.Why = append(card.Why, c.evidence...)
 				if k.pred == PredBornOn {
 					card.Kind = KindBirthday

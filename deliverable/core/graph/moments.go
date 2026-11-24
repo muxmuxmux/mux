@@ -28,6 +28,8 @@ type Moment struct {
 	PointerURL string `json:"pointer_url,omitempty"`
 	// Actions on the moment: dismiss, and confirm and reject for an inferred fact.
 	Actions []string `json:"actions"`
+	// ConversationID opens the item a fact came from (an email, a message), when it has one.
+	ConversationID int64 `json:"conversation_id,omitempty"`
 }
 
 // MomentSource produces moments for a day, so later sources (text, email pointers, Nearby) add
@@ -128,18 +130,45 @@ func (g *Graph) AllMoments(ctx context.Context) ([]Moment, error) {
 	return kept, nil
 }
 
-// PersonMoments are one person's moments, oldest first, for the person view.
+// PersonMoments are one person's moments, oldest first, for the person view: today's, and every
+// fact from text and pointers at its time.
 func (g *Graph) PersonMoments(ctx context.Context, personID int64) ([]Moment, error) {
 	all, err := g.AllMoments(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := []Moment{}
+	seen := map[string]bool{}
 	for _, m := range all {
 		if m.PersonID == personID {
 			out = append(out, m)
+			seen[m.Key] = true
 		}
 	}
+	ps, err := g.loadPeople(ctx, []int64{personID}, nil)
+	if err != nil || ps.byID[personID] == nil {
+		return out, err
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states, err := g.signalStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	older, err := g.factMoments(ctx, 0, ps.byID[personID].anchors, hidden)
+	if err != nil {
+		return nil, err
+	}
+	nowMS := g.now().UnixMilli()
+	for _, m := range older {
+		if s, ok := states[m.Key]; (ok && s.hides(nowMS, 0)) || seen[m.Key] {
+			continue
+		}
+		out = append(out, m)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
 	return out, nil
 }
 
@@ -160,12 +189,16 @@ func (g *Graph) Decorate(ctx context.Context) ([]Decoration, error) {
 	}
 	best := map[int64]Moment{}
 	var order []int64
+	week := g.now().AddDate(0, 0, -7).UnixMilli()
 	for _, m := range all {
+		if !m.Lift && m.TS < week {
+			continue // a fact's line shows on the row for 7 days
+		}
 		cur, ok := best[m.PersonID]
 		if !ok {
 			order = append(order, m.PersonID)
 		}
-		if !ok || (m.Lift && !cur.Lift) {
+		if !ok || (m.Lift && !cur.Lift) || (m.Lift == cur.Lift && m.TS > cur.TS) {
 			best[m.PersonID] = m
 		}
 	}

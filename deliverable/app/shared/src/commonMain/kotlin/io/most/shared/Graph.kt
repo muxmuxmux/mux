@@ -91,6 +91,8 @@ data class GraphCard(
     val threadKind: String = "",
     val threadPersonId: Long = 0,
     val lastTs: Long = 0,
+    /** Opens the network's own app, for a pointer (graph.md "Network emails, statuses and events"). */
+    val pointerUrl: String = "",
 )
 
 @Serializable
@@ -260,6 +262,7 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
     val scope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     suspend fun load() {
         try {
             val f = api.graphToday()
@@ -327,6 +330,7 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
                         TodayCard(api, c, onWhy = { why = c }, onAction = { a ->
                             when (a) {
                                 "message" -> c.person?.let { onOpenPerson(it.id) }
+                                "pointer" -> runCatching { uri.openUri(c.pointerUrl) }
                                 "open" -> if (c.threadKind == "person" && c.threadPersonId != 0L) onOpenPerson(c.threadPersonId)
                                     else if (c.conversationId != 0L) onOpenConversation(c.conversationId, c.title)
                                 else -> act(c, a)
@@ -347,6 +351,9 @@ private fun actionLabel(a: String): String = when (a) {
     "snooze" -> "Snooze a month"
     "fine" -> "Fine as it is"
     "hide_person" -> "Hide from Graph"
+    "pointer" -> "Open in app"
+    "confirm" -> "Confirm"
+    "reject" -> "Not right"
     else -> a
 }
 
@@ -372,13 +379,13 @@ private fun TodayCard(api: Api, c: GraphCard, onWhy: () -> Unit, onAction: (Stri
                     TextButton(onClick = { menu = true }) { Text("⋯") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Why do I see this?") }, onClick = { menu = false; onWhy() })
-                        for (a in c.actions.filter { it == "hide_person" || it == "dismiss" }) {
+                        for (a in c.actions.filter { it == "hide_person" || it == "dismiss" || it == "reject" }) {
                             DropdownMenuItem(text = { Text(actionLabel(a)) }, onClick = { menu = false; onAction(a) })
                         }
                     }
                 }
             }
-            val main = c.actions.filter { it != "hide_person" && it != "dismiss" }
+            val main = c.actions.filter { it != "hide_person" && it != "dismiss" && it != "reject" }
             if (main.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (a in main) OutlinedButton(onClick = { onAction(a) }) { Text(actionLabel(a)) }
