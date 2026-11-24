@@ -214,6 +214,22 @@ object MenuGlyphs {
         }
     }
 
+    /** Move left, for a pin in the pin strip. */
+    val ArrowLeft: ImageVector = glyph("arrow_left") {
+        stroked(2f) {
+            moveTo(19f, 12f); lineTo(5f, 12f)
+            moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f)
+        }
+    }
+
+    /** Move right, for a pin in the pin strip. */
+    val ArrowRight: ImageVector = glyph("arrow_right") {
+        stroked(2f) {
+            moveTo(5f, 12f); lineTo(19f, 12f)
+            moveTo(13f, 6f); lineTo(19f, 12f); lineTo(13f, 18f)
+        }
+    }
+
     /** Settings: a cog. */
     val Settings: ImageVector = glyph("settings") {
         stroked(1.8f) {
