@@ -34,9 +34,11 @@ class MongolianLatinTest {
             "Sn uu, ямар байна" to "Сайн уу, ямар байна",
         )
         for ((latin, cyrillic) in cases) assertEquals(cyrillic, MongolianLatin.toCyrillic(latin), latin)
-        assertTrue(MongolianLatin.isMostlyLatin("oor gazar ymar unetei bga bol"))
-        assertFalse(MongolianLatin.isMostlyLatin("Сайн байна уу"))
-        assertEquals("Mongolian (Latin)", languageName(MongolianLatin.CODE))
+        assertTrue(MongolianLatin.hasLatin("oor gazar ymar unetei bga bol"))
+        assertFalse(MongolianLatin.hasLatin("Сайн байна уу"))
+        assertEquals("mn", MongolianLatin.normalize(MongolianLatin.LEGACY_CODE))
+        assertEquals("sk", MongolianLatin.normalize("sk"))
+        assertFalse(MongolianLatin.LEGACY_CODE in availableSources(), "there is one Mongolian choice")
     }
 
     private fun setup(scope: kotlinx.coroutines.test.TestScope): Triple<FakeCore, ItemTextState, TagEngine> {
@@ -51,7 +53,7 @@ class MongolianLatinTest {
     fun aLatinMongolianMessageIsReadAsCyrillicThenTranslated() = runTest {
         val (core, st, opus) = setup(this)
         core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "en")
-        core.prefs[7] = mutableMapOf(TranslatePrefs.INCOMING_FROM to MongolianLatin.CODE)
+        core.prefs[7] = mutableMapOf(TranslatePrefs.INCOMING_FROM to "mn")
         st.loadGlobal(); st.loadConversation(7); advanceUntilIdle()
         val item = textMessage(1, "oor gazar ymar unetei bga bol")
         st.translateItem(item); advanceUntilIdle()
@@ -59,12 +61,12 @@ class MongolianLatinTest {
         assertEquals("өөр газар ямар үнэтэй байгаа бол", core.texts[1L to "transliteration"]?.text, "the Cyrillic is kept for Info")
         val tl = core.texts[1L to "translation"]!!
         assertEquals("opus-mt[mn>en](өөр газар ямар үнэтэй байгаа бол)", tl.text)
-        assertEquals(MongolianLatin.CODE, tl.sourceLang)
+        assertEquals("mn", tl.sourceLang)
         assertTrue(st.shownText(item, item.summary).note!!.startsWith(LOW_QUALITY_LABEL))
     }
 
     @Test
-    fun anUnrecognizedMessageOffersMongolianLatinInsteadOfAnError() = runTest {
+    fun anUnrecognizedMessageOffersMongolianInsteadOfAnError() = runTest {
         val (core, st, opus) = setup(this)
         core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "en")
         st.loadGlobal(); advanceUntilIdle()
@@ -72,7 +74,7 @@ class MongolianLatinTest {
         st.translateItem(item); advanceUntilIdle()
         assertEquals(true, st.undetected[2], "no dead end: the bubble offers a choice")
         assertNull(st.translateErrors[2])
-        st.translateItem(item, MongolianLatin.CODE); advanceUntilIdle()
+        st.translateItem(item, "mn"); advanceUntilIdle()
         assertNull(st.undetected[2])
         assertEquals("opus-mt[mn>en](сайн байна уу)", core.texts[2L to "translation"]?.text)
         assertEquals(listOf("mn>en"), opus.calls)
@@ -94,10 +96,35 @@ class MongolianLatinTest {
     fun theDraftPreviewTransliteratesToo() = runTest {
         val (_, st, _) = setup(this)
         st.loadGlobal(); advanceUntilIdle()
-        val r = st.translatePreview("sn bn uu", "en", source = MongolianLatin.CODE)
+        val r = st.translatePreview("sn bn uu", "en", source = "mn")
         assertTrue(r is TranslatePreview.Ready, "$r")
         assertEquals("сайн байна уу", r.cyrillic)
         assertEquals("opus-mt[mn>en](сайн байна уу)", r.text)
         assertTrue(r.lowQuality)
+    }
+
+    @Test
+    fun mixedScriptsConvertOnlyTheLatinWords() = runTest {
+        val (core, st, opus) = setup(this)
+        core.prefs[7] = mutableMapOf(TranslatePrefs.INCOMING_FROM to "mn")
+        st.loadGlobal(); st.loadConversation(7); advanceUntilIdle()
+        st.translateItem(textMessage(5, "Сайн уу, chi haana bn?")); advanceUntilIdle()
+        assertEquals("Сайн уу, чи хаана байна?", core.texts[5L to "transliteration"]?.text)
+        assertEquals(listOf("mn>en"), opus.calls)
+    }
+
+    @Test
+    fun anOldMongolianLatinSettingIsReadAsMongolianAndRewritten() = runTest {
+        val (core, st, opus) = setup(this)
+        core.prefs[7] = mutableMapOf(TranslatePrefs.INCOMING_FROM to MongolianLatin.LEGACY_CODE, TranslatePrefs.SEND_FROM to MongolianLatin.LEGACY_CODE)
+        st.loadGlobal(); st.loadConversation(7); advanceUntilIdle()
+        assertEquals("mn", st.conversationPrefs[7]?.get(TranslatePrefs.INCOMING_FROM))
+        assertEquals("mn", core.prefs[7]?.get(TranslatePrefs.INCOMING_FROM), "the stored value is migrated")
+        assertEquals("mn", core.prefs[7]?.get(TranslatePrefs.SEND_FROM))
+        st.translateItem(textMessage(6, "sn bn uu")); advanceUntilIdle()
+        assertEquals(listOf("mn>en"), opus.calls)
+        // A legacy code passed directly is folded too.
+        st.translateItem(textMessage(7, "bi chamd hairtai"), MongolianLatin.LEGACY_CODE); advanceUntilIdle()
+        assertEquals(2, opus.calls.size)
     }
 }

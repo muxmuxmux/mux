@@ -7,8 +7,14 @@ package io.most.shared
  * harmony for o/ө and u/ү.
  */
 object MongolianLatin {
-    /** The language code for Mongolian written in Latin letters. */
-    const val CODE = "mn-Latn"
+    /** An older separate choice for Mongolian in Latin letters; read as plain Mongolian ("mn"). */
+    const val LEGACY_CODE = "mn-Latn"
+
+    /** A language code as stored, with the old Latin-Mongolian code folded into Mongolian. */
+    fun normalize(code: String?): String? = if (code == LEGACY_CODE) "mn" else code
+
+    /** True when [text] has a word written in Latin letters. */
+    fun hasLatin(text: String): Boolean = text.any { it in 'a'..'z' || it in 'A'..'Z' }
 
     /** Common chat abbreviations, slang and words the rules get wrong. */
     private val words = mapOf(
@@ -32,13 +38,6 @@ object MongolianLatin {
         "hen" to "хэн", "haana" to "хаана", "hana" to "хаана", "hezee" to "хэзээ", "heden" to "хэдэн", "hed" to "хэд",
         "ochij" to "очиж", "irne" to "ирнэ", "irj" to "ирж", "ok" to "ок",
     )
-
-    /** True when [text] has Latin letters and more of them than Cyrillic ones. */
-    fun isMostlyLatin(text: String): Boolean {
-        val latin = text.count { it in 'a'..'z' || it in 'A'..'Z' }
-        val cyrillic = text.count { it in 'Ѐ'..'ӿ' }
-        return latin > 0 && latin > cyrillic
-    }
 
     /** Transliterates every Latin word of [text]; everything else is kept. */
     fun toCyrillic(text: String): String =
