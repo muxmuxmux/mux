@@ -758,6 +758,8 @@ group chat.
     "In your contacts".
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
+- **About.** While Graph is on, an About section lists the person's facts with their sources (see
+  [graph.md](graph.md#profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
@@ -1058,6 +1060,8 @@ Hub search and New conversation show their results in groups (see
 - **Today** opens from the rail's Today entry while Graph is on. It is described in
   [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
   person, one line, its source, **Why do I see this?** and its actions.
+- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field.
 - **Graph** in the hub's overflow menu opens the Graph settings screen:
   - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete

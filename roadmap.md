@@ -36,7 +36,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
-| **P1** | Graph, opt-in and off by default: facts with sources, the source registry, on, paused and delete, card birthdays and anniversaries, events with people and Reconnect in the Today feed, at the user's request ([graph.md](graph.md)) | feature |
+| **P1** | Graph, opt-in and off by default: facts with sources, the source registry, on, paused and delete, card birthdays and anniversaries, events with people and Reconnect in the Today feed, Places by city and the profile's About, at the user's request ([graph.md](graph.md)) | feature |
 | P2 | Graph's later steps: moments in threads, Map, Connections, Nearby, text extraction, stories and posts ([plan/graph.md](plan/graph.md#12-rollout)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
@@ -128,7 +128,8 @@ test phone before that mode is recommended. Couriers, the Nostr fallback, files 
 The user also asked for Graph (see [graph.md](graph.md)). Its first steps are built now: the
 knowledge model in its own `graph.db`, the source registry, the on, paused and delete states, card
 facts from the phone's contacts, events with people from the phone calendar, Reconnect from
-conversation rhythm, and the Today feed. They are on-device and add no request to any network.
+conversation rhythm, the Today feed, Places (who lives where, from card addresses) and the
+profile's About. They are on-device and add no request to any network.
 Graph is off until the user turns it on. Its later steps stay in [plan/graph.md](plan/graph.md)
 until each is moved into the docs.
 

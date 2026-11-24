@@ -42,6 +42,7 @@ sealed interface Screen {
     data object People : Screen
     data object Today : Screen
     data object GraphSettings : Screen
+    data object Places : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
 }
@@ -174,7 +175,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Today -> TodayScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                    onSettings = { push(Screen.GraphSettings) })
+                    onSettings = { push(Screen.GraphSettings) },
+                    onPlaces = { push(Screen.Places) })
+                Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },

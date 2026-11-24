@@ -157,6 +157,18 @@ suspend fun Api.graphHidePerson(personId: Long) {
 }
 suspend fun Api.graphShowPerson(identities: List<String>): GraphStatus =
     client.request("graph.show_person", buildJsonObject { put("identities", JsonArray(identities.map { JsonPrimitive(it) })) })
+@Serializable
+data class GraphPlacePerson(val person: GraphPerson = GraphPerson(), val address: String = "", val why: List<GraphEvidence> = emptyList())
+
+@Serializable
+data class GraphPlace(val key: String, val city: String = "", val region: String = "", val country: String = "",
+    val people: List<GraphPlacePerson> = emptyList())
+
+@Serializable
+data class GraphPlaces(val state: String = "off", val places: List<GraphPlace> = emptyList())
+
+suspend fun Api.graphPlaces(query: String): GraphPlaces =
+    client.request("graph.places", buildJsonObject { put("query", query) })
 suspend fun Api.graphFacts(personId: Long): List<GraphFact> =
     client.request("graph.facts", buildJsonObject { put("person_id", personId) })
 
@@ -237,7 +249,7 @@ fun ColumnScope.TodayRailEntry(graph: GraphUiState, onOpen: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOpenConversation: (Long, String) -> Unit,
-    onSettings: () -> Unit) {
+    onSettings: () -> Unit, onPlaces: () -> Unit = {}) {
     var feed by remember { mutableStateOf<GraphFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var why by remember { mutableStateOf<GraphCard?>(null) }
@@ -274,7 +286,10 @@ fun TodayScreen(api: Api, onBack: () -> Unit, onOpenPerson: (Long) -> Unit, onOp
     Scaffold(topBar = {
         TopAppBar(title = { Text("Today") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = { TextButton(onClick = onSettings) { Text("Settings") } })
+            actions = {
+                TextButton(onClick = onPlaces) { Text("Places") }
+                TextButton(onClick = onSettings) { Text("Settings") }
+            })
     }) { padding ->
         val f = feed
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -518,4 +533,71 @@ fun GraphAbout(api: Api, personId: Long) {
         val all = f.sources + f.others.flatMap { o -> o.sources.map { it.copy(note = "Says " + o.text) } }
         WhyDialog(f.label + ": " + f.text, all, onDismiss = { why = null })
     }
+}
+
+/** Places (graph.md "Places"): the cities people live in, from their contact cards, with a search field. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlacesScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<GraphPlaces?>(null) }
+    var open by remember { mutableStateOf<String?>(null) }
+    var why by remember { mutableStateOf<GraphPlacePerson?>(null) }
+    LaunchedEffect(query) {
+        if (query.isNotEmpty()) kotlinx.coroutines.delay(250)
+        result = runCatching { api.graphPlaces(query.trim()) }.getOrDefault(result)
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Places") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
+    }) { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            item {
+                androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("City, region or country") }, modifier = Modifier.fillMaxWidth().padding(12.dp))
+            }
+            val r = result
+            when {
+                r == null -> item { Text("Loading…", modifier = Modifier.padding(16.dp)) }
+                r.state != "on" -> item { Text("Graph is off.", modifier = Modifier.padding(16.dp)) }
+                r.places.isEmpty() -> item {
+                    Text(if (query.isBlank()) "No addresses yet. Places come from the addresses on your phone contacts." else "No place matches.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp))
+                }
+                else -> for (pl in r.places) {
+                    item(key = pl.key) {
+                        Row(Modifier.fillMaxWidth().clickable { open = if (open == pl.key) null else pl.key }
+                            .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.city, style = MaterialTheme.typography.titleMedium)
+                                val sub = listOf(pl.region, pl.country).filter { it.isNotBlank() && !it.equals(pl.city, ignoreCase = true) }
+                                if (sub.isNotEmpty()) Text(sub.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                for (pp in pl.people.take(3)) Avatar(pp.person.name, "", pp.person.avatar, api, size = 28)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("${pl.people.size}", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    if (open == pl.key) items(pl.people, key = { pl.key + "/" + it.person.id }) { pp ->
+                        Row(Modifier.fillMaxWidth().clickable { onOpenProfile(pp.person.id) }
+                            .padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(pp.person.name, "", pp.person.avatar, api, size = 32)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(pp.person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pp.address, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { why = pp }) { Text("Why?") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    why?.let { pp -> WhyDialog(pp.person.name + ": " + pp.address, pp.why, onDismiss = { why = null }) }
 }

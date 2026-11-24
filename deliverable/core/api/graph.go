@@ -210,6 +210,16 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		st, err := c.graphStatus()
 		return st, ok, err
 
+	case "graph.places":
+		p, err := parse[struct {
+			Query string `json:"query"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		places, err := c.graph.Places(ctx, p.Query)
+		return places, ok, err
+
 	case "graph.facts":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`

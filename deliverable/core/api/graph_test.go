@@ -84,6 +84,8 @@ func TestGraphSeparation(t *testing.T) {
 		t.Fatalf("no birthday card: %+v", graphToday(t, c))
 	}
 	call(t, c, "graph.act", map[string]any{"key": key, "action": "dismiss"})
+	call(t, c, "graph.places", map[string]any{"query": ""})
+	call(t, c, "graph.facts", map[string]any{"person_id": 1})
 
 	if err := os.Remove(dbPath); err != nil {
 		t.Fatal(err)

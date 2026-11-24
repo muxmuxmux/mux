@@ -250,6 +250,32 @@ Fading relationships, found from history alone (the `history` source):
 - **Actions.** **Message**; **Snooze a month** hides the person from Reconnect for 30 days; **Fine
   as it is** hides them until their silence doubles from what it was then.
 
+## Places
+
+**Places** answers "who lives in Lisbon" from the addresses on contact cards (`lives_at`). It opens
+from the Today screen's top bar.
+
+- People are grouped by **city** as written on their card, with its country; the same city written
+  with different case or spacing is one place. A place's row shows the city, the country, how many
+  people live there and a few faces; places are sorted by that count, then by name.
+- An address with no city is grouped under its country alone; one with neither is not placed.
+- Tapping a place lists its people, each with the address and its source; tapping a person opens
+  their contact profile.
+- A search field filters places by city, region or country ("Portugal" lists every Portuguese
+  city).
+- People are shown under the same rules as Today: never the user's own person, `directory`-tier
+  people or people hidden from Graph. A person with addresses in several cities is listed in each.
+- Nothing is geocoded and no map is drawn yet: placing people on a map needs an on-device
+  gazetteer (see [plan/graph.md](plan/graph.md#36-where-people-are)), which is a later step.
+
+## Profile
+
+While Graph is on, the contact profile (see [views.md](views.md#contact-profile)) shows an
+**About** section under its header with the person's facts: birthday (with the age when the year is
+known), anniversaries and other dates, work (title and company) and addresses. Each row names its
+source in small type; tapping it opens Why do I see this?, which also lists disagreeing values
+("Says 15 March"). With Graph off or paused, or the person hidden from Graph, the section is absent.
+
 ## Privacy
 
 - Graph's data about other people lives only in `graph.db`, is never logged (the log never
