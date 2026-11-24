@@ -135,6 +135,21 @@ Locations use OpenStreetMap, with no account, key or cost:
   `User-Agent`, and only when the user searches or stops moving the map.
 - The Google Maps SDK would need an API key and a cloud project, so it is not used.
 
+### Link previews
+
+- When the network sends a preview with a message, the connector bridges it as
+  `com.beeper.linkpreviews` (MSC4095): the link, its title, description, site name and picture,
+  which the connector uploads into the blob store. `most` shows these previews as they are; they
+  cost nothing extra, as the network made them.
+- For a link without one, `most` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
+  `og:image`, `og:site_name`) on the device. This is **off by default**: fetching tells the site
+  this phone's IP address and that someone received the link. A Privacy setting turns it on.
+- Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
+  Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+  most the first 256 KB, and each result is cached on the device for a week.
+- YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
+  (`i.ytimg.com`) only when fetching is on.
+
 ### GIF search
 
 GIF search is optional. It appears in the picker's GIFs tab once the user enters a Giphy API key

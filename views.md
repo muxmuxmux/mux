@@ -154,6 +154,10 @@ The Incognito page is part of Settings' Privacy section. It sets the receipt pol
   **Manual**, with a note on what that network reveals anyway ("WhatsApp marks the chat read when you
   send").
 - **Show the receipts banner in chats:** on by default.
+- **Fetch link previews:** off by default. When on, links without a preview from their network get
+  one fetched from the site, never in Incognito, Manual or Bitchat chats (see
+  [chat-networks.md](chat-networks.md#link-previews)). The switch says what it reveals: "The site
+  sees your IP address and that you got the link."
 
 ### Channel rail
 
@@ -932,6 +936,12 @@ view's reply composer.
   - **Word, Excel and PowerPoint:** a card in the application's style (a "W", "X" or "P" mark), with
     the name and size; tapping opens it in the phone's app. No document is rendered in the app.
   - Contact cards and calendar events keep their cards; other files show a plain file card.
+- A message with a link shows a **link preview card** under its text: the picture, the title, two
+  lines of description and the site's domain (see
+  [chat-networks.md](chat-networks.md#link-previews)). The network's own preview is used when it sent
+  one; otherwise the card appears only when **Fetch link previews** is on. A YouTube link shows the
+  video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
+  does, then opens it.
 
 ### Media viewer
 
