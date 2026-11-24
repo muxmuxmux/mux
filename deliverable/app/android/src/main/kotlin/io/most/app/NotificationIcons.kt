@@ -31,6 +31,7 @@ object NotificationIcons {
         "x" -> R.drawable.ic_net_x
         "bitchat" -> R.drawable.ic_net_bitchat
         "gmail" -> R.drawable.ic_net_gmail
+        "outlook" -> R.drawable.ic_net_outlook
         "email", "imap" -> R.drawable.ic_net_mail
         "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace

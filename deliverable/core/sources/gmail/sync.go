@@ -80,6 +80,12 @@ type meta struct {
 	size      uint32
 	date      time.Time
 	messageID string
+	// refs are the Message-IDs it refers to (References, then In-Reply-To), read only without
+	// Gmail's thread IDs.
+	refs []string
+	// sentCopy marks a message read from Outlook's Sent Items: stored without a UID, as only the
+	// Inbox's UIDs are acted on (email.md, Outlook).
+	sentCopy bool
 }
 
 var msgIDSection = &imap.BodySectionName{
@@ -90,6 +96,28 @@ var msgIDSection = &imap.BodySectionName{
 var metaItems = []imap.FetchItem{
 	imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size,
 	"X-GM-THRID", "X-GM-MSGID", "X-GM-LABELS", msgIDSection.FetchItem(),
+}
+
+// threadSection is what a server without Gmail's thread IDs needs to thread a message (email.md,
+// Outlook, Threads).
+var threadSection = &imap.BodySectionName{
+	BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier, Fields: []string{"MESSAGE-ID", "IN-REPLY-TO", "REFERENCES"}},
+	Peek:         true,
+}
+
+var plainMetaItems = []imap.FetchItem{
+	imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size, threadSection.FetchItem(),
+}
+
+// metaFetch is the first fetch pass of an account's service, and what its messages are labelled
+// with when the service has no labels (the mailbox they were read from).
+type metaFetch struct {
+	gmail bool
+	label string
+}
+
+func (a *Account) metaFetch(label string) metaFetch {
+	return metaFetch{gmail: a.opts.Provider.GmailExtensions, label: label}
 }
 
 func (a *Account) convNativeID(thrid string) string { return a.opts.AccountID + "/thread/" + thrid }
@@ -127,8 +155,30 @@ func rawList(v interface{}) []string {
 	return out
 }
 
-func toMeta(m *imap.Message) *meta {
+func toMeta(m *imap.Message, mf metaFetch) *meta {
 	out := &meta{uid: m.Uid, seq: m.SeqNum, flags: m.Flags, size: m.Size, date: m.InternalDate}
+	if !mf.gmail {
+		// No thread IDs or labels: thread by the headers, label by the mailbox.
+		if body := m.GetBody(threadSection); body != nil {
+			if h, err := textproto.ReadHeader(bufio.NewReader(body)); err == nil {
+				mh := mail.Header{Header: message.Header{Header: h}}
+				out.messageID, _ = mh.MessageID()
+				refs, _ := mh.MsgIDList("References")
+				inReplyTo, _ := mh.MsgIDList("In-Reply-To")
+				reply := ""
+				if len(inReplyTo) > 0 {
+					reply = inReplyTo[0]
+				}
+				out.refs = append(append([]string(nil), refs...), inReplyTo...)
+				out.thrid = threadKey(refs, reply, out.messageID)
+			}
+		}
+		out.msgid = "uid" + strconv.FormatUint(uint64(m.Uid), 10)
+		if mf.label != "" {
+			out.labels = []string{mf.label}
+		}
+		return out
+	}
 	out.thrid = rawString(m.Items["X-GM-THRID"])
 	out.msgid = rawString(m.Items["X-GM-MSGID"])
 	out.labels = rawList(m.Items["X-GM-LABELS"])
@@ -141,19 +191,23 @@ func toMeta(m *imap.Message) *meta {
 	return out
 }
 
-func fetchMeta(c *client.Client, byUID bool, set *imap.SeqSet) ([]*meta, error) {
+func fetchMeta(c *client.Client, mf metaFetch, byUID bool, set *imap.SeqSet) ([]*meta, error) {
+	items := metaItems
+	if !mf.gmail {
+		items = plainMetaItems
+	}
 	ch := make(chan *imap.Message, 32)
 	errc := make(chan error, 1)
 	go func() {
 		if byUID {
-			errc <- c.UidFetch(set, metaItems, ch)
+			errc <- c.UidFetch(set, items, ch)
 		} else {
-			errc <- c.Fetch(set, metaItems, ch)
+			errc <- c.Fetch(set, items, ch)
 		}
 	}()
 	var out []*meta
 	for m := range ch {
-		out = append(out, toMeta(m))
+		out = append(out, toMeta(m, mf))
 	}
 	if err := <-errc; err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
@@ -213,14 +267,14 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			}
 			set := new(imap.SeqSet)
 			set.AddRange(from, mb.Messages)
-			if metas, err = fetchMeta(c, false, set); err != nil {
+			if metas, err = fetchMeta(c, a.metaFetch(inboxLabel), false, set); err != nil {
 				return err
 			}
 		}
 	} else {
 		set := new(imap.SeqSet)
 		set.AddRange(uint32(last)+1, 0)
-		if metas, err = fetchMeta(c, true, set); err != nil {
+		if metas, err = fetchMeta(c, a.metaFetch(inboxLabel), true, set); err != nil {
 			return err
 		}
 	}
@@ -270,7 +324,7 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 				}
 			}
 			if !set.Empty() {
-				ms, err := fetchMeta(c, false, set)
+				ms, err := fetchMeta(c, a.metaFetch(inboxLabel), false, set)
 				if err != nil {
 					return err
 				}
@@ -316,8 +370,13 @@ func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validit
 	}
 	ch := make(chan *imap.Message, 64)
 	errc := make(chan error, 1)
+	gm := a.opts.Provider.GmailExtensions
 	go func() {
-		errc <- c.UidFetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchFlags, "X-GM-LABELS"}, ch)
+		items := []imap.FetchItem{imap.FetchUid, imap.FetchFlags}
+		if gm {
+			items = append(items, "X-GM-LABELS")
+		}
+		errc <- c.UidFetch(set, items, ch)
 	}()
 	type got struct {
 		uid    uint32
@@ -326,7 +385,11 @@ func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validit
 	}
 	var all []got
 	for m := range ch {
-		all = append(all, got{m.Uid, m.Flags, rawList(m.Items["X-GM-LABELS"])})
+		labels := []string{inboxLabel} // a message the Inbox still has (email.md, Outlook)
+		if gm {
+			labels = rawList(m.Items["X-GM-LABELS"])
+		}
+		all = append(all, got{m.Uid, m.Flags, labels})
 	}
 	if err = <-errc; err != nil {
 		return fmt.Errorf("fetch flags: %w", err)
@@ -370,7 +433,7 @@ func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, vali
 	}
 	set := new(imap.SeqSet)
 	set.AddNum(uids...)
-	ms, err := fetchMeta(c, true, set)
+	ms, err := fetchMeta(c, a.metaFetch(inboxLabel), true, set)
 	if err != nil {
 		return err
 	}
@@ -532,19 +595,29 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		if err != nil {
 			continue
 		}
-		if m.thrid != "" && p.GmThrID != m.thrid {
+		gm := a.opts.Provider.GmailExtensions
+		if gm && m.thrid != "" && p.GmThrID != m.thrid {
 			// A new email sent from most: it leaves its provisional conversation for the Gmail
 			// thread (email.md, New email).
 			if err = a.moveToThread(ctx, it, m.thrid, touched); err != nil {
 				return err
 			}
 		}
-		p.UID, p.UIDValidity, p.GmMsgID, p.GmThrID = m.uid, validity, m.msgid, m.thrid
-		p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
-		p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
-		p.Labels = m.labels
-		if err = a.savePayload(ctx, it, p); err != nil {
-			return err
+		switch {
+		case m.sentCopy:
+			// Outlook's copy in Sent Items of a message already stored: nothing of it is acted on.
+		case gm:
+			p.UID, p.UIDValidity, p.GmMsgID, p.GmThrID = m.uid, validity, m.msgid, m.thrid
+		default:
+			p.UID, p.UIDValidity = m.uid, validity
+		}
+		if !m.sentCopy {
+			p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
+			p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
+			p.Labels = m.labels
+			if err = a.savePayload(ctx, it, p); err != nil {
+				return err
+			}
 		}
 		if it.SendStatus == "pending" || it.SendStatus == "failed" {
 			// The server has the message we sent: it went out.
@@ -594,7 +667,7 @@ func (a *Account) identity(ctx context.Context, cache identityCache, addr Addres
 		return id, nil
 	}
 	st := a.opts.Store
-	id, _, err := st.EnsureIdentity(ctx, Network, norm, "")
+	id, _, err := st.EnsureIdentity(ctx, a.opts.Provider.Network, norm, "")
 	if err != nil {
 		return 0, err
 	}
@@ -626,13 +699,33 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	if parsed.MessageID == "" {
 		parsed.MessageID = m.messageID
 	}
+	gm := a.opts.Provider.GmailExtensions
 	thrid := m.thrid
+	if !gm {
+		thrid = threadKey(parsed.References, parsed.InReplyTo, parsed.MessageID)
+	}
 	if thrid == "" {
 		thrid = "msg-" + m.msgid
 	}
-	convID, created, err := st.EnsureConversation(ctx, a.convNativeID(thrid), a.opts.AccountID, "email_thread")
-	if err != nil {
-		return 0, err
+	var convID int64
+	created := false
+	if !gm {
+		// A message joins the conversation of any stored message it refers to (email.md, Outlook,
+		// Threads), which also keeps replies with a new email sent from most.
+		convID = a.referredConversation(ctx, append(append([]string(nil), parsed.References...), parsed.InReplyTo))
+	}
+	if convID == 0 {
+		if convID, created, err = st.EnsureConversation(ctx, a.convNativeID(thrid), a.opts.AccountID, "email_thread"); err != nil {
+			return 0, err
+		}
+	}
+	uid := m.uid
+	if m.sentCopy {
+		uid, validity = 0, 0
+	}
+	gmMsgID, gmThrID := m.msgid, m.thrid
+	if !gm {
+		gmMsgID, gmThrID = "", ""
 	}
 	title := BaseSubject(parsed.Subject)
 	if title == "" {
@@ -653,7 +746,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	}
 	fromMe := a.isMe(from.Addr) || hasFlag(m.labels, `\Sent`)
 	p := &Payload{
-		MessageID: parsed.MessageID, GmMsgID: m.msgid, GmThrID: m.thrid, UID: m.uid, UIDValidity: validity,
+		MessageID: parsed.MessageID, GmMsgID: gmMsgID, GmThrID: gmThrID, UID: uid, UIDValidity: validity,
 		Subject: parsed.Subject, From: from, To: parsed.To, Cc: parsed.Cc, ReplyTo: parsed.ReplyTo,
 		InReplyTo: parsed.InReplyTo, References: parsed.References, Text: text, Quoted: quoted,
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,

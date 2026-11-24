@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 
 /** The chip label of a network: "Email" for mail, "SMS/RCS" for Google Messages. */
 fun chipLabel(network: String): String = when (network) {
-    "gmail", "imap", "email" -> "Email"
+    "gmail", "outlook", "imap", "email" -> "Email"
     "gmessages" -> "SMS/RCS"
     else -> networkLabel(network)
 }

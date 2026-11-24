@@ -341,7 +341,7 @@ type blastSender Core
 
 func (s *blastSender) Ready(ctx context.Context, conv *store.Conversation) error {
 	c := (*Core)(s)
-	if conv.Network == "gmail" {
+	if isEmailNetwork(conv.Network) {
 		if c.gmailAccount(conv) == nil {
 			return fmt.Errorf("gmail: %w", outbound.ErrOffline)
 		}

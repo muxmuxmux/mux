@@ -70,7 +70,7 @@ val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
 
 private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
 
-/** The rail's channels: one per chat network with an account, then one per Gmail account. */
+/** The rail's channels: one per chat network with an account, then one per Gmail or Outlook account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
     // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
     val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
@@ -82,9 +82,12 @@ fun railChannels(accounts: List<Account>): List<RailChannel> {
                 RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id, tag = railTag(it))
             }
         }
-    val gmail = accounts.filter { it.network == "gmail" }.sortedBy { it.remoteName.ifBlank { it.id } }
-    val mail = gmail.map {
-        RailChannel("acct:${it.id}", it.remoteName.ifBlank { "Gmail" }, "gmail", it.id, tag = if (gmail.size > 1) railTag(it) else null)
+    // One entry per Gmail or Outlook account, Gmail first (views.md "Channel rail").
+    val email = accounts.filter { it.network in EmailNetworks }
+        .sortedWith(compareBy({ it.network != "gmail" }, { it.remoteName.ifBlank { it.id } }))
+    val mail = email.map {
+        RailChannel("acct:${it.id}", it.remoteName.ifBlank { networkLabel(it.network) }, it.network, it.id,
+            tag = if (email.size > 1) railTag(it) else null)
     }
     return chats + mail + githubRailChannels(accounts)
 }

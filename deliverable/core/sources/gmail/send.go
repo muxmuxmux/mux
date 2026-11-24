@@ -292,16 +292,26 @@ func (a *Account) sendSMTP(out *Outgoing) error {
 	d := &net.Dialer{Timeout: 30 * time.Second}
 	var conn net.Conn
 	var err error
-	if a.opts.Plain {
+	host, _, _ := net.SplitHostPort(a.opts.SMTPAddr)
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if a.opts.Plain || a.opts.Provider.SMTPStartTLS {
 		conn, err = d.Dial("tcp", a.opts.SMTPAddr)
 	} else {
-		host, _, _ := net.SplitHostPort(a.opts.SMTPAddr)
-		conn, err = tls.DialWithDialer(d, "tcp", a.opts.SMTPAddr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		conn, err = tls.DialWithDialer(d, "tcp", a.opts.SMTPAddr, tlsConfig)
 	}
 	if err != nil {
-		return fmt.Errorf("could not reach Gmail SMTP: %w", err)
+		return fmt.Errorf("could not reach %s SMTP: %w", a.opts.Provider.Name, err)
 	}
-	c := smtp.NewClient(conn)
+	var c *smtp.Client
+	if a.opts.Provider.SMTPStartTLS && !a.opts.Plain {
+		// Port 587 starts in the clear and must upgrade before AUTH (email.md, Outlook).
+		if c, err = smtp.NewClientStartTLS(conn, tlsConfig); err != nil {
+			_ = conn.Close()
+			return fmt.Errorf("%s SMTP STARTTLS: %w", a.opts.Provider.Name, err)
+		}
+	} else {
+		c = smtp.NewClient(conn)
+	}
 	c.CommandTimeout = time.Minute
 	c.SubmissionTimeout = 2 * time.Minute
 	defer c.Close()

@@ -363,7 +363,7 @@ private fun channelLabel(c: BlastChannel?, network: String): String {
     if (c == null) return base
     return when {
         c.kind == "email_thread" && c.title.isNotBlank() -> "$base · ${c.title}"
-        c.accountId.isNotBlank() && network == "gmail" -> "$base · ${c.accountId.substringAfter(':')}"
+        c.accountId.isNotBlank() && network in EmailNetworks -> "$base · ${c.accountId.substringAfter(':')}"
         else -> base
     }
 }

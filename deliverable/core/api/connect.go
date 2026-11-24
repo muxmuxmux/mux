@@ -180,7 +180,7 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 			if sa.Phone == "" {
 				sa.Phone = "+" + a.LoginID
 			}
-		case "gmail":
+		case "gmail", "outlook":
 			sa.Email = a.LoginID
 		case "github":
 			sa.Username = a.LoginID

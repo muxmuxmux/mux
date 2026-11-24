@@ -129,6 +129,42 @@ object Glyphs {
         }
     }
 
+    /**
+     * Outlook: most's own mark, not Microsoft's logo. An open envelope on the right with a rounded
+     * tile overlapping it on the left, an "O" ring cut out of the tile.
+     */
+    val Outlook: ImageVector = glyph("outlook") {
+        filled(evenOdd = true) {
+            // The envelope's back, with its flap cut out.
+            moveTo(12f, 6f); lineTo(20.2f, 6f)
+            curveTo(21.2f, 6f, 22f, 6.8f, 22f, 7.8f)
+            lineTo(22f, 16.2f)
+            curveTo(22f, 17.2f, 21.2f, 18f, 20.2f, 18f)
+            lineTo(12f, 18f); close()
+            moveTo(13.5f, 8f); lineTo(20f, 8f); lineTo(16.75f, 11.2f); close()
+        }
+        filled(evenOdd = true) {
+            // The tile.
+            moveTo(4.2f, 4f); lineTo(11.8f, 4f)
+            curveTo(12.9f, 4f, 13.5f, 4.6f, 13.5f, 5.7f)
+            lineTo(13.5f, 18.3f)
+            curveTo(13.5f, 19.4f, 12.9f, 20f, 11.8f, 20f)
+            lineTo(4.2f, 20f)
+            curveTo(3.1f, 20f, 2.5f, 19.4f, 2.5f, 18.3f)
+            lineTo(2.5f, 5.7f)
+            curveTo(2.5f, 4.6f, 3.1f, 4f, 4.2f, 4f); close()
+            // The O: an outer and an inner ellipse.
+            moveTo(4.6f, 12f)
+            arcTo(3.4f, 4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 11.4f, 12f)
+            arcTo(3.4f, 4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 4.6f, 12f)
+            close()
+            moveTo(6.4f, 12f)
+            arcTo(1.6f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 9.6f, 12f)
+            arcTo(1.6f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 6.4f, 12f)
+            close()
+        }
+    }
+
     /** Generic email (not a brand): an envelope. Gmail itself shows its real mark. */
     val Mail: ImageVector = glyph("mail") {
         stroked(1.9f) {
@@ -604,6 +640,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     // Removed from Simple Icons at their owners' request, or not there: the app's own glyph.
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
+    "outlook" -> Glyphs.Outlook
     "bitchat" -> Glyphs.Bitchat
     // Not brands.
     "email", "imap" -> Glyphs.Mail

@@ -21,6 +21,7 @@ import (
 	"most/core/sources"
 	"most/core/sources/github"
 	"most/core/sources/gmail"
+	"most/core/sources/outlook"
 	"most/core/store"
 )
 
@@ -176,6 +177,7 @@ func (c *Core) startSources() {
 		}
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
+	c.startOutlookAccounts()
 	c.startGitHubAccounts()
 	c.startBitchat()
 }
@@ -184,11 +186,23 @@ func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Op
 	return gmail.Options{
 		AccountID: accountID, Address: address, Auth: auth, Store: c.Store, Blobs: c.blobs, Sink: (*sink)(c),
 		Log: c.log, IMAPAddr: c.gmailServers.imap, SMTPAddr: c.gmailServers.smtp, Plain: c.gmailServers.plain,
+		Provider: gmail.GmailProvider,
 	}
 }
 
-// startGmail (re)starts one account's connection.
+// isEmailNetwork reports whether network is one the email source runs (email.md): Gmail or Outlook.
+func isEmailNetwork(network string) bool {
+	return network == gmail.Network || network == outlook.Network
+}
+
+// startGmail (re)starts one Gmail account's connection.
 func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
+	c.startEmail(c.gmailOptions(accountID, address, auth))
+}
+
+// startEmail (re)starts one email account's connection, Gmail or Outlook.
+func (c *Core) startEmail(opts gmail.Options) {
+	accountID := opts.AccountID
 	c.mu.Lock()
 	old := c.gmail[accountID]
 	delete(c.gmail, accountID)
@@ -198,7 +212,7 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 		<-old.done
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
-	h := &gmailHandle{acc: gmail.New(c.gmailOptions(accountID, address, auth)), cancel: cancel, done: make(chan struct{})}
+	h := &gmailHandle{acc: gmail.New(opts), cancel: cancel, done: make(chan struct{})}
 	c.mu.Lock()
 	c.gmail[accountID] = h
 	c.mu.Unlock()
@@ -208,6 +222,9 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 		defer close(h.done)
 		h.acc.Run(ctx)
 	}()
+	if !h.acc.SyncsDrafts() {
+		return // drafts stay on the device (email.md, Outlook)
+	}
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
@@ -215,9 +232,9 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 	}()
 }
 
-// gmailAccount returns the running Gmail account a conversation belongs to, or nil.
+// gmailAccount returns the running email account (Gmail or Outlook) a conversation belongs to, or nil.
 func (c *Core) gmailAccount(conv *store.Conversation) *gmail.Account {
-	if conv == nil || conv.Network != gmail.Network {
+	if conv == nil || !isEmailNetwork(conv.Network) {
 		return nil
 	}
 	c.mu.Lock()
@@ -329,6 +346,11 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 		}
 		return &gmailLogin{c: c}, true, nil
+	case outlook.Network:
+		if flowID != "" && flowID != "oauth" {
+			return nil, true, fmt.Errorf("unknown Outlook login %q", flowID)
+		}
+		return &outlookLogin{c: c}, true, nil
 	case github.Network:
 		switch flowID {
 		case "", "token", "device":
@@ -518,7 +540,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		acc := c.gmailByID(accountID)
 		if acc == nil {
-			return nil, true, errors.New("no connected Gmail account to send from")
+			return nil, true, errors.New("no connected email account to send from")
 		}
 		addrs := func(list []string) []gmail.Address {
 			out := make([]gmail.Address, 0, len(list))
@@ -659,7 +681,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		acc := c.gmailAccount(conv)
 		if acc == nil {
-			return nil, true, errors.New("this is not a connected Gmail thread")
+			return nil, true, errors.New("this is not a connected email thread")
 		}
 		if err = acc.Action(c.ctx, convID, p.ItemID, p.Action, p.Label); err != nil {
 			return nil, true, err
@@ -684,9 +706,9 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		h := c.gmail[accountID]
 		c.mu.Unlock()
 		if h == nil {
-			return nil, true, errors.New("no such Gmail account")
+			return nil, true, errors.New("no such email account")
 		}
-		return map[string]any{"labels": h.acc.Labels(), "actions": gmail.Actions}, true, nil
+		return map[string]any{"labels": h.acc.Labels(), "actions": h.acc.Actions()}, true, nil
 	}
 	return nil, false, nil
 }
@@ -700,15 +722,29 @@ func (c *Core) gmailByID(accountID string) *gmail.Account {
 	return nil
 }
 
-// emailAccountInfo is one Gmail account a message can be sent from.
+// emailAccountInfo is one email account (Gmail or Outlook) a message can be sent from.
 type emailAccountInfo struct {
 	ID      string `json:"id"`
 	Address string `json:"address"`
 }
 
-// connectedGmail lists the running Gmail accounts, the primary (added first) first.
+// emailAccounts lists every Gmail account, then every Outlook account, each in the order added.
+func (c *Core) emailAccounts() ([]*store.Account, error) {
+	var out []*store.Account
+	for _, n := range []string{gmail.Network, outlook.Network} {
+		accounts, err := c.Store.ListAccountsByNetwork(c.ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, accounts...)
+	}
+	return out, nil
+}
+
+// connectedGmail lists the running email accounts, the primary (the Gmail account added first, else
+// the first Outlook account) first.
 func (c *Core) connectedGmail() []emailAccountInfo {
-	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
+	accounts, err := c.emailAccounts()
 	if err != nil {
 		return nil
 	}
@@ -732,8 +768,8 @@ func (c *Core) defaultEmailAccount(address string) string {
 		SELECT it.account_id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
 		JOIN most_identity i ON i.id = ii.identity_id
-		WHERE it.kind = 'email' AND it.from_me = 1 AND i.network = ? AND i.native_id = ?
-		ORDER BY it.ts DESC LIMIT 20`, gmail.Network, people.NormalizeEmail(address))
+		WHERE it.kind = 'email' AND it.from_me = 1 AND i.network IN (?, ?) AND i.native_id = ?
+		ORDER BY it.ts DESC LIMIT 20`, gmail.Network, outlook.Network, people.NormalizeEmail(address))
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {

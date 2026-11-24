@@ -40,9 +40,12 @@ type DraftOut struct {
 
 // draftSession opens a connection with the Drafts mailbox selected.
 func (a *Account) draftSession(ctx context.Context) (*client.Client, mailboxes, *imap.MailboxStatus, func(), error) {
+	if !a.opts.Provider.SyncsDrafts {
+		return nil, mailboxes{}, nil, nil, ErrNoDraftSync
+	}
 	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
 	if err != nil {
-		return nil, mailboxes{}, nil, nil, fmt.Errorf("could not reach Gmail: %w", err)
+		return nil, mailboxes{}, nil, nil, fmt.Errorf("could not reach %s: %w", a.opts.Provider.Name, err)
 	}
 	c.Timeout = 2 * time.Minute
 	stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
@@ -51,7 +54,7 @@ func (a *Account) draftSession(ctx context.Context) (*client.Client, mailboxes, 
 		closeFn()
 		return nil, mailboxes{}, nil, nil, fmt.Errorf("gmail login: %w", err)
 	}
-	boxes, err := listMailboxes(c)
+	boxes, err := a.listMailboxes(c)
 	if err != nil {
 		closeFn()
 		return nil, boxes, nil, nil, err

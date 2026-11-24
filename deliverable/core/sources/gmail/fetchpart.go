@@ -20,7 +20,7 @@ func (a *Account) FetchPart(ctx context.Context, uid, validity uint32, part stri
 	}
 	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
 	if err != nil {
-		return fmt.Errorf("could not reach Gmail: %w", err)
+		return fmt.Errorf("could not reach %s: %w", a.opts.Provider.Name, err)
 	}
 	defer func() { _ = c.Logout() }()
 	c.Timeout = 5 * time.Minute
@@ -29,7 +29,7 @@ func (a *Account) FetchPart(ctx context.Context, uid, validity uint32, part stri
 	if err = a.opts.Auth.LoginIMAP(c); err != nil {
 		return fmt.Errorf("gmail login: %w", err)
 	}
-	boxes, err := listMailboxes(c)
+	boxes, err := a.listMailboxes(c)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (a *Account) FetchPart(ctx context.Context, uid, validity uint32, part stri
 		return fmt.Errorf("fetch part %s: %w", part, err)
 	}
 	if !found {
-		return errors.New("the email is no longer on Gmail")
+		return fmt.Errorf("the email is no longer on %s", a.opts.Provider.Name)
 	}
 	return decodeErr
 }
