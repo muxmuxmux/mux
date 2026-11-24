@@ -210,3 +210,18 @@ func Distance(lat1, lon1, lat2, lon2 float64) float64 {
 	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
 	return 2 * r * math.Asin(math.Min(1, math.Sqrt(a)))
 }
+
+// Capital is a country's most populous gazetteer place, where the map centres for the country.
+func Capital(code string) (Place, bool) {
+	ensure()
+	best := -1
+	for i := range places {
+		if places[i].Country == code && (best < 0 || places[i].Population > places[best].Population) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Place{}, false
+	}
+	return places[best], true
+}

@@ -184,21 +184,34 @@ func (c *Core) fillGitHubReasons(threads []*store.Thread) {
 	}
 }
 
+// logFirstHub logs, once per core start, how long after the start the hub was first answered and
+// how long that answer took, so start-up speed can be read from the log. Counts only.
+func (c *Core) logFirstHub(start time.Time, rows int) {
+	if !c.firstHub.CompareAndSwap(false, true) {
+		return
+	}
+	c.mu.Lock()
+	ready := c.ready
+	c.mu.Unlock()
+	c.log.Info().Int("rows", rows).Dur("took", time.Since(start)).Dur("since_start", time.Since(c.startedAt)).
+		Bool("networks_started", ready).Msg("Answered the first hub list")
+}
+
 // fillHubMutes adds the mutes beyond a chat's own flag to a hub filter (views.md "Hub list"):
 // accounts muted in their settings, and the conversations and persons of muted profiles.
 func (c *Core) fillHubMutes(f *store.HubFilter) error {
-	ctx := c.ctx
-	accounts, err := c.Store.ListAccounts(ctx)
+	ctx, st := c.ctx, c.reads
+	accounts, err := st.ListAccounts(ctx)
 	if err != nil {
 		return err
 	}
 	f.MutedAccounts = map[string]bool{}
 	for _, a := range accounts {
-		if c.accountMuted(ctx, a.ID) {
+		if accountPrefsIn(ctx, st, a.ID).Muted {
 			f.MutedAccounts[a.ID] = true
 		}
 	}
-	profiles, err := c.Store.ListProfiles(ctx)
+	profiles, err := st.ListProfiles(ctx)
 	if err != nil {
 		return err
 	}
@@ -209,7 +222,7 @@ func (c *Core) fillHubMutes(f *store.HubFilter) error {
 		if p.Builtin() || !muted {
 			continue
 		}
-		convs, persons, err := c.Store.ProfileScope(ctx, p.ID)
+		convs, persons, err := st.ProfileScope(ctx, p.ID)
 		if err != nil {
 			return err
 		}
@@ -271,6 +284,8 @@ type mergeParams struct {
 	PersonIDs    []int64 `json:"person_ids"`
 	IdentityIDs  []int64 `json:"identity_ids"`
 	Name         string  `json:"name"`
+	// RestIDs are a suggestion card's members the user left unticked (people.cluster_merge).
+	RestIDs []int64 `json:"rest_ids"`
 }
 
 // handlePeople answers the people, person, hub-thread and pin methods; ok is false for any other.
@@ -286,9 +301,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err = c.fillHubMutes(&f); err != nil {
 			return nil, ok, err
 		}
-		threads, err := c.Store.ListThreads(ctx, f)
+		// The hub reads from the read pool, so it is answered while bridges start and catch up
+		// (architecture.md "The UI's reads").
+		start := time.Now()
+		threads, err := c.reads.ListThreads(ctx, f)
 		if err == nil {
 			c.fillGitHubReasons(threads)
+			c.logFirstHub(start, len(threads))
 		}
 		return threads, ok, err
 
@@ -504,6 +523,34 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "people.suggestions":
 		res, err := c.people.SuggestionViews(ctx)
 		return res, ok, err
+
+	case "people.clusters":
+		res, err := c.people.ClusterViews(ctx)
+		return res, ok, err
+
+	case "people.cluster_merge":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		person, change, err := c.people.MergeCluster(ctx, p.PersonIDs, p.RestIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"person_id": person}, ok, nil
+
+	case "people.cluster_dismiss":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.DismissCluster(ctx, p.PersonIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return nil, ok, nil
 
 	case "people.merge", "people.accept":
 		p, err := parse[mergeParams](params)

@@ -78,3 +78,23 @@ func TestLinkedInRegistered(t *testing.T) {
 		t.Errorf("linkedin listed before Google Messages: %v", IDs())
 	}
 }
+
+// TestLinkedInSlug keeps only a public profile slug for the Connect code (views.md "Connect").
+func TestLinkedInSlug(t *testing.T) {
+	for in, want := range map[string]string{
+		"alice-example":        "alice-example",
+		" alice_example-2 ":    "alice_example-2",
+		"ACoAAB1example":       "",
+		"urn:li:fsd_profile:x": "",
+		"":                     "",
+		"has space":            "",
+		"a/b":                  "",
+	} {
+		if got := linkedInSlug(in); got != want {
+			t.Errorf("linkedInSlug(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if n, _ := Get("linkedin"); n.OwnHandle == nil {
+		t.Error("LinkedIn reads its own handle")
+	}
+}

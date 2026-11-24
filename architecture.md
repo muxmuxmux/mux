@@ -35,8 +35,9 @@ user actions.
 - Build tags can drop individual connectors from the binary to reduce its size.
 - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
   monthly release set of the bridges, and a bump script rebuilds every connector together against it.
-- A connector with no release that suits the set, such as Discord's bridgev2 port or X's
-  mautrix-twitter (whose last release lags its X Chat fixes), is pinned to one
+- A connector with no release that suits the set, such as Discord's bridgev2 port, X's
+  mautrix-twitter (whose last release lags its X Chat fixes) or Beeper's LINE connector (which has
+  no Go module tags), is pinned to one
   commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
   build unmodified against the release set's shared libraries. The bump script keeps that commit, or
   moves it only when given a new one, and rebuilds and tests it with the rest.
@@ -57,11 +58,26 @@ The core consists of these packages:
   the only reader and writer of its own database, `graph.db`. It reads the main store, never the
   other way round: no other component imports `graph` or reads `graph.db` to decide anything, and
   the API asks it for Today only when the UI does.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
+- `sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`
+  holding Outlook's OAuth sign-in), `imap`, `pop3`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
-  only carries its frames.
+  only carries its frames. `localsend` is the LocalSend peer on the local network (see
+  [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the
+  platform only holds Android's multicast lock while it runs.
+  `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
+  discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
+  multicast lock while it runs.
+
+### The UI's reads
+
+- The store and every bridge share one SQLite connection pool. After a start, bridges catching up
+  fill it with writers waiting for SQLite's single write lock.
+- The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+  prefs. They use their own small read-only pool on the same file instead. In WAL mode these
+  readers never wait for a writer, so the hub is answered as soon as the store is open, while
+  networks start and catch up (see [views.md](views.md#opening-the-app)).
 
 ## Two ingestion paths into one store
 

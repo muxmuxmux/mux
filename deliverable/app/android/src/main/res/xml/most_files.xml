@@ -4,5 +4,7 @@
     <cache-path name="picked" path="picked/" />
     <!-- Downscaled pictures shown in notifications (apps.md "Android notifications"). -->
     <cache-path name="notif" path="notif/" />
+    <!-- Connect code pictures handed to the share sheet, one per network (views.md "Connect"). -->
+    <cache-path name="qr" path="qr/" />
     <files-path name="blobs" path="most/blobs/" />
 </paths>

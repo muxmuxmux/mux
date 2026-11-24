@@ -37,8 +37,8 @@ func graphState(t *testing.T, c *Core) string {
 	return st.State
 }
 
-// TestGraphSeparation (graph.md "How the separation is kept"): Graph is off by default and a
-// contacts sync then creates no graph.db; once on, card birthdays reach Today; deleting graph.db
+// TestGraphSeparation (graph.md "How the separation is kept"): Graph is on by default; turned off,
+// a contacts sync creates no graph.db; once on again, card birthdays reach Today; deleting graph.db
 // from under the core leaves the hub, search and people answering, and Graph reports itself off.
 func TestGraphSeparation(t *testing.T) {
 	c, events := newBareCore(t)
@@ -47,9 +47,10 @@ func TestGraphSeparation(t *testing.T) {
 		"key": "nadja", "name": "Nadja Ford", "phones": []string{"+421900000001"},
 		"events": []map[string]any{{"type": "birthday", "date": birthday.AddDate(-30, 0, 0).Format(time.DateOnly)}},
 	}}}
-	if s := graphState(t, c); s != "off" {
+	if s := graphState(t, c); s != "on" {
 		t.Fatalf("default state %q", s)
 	}
+	call(t, c, "graph.set_state", map[string]any{"state": "off"})
 	call(t, c, "contacts.device_sync", contacts)
 	dbPath := filepath.Join(c.cfg.DataDir, "graph.db")
 	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
@@ -97,6 +98,12 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "graph.connections", map[string]any{"person_id": 1})
 	call(t, c, "graph.who", map[string]any{"query": "Stripe"})
 	call(t, c, "graph.source.set", map[string]any{"id": "text.messages", "on": true})
+	call(t, c, "graph.map", nil)
+	call(t, c, "graph.map.search", map[string]any{"query": "Lisbon"})
+	call(t, c, "graph.life_events", map[string]any{"person_id": 1})
+	call(t, c, "graph.stories", map[string]any{"person_id": 1})
+	call(t, c, "graph.story_rings", nil)
+	call(t, c, "graph.notify.set", map[string]any{"on": false, "kind": "in_town"})
 	call(t, c, "timers.tick", nil)
 
 	if err := os.Remove(dbPath); err != nil {

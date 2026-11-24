@@ -7,18 +7,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,7 +35,7 @@ import androidx.compose.ui.unit.dp
 
 /** The chip label of a network: "Email" for mail, "SMS/RCS" for Google Messages. */
 fun chipLabel(network: String): String = when (network) {
-    "gmail", "imap", "email" -> "Email"
+    "gmail", "outlook", "imap", "email" -> "Email"
     "gmessages" -> "SMS/RCS"
     else -> networkLabel(network)
 }
@@ -72,11 +79,19 @@ fun prependOlder(entries: List<TimelineEntry>, older: List<TimelineEntry>, reque
     return older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
 }
 
-/** The search field shown while searching within a contact or group. */
+/**
+ * The search field shown while searching within a contact or group. With [onClose] it opens focused
+ * and ends in an ✕ that closes search (views.md "Network filter and search").
+ */
 @Composable
-fun TimelineSearchField(query: String, onQuery: (String) -> Unit, hint: String) {
+fun TimelineSearchField(query: String, onQuery: (String) -> Unit, hint: String, onClose: (() -> Unit)? = null) {
+    val focus = remember { FocusRequester() }
     OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true, placeholder = { Text(hint) },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+        trailingIcon = onClose?.let { close -> {
+            IconButton(onClick = close) { Icon(Glyphs.Close, contentDescription = "Close search", modifier = Modifier.size(20.dp)) }
+        } },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus))
+    if (onClose != null) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** Search results as snippets, newest first; tapping one jumps to it in the timeline. */

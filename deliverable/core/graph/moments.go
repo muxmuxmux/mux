@@ -319,7 +319,30 @@ func (g *Graph) NotifyBirthdays(ctx context.Context) bool {
 		return false
 	}
 	v, _ := metaGet(ctx, db, "notify/birthdays")
-	return v == "on"
+	return v != "off" // on by default (graph.md "Notifications")
+}
+
+// NotifyInTown reports whether Notify me when someone is in town is on (on by default).
+func (g *Graph) NotifyInTown(ctx context.Context) bool {
+	db, err := g.conn(false)
+	if err != nil {
+		return false
+	}
+	v, _ := metaGet(ctx, db, "notify/in_town")
+	return v != "off"
+}
+
+// SetNotifyInTown sets Notify me when someone is in town.
+func (g *Graph) SetNotifyInTown(ctx context.Context, on bool) error {
+	db, err := g.conn(false)
+	if err != nil {
+		return err
+	}
+	v := "off"
+	if on {
+		v = "on"
+	}
+	return metaSet(ctx, db, "notify/in_town", v)
 }
 
 // SetNotifyBirthdays sets Notify me of birthdays.
@@ -337,7 +360,7 @@ func (g *Graph) SetNotifyBirthdays(ctx context.Context, on bool) error {
 
 // NextNotifyDue is when the birthday notification is next due, 0 for never.
 func (g *Graph) NextNotifyDue(ctx context.Context) int64 {
-	if g.State() != StateOn || !g.NotifyBirthdays(ctx) {
+	if g.State() != StateOn || (!g.NotifyBirthdays(ctx) && !g.NotifyInTown(ctx)) {
 		return 0
 	}
 	db, err := g.conn(true)
@@ -350,12 +373,72 @@ func (g *Graph) NextNotifyDue(ctx context.Context) int64 {
 	if done, _ := metaGet(ctx, db, "notify/day"); done == now.Format(time.DateOnly) || now.Hour() >= notifyLast {
 		at = at.AddDate(0, 0, 1)
 	}
+	// Wake the phone only for a day with something to announce, so Graph never pulls the core's
+	// next timer forward for nothing.
+	if !g.hasNoticeOn(ctx, at) {
+		return 0
+	}
 	return at.UnixMilli()
+}
+
+type noticeCache struct {
+	gen  int64
+	days map[string]bool
+}
+
+// hasNoticeOn reports whether a day has a birthday (or, today, a visitor) to announce, cached
+// until Graph's data changes.
+func (g *Graph) hasNoticeOn(ctx context.Context, day time.Time) bool {
+	key := day.Format(time.DateOnly)
+	gen := g.gen.Load()
+	g.noticeMu.Lock()
+	if c := g.notices; c != nil && c.gen == gen {
+		if v, ok := c.days[key]; ok {
+			g.noticeMu.Unlock()
+			return v
+		}
+	}
+	g.noticeMu.Unlock()
+	loc := g.loc()
+	now := g.now().In(loc)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	found := false
+	if g.NotifyBirthdays(ctx) {
+		if hidden, err := g.hiddenAnchors(ctx); err == nil {
+			if cards, err := g.dateCards(ctx, day0, hidden); err == nil {
+				for _, c := range cards {
+					if c.Kind == KindBirthday && c.Day == key {
+						found = true
+						break
+					}
+				}
+			}
+		}
+	}
+	if !found && g.NotifyInTown(ctx) && key == day0.Format(time.DateOnly) {
+		if ms, err := g.AllMoments(ctx); err == nil {
+			for _, m := range ms {
+				if m.Kind == KindInTown {
+					found = true
+					break
+				}
+			}
+		}
+	}
+	g.noticeMu.Lock()
+	if g.notices == nil || g.notices.gen != gen {
+		g.notices = &noticeCache{gen: gen, days: map[string]bool{}}
+	}
+	g.notices.days[key] = found
+	g.noticeMu.Unlock()
+	return found
 }
 
 // BirthdayNotice is one birthday to announce.
 type BirthdayNotice struct {
-	Key      string `json:"key"`
+	Key string `json:"key"`
+	// Kind is birthday or in_town.
+	Kind     string `json:"kind"`
 	PersonID int64  `json:"person_id"`
 	Name     string `json:"name"`
 	Avatar   string `json:"avatar,omitempty"`
@@ -365,7 +448,8 @@ type BirthdayNotice struct {
 // DueBirthdays returns today's birthdays to announce once it is notification time, and marks the
 // day done; nil otherwise.
 func (g *Graph) DueBirthdays(ctx context.Context) ([]BirthdayNotice, error) {
-	if g.State() != StateOn || !g.NotifyBirthdays(ctx) {
+	birthdays, inTown := g.NotifyBirthdays(ctx), g.NotifyInTown(ctx)
+	if g.State() != StateOn || (!birthdays && !inTown) {
 		return nil, nil
 	}
 	db, err := g.conn(true)
@@ -389,19 +473,24 @@ func (g *Graph) DueBirthdays(ctx context.Context) ([]BirthdayNotice, error) {
 		return nil, err
 	}
 	var out []BirthdayNotice
-	ps := map[int64]bool{}
+	ps := map[string]bool{}
 	for _, m := range moments {
-		if m.Kind != KindBirthday || ps[m.PersonID] {
+		want := (m.Kind == KindBirthday && birthdays) || (m.Kind == KindInTown && inTown)
+		key := fmt.Sprint(m.Kind, m.PersonID)
+		if !want || ps[key] {
 			continue
 		}
-		ps[m.PersonID] = true
+		ps[key] = true
 		pp, err := g.loadPeople(ctx, []int64{m.PersonID}, nil)
 		if err != nil || pp.byID[m.PersonID] == nil {
 			continue
 		}
 		p := pp.byID[m.PersonID]
 		text := strings.Replace(m.Line, "Birthday today", p.Name+"'s birthday", 1)
-		out = append(out, BirthdayNotice{Key: m.Key, PersonID: p.ID, Name: p.Name, Avatar: p.Avatar, Text: text})
+		if m.Kind == KindInTown {
+			text = p.Name + " is " + strings.Replace(strings.ToLower(m.Line[:1])+m.Line[1:], "in ", "in ", 1)
+		}
+		out = append(out, BirthdayNotice{Key: m.Key, Kind: m.Kind, PersonID: p.ID, Name: p.Name, Avatar: p.Avatar, Text: text})
 	}
 	return out, nil
 }

@@ -31,6 +31,16 @@ type Settings struct {
 		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
 		SyncConversations int `json:"sync_conversations,omitempty"`
 	} `json:"linkedin,omitzero"`
+	// Matrix options (matrix.md "Network settings").
+	Matrix struct {
+		// PrivateReceipts marks chats read with private receipts.
+		PrivateReceipts bool `json:"private_receipts,omitempty"`
+		// UnmuteLargeRooms turns off "Mute large rooms by default".
+		UnmuteLargeRooms bool `json:"unmute_large_rooms,omitempty"`
+	} `json:"matrix,omitzero"`
+	// MatrixPickleKey reads the key of Matrix's encryption store from the core's secret store. The
+	// core sets it; it is never saved with the settings.
+	MatrixPickleKey func() ([]byte, error) `json:"-"`
 	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
 	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
 	Incognito           bool              `json:"incognito,omitempty"`
@@ -92,9 +102,32 @@ type Network struct {
 	// account next connects.
 	Spaces   func(login *bridgev2.UserLogin) ([]Space, error)
 	SetSpace func(ctx context.Context, login *bridgev2.UserLogin, spaceID string, bridged bool) error
+	// Requests, when set, lists the account's pending requests that are not chats (requests.md):
+	// Discord friend requests, Reddit chat requests. It reads what the connector already holds and
+	// makes no request to the network.
+	Requests func(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error)
+	// AnswerRequest, when set, accepts or declines one of them, only on the user's tap.
+	AnswerRequest func(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error
+	// AcceptMessageRequest, when set, accepts a pending message request whose connector has no
+	// accept call of its own (requests.md), only on the user's tap.
+	AcceptMessageRequest func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) error
+	// OwnHandle, when set, reads the account's own public handle that the connector's remote
+	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
+	// slug, Signal's username link.
+	OwnHandle func(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error)
+	// LAN, when set, marks a network that runs on the local network's multicast, such as Bonjour
+	// chat (xmpp.md "Bonjour chat"): the app holds Android's multicast lock and hands it the Wi-Fi
+	// link only while it wants one.
+	LAN *LANHooks
 	// BenignErrors are error lines the connector logs that are expected in most, each given as the
 	// texts the line must all contain; the core logs them at debug level instead.
 	BenignErrors [][]string
+	// KeepaliveWanted, when set, reports whether a login needs the shared keepalive now, such as
+	// an IRC login whose connection is open; nil means every login with a Wake does.
+	KeepaliveWanted func(login *bridgev2.UserLogin) bool
+	// AppVisible, when set, tells the network's connector whether the app is on screen
+	// (core-api.md "app.visible"), for connections kept only while the app is open (irc.md).
+	AppVisible func(br *bridgev2.Bridge, visible bool)
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.
@@ -106,6 +139,42 @@ func BenignErrors() [][]string {
 		}
 	}
 	return out
+}
+
+// LANHooks connect a local-network connector to the app's Wi-Fi link (xmpp.md "Bonjour chat").
+type LANHooks struct {
+	// Want reports whether the connector wants the link (it has an account) and its mode: "open"
+	// runs only while the app is on screen, "always" also in the background.
+	Want func(connector bridgev2.NetworkConnector) (want bool, mode string)
+	// SetLink hands the connector the Wi-Fi link to use, or nil to stop it.
+	SetLink func(connector bridgev2.NetworkConnector, link *LANLink)
+}
+
+// LANLink is the Wi-Fi link the app found: its interface name and index and its IPv4 addresses.
+// The app supplies them because Go can't list interfaces on Android 11 and later.
+type LANLink struct {
+	Interface string   `json:"interface,omitempty"`
+	Index     int      `json:"index,omitempty"`
+	IPv4      []string `json:"ipv4,omitempty"`
+}
+
+// OwnHandle is an account's own public handle: the username others look it up by, and the
+// network's own link to the account when it can't be built from the username.
+type OwnHandle struct {
+	Username string
+	Link     string
+}
+
+// PolledRequest is one pending request that is not a chat (requests.md).
+type PolledRequest struct {
+	Kind     string // store.RequestFriend, store.RequestChat
+	NativeID string
+	Name     string
+	Handle   string
+	Avatar   string
+	Context  string
+	URL      string
+	TS       int64 // ms; 0 when the network gives no time
 }
 
 // Space is one space of an account (a Discord guild), and whether most bridges it.

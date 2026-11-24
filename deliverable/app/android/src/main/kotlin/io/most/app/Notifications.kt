@@ -80,7 +80,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x", "irc", "line", "matrix", "xmpp", "bonjour")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile
@@ -463,6 +463,7 @@ object Notifications {
     /** Graph's birthday channel, made the first time one is announced (graph.md "Birthday notifications"). */
     private const val CHANNEL_BIRTHDAYS = "graph_birthdays"
     const val EXTRA_SCREEN = "io.most.app.SCREEN"
+    const val EXTRA_PERSON = "io.most.app.PERSON"
 
     /** A birthday of the day (graph.md "Birthday notifications"); tapping it opens Today. */
     fun onGraphBirthday(context: Context, evt: JsonObject) {
@@ -470,25 +471,103 @@ object Notifications {
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_BIRTHDAYS) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Birthdays of the day, from Graph"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_BIRTHDAYS, "Birthdays and visitors", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Birthdays of the day and people in town, from Graph"
             })
         }
         val id = 700_000 + (str("key").hashCode() and 0xffff)
+        val personId = str("person_id").toLongOrNull() ?: 0L
         val open = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .setData(android.net.Uri.parse("most://today"))
-            .putExtra(EXTRA_SCREEN, "today")
+            .setData(android.net.Uri.parse("most://person/$personId"))
+            .putExtra(EXTRA_SCREEN, "person")
+            .putExtra(EXTRA_PERSON, personId)
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val n = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(str("title").ifBlank { "A birthday today" })
-            .setContentText("Say happy birthday")
+            .setContentText(if (str("kind") == "in_town") "Say hello" else "Say happy birthday")
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply { avatarIcon(context, str("avatar"))?.let { setLargeIcon(it.toIcon(context)) } }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    private const val CHANNEL_KDECONNECT_PAIR = "kdeconnect_pair"
+
+    /**
+     * A computer asks to pair while the app is not on screen (kdeconnect.md "Pairing"): the tap
+     * opens the app, where the pair dialog with the verification key waits.
+     */
+    fun onKdeConnectPairRequest(context: Context, evt: JsonObject) {
+        if (appResumed || !canPost(context)) return
+        val device = evt["device"] as? JsonObject ?: return
+        val name = (device["name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A computer" }
+        val key = (device["verification_key"] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_KDECONNECT_PAIR) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_KDECONNECT_PAIR, "KDE Connect pairing", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A computer on the network asks to pair"
+            })
+        }
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val n = NotificationCompat.Builder(context, CHANNEL_KDECONNECT_PAIR)
+            .setSmallIcon(R.drawable.ic_net_kdeconnect)
+            .setContentTitle("Pair with $name?")
+            .setContentText(if (key.isBlank()) "Open most to answer" else "Key $key. Open most to answer")
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .setContentIntent(PendingIntent.getActivity(context, 699_999, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(699_999, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    private const val CHANNEL_REQUESTS = "requests"
+
+    /**
+     * A new request (requests.md "Notifications"): one quiet notification, no sound or vibration, on
+     * its own channel; tapping it opens Requests. The core says whether the user's switch allows it.
+     */
+    fun onRequest(context: Context, evt: JsonObject) {
+        if ((evt["notify"] as? JsonPrimitive)?.content != "true" || !canPost(context)) return
+        val req = evt["request"] as? JsonObject ?: return
+        fun str(key: String) = (req[key] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_REQUESTS) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_REQUESTS, "Requests", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Message requests, friend requests and invitations"
+                setSound(null, null)
+                enableVibration(false)
+            })
+        }
+        val id = 800_000 + (str("id").hashCode() and 0xffff)
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://requests/" + str("id")))
+            .putExtra(EXTRA_SCREEN, "requests")
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val who = str("name").ifBlank { "Someone" }
+        val text = str("preview").ifBlank { str("context") }.ifBlank { "New request" }
+        val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("$who · ${io.most.shared.networkLabel(str("network"))}")
+            .setContentText(text)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         try {
             NotificationManagerCompat.from(context).notify(id, n)
@@ -529,7 +608,9 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "today") io.most.shared.NavRequest.Today
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
+        io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )

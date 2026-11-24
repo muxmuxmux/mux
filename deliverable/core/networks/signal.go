@@ -3,6 +3,10 @@
 package networks
 
 import (
+	"context"
+	"encoding/base64"
+	"errors"
+
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
 )
@@ -20,7 +24,32 @@ func init() {
 		Recommended:     "qr",
 		RecommendReason: "Your number stays on your phone",
 		AdjustLoginStep: adjustSignalStep,
+		OwnHandle:       signalOwnHandle,
 	})
+}
+
+// signalOwnHandle reads the account's username and its username link, the code Signal itself
+// shows under Profile → QR code or link, from the account record the device already synced. It
+// makes no request. Without a username there is no link, and the code falls back to the number.
+func signalOwnHandle(_ context.Context, login *bridgev2.UserLogin) (OwnHandle, error) {
+	sc, ok := login.Client.(*signal.SignalClient)
+	if !ok || sc.Client == nil || sc.Client.Store == nil {
+		return OwnHandle{}, errors.New("Signal is not connected")
+	}
+	ar := sc.Client.Store.AccountRecord
+	if ar == nil {
+		return OwnHandle{}, nil
+	}
+	return OwnHandle{Username: ar.GetUsername(), Link: signalUsernameLink(ar.GetUsername(), ar.GetUsernameLink().GetEntropy(), ar.GetUsernameLink().GetServerId())}, nil
+}
+
+// signalUsernameLink is Signal's username link: https://signal.me/#eu/ and the URL-safe base64 of
+// the link's 32-byte entropy and 16-byte server ID, the form signalmeow resolves.
+func signalUsernameLink(username string, entropy, serverID []byte) string {
+	if username == "" || len(entropy) != 32 || len(serverID) != 16 {
+		return ""
+	}
+	return "https://signal.me/#eu/" + base64.RawURLEncoding.EncodeToString(append(append([]byte{}, entropy...), serverID...))
 }
 
 func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {

@@ -70,7 +70,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     /** Mute, Mark unread and Delete chat on a hub row; none for email-only threads. */
     @Composable
     fun RowItems(thread: Thread, dismiss: () -> Unit) {
-        if (thread.networks.isNotEmpty() && thread.networks.all { it == "gmail" }) return
+        if (thread.isEmailOnly()) return
         DropdownMenuItem(text = { Text(if (thread.muted) "Unmute" else "Mute") },
             onClick = { dismiss(); act { api.muteChats(thread.conversationIds.ifEmpty { listOf(thread.conversationId) }, !thread.muted) } })
         if (thread.unreadCount == 0 && thread.conversationId != 0L) {
@@ -143,7 +143,7 @@ fun rememberChatActions(api: Api, onDeleted: (Long) -> Unit = {}): ChatActions {
 fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
     val threads by produceState<List<Thread>?>(null) {
         value = try {
-            api.threads(limit = 60).filter { t -> t.conversationId != 0L && !(t.networks.isNotEmpty() && t.networks.all { it == "gmail" }) }
+            api.threads(limit = 60).filter { t -> t.conversationId != 0L && !t.isEmailOnly() }
         } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     AlertDialog(

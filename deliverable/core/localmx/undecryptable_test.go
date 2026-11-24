@@ -39,6 +39,8 @@ func TestMapUndecryptable(t *testing.T) {
 			Mapped{Kind: "message", Summary: ViewOnceSummary}},
 		{"view once sent elsewhere", `{"msgtype":"m.notice","body":"` + waViewOnceSent + `","fi.mau.whatsapp.undecryptable":true}`,
 			Mapped{Kind: "message", Summary: ViewOnceSentSummary}},
+		{"Matrix message waiting for its key", `{"msgtype":"m.notice","body":"Waiting for this message's key","io.most.undecryptable":true}`,
+			Mapped{Kind: store.KindPending, Summary: PendingKeySummary}},
 		{"same notice without the marker stays a message", `{"msgtype":"m.notice","body":"Decrypting message from WhatsApp failed"}`,
 			Mapped{Kind: "message", Summary: "Decrypting message from WhatsApp failed"}},
 		{"recovery edit", `{"msgtype":"m.image","body":"* a.jpg","m.new_content":{"msgtype":"m.image","body":"a.jpg","filename":"a.jpg","url":"mxc://most.local/p"},` +

@@ -1,8 +1,11 @@
 # Graph
 
 **Graph** is an optional layer over [people.md](people.md). It collects facts about the user's
-people (birthdays, anniversaries, where they live, where they work), the source of every fact, and
-signals when something happens. It shows them in a feed, **Today**. Graph is P1 at the user's
+people (birthdays, anniversaries, where they live, where they work, their stories and statuses,
+their life events), the source of every fact, and how people are connected. It shows all of it where
+the person already is: on their contact profile, in their thread and on their hub row, plus a
+birthday notification on the day, a world map in the channel rail, and people found by city, employer,
+group and circle in hub search. Graph is P1 at the user's
 request (see [roadmap.md](roadmap.md)). The research and later steps are in
 [plan/graph.md](plan/graph.md).
 
@@ -30,20 +33,26 @@ These are hard rules for every part of Graph:
 
 ## On and off
 
-Graph has three states, set in **Settings → Graph** (the hub's overflow menu, **Graph**):
+Graph has three states, set in **Settings → Graph**:
 
 | State | What runs | What shows | Graph's data |
 |---|---|---|---|
-| **Off** (default) | Nothing | Nothing; the app is exactly as without Graph | None: `graph.db` does not exist |
-| **On** | The enabled sources | Today and the Graph settings | Kept current |
+| **On** (default) | The enabled sources | Everything below | Kept current |
 | **Paused** | Nothing | Nothing but the Graph settings | Kept as it was |
+| **Off** | Nothing | Nothing; the app is exactly as without Graph | None: `graph.db` does not exist |
 
-- Graph is off until the user turns it on. Turning it on shows what it reads and that nothing
-  leaves the device.
+- Graph is on by default, with every source on (the user's decision): it starts the first time the
+  core runs. Settings → Graph says what each source reads and that nothing leaves the device.
+- A source's switch is stored only when the user flips it; a source with no stored switch is on.
+  So a source added in a later version is on in an install whose Graph already ran.
 - Turning it off asks one question: **Keep Graph's data** (paused; turning it on again catches up)
   or **Delete Graph's data** (off; the file is deleted).
 - **Delete Graph's data** is also a button of its own while Graph is on or paused. It deletes
   `graph.db` and turns Graph off.
+- Off is remembered by a small marker file, `graph.disabled`, beside `most.db`, so an off Graph
+  stays off; without the marker and without `graph.db`, the core turns Graph on. An install that
+  had no `graph.db` before this default (Graph was never on, or its data was deleted) is turned on
+  once, since the two cannot be told apart.
 - While Graph is off or paused, contact sources hand it nothing: the core discards the extra card
   fields (see [contacts.md](contacts.md)), and no Graph source reads anything.
 - Turning Graph on asks the platform to read the phone's contacts again, so card facts arrive at
@@ -52,19 +61,20 @@ Graph has three states, set in **Settings → Graph** (the hub's overflow menu, 
 ### How the separation is kept
 
 - **Its own database.** Graph lives in `graph.db` beside `most.db` in the app's data directory (see
-  [data-model.md](data-model.md#graph-database)). Its state (on or paused) is stored in that file,
-  so "off" is the file's absence and deleting the file is a complete off.
+  [data-model.md](data-model.md#graph-database)). Its state (on or paused) is stored in that file;
+  "off" is the file's absence plus the `graph.disabled` marker, and deleting the file is a complete
+  off.
 - **One-way dependency.** The `graph` component reads the main store; nothing in `store`, `people`,
   `localmx`, the sources or the chat API reads `graph.db` or asks Graph anything to decide what
   they do.
-- **Graph never writes into chat data.** Today and every card are rendered from Graph and the main
-  store when asked for. Nothing Graph makes is an item, conversation or identity in `most.db`.
+- **Graph never writes into chat data.** The profile's sections, moments and lifts are rendered from
+  Graph and the main store when asked for. Nothing Graph makes is an item, conversation or identity in `most.db`.
 - **Names, not row IDs.** Graph names a human by an identity's `(network, native_id)` and an item
   by its native ID, never by a local row ID, so a merge, a split or a store rebuild never
   invalidates Graph, and Graph follows people across merges the way their messages do.
-- **Tested as such.** The core's test suite runs with Graph off; a test turns Graph on, deletes
-  `graph.db` under it, and checks that the hub, search and merging still answer, and that Graph
-  reports itself off.
+- **Tested as such.** A test turns Graph off and checks that a contacts sync creates no `graph.db`;
+  it then turns Graph on, deletes `graph.db` under it, and checks that the hub, search and merging
+  still answer, and that Graph reports itself off.
 
 ## The knowledge model
 
@@ -90,7 +100,7 @@ knowledge are added by registering a predicate, not by changing the schema.
 3. **Fact**: the resolved view per person and predicate. It is computed from the active claims of
    all the person's identities when it is asked for, so it is always current with the grouping.
 4. **Signal**: something that happened or is about to, raised from facts, the calendar or the
-   clock, and shown as a card in Today.
+   clock, and shown where the person is: a moment, a lift, a life event or a notification.
 
 ### Entities
 
@@ -130,9 +140,9 @@ log means the same after a merge or split. Kinds so far:
 
 - `hide_person`: **Hide from Graph**. No card is shown about the person, and nothing new is
   learned about them. Undone by `show_person`.
-- `signal`: the state of one card: dismissed, snoozed until a time, or "fine as it is" (see
-  [Reconnect](#reconnect)).
-- `star` and `unstar`: **Star** a person (see [Starred and cadence](#starred-and-cadence)).
+- `signal`: the state of one signal: dismissed, snoozed until a time, or "fine as it is" (see
+  [Keep in touch](#keep-in-touch)).
+- `star` and `unstar`: **Star** a person (see [Keep in touch](#keep-in-touch)).
 - `cadence`: the person's hand-set **Keep in touch** cadence in days, `0` for automatic or `-1`
   for never.
 
@@ -151,19 +161,22 @@ can audit there, not a promise.
 
 ## Sources
 
-Every source built so far is green: local, sanctioned, and adding no account risk. None contacts
-any host.
+Every source built so far is green: local or sanctioned, and adding no account risk. Every source
+is on by default; each has its own switch. The only hosts Graph contacts are Telegram's (through
+the connection the Telegram account already holds), the ICS feeds the user adds, and map tiles.
 
 | Source | Group | Reads | Gives | Needs | Default |
 |---|---|---|---|---|---|
 | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
 | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
-| **Your city** (`nearby`) | Location | The city you set for Nearby, typed or from one on-demand coarse location read | Who is here, in town, trips | Nothing, or location once when you tap Use my location | On |
-| **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | **Off** |
-| **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | **Off** |
-| **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | **Off** |
-| **WhatsApp statuses** (`wa.status`) | Stories and statuses | That a person posted a WhatsApp status, from the status chat the WhatsApp connection already receives; never its content | Status pointers | Nothing | **Off** |
-| **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | **Off** |
+| **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
+| **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | On |
+| **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
+| **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
+| **WhatsApp statuses** (`wa.status`) | Stories and statuses | The statuses the WhatsApp connection already receives into its status chat: text, photos and videos | The person's current statuses on their profile | Nothing | On |
+| **Telegram stories** (`tg.stories`) | Stories and statuses | The active stories of the user's Telegram contacts, through the Telegram connection (`stories.getAllStories`), at most every 45 minutes; their photos and videos are downloaded into the blob store | The person's current stories on their profile | **Telegram**, through the logged-in account | On |
+| **Telegram birthdays** (`tg.birthdays`) | Contacts and calendar | Contacts' birthdays as Telegram shares them (`contacts.getBirthdays`), at most every 7 hours | `born_on` claims | **Telegram**, through the logged-in account | On |
+| **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
@@ -171,8 +184,8 @@ any host.
   its cards do not show; what it already gave is kept until the user forgets it.
 - **Forget what was learned from…** a source deletes its observations, the claims they supported,
   and the card states of its signals.
-- Reading message and email **text** for facts is opt-in, off by default, with one switch per
-  source (see [Facts from text](#facts-from-text)).
+- Reading message and email **text** for facts is on by default, with one switch per source (see
+  [Facts from text](#facts-from-text)).
 - A source that would contact a host (ICS feeds, a geocoder) must list it in the registry before it
   is built, and it is shown under the source in the settings screen.
 
@@ -192,9 +205,9 @@ any host.
 
 ## Facts from text
 
-On-device rules read what people tell the user. They are opt-in: **Facts from your messages** and
-**Facts from your emails** are off until the user turns them on, each on its own. No cloud model
-is used; the rules are English and Slovak pattern tables in the core.
+On-device rules read what people tell the user. **Facts from your messages** and **Facts from your
+emails** are on by default, each with its own switch. No cloud model is used; the rules are English
+and Slovak pattern tables in the core.
 
 - **What is read.** Messages a person sends the user in a 1:1 chat or a group of at most 10
   people, and emails a person sends the user. The user's own messages are read only for birthday
@@ -211,19 +224,20 @@ is used; the rules are English and Slovak pattern tables in the core.
     wished them "happy birthday" (or "všetko najlepšie") on the same day in two or more years.
     Gives `born_on` without a year.
 - **How it is kept.** Every fact found is an `inferred` claim with the message or email as its
-  evidence ("She wrote it on WhatsApp · 2 Dec"), confidence 0.6. It shows as a moment in the
-  person's thread at the message's time, and for 14 days in Today's **Recently** section and as a
+  evidence ("She wrote it on WhatsApp · 2 Dec"), confidence 0.6. It shows in the profile's
+  **Life events**, as a moment in the person's thread at the message's time, and for 7 days as a
   line on the person's hub row (never a lift). A card-stated fact always wins over an inferred one.
-- **Confirm or Not right.** Each such moment and card offers **Confirm** (the claim becomes
+- **Confirm or Not right.** Each such moment and life event offers **Confirm** (the claim becomes
   certain) and **Not right** (it is rejected, and the same item never gives it again). Both are the
   user's ops.
 - Sensitive life events (job loss, illness, bereavement) are not looked for.
 
 ## Network emails, statuses and events
 
-These sources are **pointers**: Graph records that something happened, about whom, when and where
-it learned it, and a link that opens the network's own app. It never fetches the post, story or
-page.
+Network emails and event emails are **pointers**: Graph records that something happened, about
+whom, when and where it learned it, and a link that opens the network's own app; it never fetches
+the post or page. WhatsApp statuses and Telegram stories are **content**: they already reach `most`
+through a connection it holds, and the profile plays them.
 
 ### Network emails
 
@@ -241,17 +255,33 @@ page.
   (case and diacritics ignored); otherwise the email is skipped.
 - Each gives a pointer: a new position (`job_change`, with title and company when the subject
   says), a work anniversary, a birthday today (`born_on`, stated by the network, trusted below the
-  phone card), a post or a story (`posted`), or going to an event (`attends`). The card's **Open
-  in LinkedIn** (or Facebook, Instagram) opens the network's notifications in its app or site, and
-  **Open email** opens the email in `most`.
+  phone card), a post or a story (`posted`), or going to an event (`attends`). Its life event's
+  **Open in LinkedIn** (or Facebook, Instagram) opens the network's notifications in its app or
+  site, and **Open email** opens the email in `most`.
 
 ### WhatsApp statuses
 
-- WhatsApp's own connection already receives statuses into its status chat. **WhatsApp statuses**
-  reads only who posted and when from that chat; never the content.
-- A status gives a `posted` pointer: a ring-style line "Posted a status" in Today's Recently and on
-  the person's row for the day. **Open in WhatsApp** opens WhatsApp; `most` does not open the status
-  itself, so it never sends a view receipt.
+- WhatsApp's own connection already receives statuses into its status chat (the connector's
+  `status@broadcast` room). **WhatsApp statuses** reads the statuses of the last 24 hours from it:
+  the text, the photo or the video, and who posted it and when.
+- They show on the poster's profile (see [Stories and statuses](#stories-and-statuses)).
+
+### Telegram stories and birthdays
+
+- **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
+  for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
+  minutes and only while Graph and the source are on, and stops at the first flood-wait answer
+  until it has passed. Each story's photo or video (at most 20 MB) is downloaded into the blob store
+  and its caption kept; a story is dropped when it expires.
+- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`) at most every 7
+  hours, as Telegram recommends; each gives a `born_on` claim (with the year when shared), trusted
+  below the phone card.
+- Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
+  `most` makes only when the user taps **Mark seen**.
+- The first poll runs when the core starts and the Telegram account is loaded, then on the timer
+  within those limits. Each poll is bounded (3 minutes for stories, 45 seconds per story file, 1
+  minute for birthdays), so a stuck call never stops the next one, and each writes one log line with
+  its counts (stories, people, media, birthdays), never names.
 
 ### Events from email and calendar feeds
 
@@ -266,159 +296,161 @@ page.
   event counts by its first instance. Removing a feed deletes what it gave.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
-  and attendees of a feed's event. Today shows each upcoming event (the coming 7 days) that the
-  user or at least one shown person attends: "Web Summit · Adam is going", with its source; a
-  feed's event that nobody the user knows attends is not shown.
+  and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is
+  in that person's life events on their profile ("Going to Web Summit · Thursday"), with its
+  source; a feed's event that nobody the user knows attends is not shown.
 
-## Today
+## On the profile
 
-**Today** is the feed: one screen of what is coming up with the user's people that is not a
-conversation. It is calm and finite: grouped by day for the coming week, then Reconnect, with no
-infinite scroll.
+Graph has no feed of its own. What it knows about a person shows on their contact profile (see
+[views.md](views.md#contact-profile)), under the header, in this order, while Graph is on. With
+Graph off or paused, or the person hidden from Graph, none of it is there.
 
-- **Where.** While Graph is on, the channel rail shows a **Today** entry directly below Inbox (and
-  below Drafts when it shows), with a dot while Today has a card the user has not seen. Unlike the
-  channels, it is a destination, not a filter: tapping it opens the Today screen. With Graph off or
-  paused the entry is absent, so the rail is exactly as without Graph.
-- **Sections.** *Today*, *Tomorrow*, then one section per day of the coming week (named by its
-  weekday and date), each with that day's birthdays, anniversaries, events with people, in-town
-  people and trips; then *Reconnect*; then *Recently*: the last 14 days' facts from text, network
-  pointers and statuses, newest first. An empty section is left out. When nothing is coming up, Today says so and how Graph
-  learns things.
-- **Card.** Each card shows the person's merged picture and name, what is happening in one line
-  ("Birthday · turns 38", "Anniversary", "Lunch with Sofia and Dave · 12:30"), the source in small
-  type ("From your phone contacts"), and its actions.
-- **Why do I see this?** Every card's menu opens a sheet that lists its evidence in plain words, one
-  row per source: "Phone contact card 'Nadja Ford' · read 20 Nov", "Phone calendar 'Work'", "Your
-  message history: 41 conversations, usually every 9 days; last 12 Jun". Disagreeing values are
-  listed too.
-- **Actions.** **Message** opens the person view (its composer on the default channel); an event
-  card's **Open** opens the event's thread; **Dismiss** hides the card. Graph never drafts or sends
-  anything. Every card also offers **Hide from Graph** for its person.
-- **Seen.** Opening Today marks every card on it as seen; the rail's dot is about unseen cards
-  only, never a count, and never touches unread counts.
-- People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and the
-  user's own person are never shown. People hidden from Graph are never shown.
+- People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
+  the user's own person get no Graph sections, except About on the user's own profile.
 
-### Birthdays and anniversaries
+### Stories and statuses
 
-- A birthday card shows on the day and in the 7 days before it, in its day's section. With the year
-  known it says the age the person turns ("turns 38"); otherwise just "Birthday".
-- A birthday on 29 February is shown on 28 February in years that are not leap years.
-- A person with several identities shows one card; the date comes from the resolved fact.
-- Dismissing a birthday card hides it for that year only.
+- When the person has a WhatsApp status or a Telegram story from the last 24 hours, their picture
+  in the profile header has a **ring**, and a **strip** under the header shows one thumbnail per
+  status or story, oldest first (a text status as its first words on its colour), each with its
+  network's glyph and time.
+- Tapping the ring or a thumbnail opens **most's viewer** on that one: a photo, a video (played),
+  or a text status in large type, with the caption under it. Swiping (or tapping the right edge)
+  moves to the next, the left edge to the previous; swiping down closes it.
+- **No seen receipt.** Viewing in `most` never tells WhatsApp or Telegram, whatever the Incognito
+  setting. The viewer has **Mark seen on WhatsApp** (or **on Telegram**): only that tap sends the
+  network's read receipt for that status (or `stories.readStories` up to that story).
+- The hub row's picture and the person view's header picture carry the same ring while the person
+  has a new status or story, as a visual cue only: tapping them does what it always did.
 
-### Events with people
+### About
 
-- An event card shows each phone calendar event of the coming 7 days that has at least one
-  attendee or organizer, other than the user, who belongs to a person shown in Today. Cancelled
-  events and events the user declined are left out.
-- It shows the title, the time, the place when the event has one, and the people's faces and names
-  ("with Sofia and 2 others").
-- **Open** opens the event's thread, as the hub row does (see
-  [calendar-meetings.md](calendar-meetings.md#events-in-threads)). Today does not change when or
-  how events surface in the hub.
+The person's facts: birthday (with the age when the year is known), anniversaries and other dates,
+work (title and company), city and addresses. Each row names its source in small type; tapping it
+opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
+**On the map**, which opens the [Map](#map) centred on that city.
 
-### Reconnect
+### Life events
 
-Fading relationships, found from history alone (the `history` source):
+The person's facts and pointers, newest first: moves, new jobs and positions, work anniversaries,
+engagements and weddings (from text and from network emails), posts and stories the networks
+mailed about, and events they are going to. Each row has its source and time, **Why?**, and its
+actions: **Open in <network>** for a pointer, **Open email** or **Open message** for its item,
+**Confirm** and **Not right** for an inferred fact, and **Dismiss**. The list shows the 5 newest
+with **See all**.
 
-- **Sessions.** A person's messages, calls and emails in their person thread are grouped into
-  conversations: a gap of more than 6 hours starts a new one. Only the last 3 years are read.
-- **Rhythm** is the person's typical gap: the median gap between consecutive conversations.
-- **Strength** is a decayed sum over conversations: each counts 1, or 1.5 when both sides wrote,
-  halving every 90 days. Its **peak** is its highest value at any conversation.
-- **Fading**: a person with at least 4 conversations whose peak is in the top fifth of everyone's
-  peaks, whose current silence is at least 2.5 times their rhythm and at least 60 days, and at
-  most 3 years.
-- **Picks.** Reconnect shows at most 3 fading people a day. The day's picks are fixed the first
-  time Today is built that day. Picks are ranked first by a **reason to write now**, then by peak:
-  a birthday in the coming week, then their last message being unanswered ("Their message from 4
-  Nov is unanswered"); otherwise the card says "You wrote last".
-- The card says the rhythm and the silence in words ("You used to talk every 2 weeks; last 4
-  months ago").
-- **Actions.** **Message**; **Snooze a month** hides the person from Reconnect for 30 days; **Fine
-  as it is** hides them until their silence doubles from what it was then.
+### Keep in touch
 
-### Starred and cadence
+- **Star** (or **Unstar**) and **Keep in touch**: Automatic, every week, 2 weeks, month, 3 months,
+  6 months, year, or Never. Both are the user's ops, kept by identity, so they follow the person
+  through merges.
+- Under them, the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
+  and, when they are **fading** or **due**, a line saying so with **Snooze a month** and **Fine as
+  it is**.
+- **Rhythm and fading.** A person's messages, calls and emails in their person thread are grouped
+  into conversations (a gap of more than 6 hours starts a new one; only the last 3 years are read).
+  Their **rhythm** is the median gap between conversations. **Strength** is a decayed sum (each
+  conversation counts 1, or 1.5 when both sides wrote, halving every 90 days), and its **peak** is
+  its highest value. A person is **fading** with at least 4 conversations, a peak in the top fifth
+  of everyone's, and a silence of at least 2.5 times their rhythm and 60 days (at most 3 years).
+  A **starred** person is fading under the same silence rule with at least 2 conversations, whatever
+  their peak. A hand-set cadence makes the person **due** once their silence passes it; Never keeps
+  them out.
+- **Snooze a month** hides the line for 30 days; **Fine as it is** hides it until the silence
+  doubles from what it was then.
 
-- The contact profile's About section has **Star** (or **Unstar**) and **Keep in touch**:
-  Automatic, every week, 2 weeks, month, 3 months, 6 months, year, or Never. Both are the user's
-  ops, kept by identity, so they follow the person through merges.
-- A **starred** person counts as someone who mattered whatever their peak: they are fading once
-  their silence passes 2.5 times their rhythm and 60 days, with at least 2 conversations.
-- A hand-set cadence replaces the rhythm rule: the person is due once their silence passes the
-  cadence, whatever their peak or number of conversations, with at least 1 conversation. Never
-  keeps them out of Reconnect.
-- Due people are Reconnect candidates like fading ones; a starred or hand-set person ranks above
-  one found only from history.
+### Connections
 
-### The Reconnect screen
+A small interactive graph of the person's links (see [Connections](#connections-1)):
 
-The row of views at the top of Today opens **Reconnect**, with every candidate rather than the day's three:
+- The person is in the centre; their strongest linked people (at most 14) are around them, each as
+  their picture with their first name; each line's thickness shows the link's weight.
+- Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
+  groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
+  opens that person's profile with their own graph, so the user can walk from person to person.
+- **See all** lists every link, strongest first, with the same line and sheet.
 
-- **Fading**: everyone fading or due, with their rhythm (or cadence), silence and reason to write.
-- **Waiting on you**: people whose last message, in the last 30 days, the user has not answered,
-  newest first.
-- **Starred**: every starred person with their cadence and when they last talked.
+## Notifications
 
-Each row opens the person view, and fading rows carry Snooze a month and Fine as it is.
-
-### Birthday notifications
-
-- **Settings → Graph → Notify me of birthdays** is off by default. While it and Graph are on, at
-  9:00 each morning (the phone's time) the core announces today's birthdays of people shown in
-  Today, once per day, as one notification per person: "Nadja's birthday · turns 38". Tapping it
-  opens Today.
-- A dismissed birthday card is not notified. Nothing is notified at night: after 21:00 the day's
-  notification is skipped.
+- **Birthdays.** On the day, at 9:00 (the phone's time), one notification per person whose birthday
+  it is: "Nadja's birthday · turns 38", from phone cards, Telegram, network emails or wishes. Tapping
+  it opens the person view, with the composer ready. A birthday is not notified after 21:00, nor
+  for the user, `directory`-tier or hidden people. On by default; **Settings → Graph → Notify me of
+  birthdays** turns it off.
+- **In town.** On the day someone is [in town](#in-town-and-trips), at 9:00, "Dave is in
+  Bratislava today", opening the person view. On by default, with its own switch, **Notify me when
+  someone is in town**.
+- Both use one **Birthdays and visitors** notification channel and are announced once per person and
+  day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
+  announce.
 
 ## Moments
 
 A **moment** is a fact about a person that has a date and is worth showing where the person
-already is: today's birthday or anniversary, and (from later sources) a new job, a move, a life
-event, a story or post pointer, or being in town. Moments are read from Graph when a view is drawn;
-they are never items in the main store.
+already is: today's birthday or anniversary, a new job, a move, a life event, a story or status,
+or being in town. Moments are read from Graph when a view is drawn; they are never items in the
+main store.
 
 ### Moments in threads
 
 - The person view shows the person's moments in the timeline at their time, styled like system
   lines, not bubbles: an icon, one line ("Birthday today · turns 38") and the source in small type.
   A moment newer than the last message sits at the bottom, just above the composer.
-- Tapping a moment opens Why do I see this?; its menu offers **Dismiss** and, for an inferred
-  fact, **Confirm** and **Not right** (see [Facts from text](plan/graph.md#6-reading-text-on-the-device)
-  once that source exists).
+- Tapping a moment opens Why do I see this? (or a pointer's app); its menu offers **Dismiss** and,
+  for an inferred fact, **Confirm** and **Not right**.
 
 ### Inbox lifts and the Moments filter
 
 - Only two kinds **lift** a person's row in the hub: their birthday today, and their being in town
-  (see [plan/graph.md](plan/graph.md#8-nearby) for Nearby). A lifted row moves up to just below the
-  pinned rows and shows the moment ("Birthday today") as a line above its preview, with a small
-  mark. It never gets an unread count and its unread state is unchanged.
+  today. A lifted row moves up to just below the pinned rows and shows the moment ("Birthday
+  today") as a line above its preview, with a small mark. It never gets an unread count and its
+  unread state is unchanged.
 - A row lifts at most once per person per day, and never when it is muted or archived, or the
   person is in the `directory` tier or hidden from Graph. People with no thread get no row.
+- A fact from the last 7 days shows as the row's moment line too, without a lift.
 - Lifts follow the active profile: they only reorder rows the hub already shows.
 - The hub's filter chips gain **Moments** while Graph is on: it shows only the threads whose person
-  has a moment today.
+  has a moment.
 - With Graph off, the hub has no lifts, no moment lines and no Moments chip.
 
-## Places
+## In the channel rail
 
-**Places** answers "who lives in Lisbon" from the addresses on contact cards (`lives_at`). It opens
-from the row of views at the top of Today.
+While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
+**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
+Graph off or paused the entry is absent. Circles and Who do I know at… have no screen of their own:
+they are part of hub search (see [In search](#in-search)).
 
-- People are grouped by **city** as written on their card, with its country; the same city written
-  with different case or spacing is one place. A place's row shows the city, the country, how many
-  people live there and a few faces; places are sorted by that count, then by name.
-- An address with no city is grouped under its country alone; one with neither is not placed.
-- Tapping a place lists its people, each with the address and its source; tapping a person opens
-  their contact profile.
-- A search field filters places by city, region or country ("Portugal" lists every Portuguese
-  city).
-- People are shown under the same rules as Today: never the user's own person, `directory`-tier
-  people or people hidden from Graph. A person with addresses in several cities is listed in each.
-- Each place is matched to the on-device [gazetteer](#the-gazetteer) and, when it matches, gets
-  coordinates: those places are drawn on the [Map](#map).
+## Map
+
+A world map of where people live.
+
+- **Data.** Each person's places are their card addresses: the city on a card is matched to the on-device [gazetteer](#the-gazetteer), else a city from a fact. Only the city's
+  centroid is used, never a precise point.
+- **The map.** OpenStreetMap raster tiles, as location messages draw them (see
+  [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
+  from the whole world to a street, in whole zoom levels from 1 to 19 (the tile server's range;
+  no gesture, search or Zoom in goes past it). Tiles, people and gestures share one projection, so
+  people stay on their place at every zoom, and the map draws only inside its own area, below the
+  search field. Tiles load only for what is on screen, are cached, carry only the tile's
+  coordinates, and show the attribution.
+- **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
+  at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
+  Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
+  their city (spread in a small circle when several share it). The core builds the four
+  groupings once per change, so moving the map only picks a grouping and draws it.
+- **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
+  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
+  name and a "+N" circle for the rest. A
+  cluster of one is that person's picture alone. A person with no photo shows the usual initials
+  picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
+  screen are drawn, and pictures are loaded once and kept while the map is open.
+- **Tapping.** Tapping a country, region or city ring opens a sheet listing its people (name, city,
+  the address's source), with **Zoom in**; a person opens their profile.
+- **Search.** A search field finds a city, region or country ("Portugal") and moves the map there.
+- **Your city.** When the user has set their city (Settings → Graph → Your city), **Near me**
+  centres the map on it, and its sheet lists who lives there and within 100 km.
+- **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
 
 ### The gazetteer
 
@@ -432,42 +464,20 @@ from the row of views at the top of Today.
   place, such as a calendar event's location, is tried part by part from its last comma-separated
   part to its first.
 - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
-- Geocoding never leaves the device. A city the gazetteer does not know stays in Places by name,
-  without a pin.
+- A city the gazetteer does not know is listed in its country's sheet by name, without a pin.
 
-### Map
+### In town and trips
 
-- **Places** has a **Map** view beside its list: one bubble per matched city at its coordinates,
-  sized by how many people live there, with the count. Tapping a bubble selects that city's people
-  in the list below the map. Pinch and drag move the map.
-- The map draws OpenStreetMap raster tiles the way location messages do (see
-  [chat-networks.md](chat-networks.md#maps)): tiles only for what is on screen, cached, with the
-  attribution shown. The tile request carries only the tile's coordinates, never who is there.
-- With no matched city, the map says so and the list is shown.
-
-## Nearby
-
-**Nearby** answers "who is in this city" and notices people coming to town. It is opt-in and
-city-level only.
-
-- **Your city.** Nearby opens from the row of views at the top of Today. The first time, it asks for **your city**:
-  typed and matched to the gazetteer, or **Use my location**, which asks the phone once for its
-  location (coarse is enough), matches it to the nearest gazetteer city and keeps only that city.
-  Coordinates are never stored. The city can be changed or cleared at any time; `most` never asks
+- **Your city** is set in Settings → Graph: typed and matched to the gazetteer, or **Use my
+  location**, which asks the phone once for its location (coarse is enough), matches it to the
+  nearest gazetteer city and keeps only that city. Coordinates are never stored. `most` never asks
   for location in the background and never shares it.
-- **Who is here.** People who live in your city (their card address), sorted by name, and people
-  whose city is within 100 km ("near Bratislava"), each with the address's source.
-- **In town.** A person is **in town** when a phone calendar event in the coming 7 days (or now)
-  has them as an attendee or organizer and a location that matches your city, while their home (a
-  card address) is elsewhere. The card says when and where it learned it: "In Bratislava on
-  Thursday · from your phone calendar". Today shows it in its day, the person's thread shows it as
-  a moment, and on the day itself it **lifts** their hub row (see
-  [Inbox lifts](#inbox-lifts-and-the-moments-filter)).
-- **Your trips.** A calendar event of yours in the coming 7 days whose location matches a city
-  other than yours is a **trip**: Today shows "Lisbon on Friday: Sofia and 2 others live there",
-  listing the people whose home is there or within 100 km.
-- The Graph source **Your city** (`nearby`) holds the chosen city; forgetting it clears the city.
-  It contacts nothing.
+- A person is **in town** when a phone calendar event in the coming 7 days (or now) has them as an
+  attendee or organizer and a location in your city, while their home is elsewhere. It is a life
+  event on their profile ("In Bratislava on Thursday"), a moment, a lift on the day, and a
+  notification on the day.
+- A calendar event of yours in another city is a **trip**: the profiles of the people who live
+  there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
 
 ## Connections
 
@@ -491,43 +501,43 @@ is sent anywhere.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name), so **how they know each other** can be said in words.
 
-### On the profile
-
-The contact profile's About section gains **Connections**: the person's strongest links, up to 12,
-each with the other person's picture and name and a line saying how ("3 groups: Fords, Climbing ·
-2 meetings · both at Stripe"). Tapping one opens Why do I see this? with every piece of evidence;
-the person's own row opens their profile.
-
 ### Circles
 
-- **Circles** opens from the row of views at the top of Today. Circles are clusters of people who
-  are linked to each other, found by greedy modularity merging over the weighted edges, run in a fixed
-  order so the result is the same every time for the same data. Circles of fewer than 3 people
-  are not shown.
-- A circle is named after what most of its links share: the group chat that links the most of its
-  members, else their most common employer, else their most common city, else "<first member>'s
-  circle". It lists its members, strongest first.
-- **Bridges** are people with links into two or more circles; Circles lists them with the circles
-  they connect.
-- **Who do I know at…** searches employers (card companies), cities (Places) and group chat
-  titles: "Stripe" lists everyone at Stripe, "Lisbon" everyone who lives there, "Climbing" every
-  member of a group chat with that in its name, each with the reason.
-- Circles are suggestions, not structure: nothing in chat changes, and a person can show up in a
-  circle and as a bridge.
+The user's whole network falls into circles:
 
-## Profile
+- **Circles** are clusters of linked people, found by greedy modularity merging over the weighted
+  edges, run in a fixed order so the result is the same every time for the same data. Circles of
+  fewer than 3 people are not shown. A circle is named after the group chat that links the most of
+  its members, else their most common employer, else their most common city, else "<first
+  member>'s circle".
+- **Bridges** are people with links into two or more circles.
+- Circles are suggestions, not structure: nothing in chat changes.
 
-While Graph is on, the contact profile (see [views.md](views.md#contact-profile)) shows an
-**About** section under its header with the person's facts: birthday (with the age when the year is
-known), anniversaries and other dates, work (title and company) and addresses. Each row names its
-source in small type; tapping it opens Why do I see this?, which also lists disagreeing values
-("Says 15 March"). With Graph off or paused, or the person hidden from Graph, the section is absent.
+### In search
+
+While Graph is on, hub search (see [views.md](views.md#hub-search)) also finds people by what Graph
+knows, which answers "Who do I know at…":
+
+- **Employers** (card companies): "Initech" finds everyone at Initech, "Works at Initech".
+- **Places**: a city, region or country from the people's card addresses: "Lisbon" finds everyone
+  who lives there, "Lives in Lisbon".
+- **Group chats**: "Climbing" finds every member of a group chat with that in its title, "In the
+  group 'Climbing'".
+- **Circles**: a circle's name finds its members, "In the circle 'Climbing'".
+- Starred people and people with a hand-set cadence rank a little higher (see
+  [views.md](views.md#ranking)).
+- The core keeps an index of these terms in memory, built when Graph opens and rebuilt in the
+  background when Graph's data changes or after an hour, so a search never waits for circles to be
+  recomputed; until the rebuild finishes, search uses the previous index. With Graph off or
+  paused, search finds none of these and works as before.
 
 ## Privacy
 
 - Graph's data about other people lives only in `graph.db`, is never logged (the log never
   holds names, dates or addresses from Graph), is never sent anywhere, and is deleted whole with
   **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
-- Graph keeps no track of where anyone is and polls no presence or last-seen.
-- Graph adds no request to any network. It reads only the main store and what the platform hands
-  it from device sources the user already turned on.
+- Graph keeps no track of where anyone is and polls no presence or last-seen. Places are city
+  centroids from the gazetteer, never a precise point.
+- Graph's only requests are Telegram's story and birthday calls on the Telegram connection, within
+  the limits above, the ICS feeds the user adds, and map tiles. It never sends, reacts, follows or
+  marks anything seen unless the user taps Mark seen.

@@ -34,6 +34,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- KDE Connect, LocalSend and Bonjour chat hold the multicast lock while they run, so broadcasts,
+         multicast announcements and mDNS arrive (kdeconnect.md, localsend.md, xmpp.md "Bonjour chat"). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Connect scans QR codes with the back camera, asked for when the screen opens (views.md). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -66,6 +70,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The share sheet: files or text to send with LocalSend, after picking a device (localsend.md). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <!-- Holds every network connection. specialUse, never dataSync (capped at 6 h/day on Android 15). -->
@@ -76,6 +91,18 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's own chat network connections open on the device; there is no server or push relay." />
+        </service>
+
+        <!-- Names the devices of Quick Share arrivals. Android binds it only after the user turns on
+             notification access; it reads only Quick Share's own notifications (nearby-share.md). -->
+        <service
+            android:name=".QuickShareListener"
+            android:exported="true"
+            android:label="most: Quick Share device names"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <receiver

@@ -20,6 +20,8 @@ data class SelfAccount(
     val email: String = "",
     val username: String = "",
     val name: String = "",
+    /** The network's own link to the account, such as Signal's username link, or "". */
+    val link: String = "",
 )
 
 /** What the user's own codes are built from (connect.self). */
@@ -96,12 +98,18 @@ fun whatsappLink(phone: String) = "https://wa.me/" + digitsOf(phone)
 fun telegramLink(username: String) = "https://t.me/" + username.removePrefix("@")
 fun telegramPhoneLink(phone: String) = "https://t.me/+" + digitsOf(phone)
 fun signalLink(phone: String) = "https://signal.me/#p/+" + digitsOf(phone)
-fun messengerLink(id: String) = "https://www.facebook.com/profile.php?id=$id"
-fun linkedinLink(id: String) = "https://www.linkedin.com/in/$id"
+/** A Messenger chat link: m.me opens the chat in Messenger, a facebook.com profile link does not. */
+fun messengerLink(idOrUsername: String) = "https://m.me/$idOrUsername"
+/** The form LinkedIn's own QR code holds: the public profile slug, never a member URN. */
+fun linkedinLink(slug: String) = "https://www.linkedin.com/in/$slug?fromQR=1"
 fun instagramLink(username: String) = "https://www.instagram.com/" + username.removePrefix("@")
 fun xLink(username: String) = "https://x.com/" + username.removePrefix("@")
-fun xIdLink(id: String) = "https://x.com/i/user/$id"
+/** X's documented link to an account by its numeric ID. */
+fun xIdLink(id: String) = "https://x.com/intent/user?user_id=$id"
 fun discordLink(id: String) = "https://discord.com/users/$id"
+/** An XMPP address as an RFC 5122 URI, which XMPP apps open as a chat. */
+fun xmppLink(jid: String) = "xmpp:" + jid.trim().removePrefix("xmpp:")
+
 fun redditLink(username: String) = "https://www.reddit.com/user/" + username.removePrefix("u/")
 fun githubLink(login: String) = "https://github.com/$login"
 fun mailtoLink(email: String) = "mailto:$email"
@@ -137,8 +145,13 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
             else -> null
         }
         "signal" -> ph.takeIf { it.isNotEmpty() }?.let { signalLink(it) }
-        "messenger" -> id.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }?.let { messengerLink(it) }
-        "linkedin" -> id.takeIf { it.isNotEmpty() }?.let { linkedinLink(it) }
+        "messenger" -> when {
+            user.isNotEmpty() -> messengerLink(user)
+            id.isNotEmpty() && id.all { c -> c.isDigit() } -> messengerLink(id)
+            else -> null
+        }
+        // Only the public slug makes a working link; a member URN ("ACoA…") or numeric ID does not.
+        "linkedin" -> user.takeIf { it.isNotEmpty() && !it.startsWith("ACoA") && !it.startsWith("urn:") }?.let { linkedinLink(it) }
         "instagram" -> user.takeIf { it.isNotEmpty() }?.let { instagramLink(it) }
         "x", "twitter" -> when {
             user.isNotEmpty() -> xLink(user)
@@ -148,6 +161,8 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         "discord" -> id.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }?.let { discordLink(it) }
         "reddit" -> user.takeIf { it.isNotEmpty() }?.let { redditLink(it) }
         "github" -> (user.ifBlank { id }).takeIf { it.isNotEmpty() }?.let { githubLink(it) }
+        // A bare JID; a group's anonymous occupant ("occ:…") has no address of its own.
+        "xmpp" -> (user.ifBlank { id }).takeIf { it.contains('@') && !it.startsWith("occ:") }?.let { xmppLink(it) }
         else -> null // Slack has no profile link outside a workspace; email and phone get their own chips.
     }
 }
@@ -155,7 +170,7 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
 private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String): String {
     val user = username.trim().removePrefix("@")
     return when {
-        user.isNotEmpty() && network != "github" && network != "reddit" -> "@$user"
+        user.isNotEmpty() && network != "github" && network != "reddit" && network != "xmpp" -> "@$user"
         user.isNotEmpty() -> user
         e164(phone).isNotEmpty() -> e164(phone)
         fallback.isNotBlank() -> fallback
@@ -167,7 +182,8 @@ private fun handleOf(network: String, phone: String, username: String, nativeId:
 fun selfQrCodes(s: SelfCodes): List<QrCode> {
     val l = CodeList()
     for (a in s.accounts) {
-        val link = profileLink(a.network, a.phone, a.username, a.nativeId) ?: continue
+        // The network's own link first: Signal's username link works without phone-number discovery.
+        val link = a.link.takeIf { it.startsWith("https://") } ?: profileLink(a.network, a.phone, a.username, a.nativeId) ?: continue
         l.add("${a.network}:${a.accountId}", a.network, handleOf(a.network, a.phone, a.username, a.nativeId, a.accountName), link)
     }
     if (s.bitchatVerify.isNotBlank()) l.add("bitchat", "bitchat", "Verify on Bitchat", s.bitchatVerify)
@@ -191,6 +207,53 @@ fun personQrCodes(p: PersonDetail): List<QrCode> {
     phones.forEach { l.add("phone:$it", "phone", it, telLink(it)) }
     emails.forEach { l.add("email:$it", "email", it, mailtoLink(it)) }
     return l.codes
+}
+
+/**
+ * The one line under a code that works only when the other person can do something about it
+ * (views.md "Connect"), or null. Profile links carry none. [own] words it for the user's own code.
+ */
+fun codeCaption(code: QrCode, own: Boolean): String? {
+    val c = code.content
+    return when {
+        c.startsWith("https://t.me/+") -> if (own) "Works if they can find you by phone number" else "Works if they can be found by phone number"
+        c.startsWith("https://signal.me/#p/") -> if (own) "Works if your number is findable on Signal" else "Works if their number is findable on Signal"
+        code.network == "bitchat" -> "Scan with Bitchat to verify"
+        else -> null
+    }
+}
+
+/** The text shared with a code (views.md "Connect"): a short line and the link, tappable without scanning. */
+fun shareText(code: QrCode, ownerName: String, own: Boolean): String {
+    val who = ownerName.trim()
+    return when (code.network) {
+        "phone" -> if (own) "My phone number: ${code.handle}" else if (who.isBlank()) "Phone number: ${code.handle}" else "$who's phone number: ${code.handle}"
+        "email" -> if (own) "My email: ${code.handle}" else if (who.isBlank()) "Email: ${code.handle}" else "$who's email: ${code.handle}"
+        "bitchat" -> if (own) "Verify me on Bitchat: ${code.content}" else "Verify on Bitchat: ${code.content}"
+        else -> if (own) "Add me on ${code.label}: ${code.content}"
+            else if (who.isBlank()) "${code.label}: ${code.content}" else "$who on ${code.label}: ${code.content}"
+    }
+}
+
+/** What Copy link copies: the link, or the bare number or address of a phone or email code. */
+fun copyValue(code: QrCode): String = when (code.network) {
+    "phone", "email" -> code.handle
+    else -> code.content
+}
+
+/** The Copy button's label for a code. */
+fun copyLabel(code: QrCode): String = when (code.network) {
+    "phone" -> "Copy number"
+    "email" -> "Copy address"
+    "bitchat" -> "Copy code"
+    else -> "Copy link"
+}
+
+/** The Share button's label: "Share" on the user's own code, "Share Nadja's WhatsApp" on a contact's. */
+fun shareLabel(code: QrCode, ownerName: String, own: Boolean): String {
+    if (own) return "Share"
+    val first = ownerName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    return if (first.isBlank()) "Share ${code.label}" else "Share $first's ${code.label}"
 }
 
 /** What a scanned code is. */
@@ -316,6 +379,8 @@ private fun parseWebLink(raw: String): Scanned? {
             else link(network = "instagram")
         "x.com", "twitter.com" -> when {
             first == "i" && segs.getOrNull(1) == "user" && segs.size >= 3 -> profile(raw, "x", nativeId = segs[2], link = link)
+            first == "intent" && segs.getOrNull(1) == "user" && !query["user_id"].isNullOrBlank() -> profile(raw, "x", nativeId = query["user_id"]!!, link = link)
+            first == "intent" && segs.getOrNull(1) == "user" && !query["screen_name"].isNullOrBlank() -> profile(raw, "x", username = query["screen_name"]!!, link = link)
             segs.size == 1 && first.lowercase() !in xReserved -> profile(raw, "x", username = first.removePrefix("@"), link = link)
             else -> link(network = "x")
         }

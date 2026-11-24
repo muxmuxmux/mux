@@ -232,6 +232,24 @@ data class TimelineEntry(
 @Serializable
 data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
+/** An account a 1:1 conversation with the identity belongs to. */
+@Serializable
+data class IdentityAccount(val identityId: Long, val accountId: String = "")
+
+/** A card member's context: its 1:1 message count and the accounts its identities talk through. */
+@Serializable
+data class MemberDetail(val personId: Long, val messages: Int = 0, val accounts: List<IdentityAccount> = emptyList())
+
+/** A cluster of persons that look like the same person (people.md "Suggestions"), anchor first. */
+@Serializable
+data class ClusterView(
+    val id: String,
+    val title: String = "",
+    val reasons: List<String> = emptyList(),
+    val persons: List<PersonSummary> = emptyList(),
+    val details: List<MemberDetail> = emptyList(),
+)
+
 @Serializable
 data class MergeResult(val personId: Long = 0)
 
@@ -246,6 +264,8 @@ data class HubFilter(
     val hasDraft: Boolean = false,
     val accountIds: List<String> = emptyList(),
     val archivedOnly: Boolean = false,
+    /** Only threads with a snooze not yet due, archived or not (views.md "Reminders and snooze"). */
+    val snoozedOnly: Boolean = false,
     val labelIds: List<Long> = emptyList(),
     /** Only this profile's conversations (views.md "Profiles"); null for no profile scope. */
     val profileId: String? = null,
@@ -270,6 +290,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.mutedOnly) put("muted_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
+        if (filter.snoozedOnly) put("snoozed_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
@@ -402,6 +423,18 @@ suspend fun Api.acceptSuggestion(id: String, personIds: List<Long> = emptyList()
 
 suspend fun Api.dismissSuggestion(id: String) {
     client.call("people.dismiss", buildJsonObject { put("suggestion_id", id) })
+}
+
+/** The open suggestions as clusters, one suggestion card each (people.md "Suggestions"). */
+suspend fun Api.suggestionClusters(): List<ClusterView> = client.request("people.clusters")
+
+/** Merges the ticked members of a card and dismisses each of them against the unticked [rest]. */
+suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>): MergeResult =
+    client.request("people.cluster_merge", buildJsonObject { put("person_ids", longs(chosen)); put("rest_ids", longs(rest)) })
+
+/** Dismisses every given person against every other (a card's Dismiss). */
+suspend fun Api.dismissCluster(personIds: List<Long>) {
+    client.call("people.cluster_dismiss", buildJsonObject { put("person_ids", longs(personIds)) })
 }
 
 suspend fun Api.merge(personIds: List<Long>, identityIds: List<Long> = emptyList()): MergeResult =

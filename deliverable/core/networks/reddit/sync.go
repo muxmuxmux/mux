@@ -24,8 +24,10 @@ const typingTimeout = 15 * time.Second
 
 // handleSync turns one /sync response into bridgev2 remote events. On the first sync (initial),
 // each joined room becomes a chat resync carrying its timeline for the first backfill. Chat
-// requests (invites) are left alone: they are accepted only on Reddit (chat-networks.md).
+// requests (invites) are only remembered for Requests: they are accepted only on Reddit
+// (chat-networks.md, requests.md).
 func (c *RedditClient) handleSync(ctx context.Context, resp *mautrix.RespSync, initial bool) {
+	c.noteInvites(resp)
 	for roomID, room := range resp.Rooms.Join {
 		if room == nil {
 			continue
@@ -365,6 +367,73 @@ func (c *RedditClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 				EmojiID: networkid.EmojiID(rc.RelatesTo.Key), Emoji: rc.RelatesTo.Key,
 				DBMetadata: &ReactionMetadata{EventID: r.ID},
 			})
+		}
+	}
+	return out
+}
+
+// noteInvites keeps the pending chat requests in the login metadata: an invite adds one, joining
+// or leaving the room (accepted or declined on Reddit) removes it. The caller saves the metadata
+// with the sync position.
+func (c *RedditClient) noteInvites(resp *mautrix.RespSync) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	meta := c.meta()
+	for roomID, room := range resp.Rooms.Invite {
+		if room == nil {
+			continue
+		}
+		req := &ChatRequest{}
+		own := meta.UserID
+		for _, evt := range room.State.Events {
+			if evt == nil || evt.StateKey == nil {
+				continue
+			}
+			evt.Type.Class = event.StateEventType
+			parse(evt)
+			switch evt.Type.Type {
+			case event.StateMember.Type:
+				m, _ := evt.Content.Parsed.(*event.MemberEventContent)
+				if m == nil {
+					continue
+				}
+				if id.UserID(*evt.StateKey) == own && m.Membership == event.MembershipInvite {
+					req.Inviter, req.TS = evt.Sender, evt.Timestamp
+				}
+			case event.StateRoomName.Type:
+				if n, _ := evt.Content.Parsed.(*event.RoomNameEventContent); n != nil {
+					req.RoomName = n.Name
+				}
+			}
+		}
+		for _, evt := range room.State.Events {
+			if evt != nil && evt.StateKey != nil && req.Inviter != "" && id.UserID(*evt.StateKey) == req.Inviter && evt.Type.Type == event.StateMember.Type {
+				if m, _ := evt.Content.Parsed.(*event.MemberEventContent); m != nil {
+					req.InviterName = m.Displayname
+				}
+			}
+		}
+		if meta.Invites == nil {
+			meta.Invites = map[id.RoomID]*ChatRequest{}
+		}
+		meta.Invites[roomID] = req
+	}
+	for roomID := range resp.Rooms.Join {
+		delete(meta.Invites, roomID)
+	}
+	for roomID := range resp.Rooms.Leave {
+		delete(meta.Invites, roomID)
+	}
+}
+
+// ChatRequests lists the pending chat requests (requests.md) by room.
+func (c *RedditClient) ChatRequests() map[id.RoomID]ChatRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[id.RoomID]ChatRequest{}
+	for roomID, r := range c.meta().Invites {
+		if r != nil {
+			out[roomID] = *r
 		}
 	}
 	return out
