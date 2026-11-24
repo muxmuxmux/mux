@@ -469,6 +469,62 @@ func TestSourcesFoldIntoTheDeliveryInTheHub(t *testing.T) {
 	}
 }
 
+func TestARidesConfirmationTextAndReceiptAreOneRide(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	lyft := "mx.google.com; dmarc=pass header.from=lyftmail.com"
+	f.email(f.now, "no-reply@lyftmail.com", "Lyft", "Your ride is scheduled",
+		"Your ride is scheduled for Fri 11 Dec 2026 at 7:30 PM.\nPickup: 100 Example Street\nDropoff: Toronto Pearson (YYZ)", "", lyft)
+	f.scan()
+	if due := f.e.NextReminderDue(ctx); due != 0 {
+		t.Fatal("the ride reminder is off by default")
+	}
+	on := true
+	_ = f.e.Set(ctx, Change{RideReminder: &on})
+	if due := f.e.NextReminderDue(ctx); due != time.Date(2026, 12, 11, 19, 15, 0, 0, toronto).UnixMilli() {
+		t.Fatalf("ride reminder at %v", time.UnixMilli(due))
+	}
+	f.text(time.Date(2026, 12, 11, 19, 33, 0, 0, toronto), "Lyft", "", "Lyft: Your driver Alex is arriving in a white Toyota Camry.")
+	f.email(time.Date(2026, 12, 11, 20, 10, 0, 0, toronto), "no-reply@lyftmail.com", "Lyft", "Your ride with Alex on December 11",
+		"Thanks for riding with Lyft!\nTotal $41.80\n\n7:34 PM\n100 Example Street\n8:01 PM\nToronto Pearson (YYZ)", "", lyft)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].kind != trk.KindRide {
+		t.Fatalf("one ride: %+v", got)
+	}
+	card, _ := f.e.Card(ctx, got[0].conv)
+	if card.Brief.Extra != "$41.80" || len(f.items(got[0].conv)) != 3 {
+		t.Fatalf("card: %+v", card.Brief)
+	}
+	// Once its time has passed, the ride is completed and archived.
+	f.now = time.Date(2026, 12, 13, 9, 0, 0, 0, toronto)
+	f.e.ArchivePass(ctx)
+	if got = f.all(); !got[0].archived {
+		t.Fatalf("past ride archived: %+v", got)
+	}
+}
+
+func TestAnAirportRideJoinsTheTrip(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.email(time.Date(2026, 12, 12, 16, 10, 0, 0, toronto), "noreply@uber.com", "Uber", "Your Saturday afternoon trip with Uber",
+		"Thanks for riding, Alice\nTotal CA$38.10\n\n3:20 PM\n100 Example Street, Toronto\n3:55 PM\nToronto Pearson (YYZ)", "",
+		"mx.google.com; dmarc=pass header.from=uber.com")
+	f.scan()
+	if g := f.e.TripGroups(ctx); len(g) != 1 || len(g[0].IDs) != 2 {
+		t.Fatalf("the airport ride joins the trip: %+v", g)
+	}
+	res, _ := f.e.Backfill(ctx)
+	if res.ByService["Uber"] != 1 {
+		t.Fatalf("rides by service: %+v", res.ByService)
+	}
+}
+
 func TestTwoChatsMergeWhenAnEmailLinksThem(t *testing.T) {
 	f := newFixture(t)
 	f.live()

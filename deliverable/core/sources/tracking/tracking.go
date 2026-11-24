@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "4"
+	backfillVersion = "5"
 	scanBatch       = 400
 )
 
@@ -104,6 +104,8 @@ type Settings struct {
 	// ShowTrackedSeparately lists the emails and texts of tracking chats in the hub as well; off by
 	// default, so they fold into the tracking chat (tracking.md "Folded in the hub").
 	ShowTrackedSeparately bool `json:"show_tracked_separately"`
+	// RideReminder reminds 15 minutes before a scheduled ride, off by default.
+	RideReminder bool `json:"ride_reminder"`
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -122,6 +124,7 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	}
 	s.PickupReminder, s.ReturnReminder = p["pickup_reminder"] == "1", p["return_reminder"] == "1"
 	s.ShowTrackedSeparately = p["show_tracked_separately"] == "1"
+	s.RideReminder = p["ride_reminder"] == "1"
 	s.LookbackDays = LookbackDays
 	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
 		s.LookbackDays = n
@@ -148,6 +151,7 @@ type Change struct {
 	PickupReminder        *bool          `json:"pickup_reminder"`
 	ReturnReminder        *bool          `json:"return_reminder"`
 	ShowTrackedSeparately *bool          `json:"show_tracked_separately"`
+	RideReminder          *bool          `json:"ride_reminder"`
 }
 
 // Set applies a settings change.
@@ -189,6 +193,9 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.CheckinReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "checkin_reminder", b(*c.CheckinReminder))
+	}
+	if c.RideReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "ride_reminder", b(*c.RideReminder))
 	}
 	if c.ShowTrackedSeparately != nil {
 		_ = st.SetPref(ctx, prefScope, "show_tracked_separately", b(*c.ShowTrackedSeparately))
@@ -256,6 +263,7 @@ type Active struct {
 	Total      int `json:"active"`
 	Deliveries int `json:"deliveries"`
 	Flights    int `json:"flights"`
+	Rides      int `json:"rides"`
 	Other      int `json:"other"`
 }
 
@@ -280,6 +288,8 @@ func (e *Engine) CountActive(ctx context.Context) (Active, error) {
 			a.Deliveries += n
 		case trk.KindFlight:
 			a.Flights += n
+		case trk.KindRide:
+			a.Rides += n
 		default:
 			a.Other += n
 		}
@@ -488,6 +498,7 @@ type BackfillResult struct {
 	Rules      int            `json:"rules"`
 	FailedAuth int            `json:"failed_auth"`
 	ByCarrier  map[string]int `json:"by_carrier,omitempty"`
+	ByService  map[string]int `json:"by_service,omitempty"`
 	ByAirline  map[string]int `json:"by_airline,omitempty"`
 	ByStore    map[string]int `json:"-"`
 	// Past trips kept as archived chats (tracking.md "Past trips"), by kind and year, by airline,
@@ -753,7 +764,7 @@ func (e *Engine) countTrackings(ctx context.Context) (int, error) {
 
 // tally fills the result's counts of what exists now, by kind, carrier and airline.
 func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
-	res.PastByYear, res.PastByAirline = map[string]int{}, map[string]int{}
+	res.PastByYear, res.PastByAirline, res.ByService = map[string]int{}, map[string]int{}, map[string]int{}
 	for _, g := range e.TripGroups(ctx) {
 		if g.Past {
 			res.PastTrips++
@@ -796,6 +807,9 @@ func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
 		case trk.KindFlight:
 			res.Flights++
 			res.ByAirline[firstNonEmpty(d.Airline, "unknown")]++
+		case trk.KindRide:
+			res.Others++
+			res.ByService[firstNonEmpty(d.Company, "unknown")]++
 		default:
 			res.Others++
 		}

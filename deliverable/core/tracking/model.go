@@ -144,6 +144,10 @@ type Details struct {
 	Reference string `json:"reference,omitempty"`
 	Shipper   string `json:"shipper,omitempty"`
 
+	// Rides: the fare with its currency and the driver's first name (tracking.md "Rides").
+	Fare   string `json:"fare,omitempty"`
+	Driver string `json:"driver,omitempty"`
+
 	// Flights, trains and buses.
 	Airline     string `json:"airline,omitempty"` // IATA code
 	AirlineName string `json:"airline_name,omitempty"`
@@ -241,6 +245,8 @@ func KeysOf(d *Details) []Key {
 			add("fnum", d.Airline+d.Number)
 		}
 		add("pnr", strings.ToUpper(d.PNR))
+	case KindRide:
+		rideKeys(d, add)
 	default:
 		if d.Confirmation != "" {
 			add("res", d.Kind+":"+normNumber(d.Confirmation))

@@ -398,8 +398,8 @@ scrolling page.
   search mode. A type shows only matching messages of that type, best matches first; with an empty
   query it lists the newest content of that type.
 - After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
-  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
-  restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
+  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Rides** (taxis and ride-hailing, by
+  service, place and date), **Bookings** (trains, buses, events and restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
   and they are in the same single-select row. With an empty query, a tracking chip lists its items
   active first (the soonest upcoming or most recent first), then past ones, newest first.
 - After the type chips and a thin divider, the row ends with the hub list's own two filters, which
@@ -1752,7 +1752,7 @@ before a weak message match.
   - **Files** show a file-type icon, the name and the size; tapping one opens it.
   - **Links** show the link preview card under the snippet.
   - Events and calls are rows with their snippet.
-  - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
+  - **Tracking items** (deliveries, flights, stays, car rentals, rides, bookings and trips) are their own
     result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
     or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
     in that line. Tapping one opens its tracking chat, and a trip opens its trip chat. Under the

@@ -29,6 +29,8 @@ func fromMarkup(items []map[string]any, in *Input) []Finding {
 			out = append(out, eventFinding(m, in))
 		case isType(m, "FoodEstablishmentReservation"):
 			out = append(out, restaurantFinding(m, in))
+		case isType(m, "TaxiReservation"):
+			out = append(out, taxiFinding(m, in))
 		}
 	}
 	var kept []Finding
@@ -451,3 +453,16 @@ func cleanSender(name, domain string) string {
 }
 
 var _ = time.Second
+
+func taxiFinding(m map[string]any, in *Input) Finding {
+	f := reservationBase(m, KindRide)
+	f.Company = firstNonEmpty(str(obj(m, "provider"), "name"), str(obj(m, "reservationFor"), "provider"), "Taxi")
+	pick := obj(m, "pickupLocation")
+	f.From = Place{Code: strings.ToUpper(str(pick, "iataCode")), Name: firstNonEmpty(str(pick, "name"), address(pick))}
+	f.Start = parseISO(str(m, "pickupTime"), AirportZone(f.From.Code), in.Zone)
+	if f.Status == StatusConfirmed {
+		f.Status = RideScheduled
+	}
+	f.Confirmation = str(m, "reservationNumber")
+	return f
+}

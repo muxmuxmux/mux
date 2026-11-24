@@ -286,6 +286,13 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Event", d.Name, false)
 			row("Place", d.Address, false)
 			row("Starts", TimeLabel(d.Start.Local), false)
+		case KindRide:
+			row("Service", d.Company, false)
+			row("Pick-up", strings.Trim(ClockLabel(d.Start.Local)+" · "+d.From.Name, " ·"), false)
+			row("Drop-off", strings.Trim(ClockLabel(d.End.Local)+" · "+d.To.Name, " ·"), false)
+			row("Date", DayLabel(d.Start.Local), false)
+			row("Fare", d.Fare, false)
+			row("Driver", strings.Trim(d.Driver+" · "+d.Name, " ·"), false)
 		case KindRestaurant:
 			row("Restaurant", d.Name, false)
 			row("Address", d.Address, false)
@@ -295,7 +302,9 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			}
 		}
 		row("Name", strings.Join(d.Passengers, ", "), false)
-		if d.ManageURL != "" {
+		if d.ManageURL != "" && d.Kind == KindRide {
+			c.Links = append(c.Links, CardLink{"Receipt", d.ManageURL, "other"})
+		} else if d.ManageURL != "" {
 			c.Links = append(c.Links, CardLink{"Manage booking", d.ManageURL, "manage"})
 		}
 	}
@@ -419,6 +428,13 @@ func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
 			b.Extra = "Platform " + d.From.Gate
 		}
 		b.CopyValue, b.CopyLabel = firstNonEmpty(d.PNR, d.Confirmation), "Booking code"
+	case KindRide:
+		b.Lead = strings.Trim(d.Company+" · "+RideRoute(d), " ·")
+		if t, ok := parseLocal(d.Start.Local); ok && len(d.Start.Local) > 10 {
+			b.When = t.Format("Mon 15:04")
+		}
+		b.Extra = d.Fare
+		b.CopyValue, b.CopyLabel = d.Confirmation, "Trip ID"
 	default:
 		b.Lead = strings.TrimSpace(firstNonEmpty(d.Name, d.Company, c.Title))
 		if d.Kind == KindCar {

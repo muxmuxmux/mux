@@ -133,6 +133,7 @@ data class TrackingStatus(
     val active: Int = 0,
     val deliveries: Int = 0,
     val flights: Int = 0,
+    val rides: Int = 0,
     val other: Int = 0,
     val backfill: TrackingBackfill = TrackingBackfill(),
     val checkinReminder: Boolean = true,
@@ -145,6 +146,8 @@ data class TrackingStatus(
     val lookbackDays: Int = 730,
     val pickupReminder: Boolean = false,
     val returnReminder: Boolean = false,
+    /** Reminds 15 minutes before a scheduled ride; off by default. */
+    val rideReminder: Boolean = false,
     /** Lists the emails and texts of tracking chats in the inbox too; off folds them in. */
     val showTrackedSeparately: Boolean = false,
 )
@@ -272,7 +275,9 @@ suspend fun Api.trackingSet(
     pickupReminder: Boolean? = null,
     returnReminder: Boolean? = null,
     showTrackedSeparately: Boolean? = null,
+    rideReminder: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    rideReminder?.let { put("ride_reminder", it) }
     showTrackedSeparately?.let { put("show_tracked_separately", it) }
     pickupReminder?.let { put("pickup_reminder", it) }
     returnReminder?.let { put("return_reminder", it) }
@@ -731,6 +736,9 @@ fun TrackingSettingsSection(api: Api) {
             "Off: the emails and texts of a delivery, flight or trip show as that one row, and stay in search.",
             s.showTrackedSeparately, ready) { on -> run { api.trackingSet(showTrackedSeparately = on) } }
 
+        SwitchLine("Ride", "15 minutes before a scheduled taxi or ride.", s.rideReminder, ready) { on ->
+            run { api.trackingSet(rideReminder = on) }
+        }
         SwitchLine("Car pick-up", "Two hours before a rental's pick-up.", s.pickupReminder, ready) { on ->
             run { api.trackingSet(pickupReminder = on) }
         }
@@ -851,6 +859,7 @@ fun tripLegIcon(kind: String): String = when (kind) {
     "flight" -> "✈️"
     "lodging" -> "🏨"
     "car" -> "🚗"
+    "ride" -> "🚕"
     "train" -> "🚆"
     "bus" -> "🚌"
     else -> "•"
@@ -952,6 +961,7 @@ fun collapsedLine(card: TrackingCard): String {
         "delivery" -> listOf(b.lead, b.status, b.`when`)
         "flight", "train", "bus" -> listOf(b.lead, b.`when`, b.status, b.extra)
         "trip" -> listOf(b.lead, b.`when`, b.extra)
+        "ride" -> listOf(b.lead, b.`when`, b.status, b.extra)
         else -> listOf(b.lead, b.`when`, b.status)
     }
     return parts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")

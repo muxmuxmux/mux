@@ -311,4 +311,17 @@ class TrackingTest {
         assertFalse(st.showTrackedSeparately, "tracked emails fold into their chat by default")
         assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"show_tracked_separately":true}""").showTrackedSeparately)
     }
+
+    @Test
+    fun ridesAreATrackingKind() {
+        val ride = TrackingCard(kind = "ride", brief = TrackingBrief(lead = "Uber · 100 Example Street → Toronto Pearson", `when` = "Fri 19:41",
+            status = "Completed", extra = "CA$23.45"))
+        assertEquals("Uber · 100 Example Street → Toronto Pearson · Fri 19:41 · Completed · CA$23.45", collapsedLine(ride))
+        assertEquals("🚕", tripLegIcon("ride"))
+        assertTrue(TrackingSearchTypes.any { it.first == "rides" && it.second == "Rides" })
+        assertSame(SearchGlyphs.Taxi, SearchGlyphs.of("rides"))
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"rides":2,"ride_reminder":false}""")
+        assertEquals(2, st.rides)
+        assertFalse(st.rideReminder)
+    }
 }

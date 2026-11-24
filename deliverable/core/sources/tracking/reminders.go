@@ -23,12 +23,12 @@ type reminder struct {
 
 func (e *Engine) reminders(ctx context.Context) []reminder {
 	set := e.Settings(ctx)
-	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder && !set.PickupReminder && !set.ReturnReminder {
+	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder && !set.PickupReminder && !set.ReturnReminder && !set.RideReminder {
 		return nil
 	}
 	now := e.o.Now().UnixMilli()
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT id, conversation_id, card, start_ts FROM most_tracking
-		WHERE kind IN ('flight', 'car') AND archived_ts = 0 AND status <> 'cancelled' AND (start_ts > ? OR end_ts > ?)`, now, now)
+		WHERE kind IN ('flight', 'car', 'ride') AND archived_ts = 0 AND status <> 'cancelled' AND (start_ts > ? OR end_ts > ?)`, now, now)
 	if err != nil {
 		return nil
 	}
@@ -42,6 +42,13 @@ func (e *Engine) reminders(ctx context.Context) []reminder {
 		}
 		var d trk.Details
 		_ = json.Unmarshal([]byte(card), &d)
+		if d.Kind == trk.KindRide {
+			// A scheduled ride: 15 minutes before its pick-up, while still ahead.
+			if set.RideReminder && d.Status == trk.RideScheduled && d.Start.TS > now && len(d.Start.Local) > 10 {
+				out = append(out, reminder{id, conv, "ride", d.Start.TS - int64(15*time.Minute/time.Millisecond), d.Start.TS})
+			}
+			continue
+		}
 		if d.Kind == trk.KindCar {
 			// A rental: two hours before pick-up and before return, each while still ahead.
 			lead := int64(2 * time.Hour / time.Millisecond)
@@ -107,13 +114,15 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 			text = "Car pick-up in 2 hours"
 		case "return":
 			text = "Car return in 2 hours"
+		case "ride":
+			text = "Ride in 15 minutes"
 		}
 		row, _ := e.loadRow(ctx, r.id)
 		if row != nil {
 			if r.kind == "checkin" && row.card.CheckinURL != "" {
 				text += " · Check in from the card"
 			}
-			if r.kind == "pickup" || r.kind == "return" {
+			if r.kind == "pickup" || r.kind == "return" || r.kind == "ride" {
 				p := row.card.From
 				if r.kind == "return" {
 					p = row.card.To

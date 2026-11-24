@@ -378,6 +378,35 @@ native ID of its earliest item's chat.
 - The trips are recomputed after every change, and `most_tracking_trip` records which item chats
   each trip gathers (see [data-model.md](data-model.md#tracking)).
 
+### Rides
+
+Taxi and ride-hailing trips are their own kind, **rides**, one item per ride. Rides belong to the
+sidebar's **Travel** group with flights, stays and rentals.
+
+- **Sources:** emails from Uber, Lyft, Bolt, FREENOW, Beck Taxi and Curb (by their sender domains):
+  receipts ("Thanks for riding", "Your Tuesday evening trip with Uber"), scheduled-ride
+  confirmations; their texts ("Your Uber is arriving now", "Lyft: Alex is arriving in a white
+  Prius"), read when the sender is the service; and schema.org `TaxiReservation` markup from any
+  authenticated sender. The [authentication gate](#the-authentication-gate) applies as usual.
+- **What a ride holds:** the service; the pick-up and drop-off as the message gives them, with their
+  times; the date; the fare with its currency ("CA$23.45"); the driver's first name and the car when
+  given; the trip ID; and the receipt link from an authenticated email.
+- **Merging:** a ride's confirmation, its "arriving" text and its receipt are one ride: by the
+  service's trip ID when both have it (`res:ride:<id>`), otherwise by the service and the pick-up
+  time within half an hour (`ride:<service>:<half hour>`, the two half hours around it).
+- **Status:** a scheduled ride in the future is **Scheduled** and active; **Arriving** while its
+  driver is on the way; **Completed** once its time has passed or its receipt came, and then it is
+  archived (a past ride, see [Past trips](#past-trips)).
+- **Reminder:** optional, off by default: 15 minutes before a scheduled ride's pick-up, "Ride in 15
+  minutes · <pick-up>". Past rides never remind.
+- **Trips:** a ride during a stay, or within six hours of a flight's departure or arrival (an
+  airport transfer), joins that trip.
+- **Card:** the service, pick-up and drop-off with their times, the fare, the driver and car, the
+  trip ID with Copy, and **Receipt**. Title: "🚕 Uber · Sat 12 Dec 18:12 · Example St → Toronto
+  Pearson". Collapsed: service and route · time · status · fare.
+- **Search:** the **Rides** type chip, and rides are found by service, place and date (see
+  [views.md](views.md#search-and-filters)).
+
 ### Car rentals
 
 Rentals are read from `RentalCarReservation` markup and, without markup, from Enterprise,
@@ -550,7 +579,7 @@ window again with them.
   `newer_than:730d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
   code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
   "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
-  "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
+  "your order" OR "your trip with" OR "thanks for riding" OR "your ride")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
   `newer_than:` operator and quoted phrases behave over IMAP as in the web search is
   **[unverified]**.
 - **Outlook:** a plain `UID SEARCH SINCE <date>` with an OR of `SUBJECT` and `BODY` for the same
@@ -583,7 +612,8 @@ window again with them.
     **Scan again**, and the last result,
     including what the lookback matched and stored;
   - **Show tracked emails separately in the inbox** (off);
-  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Car pick-up
+  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Ride (off),
+    Car pick-up
     (off) and Car return (off);
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
   - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;

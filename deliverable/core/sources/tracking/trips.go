@@ -40,7 +40,7 @@ type tripLeg struct {
 func (e *Engine) tripLegs(ctx context.Context) []tripLeg {
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, c.native_id, t.start_ts, t.end_ts, t.archived_ts > 0, t.card
 		FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
-		WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts, t.id`)
+		WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus', 'ride') ORDER BY t.start_ts, t.id`)
 	if err != nil {
 		return nil
 	}
@@ -165,6 +165,20 @@ func together(a, b *tripLeg, day int64) bool {
 	}
 	if bothFlights && a.d.To.Code != "" && a.d.To.Code == b.d.From.Code && b.start >= a.start && b.start-a.end <= day {
 		return true
+	}
+	// A ride during a stay, or within six hours of a flight (an airport transfer).
+	if a.d.Kind == trk.KindRide {
+		switch b.d.Kind {
+		case trk.KindLodging:
+			return a.start > 0 && b.start > 0 && a.start >= b.start-day/4 && a.start <= b.end+day/4
+		case trk.KindFlight, trk.KindTrain:
+			six := day / 4
+			return a.start > 0 && (abs64(a.start-b.start) <= six || b.end > 0 && abs64(a.start-b.end) <= six)
+		}
+		return false
+	}
+	if b.d.Kind == trk.KindRide {
+		return false // looked at from the ride's side
 	}
 	// A rental picked up or returned at a flight's airport around the flight.
 	if a.d.Kind == trk.KindCar && b.d.Kind == trk.KindFlight {
@@ -618,4 +632,11 @@ func tripDates(first, last int64, loc *time.Location) string {
 		return trk.RangeLabel(a, a)
 	}
 	return trk.RangeLabel(a, time.UnixMilli(last).In(loc).Format("2006-01-02"))
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
