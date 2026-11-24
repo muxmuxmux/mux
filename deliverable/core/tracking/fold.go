@@ -71,6 +71,24 @@ func Fold(ev []Evidence) Details {
 		over(&d.Company, f.Company)
 		over(&d.Address, f.Address)
 		over(&d.Fare, f.Fare)
+		over(&d.Total, f.Total)
+		over(&d.Refund, f.Refund)
+		over(&d.Payment, f.Payment)
+		if f.ReturnBy > 0 {
+			d.ReturnBy = f.ReturnBy
+		}
+		d.Food = d.Food || f.Food
+		for _, it := range f.Items {
+			found := false
+			for _, o := range d.Items {
+				if strings.EqualFold(o.Name, it.Name) {
+					found = true
+				}
+			}
+			if !found {
+				d.Items = append(d.Items, it)
+			}
+		}
 		over(&d.Driver, f.Driver)
 		over(&d.Confirmation, f.Confirmation)
 		overTimes(&d.Start, f.Start)
@@ -78,7 +96,12 @@ func Fold(ev []Evidence) Details {
 		if f.PartySize > 0 {
 			d.PartySize = f.PartySize
 		}
-		if f.Status != "" {
+		if f.Status != "" && d.Kind == KindOrder {
+			if r := orderRanks[f.Status]; r >= orderRanks[d.Status] {
+				d.Status = f.Status
+			}
+		}
+		if f.Status != "" && d.Kind != KindOrder {
 			if r := StageRank(f.Status); d.Kind == KindDelivery && r >= 0 {
 				if r >= bestRank {
 					bestRank, bestTS = r, e.TS
@@ -89,6 +112,13 @@ func Fold(ev []Evidence) Details {
 		}
 	}
 	switch d.Kind {
+	case KindOrder:
+		if d.Status == "" {
+			d.Status = StageOrdered
+		}
+		if d.Status == StageDelivered && d.DeliveredTS == 0 {
+			d.DeliveredTS = lastStatusTS
+		}
 	case KindDelivery:
 		switch {
 		case d.Status == StageDelivered:
@@ -233,6 +263,20 @@ func Title(d *Details) string {
 		return withDay("🎟️ "+firstNonEmpty(cut(d.Name, 50), "Event"), DayLabel(d.Start.Local))
 	case KindRestaurant:
 		return withDay("🍽️ "+firstNonEmpty(d.Name, "Restaurant"), TimeLabel(d.Start.Local))
+	case KindOrder:
+		what := cut(d.Item, 40)
+		if what == "" && d.Order != "" {
+			what = "Order " + d.Order
+		}
+		return strings.TrimSpace("🛍️ " + strings.Trim(firstNonEmpty(d.Store, "Order")+": "+what, ": "))
+	case KindPriceWatch:
+		return "🏷️ " + firstNonEmpty(cut(d.Name, 50), "Price watch")
+	case KindListing:
+		t := "💬 " + firstNonEmpty(d.Company, "Marketplace") + ": " + firstNonEmpty(cut(d.Name, 40), "Listing")
+		if len(d.Passengers) > 0 && d.Passengers[0] != "" {
+			t += " · " + d.Passengers[0]
+		}
+		return t
 	case KindRide:
 		t := withDay("🚕 "+firstNonEmpty(d.Company, "Ride"), TimeLabel(d.Start.Local))
 		if route := RideRoute(d); route != "" {

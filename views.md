@@ -326,8 +326,10 @@ list) is narrowed to the space beside it.
   7. **Deliveries**: Tracking's parcels (see [tracking.md](tracking.md#what-the-user-sees)).
   8. **Travel**: Tracking's flights, stays, car rentals, rides, bookings and trips, one member per
      type the user has.
-  9. **Shopping**: Facebook Marketplace's chats (see [Marketplace threads](#marketplace-threads)),
-     with room for other stores later.
+  9. **Shopping**: **Orders**, **Returns** (orders with an open return), **Price watch** and
+     **Marketplace** (Facebook Marketplace's chats, see [Marketplace threads](#marketplace-threads),
+     and the Kijiji and Craigslist listing chats), one member per type the user has (see
+     [shopping.md](shopping.md#sidebar-and-search)).
 
   Within Chats and Social, the known networks come first (WhatsApp, Messenger, Telegram, Signal,
   Google Messages; Instagram), then any other in alphabetical order. A network with several
@@ -473,7 +475,7 @@ scrolling page.
   search mode. A type shows only matching messages of that type, best matches first; with an empty
   query it lists the newest content of that type.
 - After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
-  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Rides** (taxis and ride-hailing, by
+  **Deliveries**, **Orders**, **Returns**, **Flights**, **Stays**, **Car rentals**, **Rides** (taxis and ride-hailing, by
   service, place and date), **Bookings** (trains, buses, events and restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
   and they are in the same single-select row. With an empty query, a tracking chip lists its items
   active first (the soonest upcoming or most recent first), then past ones, newest first.

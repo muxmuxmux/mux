@@ -52,7 +52,7 @@ type Options struct {
 	// Hold, when it reports true, holds a timed poll until the next Kick: the core's wake policy
 	// allows polls only at its poll passes while the phone is unused (battery.md "Polls").
 	Hold func() bool
-	Now    func() time.Time
+	Now  func() time.Time
 }
 
 // Account polls one GitHub account's inbox and runs its actions.

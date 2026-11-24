@@ -43,6 +43,8 @@ func TestPhoneCopy(t *testing.T) {
 	if err = st.Upgrade(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Price watches are kept only when on; on here, to count them.
+	_ = st.SetPref(ctx, prefScope, "price_watch", "1")
 	blobs := os.Getenv("TRACKING_BLOBS")
 	loc, _ := time.LoadLocation("America/Toronto")
 	e := New(Options{Store: st, Secrets: memSecrets{}, Loc: func() *time.Location { return loc },
@@ -94,6 +96,54 @@ func TestPhoneCopy(t *testing.T) {
 		}
 		rows.Close()
 		fmt.Printf("past item sources by sender: %s\n", counts(by))
+	}
+	// Shopping (shopping.md): orders by known store (any other shop is "other"), returns, refunds,
+	// food, payments, price watches and listings. Counts only.
+	if rows, err := db.Query(`SELECT t.id, t.kind, t.status, t.card FROM most_tracking t WHERE t.kind IN ('order', 'pricewatch', 'listing')`); err == nil {
+		byStore, shop := map[string]int{}, map[string]int{}
+		type ord struct {
+			id int64
+			d  trk.Details
+		}
+		var orders []ord
+		for rows.Next() {
+			var id int64
+			var kind, status, card string
+			if rows.Scan(&id, &kind, &status, &card) != nil {
+				continue
+			}
+			var d trk.Details
+			_ = json.Unmarshal([]byte(card), &d)
+			shop[kind]++
+			if kind != trk.KindOrder {
+				continue
+			}
+			orders = append(orders, ord{id, d})
+			name := "other"
+			if s := trk.ShopByKey(d.StoreKey); s != nil {
+				name = s.Name
+			}
+			byStore[name]++
+			switch {
+			case trk.ReturnOpen(status):
+				shop["open returns"]++
+			case status == trk.Refunded:
+				shop["refunds"]++
+			}
+			if d.Food {
+				shop["food orders"]++
+			}
+			if d.Payment != "" {
+				shop["with a payment receipt"]++
+			}
+		}
+		rows.Close()
+		for _, o := range orders {
+			if len(e.orderParcels(ctx, o.id)) > 0 {
+				shop["orders with parcels"]++
+			}
+		}
+		fmt.Printf("shopping: %s\norders by store: %s\n", counts(shop), counts(byStore))
 	}
 	// A rough estimate of the lookback's matches: the stored emails the search phrases match, per
 	// account, scaled from the stored span to the lookback's days.

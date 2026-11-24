@@ -103,7 +103,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 
     fun matches(t: Thread): Boolean = when {
         filter != null -> filter.matches(t)
-        trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes
+        trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes || t.kind == "marketplace" && MarketplaceType in trackingTypes
         kind != null && group != null -> t.kind == kind
         group != null -> t.networks.any { it in networks }
         repo != null -> repoMatches(repo, t)

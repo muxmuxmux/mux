@@ -44,6 +44,9 @@ func Detect(in Input) []Finding {
 	rules = append(rules, fl...)
 	rules = append(rules, rentalRules(&in)...)
 	rules = append(rules, rideRules(&in)...)
+	rules = append(rules, orderRules(&in)...)
+	rules = append(rules, priceWatchRules(&in)...)
+	rules = append(rules, listingRules(&in)...)
 	out := markup
 	for _, r := range rules {
 		merged := false
@@ -151,14 +154,15 @@ var candidateWords = []string{
 	"flight", "boarding", "itinerary", "booking", "reservation", "confirmation", "e-ticket", "eticket",
 	"check-in", "check in", "pnr", "record locator", "hotel", "rental", "pick-up", "pickup", "ticket",
 	"schema.org", "arriving", "out for", "in transit", "dispatched", "gate", "departure", "rental", "pick-up",
-	"uber", "lyft", "taxi", "your ride", "your driver",
+	"uber", "lyft", "taxi", "your ride", "your driver", "refund", "return", "receipt", "invoice", "payment", "price drop",
 }
 
 // Candidate is a quick check on a message's subject, sender and text: whether it may speak of a
 // delivery or a booking, so the rest are never parsed in full (tracking.md "Backfill").
 func Candidate(subject, text, from string) bool {
 	_, domain, _ := strings.Cut(strings.ToLower(from), "@")
-	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil || IsTravelAgency(domain) || rentalOfDomain(domain) != nil || rideOfDomain(domain) != nil) {
+	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil || IsTravelAgency(domain) || rentalOfDomain(domain) != nil || rideOfDomain(domain) != nil || shopOfDomain(domain) != nil ||
+		domainIs(domain, "kijiji.ca") || domainIs(domain, "craigslist.org") || domainIs(domain, "keepa.com") || domainIs(domain, "camelcamelcamel.com")) {
 		return true
 	}
 	l := strings.ToLower(subject + "\n" + firstChars(text, 4000))
@@ -216,6 +220,9 @@ func SMSSenderTrusted(handle, phone string) bool {
 func StatusLabel(kind, status string) string {
 	switch status {
 	case StageOrdered:
+		if kind == KindOrder {
+			return "Placed"
+		}
 		return "Ordered"
 	case StageShipped:
 		return "Shipped"
@@ -249,6 +256,18 @@ func StatusLabel(kind, status string) string {
 		return "Completed"
 	case RideArriving:
 		return "Arriving"
+	case ReturnStarted:
+		return "Return started"
+	case ReturnLabel:
+		return "Return label"
+	case ReturnReceived:
+		return "Return received"
+	case Refunded:
+		return "Refunded"
+	case Replacement:
+		return "Replacement"
+	case PriceDropped:
+		return "Price drop"
 	}
 	return ""
 }

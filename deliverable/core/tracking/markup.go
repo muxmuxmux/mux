@@ -72,7 +72,7 @@ func storeOf(in *Input, merchant string) (name, key string) {
 		if c := carrierOfDomain(in.Domain); c != nil {
 			return "", ""
 		}
-		return cleanSender(in.FromName, in.Domain), domainLabel(in.Domain)
+		return cleanSender(in.FromName, in.Domain), senderStoreKey(in.FromName, in.Domain)
 	}
 	return "", ""
 }
@@ -156,21 +156,68 @@ func orderFindings(m map[string]any, in *Input) []Finding {
 		if f.Item == "" {
 			f.Item, f.MoreItems = offerItems(m)
 		}
-		out = append(out, f)
-	}
-	if len(out) == 0 {
-		f := Finding{Method: MethodMarkup}
-		f.Kind = KindDelivery
-		f.Store, f.StoreKey = storeOf(in, str(m, "merchant", "seller", "broker"))
-		f.Order = str(m, "orderNumber", "confirmationNumber")
-		f.Status = orderStatus(str(m, "orderStatus"))
-		if f.Status == "" {
-			f.Status = StageOrdered
+		// A parcel needs its tracking number; the order holds the rest (shopping.md "Orders").
+		if len(f.Parcels) > 0 {
+			out = append(out, f)
 		}
-		f.Item, f.MoreItems = offerItems(m)
-		out = append(out, f)
+	}
+	o := Finding{Method: MethodMarkup}
+	o.Kind = KindOrder
+	o.Store, o.StoreKey = storeOf(in, str(m, "merchant", "seller", "broker"))
+	if s := shopOfDomain(in.Domain); s != nil {
+		o.Food = s.Food
+	}
+	o.Order = str(m, "orderNumber", "confirmationNumber")
+	o.Status = orderStatus(str(m, "orderStatus"))
+	if o.Status == "" {
+		o.Status = StageOrdered
+	}
+	o.Item, o.MoreItems = offerItems(m)
+	for _, of := range objs(m, "acceptedOffer") {
+		name := str(obj(of, "itemOffered"), "name")
+		qty := 0
+		if q := obj(of, "eligibleQuantity"); q != nil {
+			qty, _ = strconv.Atoi(str(q, "value"))
+		}
+		if q, err := strconv.Atoi(str(of, "orderQuantity")); err == nil {
+			qty = q
+		}
+		if name != "" {
+			o.Items = append(o.Items, OrderItem{Name: name, Qty: qty})
+		}
+	}
+	price, cur := str(m, "price"), str(m, "priceCurrency")
+	if p := obj(m, "totalPaymentDue"); p != nil {
+		price, cur = firstNonEmpty(str(p, "price"), str(p, "value")), firstNonEmpty(str(p, "priceCurrency"), str(p, "currency"), cur)
+	}
+	if price != "" {
+		o.Total = currencySymbol(cur) + price
+	}
+	if t := parseISO(str(m, "orderDate"), nil, in.Zone); t.TS > 0 {
+		o.Start = t
+	} else {
+		o.Start = atLocal(in.TS, nil, in.Zone)
+	}
+	if o.Order != "" {
+		out = append(out, o)
 	}
 	return out
+}
+
+func currencySymbol(c string) string {
+	switch strings.ToUpper(c) {
+	case "CAD":
+		return "CA$"
+	case "USD":
+		return "US$"
+	case "EUR":
+		return "€"
+	case "GBP":
+		return "£"
+	case "":
+		return ""
+	}
+	return strings.ToUpper(c) + " "
 }
 
 func offerItems(m map[string]any) (string, int) {
