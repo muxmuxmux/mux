@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 17
+const schemaVersion = 18
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -498,6 +498,32 @@ CREATE TABLE IF NOT EXISTS most_scheduled_original (
 CREATE TABLE IF NOT EXISTS most_reply_context (
 	key  TEXT PRIMARY KEY,
 	uses INTEGER NOT NULL DEFAULT 0
+);
+`,
+	// v18: one-time codes (views.md "One-time codes", data-model.md "One-time codes"): the user's
+	// Not a code rules and the recent detections. New tables only, IF NOT EXISTS, so it may be
+	// renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_otp_rule (
+	id         INTEGER PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	label      TEXT NOT NULL DEFAULT '',
+	created_ts INTEGER NOT NULL,
+	UNIQUE (kind, value)
+);
+CREATE TABLE IF NOT EXISTS most_otp_detection (
+	id              INTEGER PRIMARY KEY,
+	item_id         INTEGER NOT NULL,
+	conversation_id INTEGER NOT NULL,
+	network         TEXT NOT NULL DEFAULT '',
+	sender          TEXT NOT NULL DEFAULT '',
+	sender_name     TEXT NOT NULL DEFAULT '',
+	subject         TEXT NOT NULL DEFAULT '',
+	masked          TEXT NOT NULL DEFAULT '',
+	why             TEXT NOT NULL DEFAULT '',
+	score           INTEGER NOT NULL DEFAULT 0,
+	ts              INTEGER NOT NULL
 );
 `,
 }
