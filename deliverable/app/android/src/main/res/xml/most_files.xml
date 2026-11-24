@@ -6,5 +6,7 @@
     <cache-path name="notif" path="notif/" />
     <!-- Connect code pictures handed to the share sheet, one per network (views.md "Connect"). -->
     <cache-path name="qr" path="qr/" />
+    <!-- Pictures of the Graph page and the Map handed to the share sheet, one file overwritten each time (graph.md "Sharing a picture"). -->
+    <cache-path name="share" path="share/" />
     <files-path name="blobs" path="most/blobs/" />
 </paths>

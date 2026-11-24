@@ -473,50 +473,7 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 		for _, m := range members {
 			in[m] = true
 		}
-		name := ""
-		bestN := 1
-		for _, gr := range n.groups {
-			c := 0
-			for _, m := range gr.members {
-				if in[m] {
-					c++
-				}
-			}
-			if c > bestN && gr.title != "" {
-				name, bestN = gr.title, c
-			}
-		}
-		if name == "" {
-			bestN = 1
-			for org, ms := range n.orgs {
-				c := 0
-				for _, m := range ms {
-					if in[m] {
-						c++
-					}
-				}
-				if c > bestN || (c == bestN && c > 1 && org < name) {
-					name, bestN = org, c
-				}
-			}
-		}
-		if name == "" {
-			count := map[string]int{}
-			for _, h := range hs {
-				if in[h.person.ID] {
-					count[h.place.Name]++
-				}
-			}
-			bestN = 1
-			for city, c := range count {
-				if c > bestN || (c == bestN && c > 1 && city < name) {
-					name, bestN = city, c
-				}
-			}
-		}
-		if name == "" {
-			name = firstName(n.persons[members[0]].Name) + "'s circle"
-		}
+		name := circleName(n, members, hs)
 		names[l] = name
 		c := Circle{Key: fmt.Sprintf("circle:%s", n.persons[l].anchor()), Name: name}
 		for _, m := range members {
@@ -693,11 +650,22 @@ func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
 	return label
 }
 
-// NetworkNode is one person on the whole-network graph (graph.md "Graph page").
+// NetworkNode is one person on the whole-network graph (graph.md "Graph page"), with what the
+// page's filters need.
 type NetworkNode struct {
 	Person   Person  `json:"person"`
 	Circle   int64   `json:"circle"`
 	Strength float64 `json:"strength"`
+	// Networks are the chat networks and email the person can be reached on (no address books).
+	Networks []string `json:"networks"`
+	// Tier is engaged (the user talks with them) or card (in the address book only).
+	Tier        string `json:"tier"`
+	Starred     bool   `json:"starred,omitempty"`
+	CadenceDays int    `json:"cadence_days,omitempty"`
+	City        string `json:"city,omitempty"`
+	Country     string `json:"country,omitempty"`
+	// Profiles are the profiles the person is in; the API fills them in.
+	Profiles []string `json:"profiles"`
 }
 
 // NetworkLink is one link between two people on the whole-network graph.
@@ -707,24 +675,49 @@ type NetworkLink struct {
 	Weight float64 `json:"weight"`
 }
 
+// NetworkCircle is one circle on the page, for its legend and filter.
+type NetworkCircle struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 // NetworkResult is everyone with at least one link, their circle, and the links between them.
 type NetworkResult struct {
-	State string        `json:"state"`
-	Nodes []NetworkNode `json:"nodes"`
-	Links []NetworkLink `json:"links"`
+	State   string          `json:"state"`
+	Nodes   []NetworkNode   `json:"nodes"`
+	Links   []NetworkLink   `json:"links"`
+	Circles []NetworkCircle `json:"circles"`
 	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
 	Total int `json:"total"`
 }
 
-// Network is the whole graph for the Graph page: the [limit] most connected people (0 for 250,
-// -1 for all) and every link between them, each person tagged with their circle.
+type networkCache struct {
+	gen   int64
+	limit int
+	at    time.Time
+	res   *NetworkResult
+}
+
+// addressBooks are identity networks that are not ways to reach someone.
+var addressBooks = map[string]bool{"androidcontacts": true, "maccontacts": true, "fbexport": true, "linkedinexport": true}
+
+// Network is the whole graph for the Graph page: everyone with a link (or the [limit] most
+// connected, limit > 0) and every link between them, each person tagged with their circle and what
+// the page's filters need. It is kept until Graph's data changes, for 10 minutes at most.
 func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) {
-	if limit == 0 {
-		limit = 250
+	if limit < 0 {
+		limit = 0
 	}
-	res := &NetworkResult{State: g.State(), Nodes: []NetworkNode{}, Links: []NetworkLink{}}
+	res := &NetworkResult{State: g.State(), Nodes: []NetworkNode{}, Links: []NetworkLink{}, Circles: []NetworkCircle{}}
 	if res.State != StateOn {
 		return res, nil
+	}
+	gen := g.gen.Load()
+	g.netMu.Lock()
+	defer g.netMu.Unlock()
+	if c := g.netC; c != nil && c.gen == gen && c.limit == limit && g.now().Sub(c.at) < 10*time.Minute {
+		return c.res, nil
 	}
 	n, err := g.networkOf(ctx)
 	if err != nil {
@@ -767,9 +760,56 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 		}
 	}
 	label := communities(sorted, sub)
-	for _, id := range ids {
-		res.Nodes = append(res.Nodes, NetworkNode{Person: *n.persons[id], Circle: label[id], Strength: math.Round(strength[id]*10) / 10})
+	keeps, err := g.keeps(ctx)
+	if err != nil {
+		return nil, err
 	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hs, _, err := g.homes(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
+	home := map[int64]home{}
+	for _, h := range hs {
+		if _, ok := home[h.person.ID]; !ok {
+			home[h.person.ID] = h
+		}
+	}
+	byCircle := map[int64][]int64{}
+	for _, id := range ids {
+		p := n.persons[id]
+		node := NetworkNode{Person: *p, Circle: label[id], Strength: math.Round(strength[id]*10) / 10, Tier: p.tier,
+			Networks: []string{}, Profiles: []string{}}
+		seen := map[string]bool{}
+		for _, a := range p.anchors {
+			net, _, _ := strings.Cut(a, "/")
+			if addressBooks[net] || seen[net] {
+				continue
+			}
+			seen[net] = true
+			node.Networks = append(node.Networks, net)
+		}
+		sort.Strings(node.Networks)
+		k := keepOf(p, keeps)
+		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
+		if h, ok := home[id]; ok {
+			node.City, node.Country = h.place.Name, h.place.Country
+		}
+		res.Nodes = append(res.Nodes, node)
+		byCircle[label[id]] = append(byCircle[label[id]], id)
+	}
+	for l, members := range byCircle {
+		res.Circles = append(res.Circles, NetworkCircle{ID: l, Name: circleName(n, members, hs), Count: len(members)})
+	}
+	sort.Slice(res.Circles, func(i, j int) bool {
+		if res.Circles[i].Count != res.Circles[j].Count {
+			return res.Circles[i].Count > res.Circles[j].Count
+		}
+		return res.Circles[i].ID < res.Circles[j].ID
+	})
 	for _, e := range sub {
 		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10})
 	}
@@ -779,5 +819,60 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 		}
 		return res.Links[i].B < res.Links[j].B
 	})
+	g.netC = &networkCache{gen: gen, limit: limit, at: g.now(), res: res}
 	return res, nil
+}
+
+// circleName names a circle after the group chat that links the most of its members, else their
+// most common employer, else their most common city, else its first member (graph.md "Circles").
+func circleName(n *network, members []int64, hs []home) string {
+	in := map[int64]bool{}
+	for _, m := range members {
+		in[m] = true
+	}
+	name := ""
+	bestN := 1
+	for _, gr := range n.groups {
+		c := 0
+		for _, m := range gr.members {
+			if in[m] {
+				c++
+			}
+		}
+		if c > bestN && gr.title != "" {
+			name, bestN = gr.title, c
+		}
+	}
+	if name == "" {
+		bestN = 1
+		for org, ms := range n.orgs {
+			c := 0
+			for _, m := range ms {
+				if in[m] {
+					c++
+				}
+			}
+			if c > bestN || (c == bestN && c > 1 && org < name) {
+				name, bestN = org, c
+			}
+		}
+	}
+	if name == "" {
+		count := map[string]int{}
+		for _, h := range hs {
+			if in[h.person.ID] {
+				count[h.place.Name]++
+			}
+		}
+		bestN = 1
+		for city, c := range count {
+			if c > bestN || (c == bestN && c > 1 && city < name) {
+				name, bestN = city, c
+			}
+		}
+	}
+	if name == "" && len(members) > 0 && n.persons[members[0]] != nil {
+		name = firstName(n.persons[members[0]].Name) + "'s circle"
+	}
+	return name
 }

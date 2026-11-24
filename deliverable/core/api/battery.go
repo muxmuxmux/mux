@@ -356,7 +356,7 @@ type BatteryFeature struct {
 	Cadence string `json:"cadence"`
 	LastTS  int64  `json:"last_ts,omitempty"`
 	NextTS  int64  `json:"next_ts,omitempty"`
-	// Link names where its settings are: "accounts", "graph", "language", "contacts", "".
+	// Link names where its settings are: "accounts", "graph", "language", "contacts", "privacy", "".
 	Link string `json:"link,omitempty"`
 }
 
@@ -552,19 +552,18 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		bf := BatteryFeature{ID: "graph_birthdays", Title: "Telegram birthdays (Graph)", On: birthdays, Link: "graph",
 			Cadence: "Every " + wakepolicy.FormatDuration(tgBirthdaysEvery) + ", at poll passes"}
 		sf.State, bf.State = onText(stories), onText(birthdays)
-		t := &c.graphTG
-		t.mu.Lock()
-		for _, due := range t.stories {
-			if ms := due.UnixMilli(); sf.NextTS == 0 || ms < sf.NextTS {
-				sf.NextTS = ms
+		if on {
+			if accs, err := c.Store.ListAccountsByNetwork(ctx, "telegram"); err == nil {
+				for _, a := range accs {
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchStories, a.ID).UnixMilli(); ms > 0 && (sf.NextTS == 0 || ms < sf.NextTS) {
+						sf.NextTS = ms
+					}
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchBirthdays, a.ID).UnixMilli(); ms > 0 && (bf.NextTS == 0 || ms < bf.NextTS) {
+						bf.NextTS = ms
+					}
+				}
 			}
 		}
-		for _, due := range t.birthdays {
-			if ms := due.UnixMilli(); bf.NextTS == 0 || ms < bf.NextTS {
-				bf.NextTS = ms
-			}
-		}
-		t.mu.Unlock()
 		if sf.NextTS > 0 {
 			sf.LastTS = sf.NextTS - tgStoriesEvery.Milliseconds()
 		}
@@ -597,6 +596,36 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 	{
 		f := BatteryFeature{ID: "directory", Title: "Contact directory", On: true, NextTS: c.nextDirectoryDue(), Link: "contacts",
 			State: "Each account's contact list", Cadence: "Scheduled steps; " + pollNote}
+		out = append(out, f)
+	}
+	{
+		// Sender logos (sender-logos.md "Lookups and caching").
+		set, _ := c.Store.LogoSettings(c.ctx)
+		f := BatteryFeature{ID: "logos", Title: "Sender logos", On: set.BIMI || set.Favicon, NextTS: c.nextLogosDue(), Link: "privacy",
+			State: "Authenticated email senders' brand logos", Cadence: "Every " + wakepolicy.FormatDuration(logosEvery) + ", each domain at most daily; " + pollNote}
+		if !f.On {
+			f.State, f.Cadence, f.NextTS = "Off", "Never", 0
+		}
+		c.logos.mu.Lock()
+		if !c.logos.last.IsZero() {
+			f.LastTS = c.logos.last.UnixMilli()
+		}
+		c.logos.mu.Unlock()
+		out = append(out, f)
+	}
+	// Tracking (tracking.md): reading new mail and texts as they arrive, its service polls and reminders.
+	if c.tracking != nil {
+		set := c.tracking.Settings(ctx)
+		f := BatteryFeature{ID: "tracking", Title: "Tracking", On: set.Enabled, Link: "accounts", NextTS: c.nextTrackingPoll()}
+		switch {
+		case !set.Enabled:
+			f.State, f.Cadence = "Off", "Never"
+		case set.DeliveryService == "off" && set.FlightService == "off":
+			f.State, f.Cadence = "Reads new emails and texts", "When they arrive; reminders on time"
+		default:
+			f.State = "Live updates on"
+			f.Cadence = "Deliveries every 3 h (30 min out for delivery), flights hourly from a day before; " + pollNote
+		}
 		out = append(out, f)
 	}
 	out = append(out, BatteryFeature{ID: "language", Title: "Transcription and translation", On: false, Link: "language",

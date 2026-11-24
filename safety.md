@@ -204,14 +204,35 @@ those accounts.
 
 - Graph (see [graph.md](graph.md)) reads what `most` already holds. Its only requests are:
   Telegram's `stories.getAllStories` (at most every 45 minutes) and `contacts.getBirthdays` (at most
-  every 7 hours) on the Telegram connection the account already has, stopping at the first
-  flood-wait until it passes; the hosts of the ICS links the user added; and OpenStreetMap tiles,
+  every 7 hours, spacing kept across restarts so starting the app never calls) on the Telegram
+  connection the account already has, with no call per contact, and none at all for 1.5 times any
+  FLOOD_WAIT Telegram asks for; the hosts of the ICS links the user added; and OpenStreetMap tiles,
   as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
   LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
 - Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
   `most` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
   for that one status or story.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
+- Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups only for the
+  organisational domains of senders Gmail authenticated, at most once a day per domain, in the
+  background and never because a message was opened: the domain's `default._bimi` and `_dmarc` TXT
+  records through the system resolver, then the logo and certificate URLs the BIMI record names.
+  Website icons, off by default, fetch only from the sender's own domain (its home page,
+  `/apple-touch-icon.png`, `/favicon.ico`), automatically only while the switch is on, and on demand
+  when the user opens a person's photo picker. No third-party favicon or logo service is used, and no
+  request carries anything about the user. Each lookup reveals to the resolver and to the domain that
+  this phone knows the domain, as opening its website would.
+- Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
+  never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC
+  for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
+  or business sender can create a tracking chat or change its card, so a phishing email cannot
+  plant a parcel or a flight; its card links are built by `most` or come from the authenticated
+  sender's own domain. Its server lookback for older bookings opens the mailbox read-only
+  (`EXAMINE`, `BODY.PEEK`), so it never marks, moves or labels anything, and fetches at most 300
+  messages per account, once. Live updates are off by default; with them on, only tracking numbers and
+  carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
+  own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
+  codes, names or text.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) only read. `most` never sends,
   accepts or declines a transfer and never runs a Quick Share or AirDrop receiver of its own. It
   reads only the one folder the user granted, never copies its files, and asks for no media or

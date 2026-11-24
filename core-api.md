@@ -50,6 +50,11 @@ It also offers the actions the hub, person view and merge screens need:
   cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
   split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
+  (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker
+  (`person.logos`, which with `fetch` looks the person's website icon up on demand). A person's
+  answer says whether its picture is a verified BIMI logo; `person.set_photo` takes `logo`
+  (`bimi`, `favicon` or `initials`) to pin one
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
@@ -107,6 +112,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- Tracking (see [tracking.md](tracking.md#core-api)): its status and settings, a service's key,
+  running the backfill again, a tracking chat's status card and a live refresh, and the
+  `tracking.changed` event
 - GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
   action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
   seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
@@ -154,7 +162,7 @@ It also offers the actions the hub, person view and merge screens need:
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
-  cluster's people; the user's city (set from a name or a point); the circles with their bridges
+  cluster's people; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links); the circles with their bridges
   and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,

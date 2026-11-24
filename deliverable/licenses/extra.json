@@ -92,6 +92,15 @@
     },
     {
       "group": "data",
+      "name": "MVARCS mark-certificate roots",
+      "version": "482fffe",
+      "license": "Unlicense",
+      "url": "https://github.com/markcerts/mvarcs",
+      "note": "The root certificates the BIMI Mark Verifying Authorities (DigiCert, Entrust, GlobalSign, SSL.com) publish, embedded in libmost.so to validate senders' brand logos.",
+      "texts": ["licenses/texts/Unlicense.txt"]
+    },
+    {
+      "group": "data",
       "name": "OpenStreetMap map tiles",
       "version": "tile.openstreetmap.org",
       "license": "ODbL-1.0 (data), CC-BY-SA-2.0 (cartography)",

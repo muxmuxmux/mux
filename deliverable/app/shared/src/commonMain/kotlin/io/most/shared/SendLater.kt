@@ -103,12 +103,23 @@ data class ScheduledSend(
     val error: String = "",
     val itemId: Long? = null,
     val sentTs: Long? = null,
+    /** The draft a translated message was translated from; blank when not translated. */
+    val original: String = "",
 )
 
-suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long): ScheduledSend =
-    client.request("scheduled.add", buildJsonObject { put("conversation_id", conversationId); put("text", text); put("due_ts", dueTs) })
+suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long, original: String = ""): ScheduledSend =
+    client.request("scheduled.add", buildJsonObject {
+        put("conversation_id", conversationId); put("text", text); put("due_ts", dueTs)
+        if (original.isNotBlank()) put("original", original)
+    })
 
 suspend fun Api.scheduledList(): List<ScheduledSend> = client.request("scheduled.list")
+
+/** The pending and sending messages of [conversationIds], soonest first (views.md "Pending scheduled messages"). */
+suspend fun Api.scheduledList(conversationIds: Collection<Long>): List<ScheduledSend> =
+    if (conversationIds.isEmpty()) emptyList() else client.request("scheduled.list", buildJsonObject {
+        put("conversation_ids", kotlinx.serialization.json.JsonArray(conversationIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+    })
 
 suspend fun Api.scheduleUpdate(id: Long, text: String, dueTs: Long): ScheduledSend =
     client.request("scheduled.update", buildJsonObject { put("id", id); put("text", text); put("due_ts", dueTs) })

@@ -50,6 +50,8 @@ type IMAP struct {
 	token   string
 	sent    []*Msg
 	auths   []string
+	// searches are the lookback searches received.
+	searches []string
 }
 
 // Msg is one message in All Mail.
@@ -474,6 +476,60 @@ func (c *fakeConn) run() {
 					since, _ = time.Parse("2-Jan-2006", strings.Trim(args[k+1], `"`))
 				}
 			}
+			// Gmail's X-GM-RAW: any quoted phrase of the query in the message (newer_than is ignored);
+			// an OR of SUBJECT, BODY or HEADER terms: any of them.
+			var anyOf []string
+			for k := 0; k+1 < len(args); k++ {
+				switch strings.ToUpper(args[k]) {
+				case "X-GM-RAW":
+					for _, p := range strings.Split(c.arg(args[k+1]), `"`)[1:] {
+						if p = strings.TrimSpace(p); p != "" && p != "OR" && p != ")" {
+							anyOf = append(anyOf, strings.ToLower(p))
+						}
+					}
+				}
+			}
+			if len(anyOf) == 0 && strings.Contains(strings.ToUpper(line), " OR ") {
+				toks := tokens(strings.NewReplacer("(", " ", ")", " ").Replace(line))
+				for k := 0; k+1 < len(toks); k++ {
+					switch strings.ToUpper(toks[k]) {
+					case "SUBJECT", "BODY":
+						anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+1])))
+					case "HEADER":
+						if k+2 < len(toks) {
+							anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+2])))
+						}
+					}
+				}
+			}
+			if len(anyOf) > 0 {
+				var ids []string
+				c.f.mu.Lock()
+				for i, m := range *c.box() {
+					if !since.IsZero() && m.Date.Before(since) {
+						continue
+					}
+					low := strings.ToLower(string(m.Raw))
+					hit := false
+					for _, p := range anyOf {
+						if strings.Contains(low, p) {
+							hit = true
+						}
+					}
+					if !hit {
+						continue
+					}
+					if uid {
+						ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
+					} else {
+						ids = append(ids, strconv.Itoa(i+1))
+					}
+				}
+				c.f.mu.Unlock()
+				c.f.searches = append(c.f.searches, line)
+				c.write("* SEARCH " + strings.Join(ids, " ") + "\r\n" + tag + " OK searched\r\n")
+				continue
+			}
 			var headerName, headerVal string
 			for k := 0; k+2 < len(args); k++ {
 				if strings.EqualFold(args[k], "HEADER") {
@@ -852,6 +908,13 @@ func (f *IMAP) Stall(on bool) {
 }
 
 // Conns counts open client connections.
+// Searches are the lookback searches the server received.
+func (f *IMAP) Searches() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.searches...)
+}
+
 func (f *IMAP) Conns() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

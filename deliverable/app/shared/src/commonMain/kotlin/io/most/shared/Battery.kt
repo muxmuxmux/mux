@@ -315,6 +315,7 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
                 "graph" -> nav.open(Screen.GraphSettings)
                 "language" -> nav.open(Screen.VoiceSettings)
                 "contacts" -> nav.open(Screen.SettingsPage(SettingsSection.Contacts))
+                "privacy" -> nav.open(Screen.SettingsPage(SettingsSection.Privacy))
             }
         }
 

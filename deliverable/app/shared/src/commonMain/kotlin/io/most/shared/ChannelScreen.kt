@@ -52,7 +52,9 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {}) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {},
+    /** Opens another conversation, such as a tracking update's email or a trip's other booking. */
+    onOpenConversation: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -61,6 +63,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
     var replyingTo by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -80,6 +84,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val unread = opener.mark
     // A GitHub thread's state, CI and reason (github.md "Rendering").
     val githubThread = rememberGitHubThread(api, conv)
+    // A tracking chat's status card (tracking.md "Status card").
+    val trackingCard = rememberTrackingCard(api, conv)
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -122,7 +128,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
                             older.isNotEmpty()
                         },
-                        rowOf = { m -> items.asReversed().indexOfFirst { it.id == m.firstUnreadId } + 2 })
+                        rowOf = { rowKeys.indexOf("unread") })
                 }
                 if (!keepUnread && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
@@ -152,6 +158,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
     }
 
+    // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
+    val pendingSends = rememberPendingSends(api, setOf(conversationId))
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -203,25 +211,34 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
+                        TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                     })
                 EmailThreadMenu(api, conv, onBack, extra = { dismiss -> OpenInAppMenuItems(openInApp, dismiss, openUrl) })
                 GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
             },
         )
-    }) { padding ->
+    }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
+            if (conv?.network == TrackingNetwork) trackingCard.card?.let { TrackingStatusCard(it, onOpenConversation) }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
                 item(key = "typing") { TypingLine(typers, isGroup) }
+                // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
+                if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
+                    PendingSendBubbles(pendingSends, mapOf(conversationId to conv?.network.orEmpty())) { m ->
+                        draft = m.text
+                        pendingSends.startEdit(m)
+                    }
+                }
                 val actions = MessageActions(
                     features = features,
                     onReply = { editing = null; replyingTo = it },
@@ -229,12 +246,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
                     onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
                     onQuoteTap = { nativeId ->
-                        val rev = items.asReversed()
-                        val index = rev.indexOfFirst { it.nativeId == nativeId }
-                        val dividerPos = rev.indexOfFirst { it.id == unread?.firstUnreadId }
-                        // Rows: the typing line, then the messages, with the divider after the first unread one.
-                        val row = index + 1 + if (dividerPos in 0 until index) 1 else 0
-                        if (index >= 0) scope.launch { listState.animateScrollToItem(row) }
+                        // The quoted message's row by its key, whatever rows sit below it.
+                        val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.id) } ?: -1
+                        if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                     onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
@@ -256,6 +270,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
+                        // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
+                        else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
@@ -263,7 +279,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
-            }
+            } }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
             chatActions.Dialogs()
@@ -285,6 +301,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             if (conv?.kind == "event") return@Column
             // Nor does a Quick Share device: most only watches arrivals (nearby-share.md).
             if (conv?.network == ArrivalsNetwork) return@Column
+            // Nor does a tracking chat: most only reads what it finds (tracking.md "What the user sees").
+            if (conv?.network == TrackingNetwork) return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
@@ -295,7 +313,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 draft = draft, onDraft = { draft = it },
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
-                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread") { text, due -> api.scheduleSend(conversationId, text, due) } else null,
+                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
+                pending = pendingSends,
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
