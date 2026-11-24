@@ -121,6 +121,7 @@ Legend:
 | Twitch chat and whispers | gaming | IRC / EventSub WebSocket + Helix | user app (dev console) | S–M | Niche |
 | Xbox, PlayStation messages | gaming | no public API; NL | no | S (NL) | NL only |
 | GitHub | code | **shipped**: native source, REST polling, classic PAT | no | done | Threads per issue, PR and discussion |
+| Atlassian: Jira, Confluence, Bitbucket (Trello separately) | work / code | native `Source`, REST polling with personal API tokens (email + token); notification emails in Gmail as pointers first | no (API tokens); user app for OAuth 3LO and for Trello's API key | S (email pointers), M (Jira), S–M each for Bitbucket and Confluence | Mirrors GitHub; no notifications-inbox API, so poll JQL/CQL and pull requests (section 4) |
 | Keybase | chat | local Keybase daemon | no | L | Poor value |
 | Farcaster direct casts | social | Warpcast API key, unstable | no | M | Low |
 | Outlook / Microsoft 365 | email | IMAP+SMTP XOAUTH2 | user app (an own Entra app, like the removed Google OAuth) | M | Blocked by the same decision unless Matus makes an exception |
@@ -162,6 +163,10 @@ Honourable mentions:
   (YourSandwich/mautrix-teams, AGPL, client tokens, no Azure app) and Mattermost (bostrot,
   Apache-2.0; aiku). Each is young; check its mautrix-go version against the release set.
 - **Tumblr, GroupMe, Zulip (S each):** bv2 connectors exist; only if Matus uses them.
+- **Atlassian (S for email pointers, then M for Jira and S–M each for Bitbucket and Confluence, only
+  if Matus uses them):** a native source like GitHub's, polling with personal API tokens, which needs
+  no app registration. Jira and Bitbucket first; Atlassian's notification emails already in Gmail
+  can stand in as pointer threads before any API code (section 4).
 - **Steam chat (L):** use NL now (S); a native Go client is L (section 4).
 
 ## 3. Bridges: the mautrix family and other Matrix bridges
@@ -560,6 +565,181 @@ Details:
 - **Shape:** each issue, pull request or discussion with activity is a thread, and its comments and
   reviews are items. Repositories are channels a profile can claim.
 
+### Atlassian: Jira, Confluence, Bitbucket, Trello
+
+Not planned. Atlassian is the closest analogue to GitHub: a work network whose value is "someone
+needs me" (a mention, an assignment, a review request, a reply). Unlike GitHub, it has **no public
+notifications-inbox API**: the bell in Jira, Confluence and Atlassian Home has no documented read
+endpoint, and Atlassian's developer forum says Cloud apps can't reach it. So each product is polled
+by its own search API, and `most` derives the inbox itself, the way github.md maps `reason` to a
+label. Data Center is a separate case (below).
+
+**Products and what the inbox would show:**
+
+- **Jira:** issues the user is assigned to, reported, or watches, and comments on them; mentions in
+  comments and descriptions. Each issue is a thread (`PROJ-123 Title`), its description the opening
+  item and its comments the items, with labels Assigned, Mention, Watching, Reporter, State.
+- **Confluence:** pages that mention the user, comments and inline comments on the user's pages or
+  on pages they watch, and shares. Each page is a thread; footer and inline comments are items
+  (inline ones with the quoted text they anchor to).
+- **Bitbucket:** pull requests the user authored or is a reviewer on, with their comments
+  (general and inline, with file and line), approvals and changes requested, and build status.
+  This is github.md's shape almost exactly.
+- **Trello:** cards the user is a member of or mentioned on, and comments on them. Trello signs in
+  with an Atlassian account but is a separate product with its own API and its own auth (below).
+  Unlike the others it **does** have a notifications endpoint (`GET /1/members/me/notifications`,
+  with read state), so it would be the simplest to map, if not for its API key.
+- **Loom:** no public API for comments or notifications **[unverified]**; its emails are the only
+  path. **Atlassian Home** (goals and projects updates, formerly Atlas): no documented read API for
+  a user's feed **[unverified]**; low inbox value. Neither is worth a source.
+
+**Integration paths (Cloud):**
+
+- **Jira, REST v3:** search is `GET`/`POST /rest/api/3/search/jql` with `nextPageToken`
+  pagination; the old `/rest/api/3/search` (with `startAt`) has been removed and answers `410`.
+  One query per poll covers most of the inbox:
+  `(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >=
+  "<last poll>" ORDER BY updated DESC`, with `fields` limited to what the thread needs. Changed
+  issues' comments come from `/rest/api/3/issue/{key}/comment` (newest first, only those after the
+  last stored). JQL has **no mention function**: a mention is an ADF `mention` node carrying the
+  user's account ID in a comment or description, so mentions are found by scanning the comments of
+  changed issues. A mention on an issue the user doesn't watch is invisible to this query, and
+  whether Jira adds a mentioned user as a watcher is **[unverified]**; the email path below covers
+  that gap. JQL dates have minute granularity, so each poll overlaps the last by a minute and dedups
+  by comment ID. Conditional requests (ETag or `If-Modified-Since` answering `304`) on search are
+  **[unverified]**, so assume every poll costs one full, small response.
+- **Confluence, REST v1 search + v2 content:** CQL through `GET /wiki/rest/api/search`:
+  `mention = currentUser() AND creator != currentUser() AND lastmodified > "<last poll>"` for
+  mentions, `watcher = currentUser()` for watched pages (a long-standing bug report says watcher
+  results can be wrong **[unverified whether fixed]**), and `type = comment` with a `container` or
+  `ancestor` clause for replies. Comments come from v2 `/wiki/api/v2/pages/{id}/footer-comments`
+  and `/inline-comments`. Shares ("Alice shared a page with you") have no API **[unverified]**;
+  they arrive only as a bell entry and an email. Atlassian notes that `/wiki/rest/api/search` no
+  longer supports some user-specific CQL fields; `mention` and `watcher` were reported working but
+  should be checked first **[unverified]**.
+- **Bitbucket, REST 2.0 (`api.bitbucket.org/2.0`):** `GET /user` for the account's UUID;
+  `GET /pullrequests/{selected_user}` lists PRs the user authored. There is **no endpoint for PRs
+  the user reviews** across a workspace (an open feature request, BCLOUD-21950): the path is per
+  repository, `GET /repositories/{ws}/{repo}/pullrequests?q=reviewers.uuid="{uuid}" AND
+  state="OPEN"` **[unverified that the list filter accepts `reviewers.uuid`]**, over the
+  repositories the user can read, sorted by `-updated_on` so a poll can stop at the first stale
+  one. Each changed PR then reads `/activity` (comments, approvals, updates in one stream) and
+  `/statuses` for builds. Match users by UUID; usernames were removed for privacy. A workspace with
+  hundreds of repositories makes the reviewer scan the expensive part, so limit it to repositories
+  updated recently, or to ones the user picks.
+- **Trello, REST 1 (`api.trello.com/1`):** `GET /members/me/notifications` (filterable by type:
+  `mentionedOnCard`, `addedToCard`, `commentCard`, `changeCard` and others **[unverified exact
+  names]**) with `read_filter=unread`, and `PUT /notifications/{id}` to mark read. One request per
+  poll.
+- **Unified inbox API:** none public. The Atlassian web apps' bell reads an internal notification
+  service through `/gateway/api/...` **[unverified path and shape]**; using it would mean
+  undocumented endpoints with session cookies, which the official token paths make unnecessary.
+
+**Auth:**
+
+- **Personal API tokens (recommended, no app registration):** the user creates a token at
+  `id.atlassian.com/manage-profile/security/api-tokens` and signs in with their **email + token** as
+  HTTP basic auth. That fits the no-cloud-resources rule exactly as GitHub's classic token does.
+  - A **classic (unscoped) token** works against the site URL, `https://<site>.atlassian.net`, for
+    Jira and Confluence.
+  - A **scoped token** (read-only scopes are possible) must go through the gateway,
+    `https://api.atlassian.com/ex/jira/<cloudId>/...` (and `/ex/confluence/`); the same token sent to
+    the site URL gets `401` or `403`. The `cloudId` comes from `https://<site>.atlassian.net/_edge/tenant_info`.
+    Prefer scoped tokens for least privilege, but handle both, with a check like github.md's
+    (`GET /rest/api/3/myself`, then one search page) that names the wrong-URL case.
+  - Tokens now carry an **expiry** the user picks, at most a year **[unverified cap]**, so the
+    account needs github.md's `BAD_CREDENTIALS` path with "the token expired; make a new one".
+  - **Bitbucket** has no app passwords any more: creation stopped on 2025-09-09, and after brownouts
+    from 2026-06-09 they were removed on 2026-07-28. Its replacement is an Atlassian **API token
+    with scopes, created for the Bitbucket app**, used with the account **email** (not the
+    username) for REST; the scopes would be read access to account, repositories and pull requests,
+    plus write on pull requests for replies **[unverified scope names]**.
+  - An organisation admin can restrict or disable users' API tokens, or enforce an IP allowlist
+    that a phone on mobile data won't match **[unverified for API-token traffic]**. Either shows as
+    a `401`/`403` the login check should explain, not retry.
+- **OAuth 2.0 (3LO):** the user registers an app in the Atlassian developer console
+  (`developer.atlassian.com/console/myapps`), with a redirect URL, a client secret and rotating
+  refresh tokens; one consent covers Jira and Confluence sites. Bitbucket's OAuth uses a separate
+  OAuth consumer in workspace settings. It is a **user app**, the same objection that removed Google
+  OAuth, and since 2026-03-02 3LO apps fall under Jira's **points-based** hourly quota while API-token
+  traffic does not. No reason to prefer it.
+- **Trello:** a user token is not enough: every request also needs an **API key**, which comes from
+  creating a Power-Up in Trello's admin portal (`trello.com/power-ups/admin`) **[unverified current
+  flow]**, then authorising a token for it. That is a user app, though a light one with no secret on
+  the device beyond the token.
+- **Data Center / Server:** Server reached end of support in February 2024. Data Center takes
+  **personal access tokens** sent as `Authorization: Bearer` (Jira 8.14+, Confluence 7.9+, Bitbucket
+  5.5+), and keeps REST v2 (`/rest/api/2/search` still exists there). Atlassian ends Data Center on
+  **2029-03-28** (announced September 2025; sales to new customers ended 2026-03-30), except
+  Bitbucket Data Center, which continues. Instances usually sit behind a corporate VPN the phone may
+  not reach. Worth a URL field and the PAT flavour of the login, not more.
+
+**Rate limits:**
+
+- **Jira and Confluence Cloud:** API-token traffic is governed by per-second **burst** limits per
+  endpoint and per-issue write limits; the 2026 points-based hourly quota applies to Forge, Connect
+  and 3LO apps, not to API tokens. A `429` carries `Retry-After` and a `RateLimit-Reason`; treat it
+  as github.md does (stop the account until the stated time, doubling backoff otherwise). One JQL
+  search plus a few comment reads every 15 minutes is far below any limit.
+- **Bitbucket Cloud:** about 1,000 requests an hour per user for API reads **[unverified figure]**;
+  the per-repository reviewer scan is what can approach it, so it is capped as above.
+- **Trello:** 100 requests per 10 seconds per token, 300 per 10 seconds per key, and 100 per 900
+  seconds on `/1/members/` routes, which includes `/members/me/notifications` **[unverified that the
+  member-route limit covers it]**. A 15-minute poll is one request.
+
+**Polling, webhooks and battery:**
+
+- All three Cloud products offer webhooks, but they need a public HTTPS endpoint, so on a phone
+  without a server, **polling** is the only path, as for GitHub.
+- The sources would join the **poll** class in architecture.md's timer rules: never the exact
+  alarm, run when the core is awake anyway (app open, a keepalive pass's wake, the device leaving
+  Doze), every 60 seconds on screen and every 15 minutes otherwise. So Atlassian adds **no wake-ups**
+  of its own; its cost is a few small HTTPS requests per account on a radio that is already up.
+  Per poll and site: one JQL search, one CQL search, the Bitbucket PR lists (bounded), one Trello
+  request, and comment reads only for things that changed.
+- The cost of that policy is latency: with the screen off and no keepalive due, a mention may wait
+  until the next wake. The email path (below) arrives through Gmail's IDLE connection, which is
+  already kept, so it is the faster signal while the phone sleeps.
+
+**Email-notification fallback (pointers):**
+
+- Atlassian already emails every one of these events to the user's address, which is usually in a
+  Gmail account `most` syncs. Senders are per product, e.g. `jira@<site>.atlassian.net`,
+  `confluence@<site>.atlassian.net`, Bitbucket's and Trello's no-reply addresses **[unverified exact
+  addresses]**. Jira can batch several updates to one issue into one email **[unverified default]**.
+- These emails can become **pointer threads**, like Graph's network emails (graph.md): parse the
+  issue key, page title or PR number from the subject or the `Message-ID`/`References` headers
+  **[unverified header contents]**, group every email for one issue or page into one standalone
+  thread, label it from the subject ("mentioned you", "assigned", "commented"), and offer **Open in
+  Jira** (or Confluence, Bitbucket, Trello) and **Open email**. Nothing is fetched from Atlassian.
+- It needs no token, no app and no polling, covers all products including Loom and shares, and
+  sees mentions on issues the user doesn't watch, which the JQL query misses. What it can't do:
+  reply, mark read on Atlassian, show full comment threads, or see what the user muted in
+  Atlassian's email settings. When an API source for the same site is on, its thread absorbs the
+  email (by issue key or URL) instead of duplicating it.
+
+**Ban and account risk:** low. These are official, documented APIs with the user's own token, at
+polling rates far below the limits. The real risk is the **employer's policy**: the token carries
+the user's full permissions in the company's Jira, the admin can see and revoke it, and some
+organisations forbid personal tokens or third-party clients. That makes the email path the safe
+default for a work account.
+
+**Recommendation:**
+
+1. **Email pointers first (S)**, for every Atlassian product, since they ride on Gmail and carry no
+   account risk.
+2. **Jira over an API token (M):** a `sources/atlassian` package modelled on `sources/github`:
+   accounts per site (`atlassian:<site>/<accountId>`), issues as standalone threads with reason
+   labels, comments as items, replies through `POST /rest/api/3/issue/{key}/comment` (ADF), polled in
+   the poll class. Classic or scoped token, both checked at login.
+3. **Bitbucket on the same source (S–M):** pull requests as threads exactly like GitHub's, with
+   review states and build status, on a scoped API token.
+4. **Confluence (S–M)** on the same site login, if mentions in pages matter to Matus.
+5. **Trello (S–M)** only if used, and only with his go-ahead for the Power-Up API key.
+
+Data Center is the same code with Bearer PATs and v2 paths; build it only if an employer still runs
+one.
+
 ### Keybase
 
 - `keybase chat api` talks JSON to the local Keybase daemon, which is impractical on Android. The
@@ -909,6 +1089,9 @@ Bluetooth mesh and radio (Bitchat, Berty, Meshtastic) are in section 5.
   Reddit Chat is plain Matrix, writing the connector also laid most of the groundwork for a general
   Matrix network.
 - GitHub's notifications API refuses fine-grained tokens; only classic personal access tokens work.
+- Atlassian has no public notifications-inbox API for Jira or Confluence, so its inbox has to be
+  derived from JQL and CQL searches; Trello, the odd one out, has one. Bitbucket's app passwords
+  were removed on 2026-07-28 in favour of scoped API tokens.
 - Discord shipped from an unreleased branch through a branch-commit pin. X (v0.2609.0) and Bluesky
   (v0.2510.0) lag the release set in the same way and will need the same treatment.
 - Instagram is no longer part of the Messenger connector: since v26.07 it is a separate `igconnector`
@@ -1034,6 +1217,23 @@ Networks and APIs:
   https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth ·
   https://support.apple.com/en-us/102525 · https://proton.me/mail/bridge
 - Android NotificationListener: https://developer.android.com/reference/android/service/notification/NotificationListenerService
+- Atlassian: https://developer.atlassian.com/cloud/jira/platform/rest/v3/ ·
+  https://confluence.atlassian.com/jirakb/run-jql-search-query-using-jira-cloud-rest-api-1289424308.html ·
+  https://developer.atlassian.com/cloud/jira/platform/rate-limiting ·
+  https://community.developer.atlassian.com/t/2026-point-based-rate-limits/97828 ·
+  https://developer.atlassian.com/cloud/confluence/cql-functions/ ·
+  https://developer.atlassian.com/cloud/confluence/cql-fields ·
+  https://developer.atlassian.com/cloud/confluence/rate-limiting ·
+  https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests ·
+  https://jira.atlassian.com/browse/BCLOUD-21950 ·
+  https://www.atlassian.com/blog/bitbucket/bitbucket-cloud-transitions-to-api-tokens-enhancing-security-with-app-password-deprecation ·
+  https://community.atlassian.com/forums/Bitbucket-articles/Deprecation-notice-Bitbucket-Cloud-app-password-brownout/bc-p/3253208 ·
+  https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/ ·
+  https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/ ·
+  https://community.developer.atlassian.com/t/is-there-an-api-for-the-notifications-within-jira/37659 ·
+  https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/ ·
+  https://support.atlassian.com/trello/docs/api-rate-limits/ ·
+  https://www.atlassian.com/licensing/data-center-end-of-life
 - Mesh: https://github.com/permissionlesstech/bitchat ·
   https://github.com/permissionlesstech/bitchat-android · https://github.com/flynn/noise ·
   https://briarproject.org/news/2026-maintenance-mode/ · https://github.com/berty/weshnet ·
