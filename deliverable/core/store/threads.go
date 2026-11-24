@@ -124,7 +124,8 @@ func ThreadIDOf(c *Conversation) string {
 
 // ListThreads returns the hub: pinned threads first in their order, then the rest by last activity.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
-	where := []string{`c.last_activity_ts > 0`}
+	// A pending message request lives in Requests, not in the hub (requests.md).
+	where := []string{`c.last_activity_ts > 0`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`}
 	var args []any
 	if !f.IncludeArchived {
 		where = append(where, `c.archived = 0`)

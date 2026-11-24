@@ -49,6 +49,8 @@ func networkDisplayName(network string) string {
 	switch network {
 	case "gmail":
 		return "Gmail"
+	case "outlook":
+		return "Outlook"
 	}
 	return network
 }

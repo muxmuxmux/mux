@@ -30,13 +30,18 @@ NETWORKS = {
     "signal": "signal",
     "discord": "discord",
     "x": "x",
+    "line": "line",
     "github": "github",
     "bitchat": "bitchat",
+    "kdeconnect": "kdeconnect",
+    "irc": "irc",
     "gmail": "gmail",
+    "outlook": "outlook",
     "mail": "mail",
     "generic": "generic",
     "contacts": "contact",
     "phone": "phone",
+    "quickshare": "arrival",
     "marketplace": "tag",
 }
 

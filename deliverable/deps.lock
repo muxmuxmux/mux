@@ -45,6 +45,17 @@ github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-202611121555
 # branch_pin: go.mau.fi/mautrix-twitter main
 go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370cf77186e495270085bec61523fa5f  https://github.com/mautrix/twitter
 
+# Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
+# connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.
+# The pinned commit (1941271, 2026-11-19) is the last one of main that builds on mautrix-go v0.33.0:
+# the next ("Revert ... cut off long messages", 33625fa) requires a mautrix-go pseudo-version past
+# v0.33.0, which would move every other connector off the release set. Fixes after it that most
+# lacks until the release set moves: no password re-login when a token refresh fails (d94e2b4),
+# Letter Sealing readiness before plain-text sends (a037325), logging out of LINE when a login is
+# removed (332d8cb). bump-release.sh keeps it unless LINE_COMMIT names another.
+# branch_pin: github.com/beeper/line main
+github.com/beeper/line  v0.0.0-20261119170508-1941271aac93  1941271aac93ecf4215e5d8fb9f83a09b7c08395  https://github.com/beeper/line
+
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----
@@ -81,9 +92,12 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
-#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail matrix
+#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
-#   owners' request), bitchat
+#   owners' request), bitchat, kdeconnect; outlook (no Microsoft marks in Simple Icons) keeps its own glyph in the
+#   colour icons too, and Microsoft's logo is not bundled
+# Outlook (email.md "Outlook") adds no dependency: XOAUTH2 and the OAuth 2.0 PKCE flow are written in
+#   core/sources/gmail/auth.go and core/sources/outlook on go-imap, go-smtp and net/http.
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by
 # the same script. Trademarks of their owners, not licensed; W = https://commons.wikimedia.org/wiki/File:
 #   gmail           W/Gmail_icon_(2020).svg                sha256 de129dff939c341be6bb561765719c95362f021db936e88a7455762e6887fb05
@@ -101,3 +115,13 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   geonames admin1CodesASCII.txt                    sha256 2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3
 #   https://download.geonames.org/export/dump/
 #   output cities.tsv.gz  sha256 b24e2fb63253712e8bf14eb36abe60371d4fa6e3566f61aaa42cae1caa097c54
+
+# KDE Connect (kdeconnect.md "Protocol"): most implements protocol version 8 in Go with the
+# standard library only; nothing is vendored or linked. The behaviour was checked against these
+# commits (GPL; read as reference, no code copied):
+#   kdeconnect-kde      https://invent.kde.org/network/kdeconnect-kde      110ab2f490c875c4bc4c781ec0100b2d70743c84
+#   kdeconnect-android  https://invent.kde.org/network/kdeconnect-android  34fff43ee71d15c239789d230547eda7c2fbfd93
+# most's own IRC connector (irc.md): ergochat/irc-go, from the Ergo server's authors, used
+# unmodified from the Go module proxy (core/go.sum holds its content hash). ISC; its ircevent
+# package (from thoj/go-ircevent) is BSD-3-Clause. It has no dependencies of its own.
+github.com/ergochat/irc-go  v0.7.0  d7165282e8200220568bbab8ec3bb9b445ebaeb3  https://github.com/ergochat/irc-go

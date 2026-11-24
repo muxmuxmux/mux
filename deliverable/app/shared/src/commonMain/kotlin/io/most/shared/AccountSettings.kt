@@ -160,8 +160,10 @@ fun AccountSettingsScreen(
 
             // A phone calendar account: its calendars and event reminders (calendar-meetings.md).
             if (acc.kind == "calendar") CalendarAccountSection(api, acc.id)
-            if (acc.kind != "calendar") Section("Notifications")
-            if (acc.kind != "calendar") Row(verticalAlignment = Alignment.CenterVertically) {
+            // Quick Share arrivals never notify: Quick Share posts its own (nearby-share.md).
+            val notifies = acc.kind != "calendar" && acc.kind != "files"
+            if (notifies) Section("Notifications")
+            if (notifies) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
                     Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
@@ -169,7 +171,7 @@ fun AccountSettingsScreen(
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
             }
-            if (acc.kind != "contacts" && acc.kind != "calendar") {
+            if (notifies && acc.kind != "contacts") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
                     Text("Sound and importance…")
                 }
@@ -210,10 +212,21 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.network == ArrivalsNetwork) {
+                Section("Quick Share")
+                ArrivalsSettingsSection(api, acc.id, onRemoved = onBack)
+            }
+
             if (acc.network == "bitchat") {
                 // Bitchat's own settings live on its one account (bitchat.md "What the user sees").
                 Section("Bitchat")
                 BitchatSettingsSection(api)
+            }
+
+            if (acc.network == "kdeconnect") {
+                // KDE Connect's own settings live on its one account (kdeconnect.md "What the user sees").
+                Section("KDE Connect")
+                KdeConnectSettingsSection(api)
             }
 
             if (acc.network == "discord") {
@@ -244,7 +257,7 @@ fun AccountSettingsScreen(
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
-            if (acc.bridgeId.isNotBlank() || acc.network == "gmail") {
+            if (acc.bridgeId.isNotBlank() || acc.network in EmailNetworks) {
                 OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }

@@ -70,6 +70,7 @@ fun AccountsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<NetworkInfo?>(null) }
     var addingBitchat by remember { mutableStateOf(false) }
+    var addingKdeConnect by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -125,7 +126,7 @@ fun AccountsScreen(
             }
             // Accounts of sources that are not networks one signs in to, such as phone contacts and
             // Bitchat. Bitchat has one account at most, so its card has no Add account (bitchat.md).
-            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork }
+            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork }
             for ((network, list) in others.groupBy { it.network }) {
                 NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
@@ -139,10 +140,20 @@ fun AccountsScreen(
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(PhoneNetwork) },
                     fixFor = { fixFor(it, null) }, extra = { CallHistoryPrompt() })
             }
+            // Quick Share arrivals, the same way: their own card, with the opt-in inside (nearby-share.md).
+            val arrivalAccounts = accounts.filter { it.network == ArrivalsNetwork }
+            val arrivalsAccess by ArrivalsHook.access.collectAsState()
+            if (arrivalAccounts.isNotEmpty() || arrivalsPromptShown(arrivalsAccess)) {
+                NetworkCard(NetworkInfo(id = ArrivalsNetwork, displayName = networkLabel(ArrivalsNetwork), running = true), arrivalAccounts,
+                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(ArrivalsNetwork) },
+                    fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
+            }
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
-            if (unused.isNotEmpty() || bitchatAddable) {
+            // KDE Connect has one account at most, like Bitchat (kdeconnect.md).
+            val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
+            if (unused.isNotEmpty() || bitchatAddable || kdeAddable) {
                 Spacer(Modifier.height(16.dp))
                 Text("Add a network", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -151,6 +162,10 @@ fun AccountsScreen(
                         if (bitchatAddable) AddNetworkRow(
                             NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
                             onClick = { addingBitchat = true },
+                        )
+                        if (kdeAddable) AddNetworkRow(
+                            NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
+                            onClick = { addingKdeConnect = true },
                         )
                     }
                 }
@@ -164,6 +179,7 @@ fun AccountsScreen(
         })
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
+    if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 
 /** The inline fix for an account's problem: a short label and what it does. */
@@ -370,6 +386,8 @@ fun healthOf(state: String): Health = when (state) {
     "CONNECTING", "STARTING", "" -> Health(HealthLevel.Busy, "Connecting")
     "TRANSIENT_DISCONNECT" -> Health(HealthLevel.Busy, "Reconnecting")
     "BRIDGE_UNREACHABLE" -> Health(HealthLevel.Busy, "Waiting for the network")
+    // An IRC connection closed while most is not open (irc.md "Battery and connection").
+    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while most is closed")
     "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
     "LOGGED_OUT" -> Health(HealthLevel.Bad, "Logged out", relogin = true)
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")

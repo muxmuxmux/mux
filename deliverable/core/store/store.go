@@ -311,6 +311,9 @@ type Conversation struct {
 	// from its room's m.bridge state (chat-networks.md "Discord").
 	Space     string `json:"space,omitempty"`
 	SpaceName string `json:"space_name,omitempty"`
+	// Request is set while the chat is a pending message request (requests.md): it is not in the hub
+	// and does not notify as a message.
+	Request bool `json:"request,omitempty"`
 }
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
@@ -467,7 +470,8 @@ const conversationSelect = `
 			SELECT CASE WHEN json_valid(st.content) THEN json_extract(st.content, '$.network.id') || char(31) ||
 				COALESCE(json_extract(st.content, '$.network.displayname'), '') END
 			FROM most_mx_state st WHERE st.room_id = c.native_id AND st.type = 'm.bridge' AND st.state_key = ''
-		), '') ELSE '' END
+		), '') ELSE '' END,
+		EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = (
@@ -480,7 +484,7 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	var space string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space)
+		&space, &c.Request)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if groupID.Valid {
 		c.ThreadGroupID = &groupID.Int64
@@ -505,7 +509,7 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	if limit <= 0 {
 		limit = 200
 	}
-	where := ` WHERE c.last_activity_ts > 0`
+	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`
 	if !includeArchived {
 		where += ` AND c.archived = 0`
 	}

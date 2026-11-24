@@ -7,7 +7,6 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"most/core/localmx"
-	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -27,8 +26,16 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
 		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
 		// An email thread out of the Inbox (archived on the server) stays silent.
-		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && conv.Network == gmail.Network) &&
+		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID),
+	}
+	// A pending message request does not notify as a message; its first message announces the
+	// request instead (requests.md "Notifications").
+	if conv.Request {
+		if evt["notify"] == true && !it.FromMe {
+			c.noteMessageRequestItem(conv)
+		}
+		evt["notify"] = false
 	}
 	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
 	// notifications"): loud, silent, held for a summary, or not at all.
