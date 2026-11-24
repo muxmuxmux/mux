@@ -271,6 +271,8 @@ type mergeParams struct {
 	PersonIDs    []int64 `json:"person_ids"`
 	IdentityIDs  []int64 `json:"identity_ids"`
 	Name         string  `json:"name"`
+	// RestIDs are a suggestion card's members the user left unticked (people.cluster_merge).
+	RestIDs []int64 `json:"rest_ids"`
 }
 
 // handlePeople answers the people, person, hub-thread and pin methods; ok is false for any other.
@@ -504,6 +506,34 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "people.suggestions":
 		res, err := c.people.SuggestionViews(ctx)
 		return res, ok, err
+
+	case "people.clusters":
+		res, err := c.people.ClusterViews(ctx)
+		return res, ok, err
+
+	case "people.cluster_merge":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		person, change, err := c.people.MergeCluster(ctx, p.PersonIDs, p.RestIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"person_id": person}, ok, nil
+
+	case "people.cluster_dismiss":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.DismissCluster(ctx, p.PersonIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return nil, ok, nil
 
 	case "people.merge", "people.accept":
 		p, err := parse[mergeParams](params)

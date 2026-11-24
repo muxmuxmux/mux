@@ -201,8 +201,8 @@ its time, sender, target and text, so a replay never adds a message twice.
   client. Its real name is the nick, and its `QUIT` message is "Leaving".
 - It never registers nicks or channels, never changes channel modes, and never kicks, bans or
   invites.
-- Blasts never send on IRC (see [outbound.md](outbound.md#ban-safety)): channels are public rooms
-  where repeated text looks like spam and gets the user banned.
+- Broadcasts never send on IRC (see [outbound.md](outbound.md#ban-safety)): the same text sent to
+  many nicks looks like spam and gets the user banned from the network.
 
 ## Tests
 

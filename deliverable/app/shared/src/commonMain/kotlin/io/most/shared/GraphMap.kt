@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -189,7 +191,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
             out
         }
         val maxCount = max(1, clusters.maxOfOrNull { it.count } ?: 1)
-        fun radius(c: GraphMapCluster) = with(density) { (12 + 16 * sqrt(c.count.toDouble() / maxCount)).dp.toPx() }
+        fun radius(c: GraphMapCluster) = with(density) { ringRadius(c.people.size.coerceAtMost(RingMax)).dp.toPx() + RingAvatar.dp.toPx() / 2 }
         val latest = rememberUpdatedState(camera)
         val visible = clusters.filter { c -> positions[c.key]?.let { it.x > -60 && it.y > -60 && it.x < w + 60 && it.y < h + 60 } == true }
         Canvas(Modifier.fillMaxSize()
@@ -230,31 +232,17 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
                     dstOffset = IntOffset((pos.first * tilePx - left).roundToInt(), (pos.second * tilePx - top).roundToInt()),
                     dstSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1))
             }
-            if (band != "person") for (c in visible) {
-                val p = positions[c.key] ?: continue
-                val r = radius(c)
-                drawCircle(accent.copy(alpha = 0.82f), r, p)
-                drawCircle(Color.White, r, p, style = Stroke(width = 2.dp.toPx()))
-            }
         }
-        // Counts and labels on bubbles; pictures at person zoom (at most 80 drawn at once).
-        for (c in visible.take(if (band == "person") 80 else 400)) {
+        // Each cluster is its people's pictures in a ring (graph.md "Clusters are pictures"); only
+        // on-screen clusters are drawn, at most 160 pictures at once, and AvatarCache keeps the bitmaps.
+        var budget = 160
+        for (c in visible) {
+            if (budget <= 0) break
             val p = positions[c.key] ?: continue
-            if (band == "person") {
-                val person = data.people[c.people.firstOrNull()?.toString()]
-                val half = with(density) { 18.dp.toPx() }
-                Box(Modifier.offset { IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt()) }.clickable { onCluster(c) }) {
-                    Avatar(person?.name ?: c.label, "", person?.avatar ?: "", api, size = 36)
-                }
-            } else {
-                val dx = with(density) { 40.dp.toPx() }
-                val dy = with(density) { 9.dp.toPx() }
-                Column(Modifier.offset { IntOffset((p.x - dx).roundToInt(), (p.y - dy).roundToInt()) }.width(80.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${c.count}", color = Color.White, fontSize = 12.sp)
-                    if (visible.size <= 40) Text(c.label, fontSize = 10.sp, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.background(Color.White.copy(alpha = 0.75f)).padding(horizontal = 3.dp))
-                }
+            val shown = if (c.people.size <= RingMax) c.people else c.people.take(RingMax - 1)
+            budget -= shown.size + 1
+            androidx.compose.runtime.key(c.key) {
+                ClusterRing(api, data, c, shown, c.people.size - shown.size, p, labelled = band != "person" && visible.size <= 40) { onCluster(c) }
             }
         }
         Text("© OpenStreetMap contributors", fontSize = 9.sp, color = Color.Black,
@@ -386,4 +374,48 @@ fun GraphCitySection(api: Api, city: GraphCity?, onChanged: () -> Unit) {
         }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+}
+
+/** At most this many circles in a ring: 7 pictures and "+N" beyond 8 people. */
+const val RingMax = 8
+private const val RingAvatar = 30
+
+/** The ring's radius in dp for n pictures, so neighbours just touch; 0 for one. */
+private fun ringRadius(n: Int): Float = when {
+    n <= 1 -> 0f
+    n == 2 -> RingAvatar * 0.55f
+    else -> (RingAvatar * n / (2 * PI)).toFloat().coerceAtLeast(RingAvatar * 0.62f)
+}
+
+/** One cluster: its people's pictures in a ring around [at], with "+N" for the rest. */
+@Composable
+private fun ClusterRing(api: Api, data: GraphMapData, c: GraphMapCluster, shown: List<Long>, more: Int, at: Offset, labelled: Boolean,
+    onTap: () -> Unit) {
+    val density = LocalDensity.current
+    val slots = shown.size + if (more > 0) 1 else 0
+    val r = ringRadius(slots)
+    val box = (2 * r + RingAvatar).dp
+    val half = with(density) { box.toPx() / 2 }
+    Column(Modifier.offset { IntOffset((at.x - half).roundToInt(), (at.y - half).roundToInt()) }.width(maxOf(box, 80.dp)),
+        horizontalAlignment = Alignment.Start) {
+        Box(Modifier.size(box).clickable(onClick = onTap)) {
+            for (i in 0 until slots) {
+                val a = -PI / 2 + 2 * PI * i / slots
+                val x = (r + r * cos(a)).dp
+                val y = (r + r * sin(a)).dp
+                Box(Modifier.offset(x, y).size(RingAvatar.dp).clip(CircleShape).background(Color.White).padding(1.5.dp)) {
+                    if (i < shown.size) {
+                        val p = data.people[shown[i].toString()]
+                        Avatar(p?.name ?: "?", "", p?.avatar ?: "", api, size = RingAvatar - 3)
+                    } else {
+                        Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                            Text("+$more", color = Color.White, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        if (labelled) Text(c.label, fontSize = 10.sp, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.background(Color.White.copy(alpha = 0.75f)).padding(horizontal = 3.dp))
+    }
 }

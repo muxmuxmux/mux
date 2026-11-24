@@ -37,8 +37,9 @@ The API answers at least these queries:
 It also offers the actions the hub, person view and merge screens need:
 
 - merge management (see [people.md](people.md)): search persons and identities, get a person, list
-  suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
-  merge, split and rename
+  suggestions and their clusters, accept or dismiss a suggestion, merge chosen members of a
+  cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
+  split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
@@ -46,10 +47,10 @@ It also offers the actions the hub, person view and merge screens need:
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
-- blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
-  and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
-  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's
-  queue itself, throttled, and never creates a blast on its own
+- broadcasts (see [outbound.md](outbound.md#broadcasts)): preview a broadcast's recipients, channels
+  and texts; create it, which needs the explicit confirmation flag; list broadcasts; get one with each
+  recipient's status; retry its failed recipients; and stop it. The core sends a confirmed broadcast's
+  queue itself, throttled, and never creates a broadcast on its own
 - labels (see [views.md](views.md#labels)): list, create, rename, recolour and delete labels, set
   a thread's labels, and the hub list filtered by label
 - profiles (see [views.md](views.md#profiles)): list the profiles with their members, notification
