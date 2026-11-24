@@ -22,13 +22,36 @@ var errFlood = errors.New("rpc error code 420: FLOOD_WAIT (3077)")
 func TestGraphTelegramSchedule(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
+	// The core's own poll stays out of the way: it is marked running (after any pass the start
+	// began has finished), so only this test's passes touch the schedule.
+	for {
+		c.graphTG.mu.Lock()
+		if !c.graphTG.running {
+			c.graphTG.running = true
+			c.graphTG.mu.Unlock()
+			break
+		}
+		c.graphTG.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Cleanup(func() { c.graphTG.mu.Lock(); c.graphTG.running = false; c.graphTG.mu.Unlock() })
+	// The test's Graph is its own handle on graph.db with a fake clock; the core's Graph, which
+	// background work reads on the real clock, is never touched.
+	now := time.Date(2026, 11, 24, 17, 25, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	open := func() *graph.Graph {
+		g, err := graph.New(c.cfg.DataDir, c.db.RawDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Now = clock
+		return g
+	}
+	g := open()
 	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", BridgeID: "telegram", LoginID: "1"}); err != nil {
 		t.Fatal(err)
 	}
 	c.graphTGLogin = func(*store.Account) (*bridgev2.UserLogin, error) { return &bridgev2.UserLogin{}, nil }
-	now := time.Date(2026, 11, 24, 17, 25, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
-	c.graph.Now = clock
 	stories, birthdays := 0, 0
 	flood := false
 	hooks := networks.GraphHooks{
@@ -50,7 +73,7 @@ func TestGraphTelegramSchedule(t *testing.T) {
 			return 0, false
 		},
 	}
-	pass := func() { c.runGraphTelegram(ctx, true, true, hooks) }
+	pass := func() { c.runGraphTelegram(ctx, g, true, true, hooks) }
 	expect := func(step string, s, b int) {
 		t.Helper()
 		if stories != s || birthdays != b {
@@ -69,14 +92,10 @@ func TestGraphTelegramSchedule(t *testing.T) {
 	pass()
 	expect("right after", 1, 1)
 
-	// A core restart: the schedule is read back from graph.db.
-	c.graph.Close()
-	g2, err := graph.New(c.cfg.DataDir, c.db.RawDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g2.Now = clock
-	c.graph = g2
+	// A core restart: a fresh Graph reads the schedule back from graph.db.
+	g.Close()
+	g = open()
+	t.Cleanup(func() { g.Close() })
 	now = now.Add(20 * time.Minute)
 	pass()
 	expect("restart inside the spacing", 1, 1)
@@ -86,7 +105,7 @@ func TestGraphTelegramSchedule(t *testing.T) {
 	flood = true
 	pass()
 	expect("flood", 2, 1)
-	notBefore := c.graph.TelegramFloodUntil(ctx)
+	notBefore := g.TelegramFloodUntil(ctx)
 	if want := now.Add(time.Duration(1.5 * float64(3077*time.Second))); !notBefore.Equal(want) {
 		t.Fatalf("not before %v, want %v", notBefore, want)
 	}
@@ -97,14 +116,9 @@ func TestGraphTelegramSchedule(t *testing.T) {
 		expect("inside the flood wait", 2, 1)
 	}
 	// The flood wait survives a restart too.
-	c.graph.Close()
-	g3, err := graph.New(c.cfg.DataDir, c.db.RawDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g3.Now = clock
-	c.graph = g3
-	if !c.graph.TelegramFloodUntil(ctx).Equal(notBefore) {
+	g.Close()
+	g = open()
+	if !g.TelegramFloodUntil(ctx).Equal(notBefore) {
 		t.Fatal("flood wait lost on restart")
 	}
 	now = notBefore.Add(time.Minute)

@@ -460,6 +460,8 @@ func (c *Core) startAll() {
 	}()
 	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
 	c.pollGraphTelegram()
+	// The Graph page's network is computed in the background shortly after start.
+	c.warmGraph()
 	// Requests are read once at start, then on the timer (requests.md "Polling").
 	c.pollRequests()
 }

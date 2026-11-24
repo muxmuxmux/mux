@@ -65,23 +65,23 @@ func (c *Core) pollGraphTelegram() {
 	go func() {
 		defer c.sourcesWG.Done()
 		defer func() { t.mu.Lock(); t.running = false; t.mu.Unlock() }()
-		if c.runGraphTelegram(c.ctx, wantStories, wantBirthdays, networks.Graph) {
+		if c.runGraphTelegram(c.ctx, c.graph, wantStories, wantBirthdays, networks.Graph) {
 			c.graphChanged()
 		}
 	}()
 }
 
-// runGraphTelegram does one pass over the Telegram accounts with the given hooks; it reports
-// whether Graph learned something.
-func (c *Core) runGraphTelegram(ctx context.Context, wantStories, wantBirthdays bool, hooks networks.GraphHooks) bool {
+// runGraphTelegram does one pass over the Telegram accounts with the given Graph and hooks; it
+// reports whether Graph learned something.
+func (c *Core) runGraphTelegram(ctx context.Context, g *graph.Graph, wantStories, wantBirthdays bool, hooks networks.GraphHooks) bool {
 	accounts, err := c.Store.ListAccountsByNetwork(ctx, "telegram")
 	if err != nil {
 		return false
 	}
 	changed := false
 	for _, acc := range accounts {
-		storiesDue := wantStories && c.graph.TelegramDue(ctx, graph.TGFetchStories, acc.ID)
-		birthdaysDue := wantBirthdays && hooks.TelegramBirthdays != nil && c.graph.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID)
+		storiesDue := wantStories && g.TelegramDue(ctx, graph.TGFetchStories, acc.ID)
+		birthdaysDue := wantBirthdays && hooks.TelegramBirthdays != nil && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID)
 		if !storiesDue && !birthdaysDue {
 			continue
 		}
@@ -96,15 +96,15 @@ func (c *Core) runGraphTelegram(ctx context.Context, wantStories, wantBirthdays 
 		}
 		if storiesDue {
 			// The attempt is recorded before the call, so a crash or restart cannot repeat it.
-			_ = c.graph.TelegramStarted(ctx, graph.TGFetchStories, acc.ID)
+			_ = g.TelegramStarted(ctx, graph.TGFetchStories, acc.ID)
 			start := time.Now()
 			fctx, cancel := context.WithTimeout(ctx, tgStoriesTimeout)
-			ch, n, calls, err := c.fetchTelegramStories(fctx, acc.ID, login, hooks)
+			ch, n, calls, err := c.fetchTelegramStories(fctx, g, acc.ID, login, hooks)
 			cancel()
 			if err != nil {
 				c.log.Warn().Err(err).Str("account", acc.ID).Int("stories", n.stories).Int("list_calls", calls.Lists).
 					Int("downloads", calls.Downloads).Msg("Graph could not read Telegram stories")
-				if c.telegramFlood(ctx, err, hooks) {
+				if c.telegramFlood(ctx, g, err, hooks) {
 					return changed
 				}
 			} else {
@@ -114,14 +114,14 @@ func (c *Core) runGraphTelegram(ctx context.Context, wantStories, wantBirthdays 
 			}
 			changed = changed || ch
 		}
-		if birthdaysDue && c.graph.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID) {
-			_ = c.graph.TelegramStarted(ctx, graph.TGFetchBirthdays, acc.ID)
+		if birthdaysDue && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID) {
+			_ = g.TelegramStarted(ctx, graph.TGFetchBirthdays, acc.ID)
 			fctx, cancel := context.WithTimeout(ctx, tgBirthdaysTimeout)
 			bs, err := hooks.TelegramBirthdays(fctx, login) // one contacts.getBirthdays call
 			cancel()
 			if err != nil {
 				c.log.Warn().Err(err).Str("account", acc.ID).Msg("Graph could not read Telegram birthdays")
-				if c.telegramFlood(ctx, err, hooks) {
+				if c.telegramFlood(ctx, g, err, hooks) {
 					return changed
 				}
 				continue
@@ -130,7 +130,7 @@ func (c *Core) runGraphTelegram(ctx context.Context, wantStories, wantBirthdays 
 			for _, b := range bs {
 				in = append(in, graph.TelegramBirthdayIn{UserID: b.UserID, Day: b.Day, Month: b.Month, Year: b.Year})
 			}
-			ch, err := c.graph.IngestTelegramBirthdays(ctx, acc.ID, in)
+			ch, err := g.IngestTelegramBirthdays(ctx, acc.ID, in)
 			if err != nil {
 				c.log.Err(err).Msg("Graph failed to store Telegram birthdays")
 			}
@@ -143,7 +143,7 @@ func (c *Core) runGraphTelegram(ctx context.Context, wantStories, wantBirthdays 
 
 // telegramFlood records a FLOOD_WAIT so no Graph call goes to Telegram before it has passed (×1.5),
 // logged once; it reports whether err was one.
-func (c *Core) telegramFlood(ctx context.Context, err error, hooks networks.GraphHooks) bool {
+func (c *Core) telegramFlood(ctx context.Context, g *graph.Graph, err error, hooks networks.GraphHooks) bool {
 	if hooks.FloodWait == nil {
 		return false
 	}
@@ -151,7 +151,7 @@ func (c *Core) telegramFlood(ctx context.Context, err error, hooks networks.Grap
 	if !ok {
 		return false
 	}
-	until, serr := c.graph.TelegramFlood(ctx, wait)
+	until, serr := g.TelegramFlood(ctx, wait)
 	if serr != nil {
 		c.log.Err(serr).Msg("Graph failed to remember Telegram's flood wait")
 	}
@@ -164,9 +164,9 @@ type storyCounts struct{ stories, people, media int }
 
 // fetchTelegramStories lists one account's contacts' stories, downloads only new ones' media into
 // the blob store, and hands Graph the list.
-func (c *Core) fetchTelegramStories(ctx context.Context, accountID string, login *bridgev2.UserLogin, hooks networks.GraphHooks) (bool, storyCounts, networks.TelegramCalls, error) {
+func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, accountID string, login *bridgev2.UserLogin, hooks networks.GraphHooks) (bool, storyCounts, networks.TelegramCalls, error) {
 	var n storyCounts
-	known := c.graph.KnownTelegramStories(ctx, accountID)
+	known := g.KnownTelegramStories(ctx, accountID)
 	stories, calls, err := hooks.TelegramStories(ctx, login, tgStoryMaxBytes, tgMaxDownloads, known)
 	if err != nil && len(stories) == 0 {
 		return false, n, calls, err
@@ -187,7 +187,7 @@ func (c *Core) fetchTelegramStories(ctx context.Context, accountID string, login
 	}
 	n.stories, n.people = len(in), len(people)
 	// Storing must not be cut short by the poll's deadline.
-	changed, ierr := c.graph.IngestTelegramStories(c.ctx, accountID, in)
+	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in)
 	if ierr != nil {
 		return changed, n, calls, ierr
 	}

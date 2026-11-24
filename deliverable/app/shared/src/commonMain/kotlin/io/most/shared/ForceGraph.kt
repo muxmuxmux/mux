@@ -58,6 +58,9 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     val n = nodes.size
     val x = FloatArray(n)
     val y = FloatArray(n)
+    /** Where everyone was before the last step, for drawing between steps. */
+    val px = FloatArray(n)
+    val py = FloatArray(n)
     private val vx = FloatArray(n)
     private val vy = FloatArray(n)
     private val index = HashMap<Long, Int>(n * 2).also { m -> nodes.forEachIndexed { i, node -> m[node.id] = i } }
@@ -96,9 +99,14 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             y[i] = r * sin(a)
         }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
+        x.copyInto(px); y.copyInto(py)
     }
 
     fun indexOf(id: Long): Int = index[id] ?: -1
+
+    /** A person's position a fraction [t] (0..1) of the way through the last step. */
+    fun drawX(i: Int, t: Float): Float = px[i] + (x[i] - px[i]) * t
+    fun drawY(i: Int, t: Float): Float = py[i] + (y[i] - py[i]) * t
 
     val active: Boolean get() = alpha > AlphaMin || held >= 0
 
@@ -107,6 +115,7 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
 
     /** One step of the simulation. */
     fun tick() {
+        x.copyInto(px); y.copyInto(py)
         // Links pull towards their rest length; a stronger link is shorter and stiffer.
         for (k in linkA.indices) {
             val a = linkA[k]
@@ -176,6 +185,14 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         val SettleTicks: Int = kotlin.math.ceil(kotlin.math.ln(AlphaMin.toDouble()) / kotlin.math.ln(1.0 - Cooling)).toInt()
         /** Warm-up stops here at the latest. */
         const val WarmUpStop = 0.8f
+        /**
+         * Frames per step while the picture first untangles: each step is spread over 2.5 frames,
+         * drawn in between, so the untangle takes about 20 seconds at 60 fps without stutter. Later
+         * settles (after a drag) take one step a frame.
+         */
+        const val FramesPerTick = 2.5f
+        /** How long the first untangle shows, in seconds at 60 frames a second. */
+        val SettleSeconds: Float get() = SettleTicks * FramesPerTick / 60f
 
         /** No hidden warm-up, so the tangle is seen untangling; very big pictures get a few steps. */
         fun warmUpTicks(n: Int): Int = if (n <= 1500) 0 else 20
@@ -437,6 +454,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId) }
     var frame by remember { mutableIntStateOf(0) }
     var ready by remember(sim) { mutableStateOf(false) }
+    // Where drawing is within the current step (see ForceSim.FramesPerTick), and whether the first
+    // untangle's slow pace still applies.
+    var phase by remember(sim) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var slow by remember(sim) { mutableStateOf(true) }
     val pictures = remember(nodes) { mutableStateMapOf<Long, ImageBitmap>() }
     val reducedMotion = rememberReducedMotion()
     val measurer = rememberTextMeasurer()
@@ -457,6 +478,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         }
     }
     LaunchedEffect(sim) {
+        slow = !reducedMotion
+        phase = 1f
         sim.spacing = spacing
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
@@ -469,9 +492,20 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         while (true) {
             withFrameNanos { }
             if (sim.active) {
-                sim.tick()
-                if (controller.follow && sim.held < 0) controller.easeToFit(0.12f)
+                // The first untangle runs slowly, a step every FramesPerTick frames, drawn in
+                // between; a grab or a later settle runs a step a frame.
+                if (slow && sim.held >= 0) slow = false
+                if (slow) {
+                    phase += 1f / ForceSim.FramesPerTick
+                    while (phase >= 1f) { sim.tick(); phase -= 1f }
+                } else {
+                    sim.tick(); phase = 1f
+                }
+                if (controller.follow && sim.held < 0) controller.easeToFit(0.08f)
                 frame++
+            } else if (phase < 1f) {
+                // Finish drawing the last step, then stop drawing.
+                phase = 1f; slow = false; frame++
             }
         }
     }
@@ -531,7 +565,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         if (!ready) return@Canvas
         val scale = controller.scale
         val centre = Offset(size.width / 2f, size.height / 2f) + controller.pan
-        fun at(i: Int) = Offset(centre.x + sim.x[i] * scale, centre.y + sim.y[i] * scale)
+        val t = phase.coerceIn(0f, 1f)
+        fun at(i: Int) = Offset(centre.x + sim.drawX(i, t) * scale, centre.y + sim.drawY(i, t) * scale)
         val selecting = searching || prominent.isNotEmpty()
         for (k in sim.linkA.indices) {
             val a = sim.linkA[k]
