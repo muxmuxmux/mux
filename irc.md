@@ -96,8 +96,9 @@ Android:
 
 So by default:
 
-- **Direct connections stay open only while most is open** (While most is open). A minute after
-  `most` leaves the screen (`app.visible` false), each connection sends `QUIT` and closes; it opens
+- **Direct connections stay open only while most is open** (While most is open). When the grace
+  period after `most` leaves the screen ends (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)), each
+  connection sends `QUIT` and closes; it opens
   again, joins its channels and catches up when `most` returns. While closed the account shows grey
   "Paused while most is closed", not an error. Messages sent while it was closed are missed, unless
   the server offers `chathistory`.

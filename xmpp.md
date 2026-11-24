@@ -176,7 +176,8 @@ third-party clients take that instead. Nothing is created on the server.
 
 - The app's local-network hook asks the core whether a network wants the Wi-Fi link
   (`lan.status`; see [core-api.md](core-api.md)) at start and whenever an account changes. While
-  Bonjour has an account, the phone is on Wi-Fi, and the app is on screen (or the mode is Always), it
+  Bonjour has an account, the phone is on Wi-Fi, and the app is on screen or within the grace period
+  after leaving it (see [battery.md](battery.md#nearby-features-after-leaving-the-app)), or the mode is Always, it
   holds the multicast lock and hands the core the Wi-Fi interface, its index and its IPv4 addresses
   (`lan.link`). Otherwise it takes the link away and releases the lock.
 - With the link, the connector listens on a free TCP port, advertises and browses. Without it,

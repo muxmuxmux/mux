@@ -89,7 +89,10 @@ object LocalNetwork {
         }
     }
 
-    /** Whether the app is on screen; Bonjour runs only then unless its mode is Always. */
+    /**
+     * Whether the app is on screen, or within the nearby grace after leaving it (the core's
+     * nearby.visible); Bonjour runs only then unless its mode is Always.
+     */
     fun setAppVisible(context: Context, visible: Boolean) {
         init(context)
         appVisible = visible

@@ -43,7 +43,13 @@ import kotlinx.serialization.json.put
 // core's decision and its reason strings; the page only formats them.
 
 @Serializable
-data class WakeSettings(val level: String = "balanced", val maxMinutes: Int = 10, val night: String = "23:00-07:00")
+data class WakeSettings(
+    val level: String = "balanced",
+    val maxMinutes: Int = 10,
+    val night: String = "23:00-07:00",
+    /** Keep nearby features on after leaving the app: 0 (Off), 1, 3, 5 or 10 minutes. */
+    val nearbyMinutes: Int = 3,
+)
 
 @Serializable
 data class WakeFactor(
@@ -77,6 +83,7 @@ data class WakeDecision(
     val pollEveryS: Long = 0,
     val pollReason: String = "",
     val exactReason: String = "",
+    val nearbyReason: String = "",
     val factors: List<WakeFactor> = emptyList(),
     val summary: String = "",
 )
@@ -120,12 +127,18 @@ suspend fun Api.batteryStatus(): BatteryStatus = client.request("battery.status"
 
 suspend fun Api.batteryHistory(): WakeHistory = client.request("battery.history")
 
-suspend fun Api.setBattery(level: String? = null, maxMinutes: Int? = null, night: String? = null): BatteryStatus =
+suspend fun Api.setBattery(level: String? = null, maxMinutes: Int? = null, night: String? = null, nearbyMinutes: Int? = null): BatteryStatus =
     client.request("battery.set", buildJsonObject {
         level?.let { put("level", it) }
         maxMinutes?.let { put("max_minutes", it) }
         night?.let { put("night", it) }
+        nearbyMinutes?.let { put("nearby_minutes", it) }
     })
+
+/** The choices of Keep nearby features on after leaving the app, in minutes; 0 is Off. */
+val NearbyGraceChoices = listOf(0, 1, 3, 5, 10)
+
+fun nearbyGraceLabel(minutes: Int): String = if (minutes <= 0) "Off" else "$minutes min"
 
 /** The slider's stops, in order. */
 val WakeLevels = listOf("instant" to "Instant", "balanced" to "Balanced", "saver" to "Battery saver")
@@ -151,6 +164,7 @@ data class RightNow(
     val polls: String,
     val pollReason: String,
     val exact: String,
+    val nearby: String,
     val effects: List<EffectRow>,
     val accounts: List<String>,
 )
@@ -168,6 +182,7 @@ fun rightNow(d: WakeDecision): RightNow = RightNow(
     },
     pollReason = d.pollReason,
     exact = "Snoozes, send later and reminders: on time",
+    nearby = d.nearbyReason,
     effects = d.factors.map { EffectRow(it.id, effectText(it), it.active) },
     accounts = d.accounts.map { "${it.name}: every ${formatInterval(it.intervalS)} · ${it.reason}" },
 )
@@ -242,9 +257,9 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
             delay(3_000)
         }
     }
-    fun set(level: String? = null, maxMinutes: Int? = null, night: String? = null) {
+    fun set(level: String? = null, maxMinutes: Int? = null, night: String? = null, nearbyMinutes: Int? = null) {
         scope.launch {
-            try { status = api.setBattery(level, maxMinutes, night) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            try { status = api.setBattery(level, maxMinutes, night, nearbyMinutes) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
     val st = status
@@ -265,6 +280,7 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
                 Text(now.polls, fontWeight = FontWeight.Medium)
                 Small(now.pollReason)
                 Text(now.exact, fontWeight = FontWeight.Medium)
+                Small(now.nearby)
                 if (st.nextWakeTs > 0) Small("Next wake-up ${friendlyTime(st.nextWakeTs)}" + if (st.nextWakeExact) " (exact)" else " (inexact)")
                 if (st.lastCheckTs > 0) Small("Last connection check ${friendlyTime(st.lastCheckTs)}")
             }
@@ -303,6 +319,16 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
                     TextButton(onClick = { set(night = n) }) {
                         Text(n.replace("-", "–"), fontWeight = if (n == st.settings.night) FontWeight.Bold else FontWeight.Normal)
                     }
+                }
+            }
+        }
+        // battery.md "Nearby features after leaving the app".
+        Text("Keep nearby features on after leaving the app", fontWeight = FontWeight.Medium)
+        Small("LocalSend, KDE Connect, Bonjour, Bitchat and IRC direct connections in Only while open mode")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (m in NearbyGraceChoices) {
+                TextButton(onClick = { set(nearbyMinutes = m) }) {
+                    Text(nearbyGraceLabel(m), fontWeight = if (m == st.settings.nearbyMinutes) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }
