@@ -353,13 +353,13 @@ private fun MessageMenu(
             }
             HorizontalDivider()
         }
-        if (f.reply && sent && !item.redacted) DropdownMenuItem(text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
+        if (f.reply && sent && !item.redacted) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
         editOption(item, f, now)?.let { edit ->
             if (edit.enabled) {
-                DropdownMenuItem(text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })
             } else {
                 // Greyed out with the network's reason (views.md "Message actions").
-                DropdownMenuItem(enabled = false, onClick = {}, text = {
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), enabled = false, onClick = {}, text = {
                     Column {
                         Text("Edit")
                         Text(edit.reason, style = MaterialTheme.typography.bodySmall)
@@ -368,26 +368,26 @@ private fun MessageMenu(
             }
         }
         if (!item.redacted && item.summary.isNotBlank()) {
-            DropdownMenuItem(text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Copy), text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
         }
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
-            DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }
         if (actions.onForward != null && sent && !item.redacted) {
-            DropdownMenuItem(text = { Text("Forward…") }, onClick = onForward)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = onForward)
         }
         extra(onDismiss)
         if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
-            DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for me") }, onClick = onDeleteForMe)
         }
         if (actions.onMarkUnread != null && item.sendStatus != "pending") {
-            DropdownMenuItem(text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },
                 onClick = { onDismiss(); actions.onMarkUnread.invoke(item) })
         }
-        DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
-        DropdownMenuItem(text = { Text("View raw data") }, onClick = onRaw)
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Info), text = { Text("Info") }, onClick = onInfo)
+        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Code), text = { Text("View raw data") }, onClick = onRaw)
         if (!sent && item.sendStatus == "failed") {
-            DropdownMenuItem(text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Warning), text = { Text("Not sent: ${item.sendError.ifBlank { "unknown error" }}") }, onClick = onDismiss, enabled = false)
         }
     }
 }

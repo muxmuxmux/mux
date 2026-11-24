@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,6 +19,36 @@ class ChannelRailTest {
         val keys = railChannels(listOf(reddit, discord, signal, whatsapp)).map { it.key }
         assertEquals(listOf("net:whatsapp", "net:signal", "net:discord", "net:reddit"), keys)
         assertEquals("Discord", networkLabel("discord"))
+    }
+
+    @Test
+    fun theChannelsComeInGroupsDeviceEmailGitHubChats() {
+        val accounts = listOf(
+            Account("x:1", "chat", "x"),
+            Account("github:alice", "code", "github", loginId = "alice"),
+            Account("outlook:alice@example.com", "email", "outlook", remoteName = "alice@example.com"),
+            Account("bonjour:device", "chat", "bonjour"),
+            Account("telegram:5", "chat", "telegram"),
+            Account("quickshare:device", "files", "quickshare"),
+            Account("gmail:alice@example.com", "email", "gmail", remoteName = "alice@example.com"),
+            Account("localsend:device", "chat", "localsend"),
+            Account("androidcalllog:device", "calls", "androidcalllog"),
+            Account("bitchat:device", "chat", "bitchat"),
+            Account("gmessages:1", "chat", "gmessages"),
+            Account("kdeconnect:device", "chat", "kdeconnect"),
+            whatsapp, discord,
+        )
+        val rail = railChannels(accounts)
+        assertEquals(listOf("gmessages", "androidcalllog", "quickshare", "bitchat", "localsend", "kdeconnect", "bonjour",
+            "gmail", "outlook", "github", "whatsapp", "telegram", "discord", "x"), rail.map { it.network })
+        assertEquals(listOf(RailGroup.Device, RailGroup.Email, RailGroup.GitHub, RailGroup.Chat),
+            rail.map(::railGroupOf).distinct())
+        // Each group is one run, so a divider sits only between groups.
+        assertEquals(rail.map(::railGroupOf).distinct(), rail.map(::railGroupOf).zipWithNext().filter { (a, b) -> a != b }
+            .map { it.second }.let { listOf(railGroupOf(rail.first())) + it })
+        // A Discord guild and a GitHub organization stay in their network's group.
+        assertEquals(RailGroup.Chat, railGroupOf(RailChannel("space:discord:9/1", "Guild", "discord", space = "space:discord:9/1")))
+        assertEquals(RailGroup.GitHub, railGroupOf(RailChannel("repo:github:alice/acme/*", "acme", "github", repo = "repo:github:alice/acme/*")))
     }
 
     @Test
@@ -43,9 +74,9 @@ class ChannelRailTest {
     @Test
     fun theTopSectionIsInItsOrderWithEveryEntryShown() {
         val all = railViews(RailViewState(drafts = 2, graphOn = true, scheduled = 1, snoozed = 3, requests = true))
-        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.Map, RailView.SendLater, RailView.Snoozed,
+        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
             RailView.Archived, RailView.Muted, RailView.Requests), all)
-        assertEquals(listOf("Inbox", "Drafts", "Map", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
+        assertEquals(listOf("Inbox", "Drafts", "Map", "Graph", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
     }
 
     @Test
@@ -53,7 +84,7 @@ class ChannelRailTest {
         // No drafts, Graph off, nothing scheduled or snoozed, and nothing in Requests.
         assertEquals(listOf(RailView.Inbox, RailView.Archived, RailView.Muted), railViews(RailViewState()))
         // Map follows Graph alone.
-        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
+        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Network, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
         assertEquals(listOf(RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted),
             railViews(RailViewState(scheduled = 1, snoozed = 1)))
     }
@@ -143,11 +174,11 @@ class ChannelRailTest {
     }
 
     @Test
-    fun phoneIsAChannelAfterTheChatsAndBeforeGmail() {
+    fun phoneIsADeviceChannelBeforeEmailAndTheChats() {
         val phone = Account("androidcalllog:device", "calls", "androidcalllog", remoteName = "Phone calls")
         val gmail = Account("gmail:alice@example.com", "email", "gmail", remoteName = "alice@example.com")
         val keys = railChannels(listOf(gmail, phone, signal, whatsapp)).map { it.key }
-        assertEquals(listOf("net:whatsapp", "net:signal", "net:androidcalllog", "acct:gmail:alice@example.com"), keys)
+        assertEquals(listOf("net:androidcalllog", "acct:gmail:alice@example.com", "net:whatsapp", "net:signal"), keys)
         assertEquals("Phone", PhoneChannel.label)
         assertEquals("Phone", networkLabel(PhoneNetwork))
         // No call history account, no Phone entry.
@@ -166,5 +197,31 @@ class ChannelRailTest {
         val f = PhoneChannel.apply(HubFilter(accountIds = listOf("whatsapp:1")))
         assertEquals(listOf("androidcalllog"), f.networks)
         assertEquals(emptyList<String>(), f.accountIds)
+    }
+
+    @Test
+    fun railCountsStayNarrowAndTheSpacingIsEven() {
+        assertEquals("7", railCountText(7))
+        assertEquals("99", railCountText(99))
+        assertEquals("99+", railCountText(100))
+        assertEquals("99+", railCountText(12_345))
+        // A 40 dp tile with the one gap on each side.
+        assertEquals(RailGap * 2 + 40.dp, RailWidth)
+    }
+
+    @Test
+    fun backGoesKeyboardSearchInboxThenExit() {
+        val whatsappChannel = railChannels(listOf(whatsapp)).single()
+        // Searching on WhatsApp with the keyboard up: each Back peels one layer.
+        assertEquals(HubBack.HideKeyboard, hubBack(searching = true, keyboardShown = true, searchClosable = true, channel = whatsappChannel))
+        assertEquals(HubBack.ExitSearch, hubBack(searching = true, keyboardShown = false, searchClosable = true, channel = whatsappChannel))
+        assertEquals(HubBack.ToInbox, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = whatsappChannel))
+        assertEquals(HubBack.Exit, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = null))
+        // A search area shown without search mode is left first too.
+        assertEquals(HubBack.ExitSearch, hubBack(searching = false, keyboardShown = false, searchClosable = true, channel = null))
+        // Every kind of rail selection goes back to Inbox, filters included.
+        for (c in railFilterChannels + PhoneChannel + RailChannel("label:1", "Family", network = "", labelId = 1)) {
+            assertEquals(HubBack.ToInbox, hubBack(false, false, false, c), c.key)
+        }
     }
 }

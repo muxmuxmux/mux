@@ -74,9 +74,9 @@ Every time the app shows is in one friendly format, the same everywhere: hub row
 reveal, email bubbles, All activity, call items, search results, send-later and broadcast status,
 reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
 
-- Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
+- Past: "now" (under a minute), "5 min ago", "2h ago" (under a day), "Yesterday", "3 days ago"
   (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
-- Future: "in 5 min", "in 2 h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
+- Future: "in 5 min", "in 2h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
   week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
 - Times on screen update every minute.
 
@@ -92,7 +92,17 @@ own keep their words.
   composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
   moment lines (described as "More actions").
 - Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
-  so do labelled actions such as Share, Save, Copy, Change or Clear, and menu items.
+  so do labelled actions such as Share, Save, Copy, Change or Clear.
+- **Menus have icons.** Every item of a dropdown menu starts with an icon for what it does, the same
+  icon for the same action in every menu: the hub's "…", a row's long-press menu, the multi-select
+  overflow, a message's long-press menu, the person, channel and group "…", the email "⋯", the
+  Requests row menu and the settings menus. For example Pin, Mute (a struck bell) and Unmute (a bell),
+  Snooze, Archive, Labels (a tag), Profile, Search in conversation, Open in app (a box with an arrow
+  leaving it), Reply, Edit (a pencil), Copy, Forward, Share, Info and Delete (a bin).
+- In a menu of choices (a language, an account, a receipt setting) the current choice has a check
+  mark in the icon's place.
+- Destructive items (Delete, Delete for me, Exclude, a request's Delete or Decline) have their text
+  and icon in the error colour.
 
 ## Hub list
 
@@ -229,17 +239,20 @@ list) is narrowed to the space beside it.
   1. **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel filter.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)): opens the world
-     map. It is absent while Graph is off or paused.
-  4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
+  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
+     map: opens the world map. It is absent while Graph is off or paused.
+  4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
+     opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
+     off or paused.
+  5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+  6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
      a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
-  6. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+  7. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
      unread badge.
-  7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
+  8. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
-  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+  9. **Requests**, while there is something in Requests, with a count badge of pending requests:
      filters the hub to the pending requests, shown in place of the hub's rows with the rail still
      open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
@@ -247,19 +260,26 @@ list) is narrowed to the space beside it.
   narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
   name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
   archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
-  Requests the rows are the pending requests with their own actions. Search under any of them is
+  Requests the rows are the pending requests with their own actions, at most two on the row and the
+  rest in its menu (see [requests.md](requests.md#requests-view)). Search under any of them is
   the full search (people, chats, messages and content) scoped to that filter's threads (see
   [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
   opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
   lists scheduled messages, not threads.
-- Under a divider, the channels: one entry per chat network the user has an account on, then
-  **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  **Quick Share** while Quick Share arrivals are in use (see
-  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
-  come from the accounts themselves, so every connected network shows, including ones added later
-  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
-  Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
-  gets one entry per account. Marketplace chats have no entry of their own; they are under
+- Below the top section come the channels, in four groups, each under a thin divider:
+  1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
+     history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
+     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), then the
+     on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
+  2. **Email**: one entry per Gmail or Outlook account, Gmail first.
+  3. **GitHub**: one entry per account, with its organizations and repositories (below).
+  4. **Chat networks**: one entry per chat network the user has an account on, the known networks
+     first (WhatsApp, Messenger, Instagram, Telegram, Signal), then any other (Discord, IRC,
+     LinkedIn, LINE, Matrix, Reddit, Slack, X, XMPP, …) in alphabetical order.
+
+  A group with no entries is left out, with its divider. The entries come from the accounts
+  themselves, so every connected network shows, including ones added later. A network with several
+  accounts gets one entry per account. Marketplace chats have no entry of their own; they are under
   Messenger.
 - While a custom profile exists, the rail lists the active profile's channels: those with at least
   one conversation in the profile, plus every account that belongs to it even before it has any
@@ -291,6 +311,13 @@ list) is narrowed to the space beside it.
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
   channel within the active profile, packed tightly, with no name under it. The tile's description
   names it for accessibility.
+- The rail's spacing is one even gap of 8 dp: the margin on the left and right of the tiles, at the
+  top and bottom of the rail, between two tiles, and on each side of a divider (which adds no gap
+  of its own).
+- Every count on the rail (unread on a channel or label, and the Drafts, Send later, Snoozed and
+  Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a neutral
+  pill with even padding and a thin ring in the rail's colour, never the accent fill. It reads
+  "99+" above 99. It stays legible in light and dark themes.
 - Only where a network has several accounts does a short tag (at most 8 characters) sit under the
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
@@ -298,8 +325,14 @@ list) is narrowed to the space beside it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
-- Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
-  the filter.
+- Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
+  filter.
+- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
+  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+  Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
+  selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
+  collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
+  channel name) open and close it.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -382,8 +415,8 @@ scrolling page.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
-  a narrow screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
+  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -400,6 +433,8 @@ Network identity is shown by each network's icon:
   and Bitchat, KDE Connect, IRC and Bonjour chat, which have none there, keep the app's own simple glyph (KDE
   Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
   chat's is a speech bubble with two radio arcs, not Apple's logo).
+  With colour icons on, Bonjour chat shows Apple's Bonjour mark, a bitmap the project owner supplied,
+  unaltered on white (its source and checksum are in `deliverable/deps.lock` and NOTICE).
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
   envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
@@ -411,7 +446,7 @@ Network identity is shown by each network's icon:
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
-  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat purple #8E24AA, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat amber #F57C00 (distinct from Reddit #FF4500), generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
   brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
@@ -604,10 +639,16 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - The **Labels** screen, in Settings → Labels, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
+- At the top of the Labels screen, a short explainer in the secondary text colour says what labels
+  are for: "Labels are your own tags for chats and people, like Family or Climbing. A label works
+  across every network, so labelling a person tags their WhatsApp, Telegram and email together. Use
+  them to filter the inbox from the sidebar, or as the recipient list for a broadcast. Labels stay
+  on this device and never reach the networks." With no labels yet, it adds: "Long-press a chat →
+  Labels… to add one, or tap New label."
 - **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
-  labels.
+  labels. With no labels yet, it shows "No labels yet." followed by the same explainer.
 - A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
@@ -758,6 +799,7 @@ Membership is decided per conversation:
 |---|---|
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
 | Archived and Snoozed filters | The profile's archived or snoozed threads |
+| Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
 | Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
@@ -866,6 +908,30 @@ the name or picture opens the [contact profile](#contact-profile).
 
 - The picture carries no network badge: the network icons under the name already list every
   channel the person thread has. A Graph story ring stays where Graph draws one.
+- The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
+
+### Open in app
+
+**Open in <Network>** in a conversation header's "…" menu opens that exact chat or person in the
+network's own app (or its site when the app is not installed). It shows an "open in another app"
+icon.
+
+- The links are the ones Requests uses, built by the core from the IDs it holds (see
+  [requests.md](requests.md#open-in-app)), so `most` has a single place that knows each network's
+  link form.
+- The person view offers one entry per network the person has a 1:1 chat on ("Open in WhatsApp",
+  "Open in Telegram", …), each for that network's most recently active chat. With several accounts
+  on one network, each entry names its account ("Open in WhatsApp · +1 613…").
+- A channel view offers the entry for its own conversation. A merged group offers one per member
+  conversation with a link.
+- A group chat has a link only where the network's thread ID is its link: Messenger, Instagram,
+  LinkedIn and X. WhatsApp, Telegram and Discord servers have no public link to a group by its ID.
+- An email thread's entry is in its "⋯" menu: **Open in Gmail** opens the thread on the Gmail site,
+  which the Gmail app also claims, at `https://mail.google.com/mail/u/<address>/#all/<thread>`, the
+  thread's Gmail ID (`X-GM-THRID`) in hexadecimal. This form is **[unverified]**: Gmail does not
+  document it. Outlook threads have no link, because Outlook's mail server gives no thread ID.
+- A network without a link for this conversation shows no entry: Signal without a phone number,
+  Outlook, and so on. When no app opens a link, a note says so.
 
 ### Call
 
@@ -942,7 +1008,7 @@ that places it. `most` never places a call itself and never dials on its own.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
 - All activity and a merged group's view offer the same channel rail and search, with Search in
-  conversation in the merged group's "…" menu.
+  conversation and [Open in app](#open-in-app) in the merged group's "…" menu.
 
 ### Reply channel
 
@@ -1133,6 +1199,8 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The header shows the conversation's title and its network as a glyph and plain label.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
+  a link (see [Open in app](#open-in-app)).
 - In a group chat, every incoming message shows its sender's name. Tapping the name opens that
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
@@ -1652,6 +1720,9 @@ action. It is organised into sections.
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
+- **Battery:** the [Settings → Battery](battery.md#settings--battery) page: the wake policy right
+  now with its active effects, the Wake-ups slider, Longest interval and Night, every background
+  feature with how often it runs, the in-memory wake history, and the background checks.
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 

@@ -119,6 +119,13 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   linkedin        W/LinkedIn_icon.svg                    sha256 ac184ed71628b215faf48a26ce146c51210b5b16ffd772d5b0e22e460d76e203
 #   telegram        https://telegram.org/img/t_logo.svg    sha256 85059d5e5bf7bda91ebab30664993c49867a26be6b947834aca16c846581766a
 #   instagram gradient (hand-copied into NetworkColours.kt)  W/Instagram_logo_2016.svg
+# Bitmap mark (NOTICE), bundled unaltered for the colour network icons only
+# (app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, 250x238 RGBA PNG):
+#   bonjour  supplied by the project owner, from https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
+#            sha256 6e9f4d45aa72a4d3fc77bcfb3cd6b9a29a120428958a1c989493959f03796e09
+#            Wikipedia lists the file as non-free (fair use). Bonjour and the Bonjour logo are
+#            trademarks of Apple Inc.; used to identify the network. The one-colour icons and the
+#            notification icon keep most's own glyph.
 
 # Graph's gazetteer (graph.md "The gazetteer", NOTICE): GeoNames, CC-BY 4.0, compacted by
 # scripts/build-gazetteer.py into core/graph/geo/cities.tsv.gz and countries.tsv.

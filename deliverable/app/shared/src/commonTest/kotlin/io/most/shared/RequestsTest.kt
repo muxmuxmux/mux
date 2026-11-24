@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,16 +30,63 @@ class RequestsTest {
         assertEquals(HubFilter(), RequestsChannel.apply(HubFilter()))
     }
 
+    /** A row as the core gives it for each network (requests.md "What each network offers"). */
+    private fun row(network: String, kind: String = "message", accept: String = "", decline: String = "", url: String = "",
+        chat: Boolean = false, dismiss: Boolean = false) =
+        RequestRow("$network:$kind", kind = kind, network = network, accept = accept, decline = decline, openUrl = url,
+            openChat = chat, dismiss = dismiss)
+
+    private fun keys(r: RequestRow): Triple<String?, String?, List<String>> =
+        requestRowActions(r).let { a -> Triple(a.primary?.key, a.secondary?.key, a.menu.map { it.key }) }
+
     @Test
-    fun rowsOfferTheirActionsInOrder() {
-        val messenger = RequestRow("conv:1", kind = "message", network = "messenger", accept = "Accept", decline = "Delete",
-            openUrl = "https://www.messenger.com/t/1", openChat = true)
-        assertEquals(listOf("Accept", "Delete", "Open in app", "Open chat"), requestActionLabels(messenger).map { it.first })
-        val org = RequestRow("req:2", kind = "org_invite", network = "github", accept = "Accept", openUrl = "https://github.com/orgs/o/invitation")
-        assertEquals(listOf("accept", "open_app"), requestActionLabels(org).map { it.second })
-        val contact = RequestRow("conv:3", kind = "contact", network = "whatsapp", openUrl = "https://wa.me/15550000000", openChat = true, dismiss = true)
-        assertEquals(listOf("Open in app", "Open chat", "Dismiss"), requestActionLabels(contact).map { it.first })
-        assertEquals(emptyList<Pair<String, String>>(), requestActionLabels(RequestRow("conv:4", network = "signal")))
+    fun acceptIsThePrimaryActionWhereMostCanAccept() {
+        // Messenger, Instagram, LinkedIn, X: Accept, Delete beside it, the rest in the menu.
+        for (n in listOf("messenger", "instagram", "linkedin", "x")) {
+            assertEquals(Triple("accept", "decline", listOf("open_app", "open_chat")),
+                keys(row(n, accept = "Accept", decline = "Delete", url = "https://example.invalid/t/1", chat = true)), n)
+        }
+        // Signal has no link.
+        assertEquals(Triple("accept", "decline", listOf("open_chat")), keys(row("signal", accept = "Accept", decline = "Delete", chat = true)))
+        // A Discord message request has no decline call: Open in app is in the menu, not beside Accept.
+        assertEquals(Triple("accept", null, listOf("open_app", "open_chat")),
+            keys(row("discord", accept = "Accept", url = "https://discord.com/channels/@me/1", chat = true)))
+        assertEquals(Triple("accept", "decline", listOf("open_app")),
+            keys(row("discord", kind = "friend", accept = "Accept", decline = "Ignore", url = "https://discord.com/users/1")))
+        assertEquals(Triple("accept", "decline", listOf("open_app")),
+            keys(row("reddit", kind = "chat", accept = "Accept", decline = "Decline", url = "https://chat.reddit.com/room/x")))
+        assertEquals(Triple("accept", "decline", listOf("open_app")),
+            keys(row("github", kind = "repo_invite", accept = "Accept", decline = "Decline", url = "https://github.com/o/r/invitations")))
+        assertEquals(Triple("accept", null, listOf("open_app")),
+            keys(row("github", kind = "org_invite", accept = "Accept", url = "https://github.com/orgs/o/invitation")))
+    }
+
+    @Test
+    fun openInAppIsThePrimaryActionOtherwise() {
+        // Not in contacts: Open in app, Dismiss beside it, Open chat in the menu.
+        assertEquals(Triple("open_app", "dismiss", listOf("open_chat")),
+            keys(row("whatsapp", kind = "contact", url = "https://wa.me/15550000000", chat = true, dismiss = true)))
+        // Without a link, the chat itself.
+        assertEquals(Triple("open_chat", "dismiss", emptyList()), keys(row("telegram", kind = "contact", chat = true, dismiss = true)))
+        assertEquals(Triple(null, null, emptyList()), keys(row("signal")))
+    }
+
+    @Test
+    fun aRowNeverShowsAcceptAndOpenInAppTogetherNorRepeatsAnAction() {
+        val r = row("messenger", accept = "Accept", decline = "Delete", url = "https://www.messenger.com/t/1", chat = true, dismiss = true)
+        val a = requestRowActions(r)
+        val onRow = listOfNotNull(a.primary, a.secondary).map { it.key }
+        assertFalse("open_app" in onRow)
+        assertEquals(5, (onRow + a.menu.map { it.key }).toSet().size)
+        assertEquals(onRow.size + a.menu.size, (onRow + a.menu.map { it.key }).size)
+    }
+
+    @Test
+    fun narrowListsPutTheActionsUnderTheText() {
+        // A 360 dp phone with the 56 dp rail open leaves 304 dp for the list.
+        assertFalse(requestActionsInline(360.dp - RailWidth))
+        assertFalse(requestActionsInline(360.dp))
+        assertTrue(requestActionsInline(600.dp - RailWidth))
     }
 
     @Test

@@ -53,6 +53,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +88,8 @@ data class GraphMapCluster(val key: String, val label: String = "", val lat: Dou
     val people: List<Long> = emptyList())
 
 @Serializable
-data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val city: String = "", val country: String = "",
+data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val lat: Double = 0.0, val lon: Double = 0.0,
+    val city: String = "", val country: String = "",
     val address: String = "", val why: List<GraphEvidence> = emptyList())
 
 @Serializable
@@ -116,10 +121,24 @@ fun mapBand(zoom: Int): String = when {
 const val WorldMinZoom = 1
 
 /** Where the map opens: the user's city, a given place, or the world. */
-fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): MapCamera = when {
-    focus != null -> MapCamera(focus.lat, focus.lon, focus.zoom)
-    data?.myCity != null -> MapCamera(data.myCity.lat, data.myCity.lon, 4)
-    else -> MapCamera(35.0, 10.0, 2)
+fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): GeoCamera = when {
+    focus != null -> GeoCamera(focus.lat, focus.lon, focus.zoom)
+    data?.myCity != null -> GeoCamera(data.myCity.lat, data.myCity.lon, 4)
+    else -> GeoCamera(35.0, 10.0, 2)
+}
+
+/**
+ * What the Map screen was showing, kept while the app runs so coming back from a profile opened on
+ * the map restores it (graph.md "Map": returning keeps your place). Cleared when the map is closed.
+ */
+object GraphMapMemory {
+    var query: String? = null
+    var camera: GeoCamera? = null
+    var searchOpen: Boolean = false
+    var searchText: String = ""
+    var sheetKey: String? = null
+
+    fun clear() { query = null; camera = null; searchOpen = false; searchText = ""; sheetKey = null }
 }
 
 /**
@@ -127,8 +146,8 @@ fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): MapCamera = when 
  * is their picture.
  */
 @Composable
-fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (MapCamera) -> Unit, modifier: Modifier = Modifier,
-    onCluster: (GraphMapCluster) -> Unit) {
+fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (GeoCamera) -> Unit, modifier: Modifier = Modifier,
+    onGlide: (GeoCamera) -> Unit = onCamera, onCluster: (GraphMapCluster) -> Unit) {
     val services = rememberDeviceServices()
     val tiles = remember { mutableStateMapOf<String, ImageBitmap?>() }
     val tilePx = with(LocalDensity.current) { 256.dp.toPx() }
@@ -140,14 +159,30 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
         val h = with(density) { maxHeight.toPx() }
         // One projection for tiles, people and gestures (MapProjection), so they always line up.
         val proj = MapProjection(camera, tilePx.toDouble(), w.toDouble(), h.toDouble())
-        val z = proj.zoom
+        val z = camera.capped().level
         val needed = proj.visibleTiles().map { (pos, t) -> t to pos }
         LaunchedEffect(needed.map { it.first }) {
             for ((t, _) in needed) {
                 val key = "${t.first}/${t.second}/${t.third}"
                 if (tiles.containsKey(key)) continue
                 tiles[key] = null
-                launch { tiles[key] = services.mapTile(t.first, t.second, t.third) }
+                // A tile that fails is retried twice, then forgotten so the next move asks again
+                // (graph.md "Tiles fill in while loading").
+                launch {
+                    var img: ImageBitmap? = null
+                    for (attempt in 0 until 3) {
+                        img = runCatching { services.mapTile(t.first, t.second, t.third) }.getOrNull()
+                        if (img != null) break
+                        kotlinx.coroutines.delay(800L * (attempt + 1))
+                    }
+                    if (img != null) tiles[key] = img else tiles.remove(key)
+                }
+            }
+            // Keep memory bounded: drop far-off levels once many tiles are held.
+            if (tiles.size > 300) {
+                val keep = needed.map { "${it.first.first}/${it.first.second}/${it.first.third}" }.toSet()
+                tiles.keys.filter { k -> k !in keep && kotlin.math.abs((k.substringBefore('/').toIntOrNull() ?: 0) - proj.tileZoom) > 2 }
+                    .forEach { tiles.remove(it) }
             }
         }
         val band = mapBand(z)
@@ -178,7 +213,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
                 detectTapGestures(
                     onDoubleTap = { at ->
                         val p = latest.value
-                        if (p.zoom < MaxZoom) onCamera(p.zoomedInAt(at.x.toDouble(), at.y.toDouble()))
+                        if (p.zoom < MaxZoom) onGlide(p.zoomedInAt(at.x.toDouble(), at.y.toDouble()))
                     },
                     onTap = { tap ->
                         val hit = visible.minByOrNull { (positions[it.key]!! - tap).getDistance() }
@@ -187,22 +222,44 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
                 )
             }
             .pointerInput(Unit) {
-                var scale = 1f
-                detectTransformGestures { _, pan, zoomBy, _ ->
+                // Pinch zooms smoothly around the fingers, by any fraction of a level.
+                detectTransformGestures { centroid, pan, zoomBy, _ ->
                     val p = latest.value
-                    scale *= zoomBy
-                    var dz = 0
-                    if (scale > 1.6f && p.zoom < MaxZoom) { dz = 1; scale = 1f }
-                    if (scale < 0.6f && p.zoom > WorldMinZoom) { dz = -1; scale = 1f }
-                    onCamera(p.moved(pan.x.toDouble(), pan.y.toDouble(), dz))
+                    val panned = MapProjection(p.moved(pan.x.toDouble(), pan.y.toDouble()), p.tilePx, p.width, p.height)
+                    val dz = if (zoomBy > 0f && zoomBy != 1f) ln(zoomBy.toDouble()) / ln(2.0) else 0.0
+                    onCamera(if (dz == 0.0) panned.moved(0.0, 0.0) else panned.zoomedAround(centroid.x.toDouble(), centroid.y.toDouble(), dz))
                 }
             }) {
+            val size = proj.tileSize
+            val cell = IntSize(size.roundToInt() + 1, size.roundToInt() + 1)
             for ((t, pos) in needed) {
-                val img = tiles["${t.first}/${t.second}/${t.third}"] ?: continue
                 val (ox, oy) = proj.tileOrigin(pos.first, pos.second)
-                drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                    dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
-                    dstSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1))
+                val dst = IntOffset(ox.roundToInt(), oy.roundToInt())
+                val img = tiles["${t.first}/${t.second}/${t.third}"]
+                if (img != null) {
+                    drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height), dstOffset = dst, dstSize = cell)
+                    continue
+                }
+                // While this level loads, a wider level's tile stands in, scaled up; otherwise the
+                // closer level's four tiles, scaled down (graph.md "Tiles fill in while loading").
+                val parent = parentTileFor(t.first, t.second, t.third, 6) { tiles[it] != null }
+                if (parent != null) {
+                    val pimg = tiles[parent.first]!!
+                    val (fx, fy, fs) = parent.second
+                    val sx = (fx * pimg.width).roundToInt()
+                    val sy = (fy * pimg.height).roundToInt()
+                    val ss = maxOf(1, (fs * pimg.width).roundToInt())
+                    drawImage(pimg, srcOffset = IntOffset(sx, sy), srcSize = IntSize(ss, ss), dstOffset = dst, dstSize = cell)
+                    continue
+                }
+                val half = size / 2
+                for (ch in childTilesOf(t.first, t.second, t.third)) {
+                    val cimg = tiles["${ch.first}/${ch.second}/${ch.third}"] ?: continue
+                    val cx = ox + (ch.second - t.second * 2) * half
+                    val cy = oy + (ch.third - t.third * 2) * half
+                    drawImage(cimg, srcOffset = IntOffset.Zero, srcSize = IntSize(cimg.width, cimg.height),
+                        dstOffset = IntOffset(cx.roundToInt(), cy.roundToInt()), dstSize = IntSize(half.roundToInt() + 1, half.roundToInt() + 1))
+                }
             }
         }
         // Each cluster is its people's pictures in a ring (graph.md "Clusters are pictures"); only
@@ -222,79 +279,143 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
     }
 }
 
-/** The Map screen (graph.md "Map"), from the rail's Graph section or a profile's city. */
+/** The Map screen (graph.md "Map"), from the rail or a profile's city. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null) {
+    // Coming back from a profile opened here restores what the map showed (GraphMapMemory).
+    val remembered = GraphMapMemory.takeIf { it.camera != null && it.query == query }
     var data by remember { mutableStateOf<GraphMapData?>(null) }
-    var camera by remember { mutableStateOf<MapCamera?>(null) }
+    var camera by remember { mutableStateOf(remembered?.camera) }
     var sheet by remember { mutableStateOf<GraphMapCluster?>(null) }
-    var query by remember { mutableStateOf("") }
+    var pendingSheet by remember { mutableStateOf(remembered?.sheetKey) }
+    var searchOpen by remember { mutableStateOf(remembered?.searchOpen ?: false) }
+    var searchText by remember { mutableStateOf(remembered?.searchText ?: "") }
+    var askCity by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
+    val tilePx = with(LocalDensity.current) { 256.dp.toPx().toDouble() }
+    var moving by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Glides the map to [target] over about a third of a second, or jumps with reduced motion.
+    fun moveTo(target: GeoCamera) {
+        val from = camera ?: return
+        moving?.cancel()
+        val to = target.capped()
+        if (reducedMotion) { camera = to; return }
+        moving = scope.launch {
+            val ms = (250 + 60 * kotlin.math.abs(to.zoom - from.zoom)).coerceAtMost(700.0)
+            var start = -1L
+            while (true) {
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                if (start < 0) start = now
+                val t = ((now - start) / 1e6 / ms).coerceAtMost(1.0)
+                camera = cameraBetween(from, to, t)
+                if (t >= 1.0) break
+            }
+        }
+    }
+    // Remember what the map shows for the way back from a profile.
+    LaunchedEffect(camera, searchOpen, searchText, sheet) {
+        GraphMapMemory.query = query
+        GraphMapMemory.camera = camera
+        GraphMapMemory.searchOpen = searchOpen
+        GraphMapMemory.searchText = searchText
+        GraphMapMemory.sheetKey = sheet?.key
+    }
+    val close = { GraphMapMemory.clear(); onBack() }
+    suspend fun reload() { data = runCatching { api.graphMap() }.getOrNull() ?: data }
     LaunchedEffect(Unit) {
-        val d = runCatching { api.graphMap() }.getOrNull()
-        data = d
+        reload()
         // A profile's On the map centres on that city at city zoom.
         val focus = query?.let { q -> runCatching { api.graphMapSearch(q) }.getOrNull() }?.let { it.copy(zoom = maxOf(it.zoom, 9)) }
-        if (camera == null) camera = initialCamera(d, focus).capped()
+        if (camera == null) camera = initialCamera(data, focus).capped()
+        // A people sheet that was open when a profile was opened from it comes back too.
+        pendingSheet?.let { k -> sheet = data?.bands?.values?.flatten()?.firstOrNull { it.key == k }; pendingSheet = null }
     }
+    PlatformBackHandler(enabled = searchOpen) { searchOpen = false }
+    PlatformBackHandler(enabled = !searchOpen) { close() }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Map") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = {
-                data?.myCity?.let { c -> TextButton(onClick = { camera = MapCamera(c.lat, c.lon, 9).capped() }) { Text("Near me") } }
-            })
+            navigationIcon = { IconButton(onClick = close) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.weight(1f),
-                    placeholder = { Text("City, region or country") })
-                TextButton(enabled = query.isNotBlank(), onClick = {
-                    scope.launch {
-                        try { val p = api.graphMapSearch(query.trim()); camera = MapCamera(p.lat, p.lon, p.zoom).capped(); error = null }
-                        catch (e: Exception) { error = e.message }
-                    }
-                }) { Text("Go") }
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        Box(Modifier.padding(padding).fillMaxSize()) {
             val d = data
             val cam = camera
             when {
                 d == null || cam == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 d.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 else -> {
+                    WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); camera = it.capped() },
+                        modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it }, onGlide = { moveTo(it) }) { c ->
+                        val points = c.people.mapNotNull { d.people[it.toString()] }.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.lat to it.lon }
+                        when (val t = clusterTap(c.people, points, cam, tilePx, mapSize.width.toDouble(), mapSize.height.toDouble())) {
+                            is ClusterTap.Person -> onOpenProfile(t.personId)
+                            ClusterTap.Sheet -> sheet = c
+                            is ClusterTap.Zoom -> moveTo(t.camera)
+                        }
+                    }
                     if (d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp))
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
                     }
-                    WorldPeopleMap(api, d, cam, onCamera = { camera = it.capped() }, modifier = Modifier.weight(1f).fillMaxWidth()) { sheet = it }
-                    if (d.unplaced.isNotEmpty()) {
-                        TextButton(onClick = { sheet = GraphMapCluster("unplaced", "Not on the map", count = d.unplaced.size) },
-                            modifier = Modifier.padding(horizontal = 8.dp)) { Text("${d.unplaced.size} with a place the map does not know") }
+                    // The place search, only while open (graph.md "Floating controls").
+                    if (searchOpen) {
+                        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { searchOpen = false }) {
+                                    Icon(Glyphs.Back, contentDescription = "Close search", modifier = Modifier.size(22.dp))
+                                }
+                                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, singleLine = true,
+                                    modifier = Modifier.weight(1f), placeholder = { Text("City, region or country") })
+                                TextButton(enabled = searchText.isNotBlank(), onClick = {
+                                    scope.launch {
+                                        try {
+                                            val p = api.graphMapSearch(searchText.trim())
+                                            moveTo(GeoCamera(p.lat, p.lon, p.zoom)); error = null; searchOpen = false
+                                        } catch (e: Exception) { error = e.message }
+                                    }
+                                }) { Text("Go") }
+                            }
+                            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+                        }
                     }
+                    MapControls(cam.zoom, Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                        onSearch = { searchOpen = true; error = null },
+                        onMyLocation = {
+                            val c = d.myCity
+                            if (c != null) moveTo(GeoCamera(c.lat, c.lon, 10)) else askCity = true
+                        },
+                        onZoom = { dz -> moveTo(cam.copy(zoom = cam.zoom + dz)) })
                 }
             }
         }
+    }
+    if (askCity) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { askCity = false },
+            confirmButton = { TextButton(onClick = { askCity = false }) { Text("Close") } },
+            title = { Text("Set your city") },
+            text = {
+                Column {
+                    GraphCitySection(api, null, onChanged = {
+                        scope.launch {
+                            reload()
+                            data?.myCity?.let { c -> askCity = false; moveTo(GeoCamera(c.lat, c.lon, 10)) }
+                        }
+                    })
+                }
+            })
     }
     val s = sheet
     val d = data
     if (s != null && d != null) {
         ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            val people = if (s.key == "unplaced") d.unplaced else s.people.mapNotNull { d.people[it.toString()] }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (s.key.startsWith("person:")) people.firstOrNull()?.city ?: s.label else "${s.label} · ${people.size}",
-                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                val cam = camera
-                if (cam != null && !s.key.startsWith("person:") && s.key != "unplaced") {
-                    TextButton(onClick = {
-                        val next = when { s.key.startsWith("country:") -> 5; s.key.startsWith("region:") -> 8; else -> 12 }
-                        camera = MapCamera(s.lat, s.lon, max(cam.zoom + 1, next)).capped()
-                        sheet = null
-                    }) { Text("Zoom in") }
-                }
-            }
+            val people = s.people.mapNotNull { d.people[it.toString()] }
+            Text("${s.label} · ${people.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(people, key = { it.id }) { p ->
                     Row(Modifier.fillMaxWidth().clickable { sheet = null; onOpenProfile(p.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -312,6 +433,27 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 item { Spacer(Modifier.padding(16.dp)) }
             }
         }
+    }
+}
+
+/** The map's floating controls, bottom right: search, my location, zoom in, zoom out. */
+@Composable
+fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit) {
+    val state = zoomControls(zoom)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
+        MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
+        MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
+        MapControlButton("Zoom out", enabled = state.canZoomOut, onClick = { onZoom(-1) }) { Text("−", fontSize = 22.sp) }
+    }
+}
+
+@Composable
+private fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.material3.Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+        Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) { content() }
     }
 }
 
@@ -372,7 +514,10 @@ private fun ClusterRing(api: Api, data: GraphMapData, c: GraphMapCluster, shown:
         horizontalAlignment = Alignment.Start) {
         Box(Modifier.size(box).clickable(onClick = onTap)) {
             for (i in 0 until slots) {
-                val a = -PI / 2 + 2 * PI * i / slots
+                // Pictures run clockwise from the top; with "+N" the ring is turned so "+N" sits at
+                // the bottom (graph.md "Clusters are pictures").
+                val start = if (more > 0) PI / 2 - 2 * PI * (slots - 1) / slots else -PI / 2
+                val a = start + 2 * PI * i / slots
                 val x = (r + r * cos(a)).dp
                 val y = (r + r * sin(a)).dp
                 Box(Modifier.offset(x, y).size(RingAvatar.dp).clip(CircleShape).background(Color.White).padding(1.5.dp)) {

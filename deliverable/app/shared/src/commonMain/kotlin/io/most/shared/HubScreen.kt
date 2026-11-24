@@ -278,14 +278,15 @@ fun HubScreen(
     }
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
-    PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
-        when {
-            session.searching -> when (session.back(imeShown)) {
-                SearchBack.HideKeyboard -> hideKeyboard()
-                else -> exitSearch()
-            }
-            searchClosable -> exitSearch()
-            else -> rail.animateTo(scope, false)
+    // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
+    // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
+    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
+    PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
+        when (hubBackAction) {
+            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
+            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            HubBack.ToInbox -> chrome.pick(null)
+            HubBack.Exit -> {}
         }
     }
     // Back ends selection first (views.md "Multi-select").
@@ -358,12 +359,12 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                     IncognitoMenuItem(api) { overflow = false }
                     if (scheduledCount > 0) {
-                        DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
                     }
-                    DropdownMenuItem(
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), 
                         text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
                         onClick = { overflow = false; leaveSearchFor(onSettings) },
                     )
@@ -716,13 +717,13 @@ private fun ThreadRow(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (thread.pinned) {
-                DropdownMenuItem(text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
-                if (canMoveUp) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
-                if (canMoveDown) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
+                if (canMoveUp) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowUp), text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
+                if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
             } else {
-                DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
         }
     }

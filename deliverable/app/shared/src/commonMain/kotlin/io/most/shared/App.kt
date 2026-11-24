@@ -44,6 +44,7 @@ sealed interface Screen {
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     data class GraphMap(val query: String? = null) : Screen
+    data object GraphNetwork : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
     data object Settings : Screen
@@ -120,6 +121,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onRailView = { v ->
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
+                            RailView.Network -> push(Screen.GraphNetwork)
                             RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
@@ -201,6 +203,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
+                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -256,7 +259,7 @@ fun networkColor(network: String): Color = when (network) {
     "kdeconnect" -> Color(0xFF1D99F3)
     "irc" -> Color(0xFF00897B)
     "xmpp" -> Color(0xFF002B5C)
-    "bonjour" -> Color(0xFF8E24AA)
+    "bonjour" -> Color(0xFFF57C00)
     "gmail" -> Color(0xFFD93025)
     "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)

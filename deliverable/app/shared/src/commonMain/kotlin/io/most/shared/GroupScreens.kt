@@ -192,9 +192,13 @@ fun GroupScreen(
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
                 // Search lives in the "…" menu; a group has no Call options (views.md "Call").
+                // Open in <Network>, for the member chats that have a link (views.md "Open in app").
+                val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())
+                val openUrl = rememberUrlOpener { error = it }
                 ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
-                    DropdownMenuItem(text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
                     ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                    OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
             },
         )

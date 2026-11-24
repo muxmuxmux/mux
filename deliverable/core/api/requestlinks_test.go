@@ -38,3 +38,20 @@ func TestRequestLinks(t *testing.T) {
 		}
 	}
 }
+
+// TestGmailThreadLink checks Open in app for a Gmail thread (views.md "Open in app"): the
+// X-GM-THRID in hex under the account's address, and no link for a References-keyed thread.
+func TestGmailThreadLink(t *testing.T) {
+	if got, want := gmailThreadLink("a@example.com", "gmail:a@example.com/thread/1700000000000000001"),
+		"https://mail.google.com/mail/u/a@example.com/#all/17979cfe362a0001"; got != want {
+		t.Errorf("link = %q, want %q", got, want)
+	}
+	for _, native := range []string{"gmail:a/thread/ref-abc", "gmail:a/other/1", ""} {
+		if got := gmailThreadLink("a@example.com", native); got != "" {
+			t.Errorf("%q: link = %q, want none", native, got)
+		}
+	}
+	if got := gmailThreadLink("", "gmail:a/thread/1"); got != "" {
+		t.Errorf("no address: link = %q", got)
+	}
+}
