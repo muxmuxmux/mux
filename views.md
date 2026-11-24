@@ -1131,9 +1131,11 @@ all people** opens the People directory.
 The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
 from Settings → People and from New conversation's **Browse all people**.
 
-- While merge suggestions are open, a line at the top says how many ("3 suggested merges") and opens
-  the Suggestions list (see [people.md](people.md#suggestions)), where each is approved, edited or
-  dismissed.
+- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
+  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
+  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
+  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
+  still opens from links.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.
