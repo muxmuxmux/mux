@@ -57,7 +57,6 @@ data class ReplySettings(
     val chats: Boolean = true,
     val notifications: Boolean = true,
     val candidates: Int = 20,
-    val show: Int = 3,
     val halfLifeDays: Int = 60,
     /** The threshold in percent: a suggestion shows only when at least this sure. */
     val minConfidence: Int = 40,
@@ -105,6 +104,8 @@ data class ReplySuggestion(
     val confidence: Double = 0.0,
     /** Under the threshold: listed only by Try a message. */
     val hidden: Boolean = false,
+    /** The message supports it (not shown on frequency alone), whatever the threshold. */
+    val supported: Boolean = true,
 )
 
 @Serializable
@@ -114,14 +115,13 @@ suspend fun Api.replySettings(): ReplySettings = client.request("replies.setting
 
 suspend fun Api.setReplySettings(
     system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-    candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null,
+    candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null,
 ): ReplySettings = client.request("replies.set", buildJsonObject {
     system?.let { put("system", it) }
     learned?.let { put("learned", it) }
     chats?.let { put("chats", it) }
     notifications?.let { put("notifications", it) }
     candidates?.let { put("candidates", it) }
-    show?.let { put("show", it) }
     halfLifeDays?.let { put("half_life_days", it) }
     minConfidence?.let { put("min_confidence", it) }
 })
@@ -312,16 +312,101 @@ fun thresholdLabel(minConfidence: Int): String = "Only when at least $minConfide
 /** A Try a message row: "Yes · 62%", or "No · 12% · hidden" under the threshold. */
 fun trialLine(x: ReplySuggestion): String = x.text + " · " + confidenceLabel(x.confidence) + if (x.hidden) " · hidden" else ""
 
-/** "Only show confident suggestions": a slider from Fewer to More, with its value. */
+/** The most chips at once, in chats and notifications; the confidence threshold keeps it lower. */
+const val MaxReplyChips = 5
+
+/** One of the live examples: a recent chat whose latest message is someone else's (replies.examples). */
+@Serializable
+data class ReplyExample(
+    val conversationId: Long = 0,
+    val network: String = "",
+    val title: String = "",
+    val text: String = "",
+    /** Every candidate considered, best first, with no threshold applied. */
+    val candidates: List<ReplySuggestion> = emptyList(),
+)
+
+suspend fun Api.replyExamples(limit: Int = 10): List<ReplyExample> =
+    client.request("replies.examples", buildJsonObject { put("limit", limit) })
+
+/**
+ * The candidates of an example at a threshold (percent), each with whether it would show: the
+ * message supports it, it clears the threshold, and at most [MaxReplyChips] show.
+ */
+fun exampleChips(candidates: List<ReplySuggestion>, thresholdPct: Int): List<Pair<ReplySuggestion, Boolean>> {
+    var shown = 0
+    return candidates.map { c ->
+        val show = c.supported && c.confidence * 100 >= thresholdPct - 1e-9 && shown < MaxReplyChips
+        if (show) shown++
+        c to show
+    }
+}
+
+/**
+ * Live examples under the slider (suggested-replies.md "Settings → Suggested replies"): the user's
+ * last chats whose latest message is someone else's, across networks, with the chips that would
+ * show at [thresholdPct] and the hidden candidates greyed out with their confidence. Read once
+ * while the page is open (and when the bank changes), off the main thread; the slider only
+ * re-filters them. The user's own data, shown on his device; never logged.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConfidenceSlider(minConfidence: Int, onChange: (Int) -> Unit) {
+private fun ReplyExamples(api: Api, thresholdPct: Int) {
+    var examples by remember { mutableStateOf<List<ReplyExample>?>(null) }
+    LaunchedEffect(api) {
+        suspend fun load() {
+            examples = try { api.replyExamples() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        }
+        load()
+        api.client.events.filter { it.type() == "replies.changed" }.collect { load() }
+    }
+    val list = examples
+    Text("Your recent chats at this setting", style = MaterialTheme.typography.labelLarge)
+    when {
+        list == null -> Small("Reading your recent chats…")
+        list.isEmpty() -> Small("No recent chat ends with a message from someone else.")
+    }
+    for (ex in list.orEmpty()) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NetworkIcon(ex.network, 14)
+                    Text(" " + ex.title.ifBlank { networkLabel(ex.network) }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(ex.text.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                val chips = exampleChips(ex.candidates, thresholdPct)
+                if (chips.none { it.second }) Small("No chips")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((c, show) in chips) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (show) 1f else 0.4f)),
+                            color = MaterialTheme.colorScheme.background,
+                        ) {
+                            Text(if (show) c.text else "${c.text} · ${confidenceLabel(c.confidence)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (show) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Only show confident suggestions": a slider from Fewer to More, with its value. [onLive] hears every move. */
+@Composable
+private fun ConfidenceSlider(minConfidence: Int, onLive: (Int) -> Unit, onChange: (Int) -> Unit) {
     var pos by remember(minConfidence) { mutableStateOf(confidenceSliderPosition(minConfidence)) }
     Column {
         Text("Only show confident suggestions", fontWeight = FontWeight.Medium)
-        Small(thresholdLabel(confidenceAtSlider(pos)))
+        Small(thresholdLabel(confidenceAtSlider(pos)) + ". At most $MaxReplyChips at once.")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Small("Fewer")
-            androidx.compose.material3.Slider(value = pos, onValueChange = { pos = it }, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            androidx.compose.material3.Slider(value = pos, onValueChange = { pos = it; onLive(confidenceAtSlider(it)) },
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 onValueChangeFinished = { val v = confidenceAtSlider(pos); if (v != minConfidence) onChange(v) })
             Small("More")
         }
@@ -370,8 +455,8 @@ fun SuggestedRepliesPage(api: Api) {
         }
     }
     fun set(system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-            candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null) = act {
-        api.setReplySettings(system, learned, chats, notifications, candidates, show, halfLifeDays, minConfidence)
+            candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null) = act {
+        api.setReplySettings(system, learned, chats, notifications, candidates, halfLifeDays, minConfidence)
     }
 
     val st = status
@@ -387,8 +472,10 @@ fun SuggestedRepliesPage(api: Api) {
             SwitchRow("Show in chats", "Chips above the composer. Tap to edit, long-press to send.", s.chats) { set(chats = it) }
             SwitchRow("Show in notifications", "As choices on the Reply action. Tapping one sends it.", s.notifications) { set(notifications = it) }
             ChoiceRow("Candidates to consider", listOf(10, 20, 30), s.candidates, { "$it" }) { set(candidates = it) }
-            ConfidenceSlider(s.minConfidence) { set(minConfidence = it) }
-            ChoiceRow("Suggestions to show", (1..5).toList(), s.show, { "$it" }) { set(show = it) }
+            // The slider moves the live examples below it at once; letting go saves it.
+            var livePct by remember(s.minConfidence) { mutableStateOf(s.minConfidence) }
+            ConfidenceSlider(s.minConfidence, onLive = { livePct = it }) { set(minConfidence = it) }
+            ReplyExamples(api, livePct)
             ChoiceRow("Fading half-life", ReplyHalfLives, s.halfLifeDays, { "$it d" }) { set(halfLifeDays = it) }
             Small("A phrase you stop using fades out after a few half-lives; using it again brings it back.")
         }
@@ -409,7 +496,7 @@ fun SuggestedRepliesPage(api: Api) {
             var trial by remember { mutableStateOf("") }
             var trialResult by remember { mutableStateOf<ReplySuggestions?>(null) }
             OutlinedTextField(trial, { trial = it }, Modifier.fillMaxWidth(), placeholder = { Text("A message someone might send you") }, singleLine = true)
-            LaunchedEffect(trial, s.minConfidence, s.show, s.candidates) {
+            LaunchedEffect(trial, s.minConfidence, s.candidates) {
                 if (trial.isBlank()) { trialResult = null; return@LaunchedEffect }
                 kotlinx.coroutines.delay(250)
                 trialResult = try { api.tryReplies(trial) } catch (e: Exception) { e.rethrowCancellation(); null }

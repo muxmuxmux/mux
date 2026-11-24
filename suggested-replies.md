@@ -23,9 +23,25 @@ Each message notification lets the system add its own suggestions:
 - The notification is a MessagingStyle notification with the conversation's recent messages, so the
   system has context (see [apps.md](apps.md#android-notifications)).
 
-Whether suggestions appear depends on the phone. Google's Android System Intelligence (Pixel and
-other phones with it) and Samsung's One UI are known to supply smart replies for messaging
-notifications **[unverified]**. On other phones the switch changes nothing visible.
+Whether suggestions appear depends on the phone. The system's suggestions come from the
+notification assistant: Google's Android System Intelligence on Pixel phones **[unverified]**, and
+on the user's Galaxy S23 Ultra (Android 17, One UI) Android's own `ExtServices` assistant
+(`android.ext.services.notification.Assistant`), with reply and action generation on
+(`nas_generate_replies`, `nas_generate_actions`, at most 3) and System UI's smart suggestions on
+(`ssin_enabled`), as `dumpsys notification` and `device_config` show. Whether One UI's notification
+shade draws them is **[unverified]**. On other phones the switch changes nothing visible.
+
+**Ours and the system's do not combine.** In AOSP System UI an app's own choices
+(`RemoteInput.setChoices`) replace the assistant's generated replies: when a notification has
+choices, the generated ones are not shown, whatever `setAllowGeneratedReplies` says; contextual
+actions are separate and still show. This is from the AOSP source (`SmartReplyStateInflater`),
+not observed on a device **[unverified on One UI and Pixel]**. So, with ours given priority:
+
+- when learned suggestions clear the threshold for a message, the Reply action carries them as its
+  choices (at most 5), and only they show;
+- when none clears it (or learned suggestions or **Show in notifications** are off), the action
+  carries no choices, so the system's generated replies may appear;
+- generated replies and contextual actions are allowed either way, unless the user turned them off.
 
 **System suggestions in notifications** (Settings → Suggested replies, on by default) turns both
 flags off when off. A system suggestion is sent only when the user taps it, through the same Reply
@@ -95,8 +111,8 @@ answers it). It keeps only counts of that message's features (below), never its 
 ### The decision model
 
 For an incoming message the model considers the top N candidates by score (N is 10, 20 or 30;
-default 20) plus every pinned reply, gives each a **confidence**, and shows at most the best few
-(default 3, from 1 to 5) whose confidence clears the threshold. Most messages show none, one or
+default 20) plus every pinned reply, gives each a **confidence**, and shows the best ones whose
+confidence clears the threshold, at most 5 (a fixed limit, not a setting). Most messages show none, one or
 two. It runs in the core, on the device, with no model file.
 
 **Features of the incoming message**, from its text and kind, in memory only:
@@ -218,8 +234,16 @@ The page says at the top: "Everything here is learned and kept on this device. I
   - **Show in notifications** (on), with the same threshold as chats;
   - **Candidates to consider:** 10, 20 or 30 (20);
   - **Only show confident suggestions:** a slider from **Fewer** to **More**, with its value ("Only
-    when at least 40% sure"): the threshold from 80 % down to 5 %, in steps of 5 (40 %);
-  - **Suggestions to show:** the most shown at once, 1 to 5 (3);
+    when at least 40% sure"): the threshold from 80 % down to 5 %, in steps of 5 (40 %). At most
+    5 suggestions show at once; that limit is not a setting.
+  - **Live examples**, under the slider: the user's last 10 chats whose latest message is someone
+    else's, the newest chat of each network first and then the newest of the rest, so several
+    networks show. Each has the network icon, the contact's (or chat's) name, the last incoming
+    message on one line, and the chips that would show at the slider's current value; the other
+    candidates are greyed out with their confidence. They follow the slider as it moves. The core
+    reads them once while the page is open (and again when the bank changes), off the main thread,
+    with every candidate's confidence, and the page applies the slider itself. They are the
+    user's own messages, shown only on his device, and never logged.
   - **Fading half-life:** 7, 14, 30, 60, 90, 180 or 365 days (60).
 - **Rebuild from my messages**, with progress, and **Clear all learned data**, which asks first.
 - **Try a message:** a field for an incoming message; it lists the candidates the model would
@@ -235,7 +259,7 @@ The page says at the top: "Everything here is learned and kept on this device. I
 ## Core API
 
 - `replies.settings` answers the settings; `replies.set` changes any of `system`, `learned`,
-  `chats`, `notifications`, `candidates`, `show`, `half_life_days` and `min_confidence` (5 to 80),
+  `chats`, `notifications`, `candidates`, `half_life_days` and `min_confidence` (5 to 80),
   and answers the settings. Turning `learned` on when the bank was never built starts the backfill.
 - `replies.status` answers the settings, the rebuild's progress (`running`, `scanned`, `total`,
   `built_ts`) and the counts (`groups`, `candidates`, `pinned`, `deleted`).
@@ -246,6 +270,10 @@ The page says at the top: "Everything here is learned and kept on this device. I
   the detected `lang` for a conversation's latest incoming message (`conversation_id`), only those
   that show; or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
   those under the threshold. It answers none while learned suggestions are off.
+- `replies.examples` (`limit`, default 10) answers the live examples: each with
+  `conversation_id`, `network`, `title`, the last incoming `text`, and every candidate considered,
+  best first, with its `confidence` and `supported` (the message supports it), with no threshold
+  applied. Nothing of it is logged.
 - `replies.pin` (`text`, or `group_id`), `replies.unpin`, `replies.edit_pin` (`group_id`, `text`),
   `replies.delete`, `replies.restore` (`group_id`), `replies.rebuild` and `replies.clear`.
 - The `replies.progress` event carries the rebuild's progress, and `replies.changed` follows any

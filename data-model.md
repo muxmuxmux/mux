@@ -341,7 +341,7 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   for translate-and-send there).
 - The `replies` scope holds the suggested-reply settings (see
   [suggested-replies.md](suggested-replies.md)): `system`, `learned`, `chats` and `notifications`
-  (`0` when off; absent means on), `candidates` (10, 20 or 30), `show` (1 to 5), `half_life_days`
+  (`0` when off; absent means on), `candidates` (10, 20 or 30), `half_life_days`
   (7 to 365), `min_confidence` (the threshold in percent, 5 to 80; absent means 40), `built_ts`
   (when the backfill or the last Rebuild finished) and `model_version` (the bank's layout at that
   build; an older one is rebuilt at start).
