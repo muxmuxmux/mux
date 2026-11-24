@@ -87,6 +87,13 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                 Text(if (item.isGif()) "GIF" else "▶", color = Color.White, fontSize = if (item.isGif()) 13.sp else 20.sp, fontWeight = FontWeight.Bold)
             }
+            // A video's length, on its poster frame.
+            val ms = item.voiceInfo().first
+            if (!item.isGif() && ms > 0) {
+                Text("${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp))
+            }
         }
     }
 }

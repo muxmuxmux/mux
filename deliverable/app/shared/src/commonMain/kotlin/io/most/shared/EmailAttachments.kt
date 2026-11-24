@@ -168,7 +168,13 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             .background(MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = {
                 // An image opens the media viewer (views.md "Media viewer"); other files the system app.
-                withFile { if (info.type.startsWith("image/")) MediaViewerState.openFile(it, info.type, info.name) else actions.open(it, info.type) }
+                withFile {
+                    when {
+                        info.type.startsWith("image/") -> MediaViewerState.openFile(it, info.type, info.name)
+                        fileKind(info.type, info.name) == FileKind.Pdf -> DocumentViewerState.pdf = it to info.name
+                        else -> actions.open(it, info.type)
+                    }
+                }
             }, onLongClick = { menu = true })
             .padding(8.dp),
     ) {

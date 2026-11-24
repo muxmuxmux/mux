@@ -181,7 +181,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
             if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
-            if (item.hasFileChip()) FileChip(api, item)
+            if (item.hasFileChip()) DocumentCard(api, item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                 if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
