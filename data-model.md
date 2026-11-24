@@ -378,8 +378,8 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
 - `most.db` holds:
   - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
   - the `most_*` tables for the model above
-  - an FTS5 index over item summaries, stripped bodies, person names, and identity names and
-    handles
+  - an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows
+    of kind `transcript`), person names, and identity names and handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
     account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the

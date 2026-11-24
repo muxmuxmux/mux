@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 10
+const schemaVersion = 11
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -326,6 +326,30 @@ END;
 	// snooze"): every snooze notifies at its time. Data only, so it may be renumbered at merge.
 	`
 UPDATE most_reminder SET notify = 1 WHERE notify = 0;
+`,
+	// v11: voice-note transcripts in the full-text index (views.md "Search"), as rows of kind
+	// 'transcript' whose ref is the item, at 2^62 + the item's ID. Self-contained, so it may be
+	// renumbered at merge.
+	`
+INSERT INTO most_fts(rowid, text, kind, ref)
+	SELECT 4611686018427387904 + it.id, t.text, 'transcript', it.id
+	FROM most_item_text t JOIN most_item it ON it.native_id = t.item_native_id
+	WHERE t.kind = 'transcript' AND t.text <> '';
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ai AFTER INSERT ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_au AFTER UPDATE ON most_item_text WHEN new.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+	INSERT INTO most_fts(rowid, text, kind, ref)
+		SELECT 4611686018427387904 + it.id, new.text, 'transcript', it.id FROM most_item it WHERE it.native_id = new.item_native_id;
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_text_fts_ad AFTER DELETE ON most_item_text WHEN old.kind = 'transcript' BEGIN
+	DELETE FROM most_fts WHERE rowid IN (SELECT 4611686018427387904 + it.id FROM most_item it WHERE it.native_id = old.item_native_id);
+END;
+CREATE TRIGGER IF NOT EXISTS most_item_transcript_fts_ad AFTER DELETE ON most_item BEGIN
+	DELETE FROM most_fts WHERE rowid = 4611686018427387904 + old.id;
+END;
 `,
 }
 
