@@ -164,7 +164,8 @@ fun HubScreen(
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
-            api.client.events.collect { evt -> if (evt.type() in HubEvents) refresh.trySend(Unit) }
+            // scheduled.changed too, for the rows' clock mark (views.md "Hub list").
+            api.client.events.collect { evt -> if (evt.type() in HubEvents || evt.type() == "scheduled.changed") refresh.trySend(Unit) }
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
@@ -694,6 +695,11 @@ private fun ThreadRow(
                     }
                     if (thread.draft.isNotBlank()) {
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
+                    if (thread.scheduled > 0) {
+                        Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
                     Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

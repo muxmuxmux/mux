@@ -365,7 +365,9 @@ they can later sync between devices (see [sync.md](sync.md)).
   "blast", so existing databases need no migration.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
-  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A broadcast's
+  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item.
+  `scheduled_original(scheduled_id, original)` keeps the draft a translated scheduled message was
+  translated from; a message without a row was not translated. A broadcast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
