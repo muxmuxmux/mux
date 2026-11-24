@@ -352,9 +352,10 @@ func (c *Core) sendBitchat(conv *store.Conversation, text string) (*store.Item, 
 	return last, nil
 }
 
-// bitchatMarkRead sends read receipts for a DM's messages of the last day, unless Incognito is on.
+// bitchatMarkRead sends read receipts for a DM's messages of the last day; the caller has applied the
+// receipt policy.
 func (c *Core) bitchatMarkRead(conv *store.Conversation) {
-	if c.incognito() || (c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts) {
+	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
 		return
 	}
 	node, in := c.bitchatNode()

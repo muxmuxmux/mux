@@ -45,6 +45,10 @@ sealed interface Screen {
     data object Places : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
+    data object Settings : Screen
+    data class SettingsPage(val section: SettingsSection) : Screen
+    /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
+    data class Connect(val sharePersonId: Long? = null) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -52,6 +56,9 @@ sealed interface Screen {
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
+    MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
+    DocumentViewerHost() // the PDF and text viewers
+    AlbumGridHost(api) // the album grid (views.md "Albums")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -79,28 +86,29 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
         Surface {
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
-            androidx.compose.runtime.key(stack.size, current) { when (val s = current) {
+            // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
+            lateinit var render: @Composable (Screen) -> Unit
+            val settingsNav = SettingsNav(open = { push(it) }, openDrafts = {
+                // Back to the hub, on the rail's Drafts entry (views.md "Drafts").
+                hubChrome.pick(DraftsChannel)
+                while (stack.size > 1) pop()
+            })
+            render = { screen -> when (val s = screen) {
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
-                    onMerge = { push(Screen.Merge()) },
-                    onSuggestions = { push(Screen.Suggestions) },
-                    onLogs = { push(Screen.Logs) },
                     onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onArchived = { push(Screen.Archived) },
-                    onLabels = { push(Screen.Labels) },
-                    onBlasts = { push(Screen.Blasts) },
-                    onVoiceSettings = { push(Screen.VoiceSettings) },
-                    onPeople = { push(Screen.People) },
+                    onSettings = { push(Screen.Settings) },
+                    onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     railTopContent = { TodayRailEntry(graph) { push(Screen.Today) } },
-                    onGraph = { push(Screen.GraphSettings) },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
@@ -124,6 +132,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
+                    onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -171,7 +180,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
-                    onMerged = { push(Screen.Person(it)) })
+                    onMerged = { push(Screen.Person(it)) },
+                    // The suggestion cards in place, collapsible (views.md "People directory").
+                    header = {
+                        SuggestionsSection(api,
+                            onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
+                            onOpenPerson = { push(Screen.Person(it)) },
+                            onOpenGroup = { push(Screen.Channel(it, "")) })
+                    })
                 Screen.Today -> TodayScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -180,9 +196,15 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Places -> PlacesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
+                    onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                    onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
+                Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
+                is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
             } }
+            androidx.compose.runtime.key(stack.size, current) { render(current) }
         }
     } }
 }

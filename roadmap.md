@@ -38,6 +38,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, opt-in and off by default: facts with sources, the source registry, on, paused and delete, card birthdays and anniversaries, events with people and Reconnect in the Today feed, Places by city and the profile's About, at the user's request ([graph.md](graph.md)) | feature |
 | P2 | Graph's later steps: moments in threads, Map, Connections, Nearby, text extraction, stories and posts ([plan/graph.md](plan/graph.md#12-rollout)) | feature |
+| **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |
@@ -132,6 +133,10 @@ conversation rhythm, the Today feed, Places (who lives where, from card addresse
 profile's About. They are on-device and add no request to any network.
 Graph is off until the user turns it on. Its later steps stay in [plan/graph.md](plan/graph.md)
 until each is moved into the docs.
+
+The user also asked for Connect, a LinkedIn-style QR screen that shows the user's code for one network
+while it scans any code (see [views.md](views.md#connect)). It runs on the device: CameraX with ML
+Kit's bundled barcode model, and QR codes drawn by the app.
 
 ## Phase 4: P2 wave
 

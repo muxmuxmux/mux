@@ -69,7 +69,9 @@ A contact card is an identity on a contacts network: `androidcontacts` (P1) or
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
 - File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
-  `linkedinexport` and `fbexport`.
+  `linkedinexport` and `fbexport`. Codes saved from
+  [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+  [people.md](people.md#connect-codes)).
 
 ### Identity sources
 
@@ -178,6 +180,16 @@ A person's default send channel (see [views.md](views.md#reply-channel)) is a pr
 survives merges and splits and can sync), key `default_channel`. Its value names the channel without
 local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
 When the anchor's person holds several such preferences after a merge, the most recently set wins.
+
+## Chosen photo
+
+A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is a preference in
+`most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
+group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
+value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
+picture (`{"conversation":"<native_id>"}` a conversation's, for a group), and `{"blob":"<mxc uri>"}`
+a photo of the user's own in the local blob store. No value means Automatic. The people engine
+applies a person's choice when it computes `person.avatar`; the hub applies a group's.
 
 ## Pins
 
@@ -304,9 +316,12 @@ they can later sync between devices (see [sync.md](sync.md)).
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
-- `privacy_override(conversation_id, incognito)`: per-conversation Incognito overrides. The global
-  Incognito setting is not a row; it lives in the core's settings (see
-  [chat-networks.md](chat-networks.md#incognito)).
+- A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
+  `unread_from`, key the conversation id, value the message's native id. Marking the conversation
+  read removes it.
+- A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
+  thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
+  core's settings (see [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
 [outbound.md](outbound.md) describes these features.

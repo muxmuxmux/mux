@@ -68,6 +68,9 @@ connector supports them; otherwise they stay on this device, and the UI says so.
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
+- Mark unread from a message keeps that message as the conversation's unread start and counts the
+  messages from others from it. It reaches the network where mark unread does (as the whole chat
+  marked unread; no network takes a start message), and stays on this device otherwise.
 - Delete chat deletes the conversation on the network, then removes it and its history from this
   device. In a group, the network also makes the user leave it (WhatsApp, Messenger, Telegram basic
   groups); the confirmation says so. If the network rejects it, nothing is removed and the UI shows
@@ -135,6 +138,37 @@ Locations use OpenStreetMap, with no account, key or cost:
   `User-Agent`, and only when the user searches or stops moving the map.
 - The Google Maps SDK would need an API key and a cloud project, so it is not used.
 
+### Albums
+
+Photos and videos sent together show as one album. What the pinned connectors pass on:
+
+- **WhatsApp** sends an album as a notice ("Sent an album with 3 images:") followed by the photos and
+  videos as separate messages; the link from each to the album is not bridged. The notice marks the
+  start of an album and is shown as part of it.
+- **Signal** and **Messenger** send several attachments in one message; the connector bridges each
+  as its own event with the same time.
+- **Telegram** does not bridge its media-group id.
+
+So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
+sender, each within 60 seconds of the one before, with no other message between them. A caption on
+the first or the last does not break an album, and nor does a WhatsApp album notice just before it.
+Stickers and GIFs never join an album.
+
+### Link previews
+
+- When the network sends a preview with a message, the connector bridges it as
+  `com.beeper.linkpreviews` (MSC4095): the link, its title, description, site name and picture,
+  which the connector uploads into the blob store. `most` shows these previews as they are; they
+  cost nothing extra, as the network made them.
+- For a link without one, `most` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
+  `og:image`, `og:site_name`) on the device. This is **off by default**: fetching tells the site
+  this phone's IP address and that someone received the link. A Privacy setting turns it on.
+- Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
+  Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+  most the first 256 KB, and each result is cached on the device for a week.
+- YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
+  (`i.ytimg.com`) only when fetching is on.
+
 ### GIF search
 
 GIF search is optional. It appears in the picker's GIFs tab once the user enters a Giphy API key
@@ -145,20 +179,42 @@ copies its key; the free tier is enough for one person. The core never creates o
 
 ## Incognito
 
-Incognito is a global setting, off by default, stored in the core's settings. While it is on:
+The core's receipt policy decides, for every chat, whether opening it marks it read and whether a
+read receipt goes to the network. It is set on the Incognito page (see [views.md](views.md#incognito))
+and kept in the core's settings.
 
-- the core never sends a read receipt or a typing notification to any network;
-- opening a chat still clears its unread count locally, and email is still marked `\Seen`;
-- the core never uses bridgev2's `ChatViewing`, whether Incognito is on or off.
+**Read receipt modes:**
 
-Some networks still reveal activity on their own, and the UI says so next to the toggle:
+| Mode | Opening a chat | Read receipt |
+|---|---|---|
+| **Normal** | marks it read | sent |
+| **Incognito** | marks it read on this device only | never sent |
+| **Manual** | leaves it unread | sent only with **Mark as read** |
 
-- **WhatsApp** marks a chat read whenever the user sends anything in it: a message, a reaction, an
-  edit or a delete. bridgev2 sends this implicit receipt because the connector declares
-  `ImplicitReadReceipts`, and the connector has no option to turn it off.
+- In **Manual** mode a chat stays unread until the user taps **Mark as read**, which clears the
+  unread count and sends the receipt together.
+- The hub's **Incognito** toggle switches between the user's chosen mode (Incognito or Manual) and
+  Normal.
+- **Per network:** each network can follow the global mode or have its own.
+- **Per chat:** a chat can follow the policy, **Always send receipts here** or **Never send receipts
+  here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
+  re-created portal.
+- **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
+  mode. It is always an explicit tap.
+- **Typing** has its own switch, on by default. It is always off in Incognito mode.
+- Email is still marked `\Seen` whenever a thread is marked read, as before.
+- The core never uses bridgev2's `ChatViewing`, whatever the mode.
+- Nothing is ever sent automatically in Incognito or Manual mode: no receipt and no typing, except
+  for what the networks below send on their own.
+
+Some networks reveal activity on their own, and the Incognito page says so next to each one:
+
+- **WhatsApp**, **Signal** and **Instagram** mark a chat read whenever the user sends anything in
+  it: a message, a reaction, an edit or a delete. bridgev2 sends this implicit receipt because the
+  connector declares `ImplicitReadReceipts`, and the connector has no option to turn it off.
 - **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
 - **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
-- **Google Messages** sends reads only through receipts, so Incognito covers it fully.
+- **Google Messages** sends reads only through receipts, so the modes cover it fully.
 
 ## Networks and priorities
 

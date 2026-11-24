@@ -60,6 +60,8 @@ data class IdentityInfo(
     val source: String = "",
     /** How each account knows the identity (directory.md "Provenance"). */
     val sources: List<IdentitySource> = emptyList(),
+    /** The username the directory learned (a Telegram username), or blank. */
+    val username: String = "",
 ) {
     /** The handle shown under the name: a phone, an email, or the network's own ID. */
     val handle: String get() = phones.firstOrNull() ?: emails.firstOrNull() ?: nativeId
@@ -126,6 +128,9 @@ data class PersonChannel(
     val lastActivityTs: Long = 0,
     val unreadCount: Int = 0,
     val lastSentTs: Long = 0,
+    /** The conversation's own picture and native ID (a group's photo candidates). */
+    val avatar: String = "",
+    val nativeId: String = "",
 )
 
 @Serializable
@@ -142,7 +147,31 @@ data class PersonDetail(
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
     val defaultChannel: DefaultChannel? = null,
+    /** The chosen photo; null for Automatic (views.md "Choose photo"). */
+    val photo: PhotoChoice? = null,
 )
+
+/** A chosen photo: an identity's ("network/native") or a group conversation's picture, or the user's own blob. */
+@Serializable
+data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "")
+
+/** Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file ([path]), or Automatic. */
+suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "") {
+    client.call("person.set_photo", buildJsonObject {
+        put("person_id", personId)
+        if (identity.isNotBlank()) put("identity", identity)
+        if (path.isNotBlank()) put("path", path)
+    })
+}
+
+/** Sets a group's photo: a conversation's picture by native ID, an own image file, or Automatic. */
+suspend fun Api.setGroupPhoto(conversationId: Long, conversation: String = "", path: String = "") {
+    client.call("group.set_photo", buildJsonObject {
+        put("conversation_id", conversationId)
+        if (conversation.isNotBlank()) put("conversation", conversation)
+        if (path.isNotBlank()) put("path", path)
+    })
+}
 
 /** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
 @Serializable
@@ -312,6 +341,8 @@ data class GroupDetail(
     val conversations: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val members: List<PersonSummary> = emptyList(),
+    /** The chosen photo; null for Automatic (views.md "Choose photo"). */
+    val photo: PhotoChoice? = null,
 )
 
 @Serializable

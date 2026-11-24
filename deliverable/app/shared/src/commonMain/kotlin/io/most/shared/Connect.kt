@@ -1,0 +1,538 @@
+package io.most.shared
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+// Connect (views.md "Connect"): the QR codes the user shows, built from their accounts or a
+// contact's identities, and the parsing of any code the camera reads. Pure Kotlin, unit-tested.
+
+/** One logged-in account's own identifiers (connect.self). */
+@Serializable
+data class SelfAccount(
+    val network: String,
+    val accountId: String = "",
+    val accountName: String = "",
+    val nativeId: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val username: String = "",
+    val name: String = "",
+)
+
+/** What the user's own codes are built from (connect.self). */
+@Serializable
+data class SelfCodes(
+    val name: String = "",
+    val personId: Long = 0,
+    /** The self person's picture, the chosen photo when there is one. */
+    val avatar: String = "",
+    val phones: List<String> = emptyList(),
+    val emails: List<String> = emptyList(),
+    val accounts: List<SelfAccount> = emptyList(),
+    val bitchatVerify: String = "",
+)
+
+/** What the core read from a scanned Bitchat code. */
+@Serializable
+data class BitchatScan(val valid: Boolean = false, val fingerprint: String = "", val peerId: String = "", val nickname: String = "")
+
+/** The persons a scanned code matches (connect.match). */
+@Serializable
+data class ConnectMatch(val persons: List<PersonSummary> = emptyList(), val bitchat: BitchatScan? = null)
+
+suspend fun Api.connectSelf(): SelfCodes = client.request("connect.self")
+
+/** Looks the scanned code up on the device only. */
+suspend fun Api.connectMatch(s: Scanned): ConnectMatch = client.request("connect.match", buildJsonObject {
+    put("phones", JsonArray(s.phones.map { JsonPrimitive(it) }))
+    put("emails", JsonArray(s.emails.map { JsonPrimitive(it) }))
+    if (s.network.isNotBlank() && (s.nativeId.isNotBlank() || s.username.isNotBlank())) {
+        put("refs", JsonArray(listOf(buildJsonObject {
+            put("network", s.network); put("native_id", s.nativeId); put("username", s.username)
+        })))
+    }
+    if (s.kind == ScanKind.Bitchat) put("bitchat", s.raw)
+})
+
+/** Saves the scanned code as a card on the device, linked to [personId] when not 0. No network call. */
+suspend fun Api.connectSave(s: Scanned, personId: Long): Long {
+    val res: Map<String, Long> = client.request("connect.save", buildJsonObject {
+        put("name", s.name)
+        put("phones", JsonArray(s.phones.map { JsonPrimitive(it) }))
+        put("emails", JsonArray(s.emails.map { JsonPrimitive(it) }))
+        put("urls", JsonArray(s.urls.map { JsonPrimitive(it) }))
+        put("network", s.network); put("native_id", s.nativeId); put("username", s.username)
+        put("person_id", personId)
+    })
+    return res["person_id"] ?: 0L
+}
+
+/** Starts the 1:1 a scanned code names. Call only after the user tapped "Message on <network>". */
+suspend fun Api.connectMessage(t: MessageTarget): Conversation = client.request("connect.message", buildJsonObject {
+    put("network", t.network); put("account_id", t.accountId); put("native_id", t.nativeId); put("identifier", t.identifier)
+})
+
+/** One code the screen can show: [network] picks the chip glyph, [content] is what the QR encodes. */
+data class QrCode(val key: String, val network: String, val label: String, val handle: String, val content: String)
+
+/** The chip key of the vCard with everything. */
+const val AllCodeKey = "all"
+
+private fun digitsOf(s: String) = s.filter { it.isDigit() }
+
+/** "+15145550100" from any written number with a country code, or "" when it has none. */
+fun e164(phone: String): String {
+    val t = phone.trim().removePrefix("tel:").trim()
+    val d = digitsOf(t)
+    return when {
+        d.length < 7 || d.length > 15 -> ""
+        t.startsWith("+") -> "+$d"
+        t.startsWith("00") -> "+" + d.removePrefix("00")
+        else -> ""
+    }
+}
+
+fun whatsappLink(phone: String) = "https://wa.me/" + digitsOf(phone)
+fun telegramLink(username: String) = "https://t.me/" + username.removePrefix("@")
+fun telegramPhoneLink(phone: String) = "https://t.me/+" + digitsOf(phone)
+fun signalLink(phone: String) = "https://signal.me/#p/+" + digitsOf(phone)
+fun messengerLink(id: String) = "https://www.facebook.com/profile.php?id=$id"
+fun linkedinLink(id: String) = "https://www.linkedin.com/in/$id"
+fun instagramLink(username: String) = "https://www.instagram.com/" + username.removePrefix("@")
+fun xLink(username: String) = "https://x.com/" + username.removePrefix("@")
+fun xIdLink(id: String) = "https://x.com/i/user/$id"
+fun discordLink(id: String) = "https://discord.com/users/$id"
+fun redditLink(username: String) = "https://www.reddit.com/user/" + username.removePrefix("u/")
+fun githubLink(login: String) = "https://github.com/$login"
+fun mailtoLink(email: String) = "mailto:$email"
+fun telLink(phone: String) = "tel:" + (e164(phone).ifBlank { phone.trim() })
+
+private fun vEscape(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+
+/** A vCard 3.0 with the name, phones, emails and profile URLs (views.md "Connect"). */
+fun vCard(name: String, phones: List<String>, emails: List<String>, urls: List<String>): String {
+    val full = name.trim()
+    val words = full.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val family = if (words.size > 1) words.last() else ""
+    val given = if (words.size > 1) words.dropLast(1).joinToString(" ") else words.firstOrNull().orEmpty()
+    val lines = mutableListOf("BEGIN:VCARD", "VERSION:3.0", "N:${vEscape(family)};${vEscape(given)};;;", "FN:${vEscape(full)}")
+    phones.forEach { lines += "TEL;TYPE=CELL:${e164(it).ifBlank { it }}" }
+    emails.forEach { lines += "EMAIL;TYPE=INTERNET:$it" }
+    urls.forEach { lines += "URL:${vEscape(it)}" }
+    lines += "END:VCARD"
+    return lines.joinToString("\r\n")
+}
+
+/** Collects codes in order, one per content, and puts the vCard of everything first. */
+private class CodeList {
+    val codes = mutableListOf<QrCode>()
+    fun add(key: String, network: String, handle: String, content: String) {
+        if (content.isBlank() || codes.any { it.content == content }) return
+        codes += QrCode(key, network, networkLabelOf(network), handle, content)
+    }
+    fun withAll(name: String, phones: List<String>, emails: List<String>): List<QrCode> {
+        val urls = codes.map { it.content }.filter { it.startsWith("https://") }
+        if (phones.isEmpty() && emails.isEmpty() && urls.isEmpty()) return codes
+        val all = QrCode(AllCodeKey, "all", "All", name.ifBlank { "Contact card" }, vCard(name, phones, emails, urls))
+        return listOf(all) + codes
+    }
+}
+
+private fun networkLabelOf(network: String) = when (network) {
+    "phone" -> "Phone"
+    "email" -> "Email"
+    "instagram" -> "Instagram"
+    "x" -> "X"
+    else -> networkLabel(network)
+}
+
+/** The profile link one network's identity gives, from its phone, username or network ID, or null. */
+fun profileLink(network: String, phone: String, username: String, nativeId: String): String? {
+    val user = username.trim().removePrefix("@")
+    val ph = e164(phone)
+    val id = nativeId.trim()
+    return when (network) {
+        "whatsapp" -> ph.ifBlank { if (id.isNotEmpty() && id.all { it.isDigit() }) "+$id" else "" }.takeIf { it.isNotBlank() }?.let { whatsappLink(it) }
+        "telegram" -> when {
+            user.isNotEmpty() -> telegramLink(user)
+            ph.isNotEmpty() -> telegramPhoneLink(ph)
+            else -> null
+        }
+        "signal" -> ph.takeIf { it.isNotEmpty() }?.let { signalLink(it) }
+        "messenger" -> id.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }?.let { messengerLink(it) }
+        "linkedin" -> id.takeIf { it.isNotEmpty() }?.let { linkedinLink(it) }
+        "instagram" -> user.takeIf { it.isNotEmpty() }?.let { instagramLink(it) }
+        "x", "twitter" -> when {
+            user.isNotEmpty() -> xLink(user)
+            id.isNotEmpty() && id.all { it.isDigit() } -> xIdLink(id)
+            else -> null
+        }
+        "discord" -> id.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }?.let { discordLink(it) }
+        "reddit" -> user.takeIf { it.isNotEmpty() }?.let { redditLink(it) }
+        "github" -> (user.ifBlank { id }).takeIf { it.isNotEmpty() }?.let { githubLink(it) }
+        else -> null // Slack has no profile link outside a workspace; email and phone get their own chips.
+    }
+}
+
+private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String): String {
+    val user = username.trim().removePrefix("@")
+    return when {
+        user.isNotEmpty() && network != "github" && network != "reddit" -> "@$user"
+        user.isNotEmpty() -> user
+        e164(phone).isNotEmpty() -> e164(phone)
+        fallback.isNotBlank() -> fallback
+        else -> nativeId
+    }
+}
+
+/** The user's own codes (views.md "Connect"): the vCard first, then one per network, phone and email. */
+fun selfQrCodes(s: SelfCodes): List<QrCode> {
+    val l = CodeList()
+    for (a in s.accounts) {
+        val link = profileLink(a.network, a.phone, a.username, a.nativeId) ?: continue
+        l.add("${a.network}:${a.accountId}", a.network, handleOf(a.network, a.phone, a.username, a.nativeId, a.accountName), link)
+    }
+    if (s.bitchatVerify.isNotBlank()) l.add("bitchat", "bitchat", "Verify on Bitchat", s.bitchatVerify)
+    val phones = (s.phones + s.accounts.map { it.phone }).map { e164(it) }.filter { it.isNotBlank() }.distinct()
+    val emails = (s.emails + s.accounts.map { it.email }).map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
+    phones.forEach { l.add("phone:$it", "phone", it, telLink(it)) }
+    emails.forEach { l.add("email:$it", "email", it, mailtoLink(it)) }
+    val name = s.name.ifBlank { s.accounts.firstOrNull { it.name.isNotBlank() }?.name.orEmpty() }
+    return l.withAll(name, phones, emails)
+}
+
+/** A contact's codes (share mode), built the same way from their identities. */
+fun personQrCodes(p: PersonDetail): List<QrCode> {
+    val l = CodeList()
+    for (ii in p.identities.sortedBy { it.network }) {
+        val phone = ii.phones.firstOrNull().orEmpty()
+        val link = profileLink(ii.network, phone, ii.username, ii.nativeId) ?: continue
+        l.add("${ii.network}:${ii.id}", ii.network, handleOf(ii.network, phone, ii.username, ii.nativeId, ii.displayName), link)
+    }
+    val phones = p.identities.flatMap { it.phones }.map { e164(it) }.filter { it.isNotBlank() }.distinct()
+    val emails = p.identities.flatMap { it.emails }.map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
+    phones.forEach { l.add("phone:$it", "phone", it, telLink(it)) }
+    emails.forEach { l.add("email:$it", "email", it, mailtoLink(it)) }
+    return l.withAll(p.displayName, phones, emails)
+}
+
+/** What a scanned code is. */
+enum class ScanKind { Profile, Contact, Invite, Bitchat, Link, Text }
+
+/**
+ * A scanned code, parsed (views.md "Connect"): [network] is a chat network, "phone", "email" or "",
+ * with the phones (E.164 when they have a country code), emails, username or network ID it names.
+ */
+data class Scanned(
+    val raw: String,
+    val kind: ScanKind,
+    val network: String = "",
+    val name: String = "",
+    val username: String = "",
+    val nativeId: String = "",
+    val phones: List<String> = emptyList(),
+    val emails: List<String> = emptyList(),
+    val urls: List<String> = emptyList(),
+    /** A link the user can open, or null. */
+    val link: String? = null,
+) {
+    /** The name or handle the card shows. */
+    val title: String get() = when {
+        name.isNotBlank() -> name
+        username.isNotBlank() -> if (network == "github" || network == "reddit" || network == "linkedin") username else "@$username"
+        phones.isNotEmpty() -> phones.first()
+        emails.isNotEmpty() -> emails.first()
+        nativeId.isNotBlank() -> nativeId
+        kind == ScanKind.Invite -> "Invite"
+        else -> link ?: raw.take(80)
+    }
+
+    /** The network or kind the card names. */
+    val networkName: String get() = when {
+        kind == ScanKind.Contact -> "Contact card"
+        kind == ScanKind.Invite -> "${networkLabelOf(network)} invite"
+        network.isNotBlank() -> networkLabelOf(network)
+        kind == ScanKind.Link -> "Link"
+        else -> "Text"
+    }
+
+    /** Whether there is anything to save as a contact. */
+    val savable: Boolean get() = kind != ScanKind.Invite && kind != ScanKind.Link && kind != ScanKind.Text &&
+        (phones.isNotEmpty() || emails.isNotEmpty() || username.isNotBlank() || nativeId.isNotBlank() || urls.isNotEmpty())
+}
+
+/** Decodes %xx escapes (and + as a space in queries). */
+private fun urlDecode(s: String, plusIsSpace: Boolean = false): String {
+    val bytes = mutableListOf<Byte>()
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '%' && i + 2 <= s.lastIndex) {
+            val h = s.substring(i + 1, i + 3).toIntOrNull(16)
+            if (h != null) { bytes += h.toByte(); i += 3; continue }
+        }
+        if (c == '+' && plusIsSpace) bytes += ' '.code.toByte() else c.toString().encodeToByteArray().forEach { bytes += it }
+        i++
+    }
+    return bytes.toByteArray().decodeToString()
+}
+
+private fun queryOf(q: String): Map<String, String> = q.split('&').filter { it.isNotBlank() }.associate {
+    val k = it.substringBefore('=')
+    urlDecode(k, true) to urlDecode(it.substringAfter('=', ""), true)
+}
+
+private val telegramReserved = setOf("joinchat", "addstickers", "addemoji", "share", "proxy", "socks", "c", "s", "iv", "login", "setlanguage", "addtheme", "bg", "invoice", "boost", "contact")
+private val instagramReserved = setOf("p", "reel", "reels", "explore", "stories", "tv", "accounts", "direct", "about", "legal", "developer")
+private val xReserved = setOf("i", "home", "intent", "share", "search", "hashtag", "explore", "settings", "messages", "notifications", "login", "signup", "tos", "privacy")
+private val githubReserved = setOf("orgs", "settings", "notifications", "explore", "topics", "marketplace", "sponsors", "login", "join", "features", "pricing", "about", "search", "new", "issues", "pulls", "codespaces", "apps")
+private val facebookReserved = setOf("groups", "events", "pages", "watch", "marketplace", "gaming", "login", "share", "sharer", "dialog", "help", "policies", "photo", "photo.php", "story.php", "permalink.php", "hashtag", "reel", "stories")
+
+private fun profile(raw: String, network: String, username: String = "", nativeId: String = "", phone: String = "", link: String? = null): Scanned {
+    val phones = listOfNotNull(e164(phone).ifBlank { null })
+    val profileUrl = link?.takeIf { it.startsWith("http") }
+    return Scanned(raw, ScanKind.Profile, network, username = username, nativeId = nativeId, phones = phones,
+        urls = listOfNotNull(profileUrl), link = link)
+}
+
+/** Parses an http(s) URL, or null when it is not one. */
+private fun parseWebLink(raw: String): Scanned? {
+    val t = raw.trim()
+    val withScheme = when {
+        t.startsWith("https://", true) || t.startsWith("http://", true) -> t
+        Regex("^(www\\.)?(wa\\.me|t\\.me|telegram\\.me|signal\\.me|discord\\.gg|m\\.me)/", RegexOption.IGNORE_CASE).containsMatchIn(t) -> "https://$t"
+        else -> return null
+    }
+    val afterScheme = withScheme.substringAfter("://")
+    val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    val host = authority.substringAfterLast('@').substringBefore(':').lowercase()
+        .removePrefix("www.").removePrefix("mobile.").let { if (it == "m.me") it else it.removePrefix("m.") }
+    if (host.isBlank() || host.contains(' ')) return null
+    val rest = afterScheme.removePrefix(authority)
+    val fragment = rest.substringAfter('#', "")
+    val query = queryOf(rest.substringBefore('#').substringAfter('?', ""))
+    val segs = rest.substringBefore('#').substringBefore('?').split('/').filter { it.isNotBlank() }.map { urlDecode(it) }
+    val first = segs.firstOrNull().orEmpty()
+    val link = withScheme
+    fun link(kind: ScanKind = ScanKind.Link, network: String = "") = Scanned(raw, kind, network, link = link)
+    return when (host) {
+        "wa.me" -> if (first.isNotEmpty() && first.all { it.isDigit() }) profile(raw, "whatsapp", phone = "+$first", link = link)
+            else link(network = "whatsapp")
+        "api.whatsapp.com", "whatsapp.com", "web.whatsapp.com" -> query["phone"]?.let { digitsOf(it) }?.takeIf { it.length >= 7 }
+            ?.let { profile(raw, "whatsapp", phone = "+$it", link = link) } ?: link(network = "whatsapp")
+        "t.me", "telegram.me", "telegram.dog" -> when {
+            first.startsWith("+") && first.drop(1).all { it.isDigit() } && first.length > 7 -> profile(raw, "telegram", phone = first, link = link)
+            first.startsWith("+") || first == "joinchat" -> link(ScanKind.Invite, "telegram")
+            first.isNotEmpty() && first.lowercase() !in telegramReserved && segs.size == 1 -> profile(raw, "telegram", username = first, link = link)
+            else -> link(network = "telegram")
+        }
+        "signal.me" -> when {
+            fragment.startsWith("p/") -> profile(raw, "signal", phone = fragment.removePrefix("p/"), link = link)
+            fragment.startsWith("eu/") -> Scanned(raw, ScanKind.Profile, "signal", name = "Signal username", urls = listOf(link), link = link)
+            else -> link(network = "signal")
+        }
+        "linkedin.com" -> if (first == "in" && segs.size >= 2) {
+            val slug = segs[1]
+            if (slug.startsWith("ACoA")) profile(raw, "linkedin", nativeId = slug, link = link) else profile(raw, "linkedin", username = slug, link = link)
+        } else link(network = "linkedin")
+        "instagram.com" -> if (segs.size == 1 && first.lowercase() !in instagramReserved) profile(raw, "instagram", username = first, link = link)
+            else link(network = "instagram")
+        "x.com", "twitter.com" -> when {
+            first == "i" && segs.getOrNull(1) == "user" && segs.size >= 3 -> profile(raw, "x", nativeId = segs[2], link = link)
+            segs.size == 1 && first.lowercase() !in xReserved -> profile(raw, "x", username = first.removePrefix("@"), link = link)
+            else -> link(network = "x")
+        }
+        "discord.com", "discordapp.com" -> when {
+            first == "users" && segs.size >= 2 && segs[1].all { it.isDigit() } -> profile(raw, "discord", nativeId = segs[1], link = link)
+            first == "invite" && segs.size >= 2 -> link(ScanKind.Invite, "discord")
+            else -> link(network = "discord")
+        }
+        "discord.gg" -> if (first.isNotEmpty()) link(ScanKind.Invite, "discord") else link(network = "discord")
+        "facebook.com", "fb.com", "fb.me" -> when {
+            first == "profile.php" && !query["id"].isNullOrBlank() -> profile(raw, "messenger", nativeId = query["id"]!!, link = link)
+            segs.size == 1 && first.lowercase() !in facebookReserved -> profile(raw, "messenger", username = first, link = link)
+            else -> link(network = "messenger")
+        }
+        "messenger.com" -> if (first == "t" && segs.size >= 2) profileByIdOrName(raw, "messenger", segs[1], link) else link(network = "messenger")
+        "m.me" -> if (segs.size == 1) profileByIdOrName(raw, "messenger", first, link) else link(network = "messenger")
+        "github.com" -> if (segs.size == 1 && first.lowercase() !in githubReserved) profile(raw, "github", username = first, link = link)
+            else link(network = "github")
+        "reddit.com", "old.reddit.com", "new.reddit.com" -> if ((first == "user" || first == "u") && segs.size >= 2) profile(raw, "reddit", username = segs[1], link = link)
+            else link(network = "reddit")
+        else -> link()
+    }
+}
+
+private fun profileByIdOrName(raw: String, network: String, v: String, link: String) =
+    if (v.all { it.isDigit() }) profile(raw, network, nativeId = v, link = link) else profile(raw, network, username = v, link = link)
+
+/** Unescapes a vCard value. */
+private fun vUnescape(s: String) = buildString {
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '\\' && i + 1 < s.length) {
+            val n = s[i + 1]
+            append(if (n == 'n' || n == 'N') '\n' else n)
+            i += 2
+        } else { append(c); i++ }
+    }
+}
+
+/** Splits on [sep] not preceded by a backslash. */
+private fun splitUnescaped(s: String, sep: Char): List<String> {
+    val out = mutableListOf<String>()
+    val cur = StringBuilder()
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '\\' && i + 1 < s.length) { cur.append(c).append(s[i + 1]); i += 2; continue }
+        if (c == sep) { out += cur.toString(); cur.clear() } else cur.append(c)
+        i++
+    }
+    out += cur.toString()
+    return out
+}
+
+private fun phoneValue(v: String) = v.trim().removePrefix("tel:").let { e164(it).ifBlank { it.trim() } }
+
+/** Parses a vCard (2.1, 3.0 or 4.0). */
+fun parseVCard(raw: String): Scanned {
+    // Unfold: a line starting with a space or tab continues the previous one.
+    val lines = mutableListOf<String>()
+    for (l in raw.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
+        if ((l.startsWith(" ") || l.startsWith("\t")) && lines.isNotEmpty()) lines[lines.lastIndex] = lines.last() + l.substring(1)
+        else if (l.isNotBlank()) lines += l
+    }
+    var fn = ""
+    var n = ""
+    val phones = mutableListOf<String>()
+    val emails = mutableListOf<String>()
+    val urls = mutableListOf<String>()
+    for (l in lines) {
+        val colon = l.indexOf(':')
+        if (colon < 0) continue
+        val prop = l.substring(0, colon).substringBefore(';').substringAfter('.').uppercase()
+        val value = l.substring(colon + 1)
+        when (prop) {
+            "FN" -> fn = vUnescape(value).trim()
+            "N" -> {
+                val parts = splitUnescaped(value, ';').map { vUnescape(it).trim() }
+                n = listOfNotNull(parts.getOrNull(3), parts.getOrNull(1), parts.getOrNull(2), parts.getOrNull(0), parts.getOrNull(4))
+                    .filter { it.isNotBlank() }.joinToString(" ")
+            }
+            "TEL" -> phoneValue(vUnescape(value)).takeIf { it.isNotBlank() }?.let { if (it !in phones) phones += it }
+            "EMAIL" -> vUnescape(value).trim().removePrefix("mailto:").lowercase().takeIf { it.contains('@') }?.let { if (it !in emails) emails += it }
+            "URL", "X-SOCIALPROFILE" -> vUnescape(value).trim().takeIf { it.isNotBlank() }?.let { if (it !in urls) urls += it }
+        }
+    }
+    return Scanned(raw, ScanKind.Contact, name = fn.ifBlank { n }, phones = phones, emails = emails, urls = urls)
+}
+
+/** Parses a MECARD ("MECARD:N:Bell,Nadja;TEL:+1…;EMAIL:…;;"). */
+fun parseMeCard(raw: String): Scanned {
+    val body = raw.trim().substringAfter(':')
+    var name = ""
+    var nick = ""
+    val phones = mutableListOf<String>()
+    val emails = mutableListOf<String>()
+    val urls = mutableListOf<String>()
+    for (f in splitUnescaped(body, ';')) {
+        val key = f.substringBefore(':').uppercase()
+        val value = vUnescape(f.substringAfter(':', "")).trim()
+        if (value.isBlank()) continue
+        when (key) {
+            "N" -> name = value.split(',').map { it.trim() }.let { p -> if (p.size >= 2) "${p[1]} ${p[0]}" else p[0] }.trim()
+            "NICKNAME" -> nick = value
+            "TEL", "TEL-AV" -> phoneValue(value).let { if (it.isNotBlank() && it !in phones) phones += it }
+            "EMAIL" -> value.lowercase().takeIf { it.contains('@') }?.let { if (it !in emails) emails += it }
+            "URL" -> if (value !in urls) urls += value
+        }
+    }
+    return Scanned(raw, ScanKind.Contact, name = name.ifBlank { nick }, phones = phones, emails = emails, urls = urls)
+}
+
+private val emailRegex = Regex("^[^@\\s:/]+@[^@\\s/]+\\.[^@\\s/]+$")
+
+/** Parses any scanned code (views.md "Connect"). */
+fun parseScan(raw: String): Scanned {
+    val t = raw.trim()
+    val lower = t.lowercase()
+    return when {
+        lower.startsWith("begin:vcard") -> parseVCard(t)
+        lower.startsWith("mecard:") -> parseMeCard(t)
+        lower.startsWith("bitchat://verify") -> {
+            val nick = queryOf(t.substringAfter('?', "")).get("nick").orEmpty()
+            Scanned(t, ScanKind.Bitchat, "bitchat", name = nick)
+        }
+        lower.startsWith("tg://") -> {
+            val q = queryOf(t.substringAfter('?', ""))
+            when {
+                !q["domain"].isNullOrBlank() -> profile(t, "telegram", username = q["domain"]!!, link = t)
+                !q["phone"].isNullOrBlank() -> profile(t, "telegram", phone = "+" + digitsOf(q["phone"]!!), link = t)
+                else -> Scanned(t, ScanKind.Link, "telegram", link = t)
+            }
+        }
+        lower.startsWith("mailto:") -> {
+            val addrs = urlDecode(t.substring(7).substringBefore('?')).split(',').map { it.trim().lowercase() }.filter { emailRegex.matches(it) }
+            Scanned(t, ScanKind.Profile, "email", emails = addrs, link = t)
+        }
+        lower.startsWith("matmsg:to:") -> {
+            val addr = t.substring(10).substringBefore(';').trim().lowercase()
+            Scanned(t, ScanKind.Profile, "email", emails = listOf(addr).filter { emailRegex.matches(it) })
+        }
+        lower.startsWith("tel:") -> phoneScan(t, urlDecode(t.substring(4)))
+        lower.startsWith("smsto:") -> phoneScan(t, t.substring(6).substringBefore(':'))
+        lower.startsWith("sms:") -> phoneScan(t, urlDecode(t.substring(4).substringBefore('?').substringBefore(':')))
+        else -> parseWebLink(t) ?: when {
+            e164(t).isNotEmpty() && t.all { it.isDigit() || it in "+ -()." } -> phoneScan(t, t)
+            emailRegex.matches(t) -> Scanned(t, ScanKind.Profile, "email", emails = listOf(t.lowercase()))
+            Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(t) -> Scanned(t, ScanKind.Link, link = t)
+            else -> Scanned(t, ScanKind.Text)
+        }
+    }
+}
+
+private fun phoneScan(raw: String, number: String): Scanned {
+    val p = phoneValue(number)
+    return Scanned(raw, ScanKind.Profile, "phone", phones = listOfNotNull(p.ifBlank { null }),
+        link = raw.takeIf { raw.lowercase().startsWith("tel:") })
+}
+
+/** One "Message on <network>" choice for a scanned code. */
+data class MessageTarget(val network: String, val accountId: String, val nativeId: String = "", val identifier: String = "")
+
+/** Networks that start chats with a phone number. */
+private val phoneNetworks = listOf("whatsapp", "signal", "telegram", "gmessages")
+
+/**
+ * The "Message on <network>" choices for a scan (views.md "Connect"): its own network when that can
+ * start chats from what the code carries, and for a phone number each logged-in network that starts
+ * chats by phone.
+ */
+fun messageTargets(s: Scanned, caps: List<NetworkChatCaps>): List<MessageTarget> {
+    val can = caps.filter { it.startChat }.associateBy { it.network }
+    val out = mutableListOf<MessageTarget>()
+    fun add(t: MessageTarget) { if (out.none { it.network == t.network }) out += t }
+    if (s.kind == ScanKind.Profile) {
+        val c = can[s.network]
+        val phone = s.phones.firstOrNull { it.startsWith("+") }
+        if (c != null) when (s.network) {
+            "telegram" -> when {
+                s.username.isNotBlank() -> add(MessageTarget("telegram", c.accountId, identifier = "@" + s.username))
+                phone != null -> add(MessageTarget("telegram", c.accountId, identifier = phone))
+            }
+            "whatsapp", "signal" -> if (phone != null) add(MessageTarget(s.network, c.accountId, identifier = phone))
+            "discord", "messenger", "linkedin", "x", "instagram" ->
+                if (s.nativeId.isNotBlank()) add(MessageTarget(s.network, c.accountId, nativeId = s.nativeId))
+        }
+    }
+    if (s.kind == ScanKind.Contact || s.network == "phone") {
+        val phone = s.phones.firstOrNull { it.startsWith("+") }
+        if (phone != null) for (n in phoneNetworks) can[n]?.let { add(MessageTarget(n, it.accountId, identifier = phone)) }
+    }
+    return out
+}

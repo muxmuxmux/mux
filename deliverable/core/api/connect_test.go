@@ -1,0 +1,211 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"most/core/sources/bitchat"
+	"most/core/store"
+)
+
+// connectIdentity adds an identity with keys and an optional directory handle, and recomputes persons.
+func connectIdentity(t *testing.T, c *Core, network, native, name, handle string, keys ...[2]string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	id, _, err := c.Store.EnsureIdentity(ctx, network, native, "@"+network+"_"+native+":most.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Store.SetIdentityName(ctx, id, name)
+	for _, k := range keys {
+		if err = c.Store.AddIdentityKey(ctx, id, k[0], k[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if handle != "" {
+		raw, _ := json.Marshal(map[string]string{"handle": handle})
+		_, _ = c.Store.DB.Exec(`UPDATE most_identity SET extra = ? WHERE id = ?`, string(raw), id)
+	}
+	if _, err = c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func personOf(t *testing.T, c *Core, identityID int64) int64 {
+	t.Helper()
+	var p int64
+	if err := c.Store.DB.QueryRow(`SELECT person_id FROM most_person_identity WHERE identity_id = ?`, identityID).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestConnectSelfIdentifiers(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	accounts := []*store.Account{
+		{ID: "whatsapp:15145550100", Kind: "chat", Network: "whatsapp", LoginID: "15145550100", State: "CONNECTED"},
+		{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42", RemoteName: "Matus", State: "CONNECTED"},
+		{ID: "signal:abc", Kind: "chat", Network: "signal", LoginID: "abc-uuid", State: "CONNECTED"},
+		{ID: "gmail:me@example.com", Kind: "email", Network: "gmail", LoginID: "me@example.com"},
+		{ID: "github:matus", Kind: "code", Network: "github", LoginID: "matus"},
+		{ID: "reddit:t2_x", Kind: "chat", Network: "reddit", LoginID: "t2_x", RemoteName: "u/matusf"},
+		{ID: "androidcontacts:device", Kind: "contacts", Network: "androidcontacts", LoginID: "x"},
+		{ID: "discord:9", Kind: "chat", Network: "discord", LoginID: "9", State: "LOGGED_OUT"},
+	}
+	profiles := map[string]remoteProfile{
+		"telegram:42": {username: "@matusf", phone: "+421 900 123 456", name: "Matus Faro"},
+		"signal:abc":  {phone: "+15145550100"},
+	}
+	res, err := c.selfCodesOf(ctx, accounts, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]*SelfAccount{}
+	for _, a := range res.Accounts {
+		by[a.Network] = a
+	}
+	if len(res.Accounts) != 6 || by["androidcontacts"] != nil || by["discord"] != nil {
+		t.Fatalf("accounts: %+v", res.Accounts)
+	}
+	if by["whatsapp"].Phone != "+15145550100" || by["whatsapp"].NativeID != "15145550100" {
+		t.Errorf("whatsapp: %+v", by["whatsapp"])
+	}
+	if by["telegram"].Username != "matusf" || by["telegram"].Phone != "+421900123456" {
+		t.Errorf("telegram: %+v", by["telegram"])
+	}
+	if by["gmail"].Email != "me@example.com" || by["github"].Username != "matus" || by["reddit"].Username != "matusf" {
+		t.Errorf("gmail, github, reddit: %+v %+v %+v", by["gmail"], by["github"], by["reddit"])
+	}
+	if res.Name != "Matus Faro" || strings.Join(res.Phones, ",") != "+15145550100,+421900123456" || strings.Join(res.Emails, ",") != "me@example.com" {
+		t.Errorf("all: %q %v %v", res.Name, res.Phones, res.Emails)
+	}
+	if res.PersonID != 0 || res.Avatar != "" {
+		t.Errorf("a self person before any account identity exists: %+v", res)
+	}
+	// The self person (an identity of a logged-in account) names the code and gives its photo.
+	selfIdent := connectIdentity(t, c, "telegram", "42", "Matus F", "")
+	_, _ = c.Store.DB.Exec(`UPDATE most_identity SET avatar = 'mxc://most.local/me' WHERE id = ?`, selfIdent)
+	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42"})
+	if _, err = c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = c.selfCodesOf(ctx, accounts, profiles); err != nil {
+		t.Fatal(err)
+	}
+	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != "mxc://most.local/me" || res.Name != "Matus F" {
+		t.Errorf("self person: %+v", res)
+	}
+	if res.BitchatVerify != "" {
+		t.Errorf("a Bitchat code without a Bitchat identity: %s", res.BitchatVerify)
+	}
+
+	// With Bitchat on, the signed verification code is included and verifies.
+	call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Matus"})
+	var self SelfCodes
+	_ = json.Unmarshal(call(t, c, "connect.self", nil), &self)
+	v, err := bitchat.ParseVerifyURL(self.BitchatVerify)
+	if err != nil || !v.Valid(time.Now(), bitchat.VerifyMaxAge) || v.Nickname != "Matus" {
+		t.Fatalf("bitchat code %q: %v", self.BitchatVerify, err)
+	}
+	if st := bitchatStatusOf(t, c); v.Fingerprint() != st.Fingerprint {
+		t.Fatalf("fingerprint %s, status %s", v.Fingerprint(), st.Fingerprint)
+	}
+}
+
+func TestConnectMatchOnTheDevice(t *testing.T) {
+	c, _ := newBareCore(t)
+	wa := connectIdentity(t, c, "whatsapp", "15145550199", "Nadja", "", [2]string{"phone", "+15145550199"})
+	tg := connectIdentity(t, c, "telegram", "777", "Bold", "BoldB")
+	dc := connectIdentity(t, c, "discord", "80351110224678912", "Nelly", "")
+	peer, _ := bitchat.NewIdentity(nil)
+	bc := connectIdentity(t, c, "bitchat", peer.PeerID().String(), "anon", "", [2]string{"bitchat", peer.Fingerprint()})
+
+	match := func(params map[string]any) ConnectMatch {
+		var m ConnectMatch
+		_ = json.Unmarshal(call(t, c, "connect.match", params), &m)
+		return m
+	}
+	if m := match(map[string]any{"phones": []string{"+1 (514) 555-0199"}}); len(m.Persons) != 1 || m.Persons[0].ID != personOf(t, c, wa) {
+		t.Errorf("phone: %+v", m.Persons)
+	}
+	if m := match(map[string]any{"refs": []map[string]string{{"network": "telegram", "username": "@boldb"}}}); len(m.Persons) != 1 || m.Persons[0].ID != personOf(t, c, tg) {
+		t.Errorf("username: %+v", m.Persons)
+	}
+	if m := match(map[string]any{"refs": []map[string]string{{"network": "discord", "native_id": "80351110224678912"}}}); len(m.Persons) != 1 || m.Persons[0].ID != personOf(t, c, dc) {
+		t.Errorf("native ID: %+v", m.Persons)
+	}
+	// The identity carries the directory handle as its username.
+	if m := match(map[string]any{"refs": []map[string]string{{"network": "telegram", "username": "boldb"}}}); m.Persons[0].Identities[0].Username != "BoldB" {
+		t.Errorf("username on the identity: %+v", m.Persons[0].Identities[0])
+	}
+	code, _ := peer.VerifyURL("anon", time.Now(), nil)
+	m := match(map[string]any{"bitchat": code})
+	if m.Bitchat == nil || !m.Bitchat.Valid || m.Bitchat.Fingerprint != peer.Fingerprint() || len(m.Persons) != 1 || m.Persons[0].ID != personOf(t, c, bc) {
+		t.Errorf("bitchat: %+v %+v", m.Bitchat, m.Persons)
+	}
+	if m := match(map[string]any{"emails": []string{"nobody@example.com"}}); len(m.Persons) != 0 {
+		t.Errorf("no match: %+v", m.Persons)
+	}
+}
+
+func TestConnectSaveCard(t *testing.T) {
+	c, _ := newBareCore(t)
+	wa := connectIdentity(t, c, "whatsapp", "15145550199", "Nadja", "", [2]string{"phone", "+15145550199"})
+
+	// A new contact from a vCard: a card of its own, glued by phone to the WhatsApp identity.
+	var saved map[string]int64
+	_ = json.Unmarshal(call(t, c, "connect.save", map[string]any{"name": "Nadja Bell", "phones": []string{"+1 514 555 0199"},
+		"emails": []string{"Nadja@Example.com"}, "urls": []string{"https://www.linkedin.com/in/nadja"}}), &saved)
+	if saved["identity_id"] == 0 || saved["person_id"] != personOf(t, c, wa) {
+		t.Fatalf("saved %v, WhatsApp person %d", saved, personOf(t, c, wa))
+	}
+	ident, _ := c.Store.GetIdentity(context.Background(), saved["identity_id"])
+	if ident.Network != QRContactsNetwork || ident.DisplayName != "Nadja Bell" {
+		t.Fatalf("card: %+v", ident)
+	}
+	keys, _ := c.Store.IdentityKeys(context.Background(), saved["identity_id"])
+	if len(keys) != 2 {
+		t.Fatalf("keys: %v", keys)
+	}
+	// Saving the same code again is the same card.
+	var again map[string]int64
+	_ = json.Unmarshal(call(t, c, "connect.save", map[string]any{"name": "Nadja Bell", "phones": []string{"+15145550199"},
+		"emails": []string{"nadja@example.com"}, "urls": []string{"https://www.linkedin.com/in/nadja"}}), &again)
+	if again["identity_id"] != saved["identity_id"] {
+		t.Fatalf("saved twice: %v %v", saved, again)
+	}
+
+	// A Telegram username linked to a person the user picked: a manual merge.
+	other := connectIdentity(t, c, "signal", "uuid-1", "Bold", "")
+	target := personOf(t, c, other)
+	var linked map[string]int64
+	_ = json.Unmarshal(call(t, c, "connect.save", map[string]any{"network": "telegram", "username": "@boldb",
+		"urls": []string{"https://t.me/boldb"}, "person_id": target}), &linked)
+	if personOf(t, c, linked["identity_id"]) != personOf(t, c, other) {
+		t.Fatalf("not linked: %v", linked)
+	}
+	var source string
+	_ = c.Store.DB.QueryRow(`SELECT source FROM most_person_identity WHERE identity_id = ?`, linked["identity_id"]).Scan(&source)
+	if source != "manual" {
+		t.Errorf("link source %q", source)
+	}
+
+	if msg := callErr(c, "connect.save", map[string]any{"name": "Nobody"}); msg == "" {
+		t.Error("an empty code was saved")
+	}
+}
+
+func TestConnectMessageNeedsALoggedInNetwork(t *testing.T) {
+	c, _ := newBareCore(t)
+	if msg := callErr(c, "connect.message", map[string]any{"network": "telegram", "identifier": "@boldb"}); msg == "" {
+		t.Fatal("a chat was started with no Telegram account")
+	}
+	if msg := callErr(c, "connect.message", map[string]any{"network": "instagramx", "identifier": "@x"}); !strings.Contains(msg, "can't start chats") {
+		t.Fatalf("unknown network: %q", msg)
+	}
+}

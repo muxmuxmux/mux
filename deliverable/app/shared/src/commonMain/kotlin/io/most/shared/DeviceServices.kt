@@ -49,6 +49,16 @@ interface DeviceServices {
 
     /** Downloads [url] to a scratch file named [name]; returns the path, or null. */
     suspend fun download(url: String, name: String): String?
+
+    /** Fetches a web page's HTML (http/https, text/html, at most 256 KB) for its link preview, or null. */
+    suspend fun fetchPage(url: String): String?
+
+    /** Downloads [url] once and reuses the file for [maxAgeMs]; returns its path, or null. */
+    suspend fun downloadCached(url: String, maxAgeMs: Long): String?
+
+    /** A small cached text written by [cacheWrite] less than [maxAgeMs] ago, or null. */
+    fun cacheRead(key: String, maxAgeMs: Long): String?
+    fun cacheWrite(key: String, text: String)
 }
 
 @Composable

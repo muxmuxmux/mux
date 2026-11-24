@@ -24,6 +24,8 @@ type IdentityInfo struct {
 	Phones      []string `json:"phones"`
 	Emails      []string `json:"emails"`
 	Source      string   `json:"source"`
+	// Username is the handle the directory learned for the identity (a Telegram username), or "".
+	Username string `json:"username,omitempty"`
 	// Sources says how each account knows the identity (directory.md "Provenance").
 	Sources []*store.IdentitySource `json:"sources,omitempty"`
 }
@@ -72,7 +74,8 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 		return nil, err
 	}
 	rows, err = db.QueryContext(ctx, `
-		SELECT pi.person_id, pi.source, i.id, i.network, i.native_id, i.display_name, i.avatar
+		SELECT pi.person_id, pi.source, i.id, i.network, i.native_id, i.display_name, i.avatar,
+			COALESCE(json_extract(i.extra, '$.handle'), '')
 		FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 		JOIN most_person p ON p.id = pi.person_id`+filter+`
 		ORDER BY i.network, i.native_id`, args...)
@@ -83,7 +86,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 	for rows.Next() {
 		var pid int64
 		ii := &IdentityInfo{Phones: []string{}, Emails: []string{}}
-		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar); err != nil {
+		if err = rows.Scan(&pid, &ii.Source, &ii.ID, &ii.Network, &ii.NativeID, &ii.DisplayName, &ii.Avatar, &ii.Username); err != nil {
 			rows.Close()
 			return nil, err
 		}

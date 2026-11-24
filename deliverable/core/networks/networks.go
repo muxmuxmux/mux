@@ -31,8 +31,16 @@ type Settings struct {
 		// SyncConversations is how many recent conversations a sync fetches; 0 keeps the default.
 		SyncConversations int `json:"sync_conversations,omitempty"`
 	} `json:"linkedin,omitzero"`
-	// Incognito withholds read receipts and typing from every network (chat-networks.md).
-	Incognito bool `json:"incognito,omitempty"`
+	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
+	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
+	Incognito           bool              `json:"incognito,omitempty"`
+	ReceiptMode         string            `json:"receipt_mode,omitempty"`
+	TypingOff           bool              `json:"typing_off,omitempty"`
+	NetworkReceiptModes map[string]string `json:"network_receipt_modes,omitempty"`
+	HideReceiptBanner   bool              `json:"hide_receipt_banner,omitempty"`
+	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
+	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
+	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
 }
 
 // Network is one linked chat network.

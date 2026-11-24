@@ -15,7 +15,7 @@ import (
 
 // Contact-card networks (data-model.md). A card glues identities and names the person; it never
 // takes part in a conversation.
-var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4}
+var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4, "qrcontacts": 5}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
@@ -117,6 +117,8 @@ type snapshot struct {
 	selfRefs map[Ref]bool
 	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
 	marketplaceOnly map[int64]bool
+	// photos are the chosen photos by preference scope (data-model.md "Chosen photo").
+	photos map[string]store.PhotoPref
 }
 
 // onlyInMarketplace reports whether every identity of a person (member indexes) is seen only in
@@ -193,6 +195,9 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	if err = loadProvenance(ctx, db, snap); err != nil {
+		return nil, err
+	}
+	if snap.photos, err = e.s.PhotoChoices(ctx); err != nil {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
@@ -509,7 +514,7 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		if name, ok := g.renames[gi]; ok {
 			p.name = name
 		}
-		p.avatar = pickAvatar(snap, p.members)
+		p.avatar = chosenAvatar(snap, p.members, pickAvatar(snap, p.members))
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
 			if snap.selfRefs[snap.idents[i].Ref] {
@@ -589,6 +594,34 @@ func pickAvatar(snap *snapshot, ids []int) string {
 		}
 	}
 	return best
+}
+
+// chosenAvatar applies the person's chosen photo (people.md "Person name and picture"): the most
+// recent choice on any member wins; an identity choice follows that identity's picture; a choice
+// that no longer applies falls back to auto.
+func chosenAvatar(snap *snapshot, ids []int, auto string) string {
+	var best *store.PhotoPref
+	for _, i := range ids {
+		r := snap.idents[i].Ref
+		if pp, ok := snap.photos[store.PersonPinKey(r.Network, r.NativeID)]; ok && (best == nil || pp.UpdatedTS > best.UpdatedTS) {
+			best = &pp
+		}
+	}
+	if best == nil {
+		return auto
+	}
+	if best.Choice.Blob != "" {
+		return best.Choice.Blob
+	}
+	if network, native, ok := store.PhotoIdentity(best.Choice.Identity); ok {
+		for _, i := range ids {
+			id := snap.idents[i]
+			if id.Ref.Network == network && id.Ref.NativeID == native && id.Avatar != "" {
+				return id.Avatar
+			}
+		}
+	}
+	return auto
 }
 
 // looksLikePhone reports whether a display name is only a phone number.

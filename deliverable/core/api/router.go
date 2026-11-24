@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"maunium.net/go/mautrix/event"
@@ -265,11 +266,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "channel.mark_read":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`
+			// Auto is true when the chat was only opened, false for the user's Mark as read.
+			Auto bool `json:"auto"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return nil, c.markRead(p.ConversationID)
+		return nil, c.markRead(p.ConversationID, p.Auto)
 
 	case "search":
 		p, err := parse[struct {
@@ -365,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleReceipts(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleAccounts(method, params); ok {
 			return result, err
 		}
@@ -421,6 +427,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "bitchat.") {
 			if result, ok, err := c.handleBitchat(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "connect.") {
+			if result, ok, err := c.handleConnect(method, params); ok {
 				return result, err
 			}
 		}
@@ -515,18 +526,41 @@ func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store
 }
 
 // markRead clears the unread count and, unless disabled or Incognito, tells the network the chat was read.
-func (c *Core) markRead(convID int64) error {
+// The receipt policy decides (chat-networks.md "Incognito"): auto is an opening, which in Manual mode
+// leaves the chat unread; a receipt goes only when the chat's mode allows it.
+func (c *Core) markRead(convID int64, auto bool) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil {
 		return err
 	}
-	if err = c.Store.MarkConversationRead(c.ctx, convID); err != nil {
+	d := DecideRead(c.chatMode(conv), auto)
+	if !d.MarkLocal {
+		return nil
+	}
+	if err = c.markReadLocally(conv); err != nil {
 		return err
 	}
+	if !d.SendReceipt {
+		return nil
+	}
+	if bitchatConversation(conv) {
+		c.bitchatMarkRead(conv)
+	}
+	return c.sendReadReceipt(convID)
+}
+
+// markReadLocally clears the unread count and marks email and GitHub threads read at their source.
+func (c *Core) markReadLocally(conv *store.Conversation) error {
+	convID := conv.ID
+	if err := c.Store.MarkConversationRead(c.ctx, convID); err != nil {
+		return err
+	}
+	// A Mark unread start ends with the read (views.md "Message actions").
+	_ = c.Store.SetPref(c.ctx, unreadFromScope, strconv.FormatInt(convID, 10), "")
 	c.clearFiredReminder(convID)
 	if acc := c.gmailAccount(conv); acc != nil {
 		// Email read state syncs through IMAP \Seen (email.md).
-		if err = acc.MarkThreadSeen(c.ctx, convID); err != nil {
+		if err := acc.MarkThreadSeen(c.ctx, convID); err != nil {
 			return err
 		}
 	}
@@ -541,11 +575,8 @@ func (c *Core) markRead(convID int64) error {
 			}
 		}()
 	}
-	if bitchatConversation(conv) {
-		c.bitchatMarkRead(conv)
-	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
-	return c.sendReadReceipt(convID)
+	return nil
 }
 
 type searchResult struct {

@@ -1,0 +1,20 @@
+package io.most.shared
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+
+/** A QR code's modules, [size] × [size], true for a dark module. */
+class QrMatrix(val size: Int, private val dark: BooleanArray) {
+    operator fun get(x: Int, y: Int): Boolean = dark[y * size + x]
+}
+
+/** Encodes [text] as a QR code on the device, or null when it does not fit. */
+expect fun encodeQr(text: String): QrMatrix?
+
+/**
+ * The live back-camera preview that decodes QR codes on the device (views.md "Connect"). It asks
+ * for the camera permission when first shown; [onUnavailable] says why it can't scan (denied, no
+ * camera). Each decoded code goes to [onCode] while not [paused]. Frames are never stored or sent.
+ */
+@Composable
+expect fun QrScanner(modifier: Modifier, paused: Boolean, onCode: (String) -> Unit, onUnavailable: (String) -> Unit)

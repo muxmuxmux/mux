@@ -144,7 +144,21 @@ the same with Graph off.
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages and the rest.
+  WhatsApp, Telegram, Messenger, Google Messages and the rest. This is the **Automatic** choice.
+- **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
+  person's identities, or a photo of their own (see [views.md](views.md#choose-photo)). A chosen
+  identity photo follows that identity's picture as it changes, but no other identity's picture
+  replaces it; a photo of the user's own never changes. If the chosen identity leaves the person
+  (a split) or loses its picture, the Automatic choice applies. **Automatic** clears the choice.
+- The choice is stored like the default send channel, anchored on one of the person's identities
+  (see [data-model.md](data-model.md#chosen-photo)), so it survives merges and splits; after a
+  merge, the most recently made choice of the merged persons wins.
+- The chosen photo is the person's picture everywhere: the hub, the person view, the contact
+  profile, search results and notifications.
+- A photo of the user's own is kept on the device as a local media file. It is never uploaded to
+  any network.
+- Groups work the same way: a group thread's picture can be chosen from the pictures of its
+  conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
 
 ## The merge-op log
 
@@ -204,9 +218,10 @@ Every action below writes to the merge-op log, so it is deterministic and later 
 
 ### Merge contacts
 
-The **Merge contacts** screen opens from the hub's overflow menu, to merge any contacts without
-starting from one. Starting from a person, the [Edit screen](views.md#edit-screen) does both
-merging and splitting.
+The **Merge contacts** screen merges contacts chosen together. It opens from a suggestion's
+**Edit** and from the People directory's **Add to…**; to merge any contacts without starting from
+one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
+from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
 - A search field finds persons and identities across all networks by name, phone, email or handle,
   including directory identities and live network results (see
@@ -302,3 +317,26 @@ event joins is decided by its exact set of other attendees as persons, after gro
 [calendar-meetings.md](calendar-meetings.md#events-in-threads)): one person is that person's thread,
 exactly a group's members is that group's thread, anything else stands alone. Events never take part
 in group merging or group suggestions.
+
+## Connect codes
+
+[Connect](views.md#connect) builds QR codes from what the core knows about a person and saves what
+it scans as contact data on the device.
+
+- **The user's identifiers.** `connect.self` lists, per logged-in account, the network, the account,
+  the account's own network ID (its login ID) and, from the connector's remote profile, the phone,
+  email, username and name. Gmail and GitHub accounts give their address and login, and Bitchat its
+  signed verification code. The self person (`is_self`) adds its phones and emails, and gives its
+  ID, name and picture, the chosen photo included. The UI builds the codes from this list.
+- **A contact's identifiers** are their identities: the phone and email keys, the network ID, and the
+  username the directory learned (the identity's `handle`), shown as `username` on each identity.
+- **Matching a scan** (`connect.match`) looks up, on the device only, the persons with an identity
+  that has a scanned phone or email key, the scanned network ID, the scanned username as its handle,
+  or, for Bitchat, the fingerprint of the scanned Noise key. The user's own person never matches.
+- **Saving a scan** (`connect.save`) writes it as a contact card on the `qrcontacts` network (account
+  `qrcontacts:device`, "Scanned codes"): the name, the phone and email keys, and the URLs and
+  username in the card's extra data. Like any card it glues identities with the same phone or email
+  (see [Merge rules](#merge-rules)). When the user picked a person, the card joins that person by a
+  manual merge op (`Linked by you`); otherwise it becomes a person of its own. Saving makes no network
+  call.
+
