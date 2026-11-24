@@ -182,6 +182,7 @@ func (c *Core) startSources() {
 	c.startBitchat()
 	c.startLocalSend()
 	c.startKDEConnect()
+	c.startTracking()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {

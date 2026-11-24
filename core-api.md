@@ -107,6 +107,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- Tracking (see [tracking.md](tracking.md#core-api)): its status and settings, a service's key,
+  running the backfill again, a tracking chat's status card and a live refresh, and the
+  `tracking.changed` event
 - GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
   action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
   seen per account; and whether the app is on screen, which sets the poll cadence. Replies go

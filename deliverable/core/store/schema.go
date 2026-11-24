@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 12
+const schemaVersion = 13
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -375,6 +375,44 @@ CREATE TABLE IF NOT EXISTS most_request (
 	ts         INTEGER NOT NULL,
 	notified   INTEGER NOT NULL DEFAULT 0,
 	UNIQUE (account_id, kind, native_id)
+);
+`,
+	// v13: Tracking (tracking.md, data-model.md "Tracking"): tracked deliveries, flights and
+	// bookings, their match keys and the sources that spoke of them. New tables only, each IF NOT
+	// EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_tracking (
+	id              INTEGER PRIMARY KEY,
+	conversation_id INTEGER NOT NULL UNIQUE REFERENCES most_conversation(id) ON DELETE CASCADE,
+	kind            TEXT NOT NULL,
+	status          TEXT NOT NULL DEFAULT '',
+	start_ts        INTEGER NOT NULL DEFAULT 0,
+	end_ts          INTEGER NOT NULL DEFAULT 0,
+	done_ts         INTEGER NOT NULL DEFAULT 0,
+	card            TEXT NOT NULL DEFAULT '{}',
+	archived_ts     INTEGER NOT NULL DEFAULT 0,
+	service         TEXT NOT NULL DEFAULT '',
+	service_ref     TEXT NOT NULL DEFAULT '',
+	next_poll_ts    INTEGER NOT NULL DEFAULT 0,
+	poll_error      TEXT NOT NULL DEFAULT '',
+	created_ts      INTEGER NOT NULL,
+	updated_ts      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_tracking_key (
+	tracking_id INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	type        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	PRIMARY KEY (type, value, tracking_id)
+);
+CREATE INDEX IF NOT EXISTS most_tracking_key_row_idx ON most_tracking_key(tracking_id);
+CREATE TABLE IF NOT EXISTS most_tracking_source (
+	tracking_id    INTEGER NOT NULL REFERENCES most_tracking(id) ON DELETE CASCADE,
+	item_native_id TEXT NOT NULL,
+	ts             INTEGER NOT NULL,
+	authenticated  INTEGER NOT NULL DEFAULT 0,
+	method         TEXT NOT NULL DEFAULT '',
+	finding        TEXT NOT NULL DEFAULT '{}',
+	PRIMARY KEY (tracking_id, item_native_id)
 );
 `,
 }

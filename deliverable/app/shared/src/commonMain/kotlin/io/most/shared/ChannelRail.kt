@@ -158,6 +158,8 @@ data class RailViewState(
     val requests: Boolean = false,
     /** Pending requests, the Requests entry's badge. */
     val requestCount: Int = 0,
+    /** Active tracking chats: the Tracking entry's badge in place of unread (tracking.md "What the user sees"). */
+    val trackingActive: Int = 0,
 )
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
@@ -202,9 +204,9 @@ private val railOrder = listOf("whatsapp", "messenger", "instagram", "telegram",
 
 /**
  * The rail's device group, in order (views.md "Channel rail"): what lives on the phone (SMS/RCS,
- * calls, Quick Share), then the on-device local exchanges that need no account on a server.
+ * calls, Quick Share, Tracking), then the on-device local exchanges that need no account on a server.
  */
-private val deviceOrder = listOf("gmessages", PhoneNetwork, ArrivalsNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
+private val deviceOrder = listOf("gmessages", PhoneNetwork, ArrivalsNetwork, TrackingNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
 
 /** The groups of the rail's channels, in their order; a thin divider sits between two groups. */
 enum class RailGroup { Device, Email, GitHub, Chat }
@@ -226,7 +228,7 @@ private fun networkEntries(n: String, accts: List<Account>): List<RailChannel> =
 
 /**
  * The rail's channels, in groups (views.md "Channel rail"): the device's own sources (Google Messages,
- * Phone, Quick Share, Bitchat, LocalSend, KDE Connect, Bonjour), then one entry per Gmail or Outlook
+ * Phone, Quick Share, Tracking, Bitchat, LocalSend, KDE Connect, Bonjour), then one entry per Gmail or Outlook
  * account, then GitHub, then the chat networks.
  */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
@@ -238,6 +240,8 @@ fun railChannels(accounts: List<Account>): List<RailChannel> {
             n == PhoneNetwork -> listOf(PhoneChannel)
             // Quick Share arrivals, like Phone, once their account exists (nearby-share.md).
             n == ArrivalsNetwork -> listOf(ArrivalsChannel)
+            // Tracking, once its account exists (tracking.md "What the user sees").
+            n == TrackingNetwork -> listOf(TrackingChannel)
             else -> networkEntries(n, accts)
         }
     }
@@ -349,7 +353,7 @@ fun ChannelRail(
                 val g = railGroupOf(c)
                 if (g != group) RailDivider()
                 group = g
-                RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
+                RailEntry(c.label, c.network, selected?.key == c.key, railChannelBadge(c, views, unread), tag = c.tag,
                     icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             }
             if (labels.isNotEmpty()) {
@@ -368,6 +372,10 @@ fun ChannelRail(
         bottomContent()
     }
 }
+
+/** A channel's badge: unread chats, except Tracking, which counts its active chats (tracking.md). */
+fun railChannelBadge(c: RailChannel, views: RailViewState, unread: (RailChannel?) -> Int): Int =
+    if (c.network == TrackingNetwork) views.trackingActive else unread(c)
 
 /** The glyph of a top entry of the rail. */
 fun railViewIcon(v: RailView): ImageVector = when (v) {

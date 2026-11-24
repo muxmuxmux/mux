@@ -52,7 +52,9 @@ import kotlinx.coroutines.launch
 /** The channel view: one conversation, like a normal chat app, with a text composer (views.md). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {}) {
+fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {},
+    /** Opens another conversation, such as a tracking update's email or a trip's other booking. */
+    onOpenConversation: (Long) -> Unit = {}) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -80,6 +82,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val unread = opener.mark
     // A GitHub thread's state, CI and reason (github.md "Rendering").
     val githubThread = rememberGitHubThread(api, conv)
+    // A tracking chat's status card (tracking.md "Status card").
+    val trackingCard = rememberTrackingCard(api, conv)
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -203,6 +207,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
+                        TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                     })
                 EmailThreadMenu(api, conv, onBack, extra = { dismiss -> OpenInAppMenuItems(openInApp, dismiss, openUrl) })
                 GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
@@ -213,6 +218,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
+            if (conv?.network == TrackingNetwork) trackingCard.card?.let { TrackingStatusCard(it, onOpenConversation) }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
@@ -256,6 +262,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
+                        // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
+                        else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
@@ -285,6 +293,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             if (conv?.kind == "event") return@Column
             // Nor does a Quick Share device: most only watches arrivals (nearby-share.md).
             if (conv?.network == ArrivalsNetwork) return@Column
+            // Nor does a tracking chat: most only reads what it finds (tracking.md "What the user sees").
+            if (conv?.network == TrackingNetwork) return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},

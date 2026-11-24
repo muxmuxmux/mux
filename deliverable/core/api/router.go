@@ -368,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleTracking(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleArrivals(method, params); ok {
 			return result, err
 		}

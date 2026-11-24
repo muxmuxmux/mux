@@ -384,11 +384,15 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"calendar", c.nextCalendarDue(), true},
 		// Graph's 9:00 announcement, only on a day with something to announce (graph.md).
 		{"graph", c.nextGraphDue(), true},
+		// Tracking's check-in and leave-for-the-airport reminders (tracking.md).
+		{"tracking_reminder", c.nextTrackingReminder(), true},
 		// Polls: directory steps (directory.md "Scheduler"), GitHub's inbox (github.md "Sync") and
 		// message requests (requests.md).
 		{"directory", c.nextDirectoryDue(), false},
 		{"github", c.nextGitHubDue(), false},
 		{"requests", c.nextRequestsDue(), false},
+		// Tracking's live-update polls (tracking.md "Polling").
+		{"tracking", c.nextTrackingPoll(), false},
 	}, nil
 }
 
@@ -538,8 +542,10 @@ func (c *Core) runDue(reason string) []string {
 		c.runDirectory(reason)
 		c.runGitHub(reason)
 		c.pollRequests()
+		c.pollTracking()
 	}
 	c.fireProfileSummaries()
+	c.fireTracking()
 	c.fireCalendar()
 	c.fireGraph()
 	return ran
