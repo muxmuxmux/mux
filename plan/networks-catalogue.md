@@ -1,4 +1,4 @@
-# Networks catalogue (2026-11-23; build status as of main 7f873f5, 2026-11-24)
+# Networks catalogue (2026-11-23; build status as of main 7f873f5, 2026-11-24; shopping and MCP added 2026-11-24)
 
 A living catalogue of every account and network type `most` has, plans, or could support, with
 implementation notes, to pick what comes next. This is research in `plan/`, not the contract: the
@@ -44,6 +44,8 @@ path is proposed in [chat-networks.md](../chat-networks.md#google-chat-p3-not-bu
   and three web surveys of 2026-11-23: native protocols and APIs, mesh and E2EE messengers, and
   regional, work-chat and email. Repo stars, licences and last-push dates came from `gh api` that
   day.
+- Shopping (section 10) and MCP servers (section 11) come from a web survey on 2026-11-24 of store,
+  marketplace and vendor developer docs, help centres and MCP directories.
 - Anything not confirmed in a primary source is marked **[unverified]**. Repo activity moves
   monthly; recheck before code depends on it.
 
@@ -177,6 +179,8 @@ Legend:
 | Proton Mail | email | — | Bridge on macOS (paid plan); unofficial go-proton-api on Android | no | S (Mac) / L | |
 | Tuta | email | — | no IMAP | — | NL only | |
 | Android NotificationListener | fallback | Planned (P3) | helper | no | M | Universal long tail |
+| Shopping: stores, marketplaces, food delivery | orders, returns, store chats | — (section 10) | Tracking's email rules, then NL; eBay API with a user app | no (user app for eBay) | S–M per phase | Section 10; no scraping |
+| MCP servers (any network) | integration path | — (section 11) | `most` as an MCP client, no LLM | no; some need a hosted client-metadata file | S–M | Section 11; check first when there is no API |
 
 ## 2. Candidates: next up
 
@@ -1239,7 +1243,457 @@ What adding the shipped networks cost, as a guide for the next ones.
   Connect, IRC, Bonjour chat), writing
   `most`'s own connector or source has been quicker than adopting an unfit upstream one.
 
-## 10. Sources
+## 10. Shopping (researched 2026-11-24, not built)
+
+Matus is adding a **Shopping** group to the sidebar. Today it would hold [Tracking](../tracking.md)'s
+deliveries and [Facebook Marketplace](../chat-networks.md#facebook-marketplace) threads. This
+section surveys what else could go there and how hard each one is. It is research, not the
+contract: nothing here changes tracking.md, views.md or safety.md until Matus moves it into the
+docs.
+
+**What `most` already has for shopping:**
+
+- **Tracking** reads every Gmail and Outlook email and Google Messages text on the device. It makes
+  one chat per parcel (and per flight or booking) from schema.org `Order` and `ParcelDelivery`
+  markup, from known senders (Amazon, Walmart, FedEx, UPS, USPS, Canada Post, Purolator, DHL) and
+  from tracking-number patterns. Live carrier updates are optional, through the user's own Ship24 or
+  AfterShip key, polled under the wake policy.
+- **Facebook Marketplace** chats arrive through the Messenger connector as Marketplace threads, with
+  offers, "marked as sold" and shipping cards shown as messages. Accept and Decline stay in
+  Messenger.
+- **Not yet:**
+  - an order as such: Tracking's unit is the parcel;
+  - returns and refunds;
+  - receipts without a parcel: food delivery, in-store and digital purchases;
+  - messages with sellers outside Facebook;
+  - anything from store apps' notifications.
+
+**Integration paths, in order of preference:**
+
+| Path | Shape | Risk | Battery | Note |
+|---|---|---|---|---|
+| **Email parsing** (Tracking's rules) | rules over mail already synced | none | nothing extra: runs on each new email | Covers nearly every store, since every order, shipment, return and refund is emailed. Deterministic, local, already built |
+| **NotificationListener (NL)** | Kotlin helper reading store apps' posted notifications | none with the store | none: Android pushes them | Live "out for delivery", courier and shopper chats. No history, much marketing noise; needs the P3 NL adapter (section 4) |
+| **Data export** ("Request your data") | the user downloads a file and imports it, like `Connections.csv` | none | none | One-off backfill of order history; takes days to weeks to arrive |
+| **Official consumer API** | `Source` polling with the user's token | low | polls under the wake policy | Rare for buyers: only eBay has a real buyer-side API, and it needs the user's own developer app |
+| **Official MCP server** | `most` as an MCP client calling tools, no LLM | low | polls | New in 2025–26. Mostly cart building and checkout for AI assistants, rarely order reads (section 11) |
+| **Webview cookie session** (as for Meta, LinkedIn) | scrape the order pages | **high**: breaks the terms of service, triggers bot detection, can lock the account | polls plus heavy pages | Not recommended for any store (see Amazon) |
+| **RSS** | feed polling | none | polls | No store offers order RSS; at most price trackers **[unverified]** |
+
+### At a glance
+
+Difficulty uses the catalogue's scale (S days, M 1–2 weeks, L 3–6 weeks, XL more).
+
+**Priority** is the phase of the plan below:
+
+- **A:** email rules, now.
+- **B:** NotificationListener.
+- **C:** an official API with the user's own app (needs Matus's go-ahead).
+- **D:** a manual data-export import.
+- **skip:** not recommended.
+
+**Ban risk** is that of the best path. **MCP** says whether an official MCP server exists and
+whether it reads orders.
+
+| Candidate | What we'd get | Best path | Difficulty | Ban risk | MCP | Priority | Status |
+|---|---|---|---|---|---|---|---|
+| Facebook Marketplace | listing chats, offers, sold and shipping cards | Messenger connector | done | Meta checkpoint (existing) | none | — | **Built** |
+| Deliveries (any store) | one chat per parcel, status card, live carrier updates | email + texts; Ship24 / AfterShip | done | none | — | — | **Built** (Tracking) |
+| **Amazon** (.ca, .com) | orders, shipments, returns and refunds, third-party seller messages, Subscribe & Save reminders | email (A), app notifications (B), "Request your data" CSV (D) | S (email), M (NL), S (import) | none on these paths; **high** for scraping | Ads MCP only; no shopping MCP. Amazon sued an AI agent maker over account access | A, B, D | — |
+| **Walmart** (.ca, .com) | orders, pickup and delivery, substitutions, returns, refunds | email (sender already known), NL | S | none | none official found; ChatGPT checkout partner **[unverified]** | A, B | — |
+| Costco (.ca, .com) | online orders and deliveries; warehouse receipts only in the app | email, NL | S | none | none | A | — |
+| Best Buy (.ca, .com) | orders, store pickup, returns | email, NL | S | none | none (the public API is a catalogue only) | A | — |
+| Target (US) | orders, Drive Up and pickup | email | S | none | none | A (low; US only) | — |
+| Canadian Tire | orders, pickup ready | email, NL | S | none | none | A | — |
+| IKEA | orders, delivery windows, pickup | email | S | none | none | A | — |
+| **eBay** | purchases, shipping, returns and cases, messages with sellers | email (A); Trading, Post-Order and Message APIs with the user's own app (C) | S (email), M (API) | low (sanctioned API) | eBay's own MCP: local, read-only, needs the same developer keys | A, C | — |
+| **Etsy** | orders, shipping, messages with shops | email | S | none | docs-only MCP; no buyer API at all | A | — |
+| AliExpress, Temu, Shein | orders, long cross-border shipping, refunds | email (+ Cainiao-style tracking patterns), NL | S–M | none | none | A, B | — |
+| **Shopify stores** | orders and shipping from thousands of shops, in one uniform template | email (Shopify's notification template) | S | none | per-store Customer Accounts MCP, needs a per-store client **[unverified]** | A | — |
+| Shop app (Shopify) | an aggregator of the above | email covers it | — | none | none for consumers | skip (duplicate) | — |
+| **Kijiji** | messages with buyers and sellers | email ("new reply" emails), NL | S–M | none on these; **high** for scraping (its terms forbid automated access) | none | A, B | — |
+| Craigslist | buyer–seller conversations | email (replies relayed through anonymised addresses) **[unverified current relay]** | S | none | none | A | — |
+| Vinted, Poshmark | orders, offers, messages | email, NL | S | none; no public API | none | A (only if used) | — |
+| **Instacart** | order, live shopper chat and substitutions, receipt | email + SMS (A), NL for shopper chat (B) | S, M | none | official MCP (cart building, "current order state"); auth not documented **[unverified]** | A, B | — |
+| **Uber Eats** | order, live status, courier messages, receipt | email receipt (A), NL (B) | S, M | none; the API is for merchants only | none official found; community ones scrape the web app | A, B | — |
+| **DoorDash** | order, live status, Dasher chat, receipt | email (A), NL (B) | S, M | none | official ChatGPT app; a consumer MCP endpoint is listed but may be a private beta **[unverified]** | A, B | — |
+| SkipTheDishes | order, live status, receipt | email, NL | S | none | none | A, B | — |
+| PayPal | purchase receipts with items, refunds, disputes | email receipts (A); Transaction Search API with own REST app (C, low value) | S, M | none | official remote MCP, merchant-oriented | A | — |
+| Klarna | pay-later purchases, payment schedule | email, NL | S | none | third-party only | A (only if used) | — |
+| Route | a tracking aggregator | email covers it | — | — | none | skip | — |
+| Google Purchases page | Google's own list built from Gmail receipts | none: no API; Data Portability needs Google OAuth (removed) | — | — | none | skip | — |
+| Price tracking (Keepa, camelcamelcamel) | price-drop alerts on watched items | alert emails (A); Keepa API with own key (paid) | S (email), M (API) | none | none official | A (alerts) | — |
+
+### Amazon
+
+**What exists:**
+
+- order confirmations;
+- "Shipped" and "Out for delivery", with Amazon Logistics `TBA` numbers or carrier numbers, and
+  delivery photos;
+- returns: return started, a label or QR code, the drop-off deadline, "Refund issued";
+- Subscribe & Save reminders before each delivery, with a skip deadline;
+- digital orders;
+- **messages from third-party sellers**, which Amazon relays by email through its Buyer-Seller
+  Messaging service, so they already sit in Gmail.
+
+**Paths:**
+
+- **SP-API (Selling Partner API):** seller-only. It reads a selling account's orders, and buyer data
+  is behind restricted roles. There is no endpoint for a shopper's own purchases. Amazon Business
+  has order-reporting APIs for business buyers; they need an Amazon Business account
+  **[unverified whether a personal account could use them]**.
+- **Email (best):** Tracking already recognises `amazon.*`, the `123-1234567-1234567` order number,
+  `TBA` numbers and the "Shipment 1 of 2 … Track package" layout. Missing: an order as a unit,
+  returns and refunds with their deadlines, Subscribe & Save, and seller-message threads from the
+  `marketplace.amazon.*` relay **[unverified relay domain per marketplace]**.
+- **Amazon Shopping app notifications (NL):** "Out for delivery", "Delivered" and the stops-away
+  count arrive first, with no polling. NL can update the existing parcel chat, matched by store,
+  item and time **[unverified exact notification texts]**.
+- **"Request your data":** the archive's `Retail.OrderHistory` CSV holds the full purchase history,
+  with returns in separate files. It takes from a few days to about a month and arrives as a
+  download link by email. Amazon retired its one-click order history reports in March 2023, so this
+  is the only official export. It suits a one-time backfill through `sources/fileimport`, like
+  LinkedIn's `Connections.csv`.
+- **Order-history pages with a cookie session:** possible: community scrapers such as the Python
+  `amazon-orders` library do it for amazon.com **[unverified current state]**. But:
+  - Amazon's Conditions of Use forbid "data mining, robots, or similar data gathering and
+    extraction tools".
+  - In November 2025 Amazon sued Perplexity, after a cease-and-desist, for letting its Comet agent
+    use shoppers' accounts. Amazon is actively hostile to automated account access, even on the
+    user's own behalf.
+  - Bot checks (CAPTCHA, OTP re-prompts, sign-in from a new device) and frequent page changes make
+    it fragile, and separate .ca and .com pages double the work.
+  - The account at risk is the user's real one, with order history, Prime, Kindle and Audible.
+
+  The honest trade-off: scraping would add item-level detail for the few orders whose emails are
+  missing, and the exact return-by date. Email already carries almost all of it. **Don't scrape
+  Amazon.**
+- **MCP:** the only official Amazon MCP server found is the Amazon Ads MCP (advertising, open beta
+  since February 2026). No shopping or order MCP exists.
+
+### Walmart
+
+Walmart.ca and walmart.com email order confirmations, "out for delivery", pickup-ready and refund
+messages, and Tracking already knows their sender domains. There is no consumer API: Walmart's
+developer APIs are for Marketplace sellers and suppliers. Walmart sells inside ChatGPT through
+Instant Checkout **[unverified current status]**, but no official MCP server that reads a shopper's
+orders was found.
+
+Path: extend the email rules (orders, pickup slots, substitutions, refunds), then NL for the Walmart
+app. Scraping has the same objections as Amazon.
+
+### eBay
+
+eBay is the only big store with a **buyer-side official API**:
+
+- **Trading API `GetMyeBayBuying`:** won and purchased items, the watch list and best offers. eBay's
+  deprecation table, checked 2026-11-24, lists no deprecation for it.
+- **Post-Order API:** `GET /post-order/v2/return/search` and the case search, with `role=BUYER`,
+  for returns and "item not received" cases.
+- **Commerce Message API:** `GET /commerce/message/v1/conversation` with
+  `conversation_type=FROM_MEMBERS` (scope `commerce.message`), for member-to-member messages.
+  Whether it serves a buyer-only account is **[unverified]**; the older Trading `GetMyMessages` is
+  the fallback.
+
+**Cost:**
+
+- The user joins the eBay Developers Program (free), creates their own keyset (a "user app" in this
+  catalogue's terms), then signs in once through eBay's OAuth consent.
+- Before the first production call, eBay requires every app to subscribe to
+  marketplace-account-deletion notifications at an HTTPS endpoint, **or opt out**. That endpoint is
+  a webhook `most` can't host, so the opt-out is the only path. Forum answers say an app for the
+  developer's own account, which keeps no other users' data, can choose an exemption
+  **[unverified criteria]**.
+- It polls under the wake policy. eBay's daily call limits are far above personal use
+  **[unverified exact limit]**. The API licence permits this use.
+
+**MCP:** eBay publishes `@ebay/npm-public-api-mcp` in its GitHub organisation. It is a local stdio
+server, read-only, whose tools search the API specs and call REST and GraphQL endpoints. It uses
+the developer's own Client ID and secret and a user refresh token, so it needs the same keys as the
+API and adds nothing for `most`.
+
+**Recommendation:** email first: eBay's emails cover purchases, shipping and messages from members.
+Add the API only if Matus buys on eBay often enough to want returns and messages as threads.
+
+### Etsy
+
+- **API:** Etsy's Open API v3 is **seller-side**. Receipts and transactions live under
+  `/shops/{shop_id}/receipts` with the `transactions_r` scope, and no endpoint for a buyer's own
+  purchases was found **[unverified absence]**. There is no messaging (conversations) API either
+  **[unverified]**.
+- **Approval:** apps need Etsy's approval (personal access first), and an app idle for six months
+  is marked dormant.
+- **MCP:** Etsy's official MCP server is documentation-only: it describes the API to an assistant.
+- **Path:** email. Etsy sends order confirmations, shipping notices with tracking, and
+  new-message notifications from shops. These can become Marketplace-style threads, one per shop
+  and order.
+
+### Kijiji
+
+Canada's main classifieds site, with buyer–seller messages like Facebook Marketplace. There is no
+public API, and Kijiji's terms forbid robots, spiders, scrapers "or other automated means" without
+written permission, so a webview session risks a ban. Kijiji emails each reply, with a Reply button
+(help.kijiji.ca); whether the email carries the whole message text is **[unverified]**.
+
+Path:
+
+- **A:** a Kijiji thread per ad and person, from the reply emails, shown beside Marketplace threads
+  with **Open in Kijiji**. Replying stays in Kijiji, or uses `most`'s normal email reply.
+- **B:** NL for the Kijiji app's message notifications, which arrive before the email.
+
+### Shopify stores and Shop
+
+Thousands of independent stores run on Shopify and send the **same notification templates**: order
+confirmed, "A shipment from order #1001 is on the way" with the carrier and a tracking link,
+delivered, refund. One rule set for Shopify's template covers all of them at once. It would
+recognise the template by its layout and its links to the store's order-status page
+**[unverified reliable markers]**. The order-status link in each email works for anyone holding
+its token, so the user can open it in the browser, but `most` should not fetch it in the
+background.
+
+- **Shop app:** an aggregator that does the same from Gmail or Outlook (a keyword search 30 days
+  back), plus Shop Pay orders. It has no consumer API and duplicates Tracking: skip.
+- **Customer Accounts MCP:** official and per store. It lives at `https://<store>/customer/api/mcp`,
+  found through `/.well-known/customer-account-api`, and uses an OAuth 2.0 authorization code with
+  PKCE and the scope `customer-account-mcp-api:full`. It answers order status and order details.
+  It is meant for the store's own agent: the client credentials belong to a Shopify app or the
+  store, and a developer-forum thread shows it refusing clients without valid credentials. So a
+  consumer app can't register with each store **[unverified whether dynamic registration is
+  offered]**.
+- **Storefront MCP:** public, but only for the catalogue and carts.
+
+### Instacart
+
+What exists: the order confirmation, "your shopper is shopping", **substitution questions and
+shopper chat**, delivery and the receipt.
+
+- **API:** the Instacart Developer Platform API is for publishers who build recipe and
+  shopping-list links, not for order history.
+- **MCP:** Instacart has an **official MCP server** (docs.instacart.com/mcp_servers). It can check
+  stores, find ingredients, assemble carts and "track the current order state". That page does not
+  document its auth, transport or terms **[unverified]**.
+- **ChatGPT app:** Instacart also has a ChatGPT app with Instant Checkout (December 2025), signed in
+  with the user's account.
+- **Path:** email and SMS (A), then NL (B) for the shopper chat, the live and valuable part, which
+  is pushed to the phone anyway.
+- **Watch the MCP server:** if it accepts a native client's OAuth and returns past orders, it
+  becomes a C option.
+
+### Uber Eats
+
+Receipt emails arrive after each order. Live status, courier messages and "your order is
+arriving" are only in the app.
+
+- **API:** Uber's Eats APIs are for merchants and point-of-sale partners, with scopes allow-listed
+  per app.
+- **MCP:** no official Uber or Uber Eats MCP server was found. Community servers either wrap the
+  web app with a session (fragile, a terms-of-service risk) or are proofs of concept. A third-party
+  blog says Uber and Uber Eats are coming to ChatGPT through MCP **[unverified]**.
+- **Path:** the email receipt (A) plus NL (B) for the live part, folded into one short-lived chat
+  per order, like Tracking's food deliveries.
+
+### DoorDash
+
+The same shape as Uber Eats: order and receipt emails, with live status and Dasher chat in the app.
+
+- **API:** the DoorDash Drive API is for merchants that send deliveries.
+- **ChatGPT app:** DoorDash launched a **grocery app inside ChatGPT** in December 2025. The user
+  signs in, builds a list, and checks out in DoorDash.
+- **MCP:** the evidence conflicts, and both claims are **[unverified]**:
+  - a directory lists a hosted consumer MCP endpoint (`openapi.doordash.com/mcp/consumer`,
+    Streamable HTTP, OAuth);
+  - another page calls DoorDash's MCP a private beta for corporate ordering, not open to consumer
+    products.
+- **Path:** email (A) plus NL (B). Revisit the MCP endpoint if DoorDash documents it publicly.
+
+### Shorter notes
+
+- **Costco, Best Buy, Target, Canadian Tire, IKEA:** no consumer APIs; Best Buy's public API is a
+  product and store catalogue, US only. Their order, pickup and delivery emails are the path: add
+  sender domains and stage phrases ("ready for pickup", "your delivery window") to Tracking. Costco
+  warehouse receipts are only in the Costco app, so NL or nothing.
+- **AliExpress, Temu, Shein:** no consumer APIs; AliExpress's Open Platform serves sellers,
+  affiliates and dropshippers **[unverified]**. Their emails carry long-haul numbers (Cainiao,
+  Yanwen and similar) that Tracking's carrier patterns don't cover yet, so add those patterns and
+  let Ship24 resolve them. Their app notifications are mostly promotions, so NL needs a strict
+  filter.
+- **Craigslist:** replies travel through Craigslist's anonymising email relay, so the whole
+  conversation is already email. Classify it as a marketplace thread **[unverified relay
+  domains]**.
+- **Vinted, Poshmark:** no public APIs (Vinted Pro Integrations is for business sellers). Email and
+  NL only, and only if Matus uses them.
+- **SkipTheDishes:** Canadian food delivery: email receipts and NL, like Uber Eats.
+- **PayPal:**
+  - Receipt emails name the merchant and items ("Receipt for your payment to …"), which is enough.
+  - The Transaction Search API reads only the account that owns the REST app, which the user
+    creates in PayPal's developer dashboard. Whether a personal (not business) account can use it
+    is **[unverified]**.
+  - PayPal's official MCP server (local `@paypal/mcp`, or remote at `mcp.paypal.com`) is
+    merchant-oriented: invoices, orders, disputes, subscriptions.
+- **Klarna, Route:** no consumer APIs. Klarna's MCP servers are third-party wrappers of its
+  merchant Payments API. Emails cover purchases and payment reminders.
+- **Google Purchases page** (`myaccount.google.com/purchases`): Google's own list built from Gmail
+  receipts, visible only to the user, with no API. The Data Portability API's `my_orders` covers
+  only Order and Reserve with Google, and needs a Google OAuth client, which `most` removed.
+- **Price tracking:**
+  - Keepa's API starts at €49 a month for 20 tokens a minute, with no free tier; camelcamelcamel has
+    no API.
+  - Both send **price-drop alert emails** **[unverified exact formats]**, which Tracking-style rules
+    can turn into a "Price watch" chat per product.
+  - Keepa's API could later follow Ship24's "own key, own budget" model, if ever wanted.
+- **Email-receipt mining services** (Slice-style receipt aggregators that read the inbox): they
+  send the user's mail to a server, which `most` exists to avoid. Local rules are the path.
+
+### Recommendation: a phased plan
+
+**What the Shopping group shows** (a proposal for views.md, not a decision):
+
+- **Orders:** one chat per order (store, order number, items, total). It holds its parcels'
+  Tracking updates, its receipt, and its return and refund. Food and grocery orders are orders with
+  a short life, archived soon after delivery as Tracking does now.
+- **Deliveries:** Tracking's active parcel chats, as today. A parcel belongs to its order when the
+  order numbers match; parcels with no order (gifts, carrier-only texts) stay alone.
+- **Returns:** orders with an open return: the return-by date, the drop-off deadline with the QR
+  code link, and "refund pending" until "Refund issued". A reminder comes before the drop-off
+  deadline, like Tracking's check-in reminders.
+- **Marketplace:** Facebook Marketplace threads, plus Kijiji, Craigslist, eBay, Etsy and Amazon
+  seller conversations. Each is a standalone thread per listing or order and person, never merged
+  into People, as views.md already rules for Marketplace.
+- **Later:** Subscribe & Save and other recurring orders, and price watches.
+
+**How it relates to Tracking:**
+
+- Tracking stays the engine: one native source, with the same detection pipeline, authentication
+  gate, store and live-update budget.
+- Shopping is a sidebar grouping of Tracking's delivery and order chats plus Marketplace threads.
+  Flights, trips and other bookings stay where they are.
+- The order becomes a new finding kind above the parcel. tracking.md would gain "Orders", "Returns"
+  and "Store messages" sections when Matus decides to build this.
+
+**Phase A: email and texts, now (M in total, S per store family).** Zero ban risk, no new
+permission, and no extra battery, since scans already run on each new email.
+
+1. **Order as a unit:** an order confirmation becomes an order chat, and parcels with the same
+   order number join it. Totals and items come from markup or the store's template.
+2. **Returns and refunds:** "return started", "drop off by <date>", "return received", "refund
+   issued" and "refund of $X", for Amazon, Walmart, Best Buy, Costco, eBay, Etsy and Shopify's
+   template.
+3. **More stores:** sender domains and phrases for Costco, Best Buy, Canadian Tire, IKEA, Target,
+   eBay, Etsy, AliExpress, Temu, Shein, Shopify's template, Instacart, Uber Eats, DoorDash,
+   SkipTheDishes and PayPal receipts, plus Cainiao-style tracking patterns.
+4. **Store and marketplace messages:** Amazon seller messages, eBay member messages, Etsy shop
+   messages, Kijiji replies and Craigslist relays become Marketplace threads.
+5. **Subscribe & Save reminders and price-drop alerts,** if Matus wants them.
+
+Why first: almost every fact a store knows about an order is emailed. The rules engine, store,
+backfill and lookback already exist, and none of it needs an account, key or approval.
+
+**Phase B: store app notifications (M).**
+
+- Build the planned NotificationListener adapter (section 4, P3) with a shopping classifier first,
+  for Amazon, Walmart, Instacart, Uber Eats, DoorDash, Skip, Kijiji and the others.
+- It brings what email lacks: live "out for delivery" and courier ETAs, Instacart shopper chat and
+  substitutions, Dasher and courier messages, and Kijiji messages before their email.
+- Each notification attaches to the matching order chat, or is dropped as a promotion.
+- Android pushes them, so there is no polling cost.
+- Limits:
+  - no history;
+  - Android 15 hides OTP content from listeners;
+  - a sideloaded `most` needs "Allow restricted settings" before it can get notification access.
+
+**Phase C: official APIs with the user's own app, only with Matus's go-ahead (M each).**
+
+- **eBay's** buyer APIs (purchases, returns and cases, member messages), with his own keyset and
+  the account-deletion opt-out. Only if he uses eBay enough.
+- Not Etsy (no buyer API), not PayPal (receipt emails are enough), and not Keepa (paid).
+
+**Phase D: data-export import (S).** Import Amazon's `Retail.OrderHistory` CSV and returns files
+through `sources/fileimport`, to backfill past orders for search ("when did I buy the vacuum
+hose?"). One manual import, no risk.
+
+**Not recommended:** cookie-session scraping of Amazon, Walmart, Costco, Kijiji or the food apps.
+
+- Each breaks the store's terms.
+- Each invites bot checks on the user's real account; Amazon is suing an AI agent maker over
+  exactly this.
+- Each breaks with every page redesign.
+- Each adds little over email plus notifications.
+
+**MCP servers:** today none reads a shopper's order history except Shopify's per-store Customer
+Accounts MCP, and a consumer app can't register with it. Revisit Instacart's and DoorDash's servers
+if they are publicly documented with OAuth for native clients (section 11).
+
+## 11. MCP servers as an integration path (researched 2026-11-24)
+
+The Model Context Protocol (MCP) lets AI assistants call a service's **tools** (JSON-in, JSON-out
+functions) over a local stdio process or a remote Streamable HTTP endpoint. Since 2025 many
+companies publish official servers, sometimes where they have no public API. `most` could be an
+**MCP client without an LLM**: it would list a server's tools and call them directly as a
+structured API, the way `sources/github` calls REST.
+
+**How it would fit `most`:**
+
+- **As a source:** a native `Source` in the Go core, like GitHub's, built on the official Go SDK
+  (`github.com/modelcontextprotocol/go-sdk`). It would poll tools such as "list orders" under the
+  wake policy.
+- **Remote servers only:** a local stdio server is a Node or Python process that `most` can't run
+  on Android.
+- **No server needed:** the phone talks straight to the vendor's endpoint, and no model and no
+  third party sees the data. Privacy is the same as calling the vendor's API.
+- **Auth:** the MCP authorization spec (2025-11-25) uses OAuth 2.1 with PKCE. A client with no prior
+  relationship to the server registers in one of two ways:
+  - **Client ID Metadata Documents** (CIMD), now preferred: the client's `client_id` is an HTTPS
+    URL serving a JSON metadata file. That needs a static file at a stable HTTPS URL, a small hosted
+    resource. It would be a project file, not something created in Matus's name, and needs his
+    decision.
+  - **Dynamic Client Registration** (DCR), kept for compatibility. WorkOS says the 2026-07-28 spec
+    deprecates it **[unverified]**. DCR needs nothing hosted.
+
+  Many servers instead accept only allow-listed clients (ChatGPT, Claude, Cursor), which shuts
+  `most` out.
+
+**Pros:**
+
+- Official and sanctioned: the vendor built it for automated access, so the ban risk is far lower
+  than with a cookie session.
+- OAuth with the user's own account, often without a developer account or app registration.
+- Self-describing tools, which often reach data that has no public API.
+
+**Cons:**
+
+- **Built for agents, not programs.** Tool names, arguments and especially outputs (often prose or
+  Markdown for a model to read) change without versioning. That is as fragile as scraping, only
+  without the ban risk.
+- **Mostly write-oriented commerce.** The shopping servers found build carts and check out
+  (Instacart, DoorDash, Shopify's catalogue and checkout). Order history is rare.
+- **Access gates:** partner betas, allow-listed clients, or terms that limit use to AI assistants
+  **[unverified per server]**.
+- **No push.** MCP has resource subscriptions, but remote vendor servers rarely offer them, so it
+  means polling, with the battery cost of any poll.
+- **Young and moving fast:** directories disagree on endpoints, for example Atlassian's `/v2/mcp`
+  against `/rest/mcp/sse`, and Linear's `/sse` against `/mcp`.
+
+**Networks `most` has or catalogues that also have official MCP servers.** The table draws on vendor
+docs and directories; endpoints are **[unverified]** unless noted.
+
+| Network | Official MCP server | Auth | Worth it for `most`? |
+|---|---|---|---|
+| GitHub (built) | `github/github-mcp-server`, remote at `api.githubcopilot.com/mcp/` | PAT or OAuth | No: the REST source is stable and already built |
+| Atlassian (researched) | Atlassian Remote MCP (`mcp.atlassian.com`): Jira, Confluence, Compass, Bitbucket, Loom **[unverified product list]** | OAuth; a site admin may need to allow it | Maybe: it may expose what Atlassian's REST API lacks (a notifications inbox). Check before building section 4's poller |
+| Slack (built) | Slack's own MCP server (`mcp.slack.com`) **[unverified access terms]**; `@modelcontextprotocol/server-slack` is a reference server | Slack app OAuth, workspace approval **[unverified]** | No: the mautrix connector already covers Slack, without an app |
+| Notion, Linear | remote (`mcp.notion.com/mcp`, `mcp.linear.app`) | OAuth | Only if Matus wants them as networks; MCP would then be the simplest path |
+| Google | managed MCP servers for Google services announced **[unverified which ones, and whether Gmail is among them]** | Google OAuth | No: needs the Google OAuth client `most` removed |
+| PayPal | `mcp.paypal.com`, local `@paypal/mcp` | OAuth or REST app credentials | No: merchant-oriented |
+| Shopify | Storefront, Catalog, Cart and Checkout MCP, and the per-store Customer Accounts MCP | none (Storefront); per-store OAuth with PKCE | Not for now (section 10) |
+| Instacart, DoorDash | official servers for cart building; DoorDash's consumer endpoint **[unverified]** | OAuth with the user's account **[unverified]** | Watch (section 10) |
+| eBay, Etsy, Amazon | eBay: local, needs developer keys; Etsy: docs only; Amazon: Ads only | — | No |
+
+**Verdict:** a generic MCP-client `Source` is cheap once one server is worth it (S–M with the Go
+SDK). But no shopping server today reads a shopper's orders through a client `most` could register.
+When a network has no API, check its MCP server first, and prefer it to any cookie session.
+
+## 12. Sources
 
 Project:
 
@@ -1333,3 +1787,77 @@ Networks and APIs:
   https://blog.google/security/android-quick-share-support-for-airdrop-security/ ·
   https://www.macrumors.com/2026/02/11/airdrop-quick-share-interoperability-more-phones/
 - Beeper and Chesly: see the sources in [beeper-chesly-features.md](beeper-chesly-features.md).
+
+Shopping (section 10), read 2026-11-24:
+
+- Project: [tracking.md](../tracking.md), [chat-networks.md](../chat-networks.md#facebook-marketplace),
+  [views.md](../views.md#marketplace-threads), [battery.md](../battery.md#polls),
+  [safety.md](../safety.md), [directory.md](../directory.md)
+- Amazon SP-API (seller-only, restricted buyer data): https://developer-docs.amazon.com/sp-api/docs/orders-api ·
+  https://developer-docs.amazon.com/sp-api/docs/access-orders-pii ·
+  https://developer-docs.amazon.com/sp-api/docs/get-all-amazon-business-orders
+- Amazon "Request your data" and the retired order reports:
+  https://digprjsurvey.amazon.com/csad/help/node/TP1zlemejtTn6pwYKS ·
+  https://tinyapps.org/blog/202303250700_amazon_order_history_reports.html ·
+  https://takeoutday.org/guides/how-to-download-amazon-data · https://tiller.com/?p=137473
+- Amazon Conditions of Use (no robots or data mining):
+  https://digprjsurvey.amazon.com/csad/help/node/GLSBYFE9MGKKQXXM ·
+  https://conductatlas.com/platform/amazon/amazon-conditions-of-use/provision/CA-P-018441/prohibition-on-data-mining-and-scraping-tools/
+- Amazon v. Perplexity (Comet): https://www.bloomberg.com/news/articles/2025-11-04/amazon-demands-perplexity-stop-ai-agent-from-making-purchases ·
+  https://www.retaildive.com/news/amazon-sues-perplexity-ai-shopping-agents/804871/
+- Amazon Buyer-Seller Messaging: https://sellercentral.amazon.com/gp/help/external/200389080 ·
+  https://digprjsurvey.amazon.com/csad/help/node/G3JQ9V9LQ8FFMR7W
+- eBay: https://developer.ebay.com/develop/api/buy/traditional_buy_order_management_apis ·
+  https://developer.ebay.com/develop/get-started/api-deprecation-status ·
+  https://developer.ebay.com/Devzone/post-order/post-order_v2_return_search__get.html ·
+  https://developer.ebay.com/api-docs/commerce/message/resources/conversation/methods/getConversations ·
+  https://www.developer.ebay.com/marketplace-account-deletion ·
+  https://developer.ebay.com/api-docs/buy/order/overview.html (Buy Order API: limited release) ·
+  https://github.com/eBay/npm-public-api-mcp
+- Etsy: https://developer.etsy.com/documentation/essentials/authentication ·
+  https://developer.etsy.com/documentation · https://help.etsy.com/hc/en-in/articles/360025870013-What-is-Etsy-s-API ·
+  https://github.com/etsy/open-api/discussions/1663
+- Kijiji: https://help.kijiji.ca/basics/sending-receiving-messages ·
+  https://decisions.ct-tc.gc.ca/ct-tc/cdo/en/463028/1/document.do (terms quoted on automated access)
+- Shopify and Shop: https://help.shop.app/shop/delivery-tracking/auto-track-orders ·
+  https://shopify.dev/docs/apps/build/storefront-mcp/servers/customer-account ·
+  https://shopify.dev/docs/apps/build/customer-accounts-mcp ·
+  https://shopify.dev/docs/apps/build/storefront-mcp/servers/storefront ·
+  https://community.shopify.dev/t/customer-accounts-mcp-server-authentication-failed-with-error-the-client-credentials-provided-are-invalid-or-missing/24496
+- Instacart: https://docs.instacart.com/developer_platform_api · https://docs.instacart.com/mcp_servers/ ·
+  https://company.instacart.com/pressreleases/instacart-app-launches-in-openai-chatgpt ·
+  https://openai.com/index/instacart-partnership
+- Uber Eats: https://developer.uber.com/docs/eats/guides/going-live ·
+  https://developer.uber.com/docs/eats/introduction ·
+  https://glama.ai/mcp/servers/ericzakariasson/uber-eats-mcp-server ·
+  https://agnost.ai/blog/uber-mcp-server-rides-food-delivery-claude (third-party, ChatGPT plans)
+- DoorDash: https://about.doordash.com/en-us/news/openai ·
+  https://mcpservers.org/remote-mcp-servers/doordash ·
+  https://mcpservers.org/servers/cotlet-dev-integrations-doordash-api-mcp-server ·
+  https://www.merge.dev/connectors/doordash
+- Best Buy: https://developer.bestbuy.com/apis
+- Vinted, Poshmark: https://vinted.co.uk/pro/integrations · https://providers.apievangelist.com/providers/poshmark/
+- PayPal: https://developer.paypal.com/docs/integration/direct/transaction-search/ ·
+  https://developer.paypal.com/tools/mcp-server/ · https://github.com/paypal/paypal-mcp-server
+- Klarna (third-party MCP only): https://composio.dev/toolkits/klarna · https://glama.ai/mcp/servers/integrations/klarna
+- Google Purchases: https://support.google.com/accounts/answer/7673989 ·
+  https://developers.google.com/data-portability/schema-reference/my_orders
+- Keepa and camelcamelcamel: https://revenuegeeks.com/software/keepa/api ·
+  https://revenuegeeks.com/software/camelcamelcamel
+- Amazon Ads MCP, Walmart and other store MCPs: https://e-tailize.com/blog/best-ecommerce-mcp-servers/ ·
+  https://e-tailize.com/blog/mcp-server-for-marketplaces/
+- Android NotificationListener limits: https://androidauthority.com/android-15-sensitive-notifications-3416414 ·
+  https://bugs.kde.org/show_bug.cgi?id=495146 ·
+  https://androidauthority.com/android-15-restricted-settings-sideloading-3481098
+
+MCP (section 11), read 2026-11-24:
+
+- Authorization spec and client registration: https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization ·
+  https://auth0.com/blog/mcp-november-2025-specification-update/ ·
+  https://workos.com/blog/mcp-client-registration-cimd-vs-dcr ·
+  https://aaronparecki.com/2025/10/08/4/cimd
+- Go SDK: https://github.com/modelcontextprotocol/go-sdk
+- Vendor servers: https://github.com/github/github-mcp-server ·
+  https://hub.docker.com/mcp/server/atlassian-remote/overview ·
+  https://www.augmentcode.com/workflows/mcp (Atlassian, Linear, Notion and Slack endpoints, which
+  disagree between directories)
