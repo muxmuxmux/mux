@@ -120,9 +120,22 @@ func TestHubSearchTracking(t *testing.T) {
 	if c.tracking == nil {
 		t.Fatal("no Tracking engine")
 	}
+	if err := c.tracking.SyncTrips(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var tripConv int64
+	_ = c.Store.DB.QueryRow(`SELECT trip_conversation_id FROM most_tracking_trip WHERE conversation_id = ?`, flight).Scan(&tripConv)
+	if tripConv == 0 || tripConv == flight {
+		t.Fatal("no trip chat")
+	}
+	// The trip result opens the trip chat, and a leg's code finds the trip too.
 	rs = hubSearch(t, c, map[string]any{"query": "", "types": []string{"trips"}})
-	if len(rs) != 1 || rs[0].Tracking.Kind != "trip" || rs[0].Tracking.ConversationID != flight {
-		t.Fatalf("trips:\n%s %+v", describe(rs), rs)
+	if len(rs) != 1 || rs[0].Tracking.Kind != "trip" || rs[0].Tracking.ConversationID != tripConv {
+		t.Fatalf("trips:\n%s", describe(rs))
+	}
+	rs = hubSearch(t, c, map[string]any{"query": "qx7z2k", "types": []string{"trips"}})
+	if len(rs) != 1 || rs[0].Tracking.ConversationID != tripConv {
+		t.Fatalf("trip by code:\n%s", describe(rs))
 	}
 	var types struct {
 		Tracking []string `json:"tracking"`

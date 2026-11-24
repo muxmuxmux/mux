@@ -111,7 +111,11 @@ func (c *Core) searchTypesAvailable() ([]string, error) {
 	for _, r := range rows {
 		have[trackingType(r.kind)] = true
 	}
-	if c.tracking != nil && len(c.tracking.TripGroups(c.ctx)) > 0 {
+	var trips int
+	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(DISTINCT trip_conversation_id) FROM most_tracking_trip`).Scan(&trips); err != nil {
+		return nil, err
+	}
+	if trips > 0 {
 		have[TypeTrips] = true
 	}
 	for _, t := range TrackingTypes {
@@ -227,20 +231,24 @@ func (c *Core) rankedTracking(in hubSearchIn, fq string, types []string) ([]*ran
 		}
 		out = append(out, &ranked{res: &RankedResult{Kind: "tracking", Type: typ, Score: sc, Tracking: hit}, ts: r.start, name: r.title})
 	}
-	if (len(want) == 0 || want[TypeTrips]) && c.tracking != nil {
-		for _, g := range c.tracking.TripGroups(c.ctx) {
-			if len(g.Convs) == 0 || in.scoped && !anyIn(g.Convs, in.inConvs) {
+	if len(want) == 0 || want[TypeTrips] {
+		trips, err := c.tripChats(byConv)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range trips {
+			// A trip chat is its own item; in scope when it or one of its legs is.
+			if in.scoped && !in.inConvs[g.conv] && !anyIn(g.legs, in.inConvs) {
 				continue
 			}
-			active := !g.Past
-			hit := &TrackingHit{ConversationID: g.Convs[0], Kind: "trip", Summary: "🧳 " + g.Title, Active: active}
+			hit := &TrackingHit{ConversationID: g.conv, Kind: "trip", Summary: g.title, Active: g.active}
 			var sc float64
 			if fq == "" {
-				sc = browseScore(active, g.Start, now)
+				sc = browseScore(g.active, g.start, now)
 			} else {
-				m, f := nameMatch(people.Fold(g.Title), fq), fieldName
+				m, f := nameMatch(people.Fold(g.title), fq), fieldName
 				// A trip is also found by what its legs are found by.
-				for _, conv := range g.Convs {
+				for _, conv := range g.legs {
 					if r := byConv[conv]; r != nil {
 						if lm, lf, _ := matchTracking(&r.d, r.title, fq, in.query); lm*lf*0.9 > m*f {
 							m, f = lm*0.9, lf
@@ -251,15 +259,57 @@ func (c *Core) rankedTracking(in hubSearchIn, fq string, types []string) ([]*ran
 					continue
 				}
 				cl := 0.0
-				if active {
+				if g.active {
 					cl = closeTrackingActive
 				}
 				sc = score("tracking", m, f, cl, 0)
 			}
-			out = append(out, &ranked{res: &RankedResult{Kind: "tracking", Type: TypeTrips, Score: sc, Tracking: hit}, ts: g.Start, name: g.Title})
+			out = append(out, &ranked{res: &RankedResult{Kind: "tracking", Type: TypeTrips, Score: sc, Tracking: hit}, ts: g.start, name: g.title})
 		}
 	}
 	return out, nil
+}
+
+// tripChat is a trip's own chat (tracking.md "Trips") with its legs' chats.
+type tripChat struct {
+	conv, start int64
+	title       string
+	legs        []int64
+	active      bool
+}
+
+// tripChats lists the trip chats with their legs, active while any leg is.
+func (c *Core) tripChats(byConv map[int64]*trackingRow) ([]*tripChat, error) {
+	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT t.trip_conversation_id, c.title, t.conversation_id FROM most_tracking_trip t
+		JOIN most_conversation c ON c.id = t.trip_conversation_id ORDER BY t.trip_conversation_id, t.conversation_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := time.Now().UnixMilli()
+	var out []*tripChat
+	byTrip := map[int64]*tripChat{}
+	for rows.Next() {
+		var trip, leg int64
+		var title string
+		if err = rows.Scan(&trip, &title, &leg); err != nil {
+			return nil, err
+		}
+		g := byTrip[trip]
+		if g == nil {
+			g = &tripChat{conv: trip, title: title}
+			byTrip[trip] = g
+			out = append(out, g)
+		}
+		g.legs = append(g.legs, leg)
+		if r := byConv[leg]; r != nil {
+			g.active = g.active || r.active(now)
+			if g.start == 0 || r.start > 0 && r.start < g.start {
+				g.start = r.start
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 // browseScore orders a chip's list with no query: active items first, the soonest upcoming (or

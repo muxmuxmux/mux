@@ -545,9 +545,9 @@ Hub search finds tracked items (see [views.md](views.md#hub-search)):
   the top of the list.
 - **By name and place**: the store, item, carrier, airline (name and code), departure and arrival
   airports and their cities, hotel name and address, rental company, event or restaurant name,
-  and the chat's title. A trip is found by its name and by what its legs are found by.
+  and the chat's title. A trip chat is found by its name and by what its legs are found by.
 - Each result shows the status card's one line, the title and the status ("📦 Example Shop: Wool
-  socks · Out for delivery"), and opens the tracking chat; a trip opens its first chat.
+  socks · Out for delivery"), and opens the tracking chat; a trip is its trip chat and opens it.
 - The hub's type chips **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings**
   (trains, buses, events, restaurants) and **Trips** narrow search to one kind; a chip shows only
   while there is an item of its kind. With no query, a chip lists its items active first, then
