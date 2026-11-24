@@ -167,6 +167,8 @@ var synonymSets = []synonymSet{
 	{IntentAffirmative, "sk", []string{"áno", "hej", "jj", "jo", "ano"}},
 	{IntentAffirmative, "sk", []string{"jasné", "jasne", "jasnačka", "jasnacka"}},
 	{IntentNegative, "en", []string{"nope", "nah"}},
+	// "no" is also a Slovak "yeah": as a reply it counts as English.
+	{IntentNegative, "en", []string{"no"}},
 	{IntentNegative, "sk", []string{"nie", "ne", "nee"}},
 	{IntentThanks, "en", []string{"thanks", "thx", "thank you", "ty", "thank u", "tnx", "thanx", "thank you so much", "thanks a lot", "many thanks"}},
 	{IntentThanks, "sk", []string{"ďakujem", "dík", "díky", "diky", "vďaka", "dakujeme", "ďakujeme", "dakujem pekne", "ďakujem pekne", "dikes", "dikec", "dakx", "dakujem velmi pekne"}},

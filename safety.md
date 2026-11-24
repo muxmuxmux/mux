@@ -11,8 +11,11 @@ those accounts.
   scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
   by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)).
-- The learned reply bank is built on the device from the user's own short sent messages and never
-  leaves it: no upload, no sync, no logging of its phrases.
+- The learned reply bank is on by default. It is built on the device, in the background, from the
+  user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
+  It only suggests; a suggestion shows only when the model is confident, and nothing is sent until
+  the user taps or long-presses it. The user can turn it off and clear it in Settings → Suggested
+  replies.
 - New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.

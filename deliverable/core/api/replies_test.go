@@ -160,16 +160,20 @@ func contains(list []string, s string) bool {
 
 func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	c, _ := newBareCore(t)
-	alice, _ := seedReplyHistory(t, c)
-	// Off by default: nothing is learned or suggested.
-	if s := c.replySettings(c.ctx); s.Learned || !s.System || s.Candidates != 20 || s.Show != 3 || s.HalfLifeDays != 60 {
+	// On by default, and the backfill ran at start, in the background (on an empty store here).
+	waitReplies(t, c)
+	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 3 ||
+		s.HalfLifeDays != 60 || s.MinConfidence != 40 || s.ModelVersion != replyModelVersion {
 		t.Fatalf("defaults: %+v", s)
 	}
+	alice, _ := seedReplyHistory(t, c)
+	// Turned off, nothing is suggested.
+	call(t, c, "replies.set", map[string]any{"learned": false})
 	if got := suggestTexts(t, c, map[string]any{"text": "Are you free?"}); len(got) != 0 {
 		t.Fatalf("suggested while off: %v", got)
 	}
-	// Turning learned suggestions on runs the backfill.
 	call(t, c, "replies.set", map[string]any{"learned": true})
+	call(t, c, "replies.rebuild", nil)
 	st := waitReplies(t, c)
 	if st["eligible"].(float64) != 7 {
 		t.Fatalf("status: %v", st)
@@ -226,7 +230,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	conv, _ := c.Store.GetConversation(ctx, alice)
 	evt := map[string]any{}
 	c.notificationReplies(ctx, conv, evt)
-	if evt["system_replies"] != true || evt["reply_note"] != "" || len(evt["replies"].([]string)) != 3 {
+	if evt["system_replies"] != true || evt["reply_note"] != "" || !contains(evt["replies"].([]string), "Yes!") {
 		t.Fatalf("notification fields: %v", evt)
 	}
 	call(t, c, "replies.set", map[string]any{"notifications": false, "system": false})
