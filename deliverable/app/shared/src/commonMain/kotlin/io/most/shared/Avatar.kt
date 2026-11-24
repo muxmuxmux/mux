@@ -3,14 +3,9 @@ package io.most.shared
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,16 +43,17 @@ suspend fun avatarBitmap(api: Api, uri: String, px: Int): ImageBitmap? = if (uri
 
 /**
  * A round avatar: the picture the network provides when there is one, otherwise the first letter of
- * the title. The badge at its foot shows the network's icon (views.md "Network branding"), or, when
- * the row spans [channels] > 1, the several-channels badge; an empty network shows no badge. A thin
- * ring in the surface colour separates the badge from the picture.
+ * the title. Its badge shows the network's icon, or the network cluster when [networks] has more than
+ * one network (views.md "Network branding", "Avatar badges"); an empty network shows no badge.
  */
 @Composable
-fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44, channels: Int = 1) {
+fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
+    networks: List<String> = emptyList()) {
     val image by produceState<ImageBitmap?>(null, avatarUri) {
         value = if (api != null && avatarUri.isNotBlank()) AvatarCache.get(api, avatarUri, size * 3) else null
     }
-    Box(contentAlignment = Alignment.BottomEnd) {
+    // Not clipped, so badges past the circle's edge stay whole.
+    Box {
         Box(
             Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
@@ -69,25 +65,6 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
                 Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", fontSize = (size / 2.4).sp, fontWeight = FontWeight.Bold)
             }
         }
-        if (channels > 1 || network.isNotBlank()) {
-            val badge = (size * 0.42f).coerceAtLeast(14f)
-            val ring = (badge * 0.1f).coerceAtLeast(1.5f)
-            Box(
-                Modifier.offset(x = (badge * 0.18f).dp, y = (badge * 0.12f).dp).size(badge.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(ring.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val inner = (badge - 2 * ring).dp
-                when {
-                    channels > 1 -> ManyChannelsBadge(channels, inner)
-                    NetworkLogos.colour -> NetworkTile(network, inner)
-                    else -> Box(Modifier.size(inner).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center) {
-                        NetworkIcon(network, (badge * 0.62f).toInt())
-                    }
-                }
-            }
-        }
+        AvatarBadges(if (networks.filter { it.isNotBlank() }.distinct().size > 1) networks else listOf(network), size)
     }
 }

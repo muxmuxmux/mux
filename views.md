@@ -137,10 +137,17 @@ The hub list is the first screen.
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
   is filtered to a network or account, a row's preview, unread count and time come only from that
   network's or account's conversations.
-- The avatar's badge says where the row lives. A row on one channel shows that network's icon. A row
-  that spans more than one channel or network (several conversations) shows one **several channels**
-  badge instead: a stack-of-layers glyph in a neutral circle, described as "N channels" for
-  accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
+- When a row's latest item is a call (the phone's call history, or a WhatsApp, Telegram, Messenger
+  or other network's call), the preview line starts with the same call mark as the timeline's call
+  rows (see [Bubbles](#bubbles)), followed by "Incoming call" or "Outgoing call" with its length
+  when known ("Outgoing call · 4 min"), "Missed call", "Declined call", "Blocked call" or
+  "Voicemail"; a video call says "video call" ("Missed video call"). A missed, declined or blocked
+  call's mark and text are in the error colour. Lengths read "45 s", "4 min" or "1 h 5 min". A
+  draft still replaces the preview.
+- The avatar's badge says where the row lives. A row on one network shows that network's icon, even
+  with several conversations there. A row that spans several networks shows a **network cluster**
+  (see "Avatar badges" in [Network branding](#network-branding)). The badges leave the picture
+  itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub and search results; spacing
@@ -494,6 +501,21 @@ Network identity is shown by each network's icon:
 - **One-colour network icons** (colour icons off): each icon is the single-colour mark alone, drawn
   in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
   reads the same in light and dark themes.
+- **Avatar badges.** An avatar on one network has that network's icon as its badge at the
+  bottom right. An avatar that spans several networks has a **network cluster** instead: small
+  round network icons along the avatar's bottom-right edge, overlapping like a fanned stack, each
+  with the thin surface-coloured ring. Hub rows (Archived included), search's people and chat
+  results and person rows in search and merge use it.
+  - The networks are ordered by their latest activity, most recent first; the first sits on top.
+  - An avatar of 40 dp or more shows up to 4 icons. With 5 or more networks it shows the first 3
+    and a "+N" badge of the same size for the rest. An avatar of 32 to 39 dp shows up to 3 icons,
+    otherwise the first 2 and "+N". A smaller avatar shows up to 2, otherwise the first one and
+    "+N". So the cluster never covers more than a quarter of the avatar's edge.
+  - The "+N" badge is the count in the inverse surface colour (with one-colour icons, in the
+    neutral circle).
+  - The cluster is described as one item listing the networks: "WhatsApp and Telegram",
+    "WhatsApp, Telegram and Signal", or with 4 or more the first two and the rest counted,
+    "WhatsApp, Telegram and 2 more".
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
@@ -947,8 +969,9 @@ Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one i
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
-- The picture carries no network badge: the network icons under the name already list every
-  channel the person thread has. A Graph story ring stays where Graph draws one.
+- The header lists no networks under the name, and the picture carries no network badge. The
+  person's networks stay reachable through **Open in <Network>** in the "…" menu, the Send
+  dropdown and the timeline's swipe-left reveal. A Graph story ring stays where Graph draws one.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
 
 ### Open in app
@@ -1020,8 +1043,10 @@ that places it. `most` never places a call itself and never dials on its own.
   as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
-- A call (a chat network's or the phone's) is a compact row, not a bubble: its direction and
-  state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
+- A call (a chat network's or the phone's) is a compact row, not a bubble: its **call mark** (a ↗
+  arrow for an outgoing call or ↙ for an incoming or missed one, then a phone glyph, or a video
+  glyph for a video call, in the error colour when missed, declined or blocked) and its state with
+  the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media

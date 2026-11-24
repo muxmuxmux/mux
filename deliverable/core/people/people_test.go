@@ -507,6 +507,9 @@ func TestSelfPersonAndThreads(t *testing.T) {
 	if top.ID != store.PersonThreadID(p) || len(top.ConversationIDs) != 2 || top.UnreadCount != 2 || top.Title != f.person(p).DisplayName {
 		t.Errorf("person row: %+v", top)
 	}
+	if len(top.RecentNetworks) != 1 || top.RecentNetworks[0] != "whatsapp" {
+		t.Errorf("recent networks: %v", top.RecentNetworks)
+	}
 	if threads[1].Kind != "group" || threads[2].Kind != "standalone" {
 		t.Errorf("order/kinds: %s %s", threads[1].Kind, threads[2].Kind)
 	}

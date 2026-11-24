@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -114,6 +116,52 @@ fun callRowInfo(item: Item): CallRowInfo {
     )
 }
 
+/** Whether a call state reads as missed: shown in the error colour, here and in the hub. */
+fun callMissed(state: String): Boolean = state == "missed" || state == "rejected" || state == "blocked"
+
+/** A call's direction arrow: ↗ for an outgoing call, ↙ for an incoming or missed one. */
+fun callArrow(state: String, direction: String): String =
+    if (!callMissed(state) && direction == "outgoing") "↗︎" else "↙︎"
+
+/** A call's length for a preview: "45 s", "4 min", "1 h 5 min". */
+fun callDuration(seconds: Int): String = when {
+    seconds < 60 -> "$seconds s"
+    seconds < 3600 -> "${((seconds + 30) / 60).coerceAtLeast(1)} min"
+    else -> {
+        val minutes = (seconds + 30) / 60
+        if (minutes % 60 == 0) "${minutes / 60} h" else "${minutes / 60} h ${minutes % 60} min"
+    }
+}
+
+/** A hub row's preview of a call (views.md "Hub list"): the mark's arrow and glyph, its text, and whether it is missed. */
+data class CallPreviewLine(val arrow: String, val video: Boolean, val missed: Boolean, val text: String)
+
+fun callPreviewLine(call: CallPreview): CallPreviewLine {
+    val kind = if (call.video) "video call" else "call"
+    val text = when (call.state) {
+        "missed" -> "Missed $kind"
+        "rejected" -> "Declined $kind"
+        "blocked" -> "Blocked $kind"
+        "voicemail" -> "Voicemail"
+        else -> (if (call.direction == "outgoing") "Outgoing $kind" else "Incoming $kind") +
+            (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
+    }
+    return CallPreviewLine(callArrow(call.state, call.direction), call.video, callMissed(call.state), text)
+}
+
+/**
+ * A call's mark, the same in timelines and hub previews: the direction arrow and a phone or video
+ * glyph, in the error colour for a missed call.
+ */
+@Composable
+fun CallMark(arrow: String, video: Boolean, missed: Boolean, size: Int = 14) {
+    val tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(arrow, color = tint, style = MaterialTheme.typography.bodyMedium)
+        Icon(if (video) Glyphs.Video else Glyphs.Phone, contentDescription = null, tint = tint, modifier = Modifier.size(size.dp))
+    }
+}
+
 /**
  * A call in a timeline, as a compact row rather than a bubble (views.md "Bubbles"): its direction
  * and state, with the time for a missed call and the duration for others. A phone call offers Call
@@ -125,12 +173,7 @@ fun CallRow(item: Item, network: String) {
     val dial = rememberDialer()
     var ask by remember { mutableStateOf(false) }
     val canCallBack = network == "androidcalllog" && info.number.isNotBlank() && dial != null
-    val missed = info.state == "missed" || info.state == "rejected" || info.state == "blocked"
-    val arrow = when {
-        missed -> "↙︎"
-        info.direction == "outgoing" -> "↗︎"
-        else -> "↙︎"
-    }
+    val missed = callMissed(info.state)
     val text = when {
         info.state == "missed" -> item.summary.ifBlank { "Missed call" } + " · " + friendlyTime(item.ts, MinuteClock.now)
         else -> item.summary.ifBlank { "Call" }
@@ -139,7 +182,7 @@ fun CallRow(item: Item, network: String) {
         Modifier.fillMaxWidth().then(if (canCallBack) Modifier.clickable { ask = true } else Modifier).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(arrow, color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        CallMark(callArrow(info.state, info.direction), info.video, missed)
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = if (missed) FontWeight.SemiBold else FontWeight.Normal,
             color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
