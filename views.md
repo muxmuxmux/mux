@@ -1282,7 +1282,10 @@ floats at the bottom left while the hub's search area is shown (pull down, then 
 **Connect** in the hub's overflow menu (two taps).
 
 - **Layout.** The top half is the live preview of the back camera, scanning continuously. The bottom
-  half shows one large QR code, with the network and the handle it encodes under it. Below the code
+  half shows whose codes they are, the person's picture (their chosen photo when they have one, see
+  [people.md](people.md#person-name-and-picture)) and name, above one large QR code, with the
+  network and the handle it encodes under it. The user's own codes show the self person's picture
+  and name. Below the code
   a horizontal row of network chips, in the [network icon](#network-branding) style, picks which
   network's code the other person should scan. The last picked network is remembered.
 - **Camera.** The camera permission is asked when the screen opens. When it is denied or the device
