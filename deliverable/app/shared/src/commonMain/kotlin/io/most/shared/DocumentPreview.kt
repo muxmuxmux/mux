@@ -93,7 +93,7 @@ fun humanSize(bytes: Long): String = when {
 fun excerpt(text: String, lines: Int = 6, chars: Int = 400): String =
     text.replace("\r\n", "\n").lineSequence().take(lines).joinToString("\n").take(chars).trimEnd()
 
-private fun Item.fileSize(): Long =
+internal fun Item.fileSize(): Long =
     (((payload as? JsonObject)?.get("info") as? JsonObject)?.get("size") as? JsonPrimitive)?.content?.toLongOrNull() ?: 0
 
 /** The PDF and text viewers, opened from cards anywhere. */

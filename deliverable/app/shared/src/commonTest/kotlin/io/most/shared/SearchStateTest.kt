@@ -1,0 +1,121 @@
+package io.most.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Hub search's state (views.md "Search and filters", "Hub search"). */
+class SearchStateTest {
+    @Test
+    fun typeChipsAreSingleSelect() {
+        val s = SearchSession()
+        assertNull(s.type) // All
+        s.pick("file")
+        assertEquals("file", s.type)
+        s.pick("audio") // choosing Audio deselects Files
+        assertEquals("audio", s.type)
+        s.pick("audio") // the selected chip again is All
+        assertNull(s.type)
+        s.pick("link")
+        s.pick(null) // the All chip
+        assertNull(s.type)
+        assertEquals(null, nextType(null, null))
+    }
+
+    @Test
+    fun openCloseAndBack() {
+        val s = SearchSession()
+        assertFalse(s.searching)
+        assertEquals(SearchBack.None, s.back(keyboardShown = false)) // Back is the app's then
+        s.open()
+        assertTrue(s.searching)
+        assertEquals(1, s.focusRequests)
+        s.open() // the Search entry always asks for focus again
+        assertEquals(2, s.focusRequests)
+        s.edit("nadja")
+        assertTrue(s.showsResults)
+        // Back hides the keyboard first, then exits search.
+        assertEquals(SearchBack.HideKeyboard, s.back(keyboardShown = true))
+        assertTrue(s.searching)
+        assertEquals("nadja", s.query)
+        assertEquals(SearchBack.Exit, s.back(keyboardShown = false))
+        assertFalse(s.searching)
+        assertEquals("", s.query)
+    }
+
+    @Test
+    fun clearThenExit() {
+        val s = SearchSession()
+        s.focused()
+        s.edit("lake")
+        s.pick("media")
+        s.clearOrExit() // ✕ clears the text
+        assertEquals("", s.query)
+        assertTrue(s.searching)
+        assertEquals("media", s.type)
+        s.clearOrExit() // ✕ on an empty field exits
+        assertFalse(s.searching)
+        assertNull(s.type)
+        s.edit("x")
+        s.exit() // the back arrow
+        assertFalse(s.searching)
+        assertEquals("", s.query)
+    }
+
+    @Test
+    fun railWhileSearching() {
+        val s = SearchSession()
+        s.edit("mirka")
+        s.rail(RailTap.Filter) // a network, label or Muted keeps search, re-scoped
+        assertTrue(s.searching)
+        assertEquals("mirka", s.query)
+        s.rail(RailTap.Destination) // Archived, Snoozed, Map… leave search
+        assertFalse(s.searching)
+    }
+
+    @Test
+    fun railScopesSearch() {
+        assertNull(railSearchFilter(null))
+        assertEquals(listOf("telegram"), railSearchFilter(RailChannel("telegram", "Telegram", "telegram"))?.networks)
+        assertEquals(listOf(PhoneNetwork), railSearchFilter(RailChannel(PhoneNetwork, "Phone", PhoneNetwork))?.networks)
+        assertEquals(listOf("gmail:a"), railSearchFilter(RailChannel("gmail:a", "Gmail", "gmail", accountId = "gmail:a"))?.accountIds)
+        assertEquals(listOf(7L), railSearchFilter(RailChannel("label:7", "Close", "", labelId = 7))?.labelIds)
+        assertEquals(true, railSearchFilter(MutedChannel)?.mutedOnly)
+        val json = railJson(railSearchFilter(RailChannel("telegram", "Telegram", "telegram"))!!)
+        assertEquals("[\"telegram\"]", json["networks"].toString())
+        assertNull(json["label_ids"])
+    }
+
+    private fun person(id: Long, score: Double) = RankedResult(kind = "person", score = score, person = PeopleRow(id = id, displayName = "P$id"))
+    private fun msg(ref: Long, score: Double, type: String = "message") =
+        RankedResult(kind = "message", score = score, type = type, message = SearchHit(kind = "item", ref = ref))
+    private fun hit(id: Long, score: Double, network: String, person: Long = 0) =
+        LiveHit(identityId = id, personId = person, name = "L$id", network = network, accountId = "$network:1", score = score)
+
+    @Test
+    fun liveResultsMixAcrossNetworksBelowLocalMatches() {
+        val local = listOf(person(1, 150.0), person(2, 70.0), msg(10, 40.0), msg(11, 20.0))
+        val live = listOf(
+            hit(100, 30.0, "telegram"),
+            hit(101, 44.0, "linkedin"), // a connection on LinkedIn
+            hit(102, 25.0, "whatsapp"),
+            hit(103, 44.0, "telegram", person = 2), // already shown locally
+            hit(101, 44.0, "linkedin"), // a repeat
+        )
+        val keys = blendSearchRows(local, live, null).map { it.key }
+        assertEquals(listOf("person-1", "person-2", "live-linkedin:1-101", "msg-10", "live-telegram:1-100", "live-whatsapp:1-102", "msg-11"), keys)
+    }
+
+    @Test
+    fun photosGatherIntoOneStrip() {
+        val local = listOf(person(1, 90.0), msg(5, 50.0, "media"), msg(6, 45.0), msg(7, 30.0, "media"))
+        val rows = blendSearchRows(local, emptyList(), null)
+        assertEquals(listOf("person-1", "media-strip", "msg-6"), rows.map { it.key })
+        assertEquals(listOf(5L, 7L), (rows[1] as SearchRow.MediaStrip).results.map { it.message?.ref })
+        // A chosen type lists its results as they are, without live results.
+        assertEquals(listOf("msg-5", "msg-7"), blendSearchRows(listOf(msg(5, 50.0, "media"), msg(7, 30.0, "media")),
+            listOf(hit(1, 40.0, "telegram")), "media").map { it.key })
+    }
+}

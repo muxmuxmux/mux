@@ -51,6 +51,9 @@ type Hit struct {
 	Handle     string `json:"handle,omitempty"`
 	Network    string `json:"network"`
 	AccountID  string `json:"account_id"`
+	// Score ranks the hit in hub search, on the local results' scale (views.md "Ranking"); the
+	// API fills it.
+	Score float64 `json:"score,omitempty"`
 }
 
 // Pending names an account whose results will follow.

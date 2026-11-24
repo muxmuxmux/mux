@@ -36,7 +36,9 @@ The API answers at least these queries:
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
   each result has its kind (person, chat or message), its score, its content type (message, media,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
-  content types to keep only messages of those types, which works with an empty query too
+  content types to keep only messages of those types, which works with an empty query too, and the
+  channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Muted), which
+  scopes local and live results to it. Each live result carries its score on the same scale
 
 It also offers the actions the hub, person view and merge screens need:
 

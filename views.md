@@ -291,9 +291,11 @@ scrolling page.
   otherwise it springs back. Pulling down never opens the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
-- **Search** in the overflow menu reveals the area with the field focused.
+- **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.
+  It always does this, also while search is already open (with the keyboard hidden, the field
+  unfocused, or the area pushed away).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
-  it. A **Clear** chip in the filter row clears every filter.
+  it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
   live, where they work, their groups and circles, and live results from the networks), chats and
   messages, in one ranked list (see [Search](#search)). The filters narrow the hub by source
@@ -301,26 +303,49 @@ scrolling page.
   and muted only (the **Muted** chip). Marketplace chats have no filter of their own; they show
   under Messenger.
 - People and groups are always searched, so there is no people or groups chip. Instead, **type
-  chips** pick what kind of content to find: **Photos & videos**, **Files**, **Audio** (voice notes
-  and audio files, searched through their transcripts too), **Locations** (shared locations),
-  **Links**, **Events** (calendar events) and **Calls**. Choosing one or more types shows only
-  matching messages, newest and best matches first; with an empty query it lists the newest content
-  of those types. The type chips stay shown while a query is typed; the other chips show only while
-  the field is empty.
+  chips** pick what kind of content to find: **All**, **Photos & videos**, **Files**, **Audio**
+  (voice notes and audio files, searched through their transcripts too), **Locations** (shared
+  locations), **Links**, **Events** (calendar events) and **Calls**. They are single-select: **All**
+  is selected at first, choosing a type selects only it (choosing Audio while Files is selected
+  deselects Files), and tapping the selected type returns to All. A type shows only matching
+  messages of that type, best matches first; with an empty query it lists the newest content of
+  that type.
+- While search shows results (a query is typed or a type is chosen), the chip row holds only the
+  type chips: there are no network, account or label chips in search. The other filter chips show
+  only while the hub list is shown.
+- Search follows the **channel rail**: while the rail is filtered to a network (Phone included), an
+  account, a label, a GitHub organization or repository, a Discord guild, Drafts or Muted, search
+  covers only that channel. Local results are only its conversations and the people in them (for a
+  network or account, also everyone with an identity on it); live network results ask only that
+  network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
   only the profile's accounts (see [Search](#search)). A **Search everywhere**
   chip under the field widens the search to every conversation.
-- While a query is typed, a clear action inside the field empties it. Closing search (Back) clears
-  the query and hides the area unless a filter keeps it shown.
+- **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
+  search mode:
+  - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
+    start and an **✕** at its end; outside search mode the start shows a search glyph and there is
+    no ✕.
+  - The back arrow exits search: it clears the query and the type, hides the keyboard and shows
+    the hub list again, as it was.
+  - The ✕ clears the text; when the text is already empty, it exits search.
+  - The search bar and the type chips stay pinned at the top while the results scroll, so the
+    back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
+  - Before anything is typed, the results area says what search finds ("Search people, chats and
+    messages") instead of the hub list; a search that finds nothing says **No results for
+    "<query>"** with a hint to try another type or **Search everywhere**.
+  - Entering and leaving search fade the hub list and the results into each other.
+- **System Back** (gesture or button) in search mode first hides the keyboard when it is shown;
+  the next Back exits search. Back never closes the app while search mode is on.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first closes search (clearing the query, or hiding the area), then closes the rail on a narrow
-  screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
+  a narrow screen.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -1456,11 +1481,25 @@ before a weak message match.
   with no conversation yet.
 - **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
   the list is not listed again. Tapping one opens it.
-- **Messages** (and files, media, locations, links, events and calls) show the sender, the
-  conversation and the snippet with the match, and a small glyph for their type. Tapping one opens
-  its conversation.
-- **More on <network>**: live results from the networks follow the ranked list as they arrive, as
-  described below.
+- **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens
+  its conversation. Other content shows as itself, with the existing bubble components:
+  - **Photos and videos** are thumbnails. With **All**, the matching photos and videos sit together
+    in one compact horizontal strip of thumbnails, at the place of the best of them in the list;
+    with **Photos & videos**, they fill a thumbnail grid. Tapping one opens the media viewer, which
+    swipes through the search's photos and videos.
+  - **Audio** rows have a play button, the length and the matching transcript snippet.
+  - **Locations** are a small map with the pin, on the OpenStreetMap tiles location messages use,
+    and the place's name.
+  - **Files** show a file-type icon, the name and the size; tapping one opens it.
+  - **Links** show the link preview card under the snippet.
+  - Events and calls are rows with their snippet.
+- **Live network results** (people the networks return as the user types, see
+  [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
+  arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
+  They are ranked with the same match and closeness weights (a contact or friend on that network
+  above a stranger), but a live result never ranks above a decent local person or group match: see
+  [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
+  "<query>"**) and one backing off each have a one-line note under the list.
 - Results stay scoped to the active profile as described in
   [Search and filters](#search-and-filters); **Search everywhere** widens them.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
@@ -1505,6 +1544,11 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
   it, and at most 5 messages of one conversation are listed, so one long thread does not flood
   the list. A person found several ways is listed once, with their best reason.
 - Ties go to the most recent, then the name. The list holds at most 60 results.
+- **Live results** score half of what the same match would score locally (`0.5 × score`, with
+  closeness from how the person is known on that network), and never more than **45**. A local
+  person or group whose name matches at least at the start of a word scores 66 or more, so local
+  friends and groups always come first; a live result can rank above weak local matches such as
+  messages, a substring or a typo.
 
 ### Search in other screens
 

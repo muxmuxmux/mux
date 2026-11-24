@@ -123,6 +123,8 @@ data class LiveHit(
     val handle: String = "",
     val network: String = "",
     val accountId: String = "",
+    /** Its rank in hub search, on the local results' scale (views.md "Ranking"). */
+    val score: Double = 0.0,
 )
 
 /** One account's answer to a live search: done, limited, backoff or error. */
@@ -138,12 +140,26 @@ data class LiveResult(
 )
 
 suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
-    types: List<String> = emptyList()): SearchResponse =
+    types: List<String> = emptyList(), rail: HubFilter? = null): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
         if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
+        rail?.let { put("rail", railJson(it)) }
     })
+
+/** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
+fun railJson(f: HubFilter): JsonObject = buildJsonObject {
+    fun strs(v: List<String>) = JsonArray(v.map { JsonPrimitive(it) })
+    if (f.networks.isNotEmpty()) put("networks", strs(f.networks))
+    if (f.accountIds.isNotEmpty()) put("account_ids", strs(f.accountIds))
+    if (f.labelIds.isNotEmpty()) put("label_ids", JsonArray(f.labelIds.map { JsonPrimitive(it) }))
+    if (f.repos.isNotEmpty()) put("repos", strs(f.repos))
+    if (f.spaces.isNotEmpty()) put("spaces", strs(f.spaces))
+    if (f.kinds.isNotEmpty()) put("kinds", strs(f.kinds))
+    if (f.hasDraft) put("has_draft", true)
+    if (f.mutedOnly) put("muted_only", true)
+}
 
 suspend fun Api.searchCancel(searchId: String) {
     client.call("search.cancel", buildJsonObject { put("search_id", searchId) })
@@ -182,7 +198,7 @@ class LiveSearchState {
  */
 @Composable
 fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
-    types: List<String> = emptyList()): Pair<SearchResponse?, LiveSearchState> {
+    types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
     var response by remember { mutableStateOf<SearchResponse?>(null) }
     val live = remember { LiveSearchState() }
     LaunchedEffect(api) {
@@ -195,107 +211,18 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             }
         }
     }
-    LaunchedEffect(query, profileId, types) {
+    LaunchedEffect(query, profileId, types, rail) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
         if (q.isEmpty() && types.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
         delay(200)
         // Type chips find messages only, so no network is asked.
-        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types) }
+        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types, rail = rail) }
             catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId, q, res.live)
         response = res
     }
     return response to live
-}
-
-/**
- * Hub search results (views.md "Hub search"): one ranked list of people (each with why they
- * matched), chats and messages, then More on <network> as each network answers. With type chips
- * ([types]), only messages of those types.
- */
-@Composable
-fun UnifiedSearchResults(
-    api: Api,
-    query: String,
-    /** The active profile, or null to search everywhere (views.md "Search and filters"). */
-    profileId: String? = null,
-    types: List<String> = emptyList(),
-    onOpenThread: (Thread) -> Unit,
-    onOpenPerson: (Long) -> Unit,
-    onOpenConversation: (Conversation) -> Unit,
-    onOpenChannel: (Long, String) -> Unit,
-    onAddTo: (Long) -> Unit,
-) {
-    val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, types)
-    val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (res == null) {
-            item { Text("Searching…", modifier = Modifier.padding(16.dp)) }
-            return@LazyColumn
-        }
-        items(res.results, key = { r -> rankedKey(r) }) { r ->
-            val person = r.person
-            val chat = r.chat
-            when {
-                person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
-                chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(chat.title, chat.networks.firstOrNull() ?: "", chat.avatar, api, size = 40)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(chat.title.ifBlank { "Unnamed" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        NetworkBadges(chat.networks)
-                    }
-                }
-                r.message != null -> MessageResultRow(r, onOpen = { item ->
-                    scope.launch { api.conversation(item.conversationId)?.let(onOpenConversation) }
-                })
-            }
-        }
-        if (types.isEmpty()) liveSections(api, live, res.results.mapNotNull { it.person }, onOpenChannel, onOpenPerson, onAddTo)
-        if (res.results.isEmpty() && live.pending.isEmpty() && live.results.values.all { it.results.isEmpty() }) {
-            item { Text("Nothing found.", modifier = Modifier.padding(16.dp)) }
-        }
-    }
-}
-
-private fun rankedKey(r: RankedResult): String = when {
-    r.person != null -> "person-${r.person.id}"
-    r.chat != null -> "chat-${r.chat.id}"
-    else -> "msg-${r.message?.ref}"
-}
-
-/** The label of a message result's content type, or null for plain text. */
-private fun typeLabel(type: String): String? = when (type) {
-    "media" -> "Photo or video"
-    "file" -> "File"
-    "audio" -> "Audio"
-    "location" -> "Location"
-    "link" -> "Link"
-    "event" -> "Event"
-    "call" -> "Call"
-    else -> null
-}
-
-/** A message, file, media, location, link, event or call result: sender, conversation and snippet. */
-@Composable
-private fun MessageResultRow(r: RankedResult, onOpen: (Item) -> Unit) {
-    val hit = r.message ?: return
-    val item = hit.item
-    Column(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let(onOpen) }.padding(12.dp)) {
-        val sender = item?.senderName?.ifBlank { null } ?: if (item?.fromMe == true) "You" else ""
-        val head = listOf(sender, r.conversationTitle).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(head, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            typeLabel(r.type)?.let {
-                Spacer(Modifier.width(6.dp))
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Text(hit.snippet.ifBlank { hit.text }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -409,7 +336,7 @@ fun LazyListScope.liveSections(
 }
 
 @Composable
-private fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone: (LiveResult) -> Unit) {
+internal fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone: (LiveResult) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -431,7 +358,7 @@ private fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone:
 
 /** One live result: Message starts a chat after the tap; Add to… links it into another person. */
 @Composable
-private fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> Unit, onOpenPerson: (Long) -> Unit, onAddTo: (Long) -> Unit) {
+internal fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> Unit, onOpenPerson: (Long) -> Unit, onAddTo: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

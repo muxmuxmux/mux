@@ -43,6 +43,7 @@ func (c *Core) live() *directory.Live {
 			Store: c.Store,
 			Fold:  people.Fold,
 			Emit: func(r directory.Result) {
+				c.scoreLive(&r)
 				c.publish(map[string]any{"type": "search.results", "result": r})
 			},
 			PersonOf: func(ctx context.Context, identityID int64) int64 {
@@ -78,7 +79,10 @@ func (c *Core) liveSearchOn() bool {
 // startLive starts the live part of a search, leaving out identities the local People section
 // already shows. A search that found no person locally may also trigger a directory step.
 // Only the profile's accounts are asked (directory.md "Live search").
-func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string) ([]*LiveSearching, error) {
+//
+// rail, when not nil, keeps only those accounts (the channel rail's network or account, views.md
+// "Search and filters").
+func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string, rail map[string]bool) ([]*LiveSearching, error) {
 	out := []*LiveSearching{}
 	if !c.liveSearchOn() {
 		return out, nil
@@ -89,7 +93,7 @@ func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID s
 	}
 	var targets []directory.Target
 	for _, t := range c.directoryTargets() {
-		if all || allowed[t.AccountID()] {
+		if (all || allowed[t.AccountID()]) && (rail == nil || rail[t.AccountID()]) {
 			targets = append(targets, t)
 		}
 	}
@@ -118,7 +122,9 @@ func (c *Core) searchNetworkNow(searchID, accountID, query string) (any, bool, e
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
 	defer cancel()
-	return c.live().RunNow(ctx, searchID, t, query, nil), true, nil
+	r := c.live().RunNow(ctx, searchID, t, query, nil)
+	c.scoreLive(&r)
+	return r, true, nil
 }
 
 // addLiveIdentity marks a live result the user picked as used (a lookup of the account) and
