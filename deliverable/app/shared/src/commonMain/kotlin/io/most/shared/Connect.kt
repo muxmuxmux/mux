@@ -26,6 +26,9 @@ data class SelfAccount(
 @Serializable
 data class SelfCodes(
     val name: String = "",
+    val personId: Long = 0,
+    /** The self person's picture, the chosen photo when there is one. */
+    val avatar: String = "",
     val phones: List<String> = emptyList(),
     val emails: List<String> = emptyList(),
     val accounts: List<SelfAccount> = emptyList(),

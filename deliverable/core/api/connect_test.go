@@ -84,6 +84,22 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	if res.Name != "Matus Faro" || strings.Join(res.Phones, ",") != "+15145550100,+421900123456" || strings.Join(res.Emails, ",") != "me@example.com" {
 		t.Errorf("all: %q %v %v", res.Name, res.Phones, res.Emails)
 	}
+	if res.PersonID != 0 || res.Avatar != "" {
+		t.Errorf("a self person before any account identity exists: %+v", res)
+	}
+	// The self person (an identity of a logged-in account) names the code and gives its photo.
+	selfIdent := connectIdentity(t, c, "telegram", "42", "Matus F", "")
+	_, _ = c.Store.DB.Exec(`UPDATE most_identity SET avatar = 'mxc://most.local/me' WHERE id = ?`, selfIdent)
+	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42"})
+	if _, err = c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = c.selfCodesOf(ctx, accounts, profiles); err != nil {
+		t.Fatal(err)
+	}
+	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != "mxc://most.local/me" || res.Name != "Matus F" {
+		t.Errorf("self person: %+v", res)
+	}
 	if res.BitchatVerify != "" {
 		t.Errorf("a Bitchat code without a Bitchat identity: %s", res.BitchatVerify)
 	}
