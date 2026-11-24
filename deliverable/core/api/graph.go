@@ -299,11 +299,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.network":
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
+			// Also the people with no link (the page's minimum link strength of 0).
+			Unlinked bool `json:"unlinked"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		r, err := c.graph.Network(ctx, p.Limit)
+		r, err := c.graph.NetworkWith(ctx, p.Limit, p.Unlinked)
 		if err != nil || r == nil || len(r.Nodes) == 0 {
 			return r, ok, err
 		}
