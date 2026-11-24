@@ -47,7 +47,7 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
 | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
-| Google Contacts, phone contacts | Cards | The existing sources ([contacts.md](contacts.md)) | existing | `card` |
+| Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 
 - Directory results reach the store the way the connector's own ghosts do: bridgev2 updates each
   result's ghost and `localmx` writes the identity, its name and its keys. Telegram contacts and
@@ -179,7 +179,7 @@ Starting a chat with any result goes through the existing start-chat request (se
 ## File imports
 
 Exports the user downloads from a network are imported as contact cards on their own contacts
-network, so they glue by name and email exactly like Google Contacts (see
+network, so they glue by name and email exactly like phone contacts (see
 [people.md](people.md#merge-rules)):
 
 - **LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data →
