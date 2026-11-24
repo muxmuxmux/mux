@@ -201,6 +201,8 @@ data class NewChatOption(
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
     val known: String = "",
+    /** What the network takes in a 1:1, offered before the chat exists (chat-networks.md "Sending media"). */
+    val media: MediaFeatures? = null,
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */

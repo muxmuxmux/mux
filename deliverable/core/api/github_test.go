@@ -140,6 +140,18 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	if next := core.nextGitHubDue(); next == 0 || time.Until(time.UnixMilli(next)) > 2*time.Minute {
 		t.Fatalf("foreground poll due in %v", time.Until(time.UnixMilli(next)))
 	}
+	// GitHub's polls never set the exact wake-up, on screen or off (architecture.md "Timers and
+	// wake-ups"); this core has no other schedule.
+	for _, visible := range []bool{true, false} {
+		call(t, core, "app.visible", map[string]bool{"visible": visible})
+		var next struct {
+			DueTS int64 `json:"due_ts"`
+		}
+		_ = json.Unmarshal(call(t, core, "timers.next", nil), &next)
+		if next.DueTS != 0 && time.Until(time.UnixMilli(next.DueTS)) < time.Hour {
+			t.Fatalf("visible=%v: exact wake-up in %v", visible, time.Until(time.UnixMilli(next.DueTS)))
+		}
+	}
 
 	call(t, core, "account.remove", map[string]string{"account_id": "github:matus"})
 	core.Shutdown()

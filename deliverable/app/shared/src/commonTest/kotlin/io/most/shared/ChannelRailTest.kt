@@ -112,15 +112,14 @@ class ChannelRailTest {
     }
 
     @Test
-    fun archivedAndSnoozedKeepSearchInside() {
-        assertTrue(RailFilter.Archived.scopesSearch)
-        assertTrue(RailFilter.Snoozed.scopesSearch)
-        assertFalse(RailFilter.Drafts.scopesSearch)
-        assertFalse(RailFilter.Muted.scopesSearch)
-        val t = Thread("a", title = "Alice Example", preview = "see you at the climbing gym")
-        assertTrue(rowMatchesQuery(t, "alice"))
-        assertTrue(rowMatchesQuery(t, " Climbing "))
-        assertFalse(rowMatchesQuery(t, "bob"))
+    fun everyRailFilterScopesTheFullSearch() {
+        // Search under a rail filter is the full ranked search, scoped to it (views.md "Search and filters").
+        assertEquals(true, railSearchFilter(ArchivedChannel)?.archivedOnly)
+        assertEquals(true, railSearchFilter(SnoozedChannel)?.snoozedOnly)
+        assertEquals(true, railSearchFilter(DraftsChannel)?.hasDraft)
+        assertEquals(true, railSearchFilter(MutedChannel)?.mutedOnly)
+        assertEquals("true", railJson(railSearchFilter(ArchivedChannel)!!)["archived_only"].toString())
+        assertEquals("true", railJson(railSearchFilter(SnoozedChannel)!!)["snoozed_only"].toString())
     }
 
     @Test

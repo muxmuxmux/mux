@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -104,14 +105,6 @@ suspend fun Api.graphSetCity(name: String) { client.call("graph.nearby.set", bui
 suspend fun Api.graphSetCityAt(lat: Double, lon: Double) { client.call("graph.nearby.set", buildJsonObject { put("lat", lat); put("lon", lon) }) }
 suspend fun Api.graphClearCity() { client.call("graph.nearby.set", buildJsonObject { }) }
 
-private fun wx(lng: Double) = (lng + 180.0) / 360.0
-private fun wy(lat: Double): Double {
-    val r = lat.coerceIn(-85.05, 85.05) * PI / 180.0
-    return (1.0 - ln(tan(r) + 1.0 / cos(r)) / PI) / 2.0
-}
-private fun lngAt(x: Double) = x * 360.0 - 180.0
-private fun latAt(y: Double) = atan(sinh(PI * (1 - 2 * y))) * 180.0 / PI
-
 /** The grouping for a zoom (graph.md "Clusters by zoom"). */
 fun mapBand(zoom: Int): String = when {
     zoom <= 3 -> "country"
@@ -141,20 +134,14 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
     val tilePx = with(LocalDensity.current) { 256.dp.toPx() }
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
-    BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+    // Clipped to its own bounds, so neither tiles nor people ever draw over the search bar.
+    BoxWithConstraints(modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceVariant)) {
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
-        val z = camera.zoom.coerceIn(WorldMinZoom, MaxZoom)
-        val n = 1 shl z
-        val left = wx(camera.lng) * n * tilePx - w / 2
-        val top = wy(camera.lat) * n * tilePx - h / 2
-        val needed = buildList {
-            for (tx in floor(left / tilePx).toInt()..floor((left + w) / tilePx).toInt()) {
-                for (ty in floor(top / tilePx).toInt()..floor((top + h) / tilePx).toInt()) {
-                    if (ty in 0 until n) add(Triple(z, tx.mod(n), ty) to (tx to ty))
-                }
-            }
-        }
+        // One projection for tiles, people and gestures (MapProjection), so they always line up.
+        val proj = MapProjection(camera, tilePx.toDouble(), w.toDouble(), h.toDouble())
+        val z = proj.zoom
+        val needed = proj.visibleTiles().map { (pos, t) -> t to pos }
         LaunchedEffect(needed.map { it.first }) {
             for ((t, _) in needed) {
                 val key = "${t.first}/${t.second}/${t.third}"
@@ -165,17 +152,9 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
         }
         val band = mapBand(z)
         val clusters = data.bands[band].orEmpty()
-        // Wrap the world horizontally: a point is drawn in the copy nearest the centre.
-        fun screenOf(lat: Double, lon: Double): Offset {
-            val world = n * tilePx
-            var x = wx(lon) * world - left
-            val cx = w / 2
-            while (x - cx > world / 2) x -= world
-            while (cx - x > world / 2) x += world
-            return Offset(x.toFloat(), (wy(lat) * world - top).toFloat())
-        }
+        fun screenOf(lat: Double, lon: Double): Offset = proj.point(lat, lon).let { (x, y) -> Offset(x.toFloat(), y.toFloat()) }
         // People sharing a city at person zoom are spread on a small circle.
-        val positions = remember(clusters, z, camera) {
+        val positions = remember(clusters, z, camera, w, h) {
             val byCity = clusters.groupBy { "${(it.lat * 1000).roundToInt()},${(it.lon * 1000).roundToInt()}" }
             val out = HashMap<String, Offset>()
             for ((_, list) in byCity) {
@@ -192,19 +171,14 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
         }
         val maxCount = max(1, clusters.maxOfOrNull { it.count } ?: 1)
         fun radius(c: GraphMapCluster) = with(density) { ringRadius(c.people.size.coerceAtMost(RingMax)).dp.toPx() + RingAvatar.dp.toPx() / 2 }
-        val latest = rememberUpdatedState(camera)
+        val latest = rememberUpdatedState(proj)
         val visible = clusters.filter { c -> positions[c.key]?.let { it.x > -60 && it.y > -60 && it.x < w + 60 && it.y < h + 60 } == true }
         Canvas(Modifier.fillMaxSize()
             .pointerInput(clusters, band) {
                 detectTapGestures(
                     onDoubleTap = { at ->
-                        val cam = latest.value
-                        if (cam.zoom < MaxZoom) {
-                            val world = (1 shl cam.zoom) * tilePx.toDouble()
-                            val x = wx(cam.lng) * world + (at.x - w / 2)
-                            val y = wy(cam.lat) * world + (at.y - h / 2)
-                            onCamera(MapCamera(latAt((y / world).coerceIn(0.0, 1.0)), lngAt(((x / world) % 1.0 + 1.0) % 1.0), cam.zoom + 1))
-                        }
+                        val p = latest.value
+                        if (p.zoom < MaxZoom) onCamera(p.zoomedInAt(at.x.toDouble(), at.y.toDouble()))
                     },
                     onTap = { tap ->
                         val hit = visible.minByOrNull { (positions[it.key]!! - tap).getDistance() }
@@ -215,21 +189,19 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: MapCamera, onCamera: (M
             .pointerInput(Unit) {
                 var scale = 1f
                 detectTransformGestures { _, pan, zoomBy, _ ->
-                    val cam = latest.value
-                    val world = (1 shl cam.zoom) * tilePx.toDouble()
-                    val x = wx(cam.lng) * world - pan.x
-                    val y = wy(cam.lat) * world - pan.y
+                    val p = latest.value
                     scale *= zoomBy
-                    var zoom = cam.zoom
-                    if (scale > 1.6f && zoom < MaxZoom) { zoom++; scale = 1f }
-                    if (scale < 0.6f && zoom > WorldMinZoom) { zoom--; scale = 1f }
-                    onCamera(MapCamera(latAt((y / world).coerceIn(0.0, 1.0)), lngAt(((x / world) % 1.0 + 1.0) % 1.0), zoom))
+                    var dz = 0
+                    if (scale > 1.6f && p.zoom < MaxZoom) { dz = 1; scale = 1f }
+                    if (scale < 0.6f && p.zoom > WorldMinZoom) { dz = -1; scale = 1f }
+                    onCamera(p.moved(pan.x.toDouble(), pan.y.toDouble(), dz))
                 }
             }) {
             for ((t, pos) in needed) {
                 val img = tiles["${t.first}/${t.second}/${t.third}"] ?: continue
+                val (ox, oy) = proj.tileOrigin(pos.first, pos.second)
                 drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                    dstOffset = IntOffset((pos.first * tilePx - left).roundToInt(), (pos.second * tilePx - top).roundToInt()),
+                    dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
                     dstSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1))
             }
         }
@@ -265,13 +237,13 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
         data = d
         // A profile's On the map centres on that city at city zoom.
         val focus = query?.let { q -> runCatching { api.graphMapSearch(q) }.getOrNull() }?.let { it.copy(zoom = maxOf(it.zoom, 9)) }
-        if (camera == null) camera = initialCamera(d, focus)
+        if (camera == null) camera = initialCamera(d, focus).capped()
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Map") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                data?.myCity?.let { c -> TextButton(onClick = { camera = MapCamera(c.lat, c.lon, 9) }) { Text("Near me") } }
+                data?.myCity?.let { c -> TextButton(onClick = { camera = MapCamera(c.lat, c.lon, 9).capped() }) { Text("Near me") } }
             })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -280,7 +252,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     placeholder = { Text("City, region or country") })
                 TextButton(enabled = query.isNotBlank(), onClick = {
                     scope.launch {
-                        try { val p = api.graphMapSearch(query.trim()); camera = MapCamera(p.lat, p.lon, p.zoom); error = null }
+                        try { val p = api.graphMapSearch(query.trim()); camera = MapCamera(p.lat, p.lon, p.zoom).capped(); error = null }
                         catch (e: Exception) { error = e.message }
                     }
                 }) { Text("Go") }
@@ -297,7 +269,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 12.dp))
                     }
-                    WorldPeopleMap(api, d, cam, onCamera = { camera = it }, modifier = Modifier.weight(1f).fillMaxWidth()) { sheet = it }
+                    WorldPeopleMap(api, d, cam, onCamera = { camera = it.capped() }, modifier = Modifier.weight(1f).fillMaxWidth()) { sheet = it }
                     if (d.unplaced.isNotEmpty()) {
                         TextButton(onClick = { sheet = GraphMapCluster("unplaced", "Not on the map", count = d.unplaced.size) },
                             modifier = Modifier.padding(horizontal = 8.dp)) { Text("${d.unplaced.size} with a place the map does not know") }
@@ -318,7 +290,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 if (cam != null && !s.key.startsWith("person:") && s.key != "unplaced") {
                     TextButton(onClick = {
                         val next = when { s.key.startsWith("country:") -> 5; s.key.startsWith("region:") -> 8; else -> 12 }
-                        camera = MapCamera(s.lat, s.lon, max(cam.zoom + 1, next))
+                        camera = MapCamera(s.lat, s.lon, max(cam.zoom + 1, next)).capped()
                         sheet = null
                     }) { Text("Zoom in") }
                 }

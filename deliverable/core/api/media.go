@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -61,6 +65,9 @@ var mediaKinds = map[string]event.CapabilityMsgType{
 }
 
 func mediaFeatures(caps *event.RoomFeatures) *MediaFeatures {
+	if caps == nil {
+		return &MediaFeatures{Kinds: map[string]*MediaKind{}}
+	}
 	mf := &MediaFeatures{Kinds: map[string]*MediaKind{}, Location: caps.LocationMessage.Partial()}
 	for kind, capType := range mediaKinds {
 		ff := caps.File[capType]
@@ -83,6 +90,67 @@ func mediaFeatures(caps *event.RoomFeatures) *MediaFeatures {
 		}
 	}
 	return mf
+}
+
+// offersAny reports whether the list has anything the composer can offer.
+func (mf *MediaFeatures) offersAny() bool {
+	return mf != nil && (len(mf.Kinds) > 0 || mf.Location)
+}
+
+// dmMediaOf is what a network takes in a 1:1 through one login, for a chat that does not exist yet
+// or whose own features list nothing (chat-networks.md "Sending media"): the room features of one
+// of the login's existing 1:1s, else the connector's 1:1 features for an empty DM portal. Nil when
+// neither says anything.
+func (c *Core) dmMediaOf(h *bridgeHandle, login *bridgev2.UserLogin) *MediaFeatures {
+	if h == nil || h.br == nil || login == nil || login.Client == nil {
+		return nil
+	}
+	key := string(h.br.ID) + "\x00" + string(login.ID)
+	if v, ok := c.dmMedia.Load(key); ok {
+		return v.(*MediaFeatures)
+	}
+	portals, _ := h.br.GetAllPortals(c.ctx)
+	empty := &bridgev2.Portal{Portal: &database.Portal{
+		BridgeID: h.br.ID, PortalKey: networkid.PortalKey{Receiver: login.ID}, RoomType: database.RoomTypeDM,
+	}, Bridge: h.br}
+	if mt := h.br.Network.GetDBMetaTypes().Portal; mt != nil {
+		empty.Metadata = mt()
+	}
+	mf := dmMediaFrom(c.ctx, login.Client, login.ID, portals, empty)
+	if mf != nil {
+		c.dmMedia.Store(key, mf)
+	}
+	return mf
+}
+
+// dmMediaFrom is the media of the first of a login's 1:1 portals whose room features list any,
+// else of the empty DM portal; nil when none lists anything.
+func dmMediaFrom(ctx context.Context, client bridgev2.NetworkAPI, loginID networkid.UserLoginID, portals []*bridgev2.Portal, empty *bridgev2.Portal) *MediaFeatures {
+	for _, p := range portals {
+		if p == nil || p.Portal == nil || p.RoomType != database.RoomTypeDM || (p.Receiver != "" && p.Receiver != loginID) {
+			continue
+		}
+		if m := mediaFeatures(roomCaps(ctx, client, p)); m.offersAny() {
+			return m
+		}
+	}
+	if empty != nil {
+		if m := mediaFeatures(roomCaps(ctx, client, empty)); m.offersAny() {
+			return m
+		}
+	}
+	return nil
+}
+
+// roomCaps asks the connector for a portal's room features; a connector that fails on a portal it
+// did not expect answers nothing rather than taking the core down.
+func roomCaps(ctx context.Context, client bridgev2.NetworkAPI, p *bridgev2.Portal) (caps *event.RoomFeatures) {
+	defer func() {
+		if recover() != nil {
+			caps = nil
+		}
+	}()
+	return client.GetCapabilities(ctx, p)
 }
 
 // mediaParams is one file the user picked or recorded.

@@ -36,12 +36,20 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material3.AssistChip
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -68,9 +76,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The hub list: one row per thread (views.md). Person rows merge all of a person's 1:1 channels;
@@ -100,14 +111,19 @@ fun HubScreen(
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
-    var threads by remember { mutableStateOf<List<Thread>?>(null) }
-    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
+    // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
+    val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
+    var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
+    var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
+    var answered by remember { mutableStateOf(false) }
     var suggestionCount by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
-    var query by chrome::query
     var filter by chrome::filter
-    var searchTypes by chrome::searchTypes
+    // Search mode, the query and the type chip (views.md "Search and filters"), kept in [chrome].
+    val session = chrome.searchSession
+    val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
@@ -117,14 +133,29 @@ fun HubScreen(
     var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
-    var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
+    var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
+    var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
+    // A snapshot read from the file after the first frame still fills the hub, until the core answers.
+    if (snapshot == null) LaunchedEffect(Unit) {
+        val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
+        if (!answered && threads == null) {
+            threads = late.threads
+            allThreads = late.allThreads
+            accounts = late.accounts
+            labels = late.labels
+        }
+    }
+    LaunchedEffect(threads, answered) {
+        threads?.takeIf { it.isNotEmpty() }?.let { HubTiming.shown(it.size, fromSnapshot = !answered) }
+    }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     LaunchedEffect(api, filter, channel, profileId) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
+        // The remembered profile scopes the first answer too, so an unscoped list never flashes.
+        if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
         if (chrome.pendingChannel != null) {
             try {
                 val accts = api.accounts()
@@ -139,11 +170,20 @@ fun HubScreen(
         refresh.receiveAsFlow().collect {
             try {
                 val effective = channel?.apply(filter) ?: filter
-                val t = api.threads(effective.copy(profileId = profileId))
+                // The first answer asks for one screen of rows, which the core and the app turn
+                // around fastest, then the full list follows (views.md "Opening the app").
+                // The rows are decoded off the main thread: a full list is hundreds of them.
+                if (!answered) {
+                    threads = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId), limit = HubSnapshot.FIRST_SCREEN_ROWS) }
+                    answered = true
+                }
+                val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
                 threads = t
-                allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
+                allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
+                // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
+                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
                 suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
@@ -165,11 +205,9 @@ fun HubScreen(
     var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
-    val scopedSearch = query.isNotBlank() && channel?.filter?.scopesSearch == true
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
         if (channel?.requests == true) emptyList()
-        else if (scopedSearch) l.filter { rowMatchesQuery(it, query) }
-        else if (query.isNotBlank()) emptyList()
+        else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
@@ -195,16 +233,30 @@ fun HubScreen(
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
     val rail = chrome.rail
-    val searchPinned = query.isNotBlank() || filter != HubFilter() || searchTypes.isNotEmpty()
+    val searchPinned = session.searching || filter != HubFilter()
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var focusSearch by remember { mutableStateOf(false) }
-    fun openSearch() { search.animateTo(scope, true); focusSearch = true }
-    fun closeSearch() {
-        query = ""
-        focusManager.clearFocus()
-        if (filter == HubFilter() && searchTypes.isEmpty()) search.animateTo(scope, false)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Search always works: it shows the area, focuses the field and shows the keyboard, also
+    // while search is already open (views.md "Search and filters").
+    fun openSearch() { search.animateTo(scope, true); session.open() }
+    LaunchedEffect(session.focusRequests) {
+        if (session.focusRequests == 0) return@LaunchedEffect
+        search.animateTo(scope, true)
+        delay(50) // the field is laid out once the area starts to show
+        try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() }
+        keyboard?.show()
     }
+    fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
+    // Leaving search restores the hub as it was.
+    fun exitSearch() {
+        session.exit()
+        hideKeyboard()
+        if (filter == HubFilter()) search.animateTo(scope, false)
+    }
+    // A rail entry that opens another screen leaves search first (views.md "Search and filters").
+    fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
     // The networks a person or merged group opens filtered to (views.md "Network filter and search"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
@@ -214,8 +266,8 @@ fun HubScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
-    // Back closes search first, then the rail (views.md "Search and filters").
-    val searchClosable = query.isNotBlank() || (search.open && !searchPinned)
+    // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
+    val searchClosable = session.searching || (search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
@@ -227,7 +279,14 @@ fun HubScreen(
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
     PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
-        if (searchClosable) closeSearch() else rail.animateTo(scope, false)
+        when {
+            session.searching -> when (session.back(imeShown)) {
+                SearchBack.HideKeyboard -> hideKeyboard()
+                else -> exitSearch()
+            }
+            searchClosable -> exitSearch()
+            else -> rail.animateTo(scope, false)
+        }
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
@@ -237,13 +296,13 @@ fun HubScreen(
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
-            onAddAccount = onAccounts,
+            onAddAccount = { leaveSearchFor(onAccounts) },
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
             views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
                 scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
                 requests = railCounts.requestsShown, requestCount = railCounts.requests),
-            onOpenView = onRailView,
+            onOpenView = { v -> leaveSearchFor { onRailView(v) } },
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -306,7 +365,7 @@ fun HubScreen(
                     }
                     DropdownMenuItem(
                         text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
-                        onClick = { overflow = false; onSettings() },
+                        onClick = { overflow = false; leaveSearchFor(onSettings) },
                     )
                 }
             }
@@ -320,43 +379,42 @@ fun HubScreen(
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
-                Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                    OutlinedTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        placeholder = { Text("Search people and messages") },
-                        trailingIcon = if (query.isEmpty()) null else { {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
-                            }
-                        } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(focus),
-                    )
-                    // Type chips always; the hub's own filters only while the field is empty (views.md "Search and filters").
-                    HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels,
-                        types = searchTypes, showHubFilters = query.isBlank(), onTypes = { searchTypes = it }) { filter = it }
-                }
-                // The search action and menu entry focus the field once it is in place.
-                if (focusSearch) LaunchedEffect(Unit) {
-                    focusSearch = false
-                    try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() }
+                Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    HubSearchBar(session, focus, onExit = { exitSearch() })
+                    // Search mode shows only the type chips; the hub's own filters show otherwise
+                    // (views.md "Search and filters").
+                    if (session.searching) SearchTypeChips(session.type) { session.pick(it) }
+                    else HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
                 }
             }) {
+            val hideKeyboardOnScroll = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (source == NestedScrollSource.UserInput && available.y != 0f) hideKeyboard()
+                        return Offset.Zero
+                    }
+                }
+            }
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
-                ?.let { l -> if (scopedSearch) l.filter { rowMatchesQuery(it, query) } else l }
             val pullable = Modifier.fillMaxSize()
             when {
-                // One ranked list of people, chats and messages, then More on <network> (PeopleSearch.kt),
-                // in the active profile unless Search everywhere is on (views.md "Hub search").
-                (query.isNotBlank() && !scopedSearch) || searchTypes.isNotEmpty() -> Column {
-                    ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                    UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, types = searchTypes,
-                        onOpenThread = { onOpenThread(it, emptyList()) },
-                        onOpenPerson = onOpenPerson,
-                        onOpenConversation = onOpenConversation,
-                        onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
-                        onAddTo = onEditPerson)
+                // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
+                // the active profile unless Search everywhere is on, and in the rail's channel
+                // (views.md "Hub search"). Scrolling the results hides the keyboard.
+                session.searching -> Crossfade(session.showsResults, label = "search") { results ->
+                    if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
+                    else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
+                        ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
+                        UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, type = session.type,
+                            rail = railSearchFilter(channel),
+                            onOpenThread = { onOpenThread(it, emptyList()) },
+                            onOpenPerson = onOpenPerson,
+                            onOpenConversation = onOpenConversation,
+                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
+                            onAddTo = onEditPerson)
+                    }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).
                 channel?.requests == true -> RequestsList(api, onOpenConversation = { id, _ ->
@@ -364,10 +422,10 @@ fun HubScreen(
                 })
                 // Only until the first hub list arrives: a slim bar, not words (views.md "Hub list").
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() && !scopedSearch ->
+                list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
-                    val text = hubEmptyText(channel, filter, if (scopedSearch) query else "", hubEmpty = allThreads.isEmpty(), accounts)
+                    val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
                 }
@@ -483,28 +541,12 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun HubFilters(
-    filter: HubFilter,
-    networks: List<String>,
-    labels: List<Label> = emptyList(),
-    /** The type chips' content types (views.md "Search and filters"); people and groups are always searched. */
-    types: List<String> = emptyList(),
-    showHubFilters: Boolean = true,
-    onTypes: (List<String>) -> Unit = {},
-    onChange: (HubFilter) -> Unit,
-) {
+private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<Label> = emptyList(), onChange: (HubFilter) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Clears every filter, which also lets the search area hide again (views.md "Search and filters").
-        if (filter != HubFilter() || types.isNotEmpty()) AssistChip(onClick = { onChange(HubFilter()); onTypes(emptyList()) }, label = { Text("Clear") })
-        for ((type, label) in SearchContentTypes) {
-            FilterChip(selected = type in types, label = { Text(label) }, onClick = {
-                onTypes(if (type in types) types - type else types + type)
-            })
-        }
-        if (!showHubFilters) return@Row
+        // Each chip turns off with a second tap; there is no Clear chip (views.md "Search and filters").
         FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
         FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
         MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }

@@ -271,8 +271,7 @@ fun GroupScreen(
             if (g != null && target is ReplyTarget.Existing) {
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
-                        val f = timeline.featuresFor(target.channel.id)
-                        ComposerMediaButtons(api, target.channel.id.takeIf { f.attachable }, f, onInsertText = { draft += it },
+                        ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
                     },

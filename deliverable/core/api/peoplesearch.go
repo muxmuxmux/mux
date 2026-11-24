@@ -57,6 +57,9 @@ type searchQueryParams struct {
 	// Types keeps only messages of these content types in the hub's ranked list (views.md "Search
 	// and filters"); with types the query may be empty.
 	Types []string `json:"types"`
+	// Rail is the channel rail's filter (views.md "Search and filters"): search covers only that
+	// channel, locally and live.
+	Rail *store.HubFilter `json:"rail"`
 }
 
 var searchSeq atomic.Int64
@@ -138,6 +141,19 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			return nil, err
 		}
 	}
+	var rail *railScope
+	var liveAccounts map[string]bool
+	if railActive(p.Rail) {
+		if rail, err = c.railScopeOf(*p.Rail, p.ProfileID); err != nil {
+			return nil, err
+		}
+		inConvs, inPersons = intersect(inConvs, rail.convs), intersect(inPersons, rail.persons)
+		scoped = true
+		liveAccounts = rail.accounts
+		if liveAccounts == nil {
+			liveAccounts = map[string]bool{} // a channel that is not a network asks no network
+		}
+	}
 	if q == "" || len(types) > 0 {
 		// The type chips: only messages of those types, in the ranked list.
 		res.Results, err = c.hubSearch(hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
@@ -145,8 +161,9 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	}
 	var threads []*store.Thread
 	if p.Scope != "merge" && p.Scope != "directory" {
-		threads, err = c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID})
-		if err != nil {
+		if rail != nil {
+			threads = rail.threads
+		} else if threads, err = c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}); err != nil {
 			return nil, err
 		}
 		for _, t := range threads {
@@ -203,7 +220,14 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 	}
 	if p.Live {
-		res.Live, err = c.startLive(res.SearchID, q, res.People, p.ProfileID)
+		// The live part leaves out everyone the local results already show.
+		local := append([]*PeopleRow(nil), res.People...)
+		for _, r := range res.Results {
+			if r.Person != nil {
+				local = append(local, r.Person)
+			}
+		}
+		res.Live, err = c.startLive(res.SearchID, q, local, p.ProfileID, liveAccounts)
 		if err != nil {
 			return nil, err
 		}
