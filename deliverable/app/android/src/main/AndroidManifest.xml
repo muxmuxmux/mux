@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Sending an event from the device calendar, asked for when first used. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- The phone's call history, read only after a "Use phone call history" tap (phone.md). -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <!-- Bitchat, the opt-in Bluetooth mesh, asked for only when the user turns it on (bitchat.md). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />

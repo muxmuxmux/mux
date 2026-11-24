@@ -78,9 +78,6 @@ suspend fun Api.connectMessage(t: MessageTarget): Conversation = client.request(
 /** One code the screen can show: [network] picks the chip glyph, [content] is what the QR encodes. */
 data class QrCode(val key: String, val network: String, val label: String, val handle: String, val content: String)
 
-/** The chip key of the vCard with everything. */
-const val AllCodeKey = "all"
-
 private fun digitsOf(s: String) = s.filter { it.isDigit() }
 
 /** "+15145550100" from any written number with a country code, or "" when it has none. */
@@ -110,34 +107,12 @@ fun githubLink(login: String) = "https://github.com/$login"
 fun mailtoLink(email: String) = "mailto:$email"
 fun telLink(phone: String) = "tel:" + (e164(phone).ifBlank { phone.trim() })
 
-private fun vEscape(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
-
-/** A vCard 3.0 with the name, phones, emails and profile URLs (views.md "Connect"). */
-fun vCard(name: String, phones: List<String>, emails: List<String>, urls: List<String>): String {
-    val full = name.trim()
-    val words = full.split(Regex("\\s+")).filter { it.isNotBlank() }
-    val family = if (words.size > 1) words.last() else ""
-    val given = if (words.size > 1) words.dropLast(1).joinToString(" ") else words.firstOrNull().orEmpty()
-    val lines = mutableListOf("BEGIN:VCARD", "VERSION:3.0", "N:${vEscape(family)};${vEscape(given)};;;", "FN:${vEscape(full)}")
-    phones.forEach { lines += "TEL;TYPE=CELL:${e164(it).ifBlank { it }}" }
-    emails.forEach { lines += "EMAIL;TYPE=INTERNET:$it" }
-    urls.forEach { lines += "URL:${vEscape(it)}" }
-    lines += "END:VCARD"
-    return lines.joinToString("\r\n")
-}
-
-/** Collects codes in order, one per content, and puts the vCard of everything first. */
+/** Collects codes in order, one per content. */
 private class CodeList {
     val codes = mutableListOf<QrCode>()
     fun add(key: String, network: String, handle: String, content: String) {
         if (content.isBlank() || codes.any { it.content == content }) return
         codes += QrCode(key, network, networkLabelOf(network), handle, content)
-    }
-    fun withAll(name: String, phones: List<String>, emails: List<String>): List<QrCode> {
-        val urls = codes.map { it.content }.filter { it.startsWith("https://") }
-        if (phones.isEmpty() && emails.isEmpty() && urls.isEmpty()) return codes
-        val all = QrCode(AllCodeKey, "all", "All", name.ifBlank { "Contact card" }, vCard(name, phones, emails, urls))
-        return listOf(all) + codes
     }
 }
 
@@ -188,7 +163,7 @@ private fun handleOf(network: String, phone: String, username: String, nativeId:
     }
 }
 
-/** The user's own codes (views.md "Connect"): the vCard first, then one per network, phone and email. */
+/** The user's own codes (views.md "Connect"): one per network, phone and email. */
 fun selfQrCodes(s: SelfCodes): List<QrCode> {
     val l = CodeList()
     for (a in s.accounts) {
@@ -200,8 +175,7 @@ fun selfQrCodes(s: SelfCodes): List<QrCode> {
     val emails = (s.emails + s.accounts.map { it.email }).map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
     phones.forEach { l.add("phone:$it", "phone", it, telLink(it)) }
     emails.forEach { l.add("email:$it", "email", it, mailtoLink(it)) }
-    val name = s.name.ifBlank { s.accounts.firstOrNull { it.name.isNotBlank() }?.name.orEmpty() }
-    return l.withAll(name, phones, emails)
+    return l.codes
 }
 
 /** A contact's codes (share mode), built the same way from their identities. */
@@ -216,7 +190,7 @@ fun personQrCodes(p: PersonDetail): List<QrCode> {
     val emails = p.identities.flatMap { it.emails }.map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
     phones.forEach { l.add("phone:$it", "phone", it, telLink(it)) }
     emails.forEach { l.add("email:$it", "email", it, mailtoLink(it)) }
-    return l.withAll(p.displayName, phones, emails)
+    return l.codes
 }
 
 /** What a scanned code is. */

@@ -326,7 +326,10 @@ fun PersonScreen(
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                        if (item.kind == "message") {
+                        val system = item.systemLine()
+                        if (system != null) {
+                            SystemLine(system)
+                        } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
@@ -341,6 +344,8 @@ fun PersonScreen(
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
+                        } else if (item.kind == "call") {
+                            CallRow(item, e.network)
                         } else PersonBubble(api, item, e.network, onBadge = onBadge)
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))

@@ -230,10 +230,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val albums = groupAlbums(items)
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
-                        if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                        val system = item.systemLine()
+                        if (system != null) SystemLine(system)
+                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
+                        else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,

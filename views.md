@@ -119,7 +119,8 @@ The hub list is the first screen.
 ### Top bar
 
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)) and a "…" overflow menu; it has no search action (search is
+  [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
+  [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
   pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
   opens or closes the channel rail.
 - While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
@@ -128,7 +129,6 @@ The hub list is the first screen.
 - The overflow menu is short and holds only quick, frequent actions, in this order:
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
-  - **Connect**, the QR screen (see [Connect](#connect));
   - **Incognito**, a toggle (below);
   - **Archived** (see [Archive](#archive));
   - **Scheduled**, only while messages are scheduled (see
@@ -257,8 +257,6 @@ scrolling page.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused.
-- While the search area is shown, a small QR button floats at the bottom left of the list, across
-  from New conversation. It opens [Connect](#connect).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
@@ -641,6 +639,10 @@ the name or picture opens the [contact profile](#contact-profile).
   as a text bubble, both with their quoted history collapsed. A pinch
   on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
   cards that open on tap (see [email.md](email.md#rendering)).
+- A call (a chat network's or the phone's) is a compact row, not a bubble: its direction and
+  state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
+  phone call offers **Call back**, which opens the dialer and never places the call itself (see
+  [phone.md](phone.md)).
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -888,6 +890,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
+- A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
+  view-once message, shows as a small centred line of muted text without a bubble, sender or
+  actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
@@ -1067,22 +1072,56 @@ channel view. Email bubbles are not transcribed or translated.
 ### Translating what the user receives
 
 - A long-press on a message bubble with text opens a small menu with **Translate**.
-- Translate detects the message's language on the device and translates it into the **translation
-  language**, a setting that defaults to the device's language when it can be translated into, and
-  English otherwise.
+- Translate translates the message into the conversation's incoming target language (see
+  [Per-conversation translation settings](#per-conversation-translation-settings)), which defaults to
+  the **translation language**, a setting that defaults to the device's language when it can be
+  translated into, and English otherwise. The source language is the conversation's incoming source
+  when one is set; otherwise it is detected on the device. A set source is never overridden by
+  detection.
 - The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
   Show original". Tapping it switches between the original and the translation.
-- When the message is already in the translation language, or its language cannot be recognized
-  or translated on the device, the bubble says so and keeps the original.
+- When the message is already in the target language, or it cannot be translated on the device, the
+  bubble says so and keeps the original.
+- When its language cannot be recognized, the bubble offers **Translate as Mongolian** and
+  **Choose language…** instead, and translates the message from the language picked.
 - A translation made by OPUS-MT, the engine used for Mongolian (see
   [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
   translation (OPUS-MT)" in the line under it, so it is never mistaken for a reliable one.
 - The message's **Info** names the engine that translated it (Gemini Nano, ML Kit or OPUS-MT) and,
-  for a voice note, the speech model that transcribed it.
+  for a voice note, the speech model that transcribed it. For Mongolian written in Latin letters it
+  also shows the Cyrillic text the translation was made from.
 - The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
   every incoming message with text in that conversation is shown translated, with the same toggle
   back to the original. The user's own messages are left as they are.
 - Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Mongolian in Latin letters
+
+Mongolian is often written in Latin letters in chats, with abbreviations and slang ("oor gazar ymar
+unetei bga bol"). Language detection does not recognize it, and the Mongolian engine expects
+Cyrillic. Mongolian is one language choice, whatever the script: when the source is Mongolian,
+every word written in Latin letters is transliterated to Cyrillic on the device, words already in
+Cyrillic are left as they are, and then the message is translated ("өөр газар ямар үнэтэй байгаа
+бол"). There is no separate "Mongolian (Latin)" choice.
+
+- The transliteration is rule-based: digraphs (kh, ch, sh, ts, zh, ya, yo, yu, ye), vowel pairs,
+  "i" after a vowel as "й", ö and ü, and Mongolian vowel harmony for o/ө and u/ү (front-vowel words
+  take ө and ү). Word-initial "y" before a consonant is read as ү.
+- A small dictionary covers common chat abbreviations and slang first, such as bga → байгаа,
+  bn → байна, ym → юм, bol → бол, uu → уу, sn → сайн, bh → байх and bhgu → байхгүй.
+- The Cyrillic intermediate is stored with the translation and shown in the message's Info, so the
+  user can judge it. The result keeps the "Low-quality translation (OPUS-MT)" label.
+
+#### Per-conversation translation settings
+
+The contact profile and the group profile have a **Translation** section with the conversation's
+settings, the same ones the composer's translate mode and the bubble menu use, so they always agree:
+
+- **Incoming**: the source language (**Detect** or a language), the target language, and **Always
+  translate incoming**.
+- **Outgoing**: the send pair (from and to), and **Always translate when sending**.
+
+A contact profile's settings apply to all of the person's 1:1 conversations.
 
 #### Translation models
 
@@ -1285,20 +1324,24 @@ on by default, and one status line per account's directory.
 ## Connect
 
 Connect trades contact details in person by QR code, like LinkedIn's connect: the screen shows one
-of the user's codes and at the same time scans the other person's. It opens from the QR button that
-floats at the bottom left while the hub's search area is shown (pull down, then one tap) and from
-**Connect** in the hub's overflow menu (two taps).
+of the user's codes and at the same time scans the other person's. It opens from the **Connect** button
+in the hub's top bar, beside the "…" menu (one tap).
 
-- **Layout.** The top half is the live preview of the back camera, scanning continuously. The bottom
-  half shows whose codes they are, the person's picture (their chosen photo when they have one, see
-  [people.md](people.md#person-name-and-picture)) and name, above one large QR code, with the
-  network and the handle it encodes under it. The user's own codes show the self person's picture
-  and name. Below the code
-  a horizontal row of network chips, in the [network icon](#network-branding) style, picks which
-  network's code the other person should scan. The last picked network is remembered.
-- **Camera.** The camera permission is asked when the screen opens. When it is denied or the device
-  has no camera, the screen shows only the code, with a line saying scanning needs the camera.
-  Frames are decoded on the device and never stored or sent (see
+- **Layout.** The live preview of the back camera fills the whole screen, edge to edge behind the
+  top bar, and scans continuously. The code card floats over it near the top, with a margin of
+  about 24 dp on each side: a solid white card that keeps the code scannable whatever the camera
+  shows. It has whose codes they are, the person's picture (their chosen photo when they have one,
+  see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
+  and the handle it encodes under it. The user's own codes show the self person's picture and name.
+  Under the card the network chips, in the [network icon](#network-branding) style, pick which
+  network's code the other person should scan. They wrap onto as many lines as they need, so every
+  option is visible without scrolling, and sit on a translucent dark backdrop so they stay readable
+  over the camera. The first chip is picked by default; the last picked one is remembered.
+- **Camera.** The camera permission is asked when the screen opens. Until it is granted the
+  background is dark, the code card and chips show as usual, and under them a line says scanning
+  needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
+  settings when the system no longer asks. When the device has no camera, the line says so and
+  there is no button. Frames are decoded on the device and never stored or sent (see
   [safety.md](safety.md#rules)).
 - **The user's codes** come from their logged-in accounts and own identities (see
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
@@ -1315,16 +1358,18 @@ floats at the bottom left while the hub's search area is shown (pull down, then 
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
     key, so a Bitchat app can verify the peer (see [bitchat.md](bitchat.md)). It shows only while
-    Bitchat has an identity;
-  - **All**: a vCard 3.0 with the name, every phone, every email and every profile URL above. It is
-    the first chip.
+    Bitchat has an identity.
+  There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs). Share mode does not scan: the screen is
-  held out for someone else to scan a friend's details, so the code gets the whole screen, and a
-  scan there would leave it unclear whose details it belongs to.
-- **Scanning.** Any QR code is read. A recognised code opens a card at the bottom over the code:
+  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  Share mode does not scan, so its background is dark instead of the camera: the screen is held out
+  for someone else to scan a friend's details, and a scan there would leave it unclear whose details
+  it belongs to.
+- **Scanning.** Any QR code is read, also while the user's own code is shown. A recognised code
+  opens a card at the bottom of the screen; while it is open the code card shrinks and the chips
+  hide, so the two never overlap and the user's code stays scannable above it:
   - `wa.me/<number>` and `api.whatsapp.com/send?phone=`: WhatsApp, the number;
   - `t.me/<username>`, `t.me/+<number>`, `tg://resolve?domain=` and `tg://resolve?phone=`:
     Telegram;

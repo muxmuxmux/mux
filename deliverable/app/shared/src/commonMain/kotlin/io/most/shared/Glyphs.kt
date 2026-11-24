@@ -188,6 +188,24 @@ object Glyphs {
     }
 
     /** Contacts: a person's head and shoulders. */
+    /** Phone calls: a telephone handset. */
+    val Phone: ImageVector = glyph("phone") {
+        stroked(1.9f) {
+            moveTo(6.6f, 3.5f)
+            lineTo(9.2f, 3.5f)
+            lineTo(10.6f, 7.6f)
+            lineTo(8.7f, 9.1f)
+            curveTo(9.7f, 11.6f, 12.4f, 14.3f, 14.9f, 15.3f)
+            lineTo(16.4f, 13.4f)
+            lineTo(20.5f, 14.8f)
+            lineTo(20.5f, 17.4f)
+            curveTo(20.5f, 19.1f, 19.1f, 20.5f, 17.4f, 20.5f)
+            curveTo(10.2f, 20.0f, 4.0f, 13.8f, 3.5f, 6.6f)
+            curveTo(3.5f, 4.9f, 4.9f, 3.5f, 6.6f, 3.5f)
+            close()
+        }
+    }
+
     val Contact: ImageVector = glyph("contact") {
         stroked(1.9f) {
             moveTo(12f, 4f)
@@ -201,6 +219,21 @@ object Glyphs {
     }
 
     // ---- UI icons ----
+
+    /** Connect: a person with a plus. */
+    val PersonAdd: ImageVector = glyph("person-add") {
+        stroked(1.9f) {
+            moveTo(10f, 4f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 11.2f)
+            arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 10f, 4f)
+            close()
+            moveTo(2.8f, 20f)
+            curveTo(3.4f, 16.4f, 6.3f, 14.2f, 10f, 14.2f)
+            curveTo(12.2f, 14.2f, 14.1f, 15f, 15.4f, 16.3f)
+            moveTo(19f, 8f); lineTo(19f, 14f)
+            moveTo(16f, 11f); lineTo(22f, 11f)
+        }
+    }
 
     val Search: ImageVector = glyph("search") {
         stroked(2.2f) {
@@ -516,6 +549,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     // Not brands.
     "email", "imap" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
+    "androidcalllog" -> Glyphs.Phone
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

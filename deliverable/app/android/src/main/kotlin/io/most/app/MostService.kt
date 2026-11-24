@@ -74,6 +74,14 @@ class MostService : Service() {
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            // The call history syncs on change, at start and every six hours (phone.md).
+            scope.launch {
+                CallHistory.periodic(this@MostService)
+                while (true) {
+                    kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
+                    CallHistory.periodic(this@MostService)
+                }
+            }
         }
         return START_STICKY
     }

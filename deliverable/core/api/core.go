@@ -345,6 +345,16 @@ func (c *Core) startAll() {
 	} else if n > 0 {
 		c.log.Info().Int("items", n).Msg("Refreshed Meta card summaries")
 	}
+	// WhatsApp placeholders stored before localmx read their marker (chat-networks.md "WhatsApp
+	// messages waiting for decryption").
+	if n, err := c.Store.RefreshPlaceholders(c.ctx, func(evtType string, payload []byte) (string, string, bool) {
+		m, ok := localmx.MapEvent(evtType, payload, "")
+		return m.Kind, m.Summary, ok && m.RelationType == ""
+	}); err != nil {
+		c.log.Err(err).Msg("Failed to refresh WhatsApp placeholders")
+	} else if n > 0 {
+		c.log.Info().Int("items", n).Msg("Refreshed WhatsApp placeholders")
+	}
 	for _, id := range ids {
 		if c.ctx.Err() != nil {
 			return

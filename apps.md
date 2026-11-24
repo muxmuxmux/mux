@@ -285,6 +285,11 @@ receivers that send data.
   server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
   published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
   directions.
+- Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based
+  transliterator with a small chat-slang dictionary, in Kotlin on the device (see
+  [views.md](views.md#mongolian-in-latin-letters)). ML Kit Language ID does not recognize
+  romanised Mongolian, so this applies whenever the source is Mongolian (set for the conversation,
+  picked in the bubble or the composer): Latin-letter words are converted, Cyrillic ones are kept.
 - **Quality is low.** Short, simple sentences come out usable; longer or colloquial ones often come
   out wrong. Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
   and in the translate-and-send preview.

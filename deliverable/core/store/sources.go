@@ -177,7 +177,7 @@ func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
 // RefreshConversationActivity recomputes a conversation's last activity from its remaining items.
 func (s *Store) RefreshConversationActivity(ctx context.Context, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = COALESCE(
-		(SELECT MAX(ts) FROM most_item WHERE conversation_id = ? AND relation_type = ''), 0) WHERE id = ?`, id, id)
+		(SELECT MAX(ts) FROM most_item WHERE conversation_id = ? AND relation_type = '' AND kind <> 'pending'), 0) WHERE id = ?`, id, id)
 	return err
 }
 
