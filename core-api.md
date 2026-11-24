@@ -41,7 +41,8 @@ The API answers at least these queries:
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
   Archived, Muted), which
-  scopes local and live results to it. Each live result carries its score on the same scale
+  scopes local and live results to it. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
+  their one-line summary, and `search.types` lists the tracking chips the user has items for
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -50,6 +51,18 @@ It also offers the actions the hub, person view and merge screens need:
   cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
   split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
+- sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
+  (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker
+  (`person.logos`, which with `fetch` looks the person's website icon up on demand). A person's
+  answer says whether its picture is a verified BIMI logo; `person.set_photo` takes `logo`
+  (`bimi`, `favicon` or `initials`) to pin one
+- links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
+  its text and, for an email, its item) and set the link settings (`settings.set_links`)
+- one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
+  its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
+  its why line, the text that was read and the rule choices for the source view; `otp.rules`,
+  `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
+  lists the recent detections
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
@@ -107,6 +120,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account
+- Tracking (see [tracking.md](tracking.md#core-api)): its status and settings, a service's key,
+  running the backfill again, a tracking chat's status card and a live refresh, and the
+  `tracking.changed` event
 - GitHub (see [github.md](github.md)): a thread's state (state, CI, reason label, URL); one thread
   action (done, unsubscribe, refresh); reacting to and unreacting from one item; the repositories
   seen per account; and whether the app is on screen, which sets the poll cadence. Replies go
@@ -154,12 +170,18 @@ It also offers the actions the hub, person view and merge screens need:
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
-  cluster's people; the user's city (set from a name or a point); the circles with their bridges
+  cluster's people; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links); the circles with their bridges
   and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
   request answers "off" (or empty) while Graph is off
+
+- suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
+  settings; the reply bank's status and Rebuild progress; list the candidates or every tracked
+  group; the suggestions for a conversation's latest message or a typed one; pin, unpin, edit a
+  pin, delete and restore a group; rebuild and clear. Each notifying message's event carries its
+  notification's reply suggestions
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and

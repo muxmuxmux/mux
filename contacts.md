@@ -22,7 +22,8 @@ for the Google account in the phone's settings.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
   other), postal addresses, and company and job title. The core hands them to Graph (see
   [graph.md](graph.md#card-facts)) only while Graph is on, and otherwise discards them: they never
-  become part of the card or the main store.
+  become part of the card or the main store. The one exception is that a postal address's country
+  may hint the country of the card's numbers (below), whether Graph is on or not.
 - **Cards.** It hands them to the core in one `contacts.device_sync` request, which writes each
   contact as a contact card (see [data-model.md](data-model.md#contact-cards)):
   - network `androidcontacts`, `native_id` `device/<lookup key>`, under one account
@@ -33,12 +34,33 @@ for the Google account in the phone's settings.
     ("Dave's (Auto Repair)"). Its picture is the thumbnail, kept as a blob;
   - phones become `phone` keys through `NormalizePhone`, read in the SIM's country, else the locale's;
     emails become `email` keys through `NormalizeEmail`;
+  - a number written without a country code that is not a possible number in that country, such as
+    a foreign number, is read in a country the contact itself hints, in this order:
+    1. **address**: the country of one of the contact's postal addresses, as written on the address,
+       else its city or full text placed through Graph's on-device gazetteer (see
+       [graph.md](graph.md)). The address is only read for this; it is not stored on the card;
+    2. **identity**: the countries of the full international numbers of the other identities in the
+       person the card belongs to at the time of the sync (a WhatsApp or Signal number, say).
+
+    A hinted country counts only when the number is a valid number there (libphonenumber's validity
+    check, not merely a possible length). The number then becomes a `phone` key like any other, so
+    it merges, and the card's `extra.phone_country_hint` records which hint gave its country
+    (number → `address` or `identity`; a number with no entry was written with its country code or
+    read in the SIM's country). When hints give different valid numbers, or no hint gives a valid
+    one, no country is guessed;
+  - a number no country reads that way, such as a foreign number with no hint or a short code, is
+    kept on the card as written (whitespace collapsed, once each) and shown on the profile after the
+    card's phone keys. It is never a key, so it never merges; adding the country code on the phone,
+    or a hint appearing, turns it into a key on the next sync. A value with no digit at all is
+    dropped;
   - a card never takes part in a conversation.
 - **Staying current.** It syncs when the app starts and whenever the address book changes (a
   `ContentObserver`, debounced so a burst of changes is one sync). Each sync is complete, so a
   contact deleted on the phone loses its card. Only one sync runs at a time. At start it first
   compares a cheap fingerprint (the contact count and the latest change time) and skips the full
-  read when a sync ran in the last 10 minutes and nothing changed.
+  read when a sync ran in the last 10 minutes and nothing changed. The fingerprint includes a format
+  version, raised when a newer version keeps more of a card, so the first start after such an update
+  syncs in full and fills in existing cards.
 - **Health.** The Accounts screen shows the phone contacts account as "Synced <N> contacts · <time>"
   after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
   error when a sync fails.

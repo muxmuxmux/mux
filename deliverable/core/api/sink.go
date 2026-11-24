@@ -52,6 +52,14 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 				evt["otp"] = code
 			}
 		}
+		// The notification's reply suggestions, computed only now (suggested-replies.md).
+		if deliver && it.Kind == "message" {
+			c.notificationReplies(ctx, conv, evt)
+		}
+	}
+	// Each message the user sends updates the reply bank once (suggested-replies.md).
+	if it.FromMe && it.Kind == "message" && it.RelationType == "" {
+		go c.noteSentItem(it)
 	}
 	if it.Kind == "call" {
 		if d := c.callDetails(ctx, it, conv); d != nil {
@@ -73,6 +81,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		}
 	}
 	c.publish(evt)
+	// Tracking reads new emails and 1:1 texts a moment later (tracking.md "What it reads").
+	if !it.FromMe && (it.Kind == "email" || it.Kind == "message" && conv.Network == "gmessages") {
+		c.kickTracking()
+	}
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {

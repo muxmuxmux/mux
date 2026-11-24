@@ -14,6 +14,37 @@ import (
 // Graph for things when the UI does, and hands it the extra card fields while it is on; nothing
 // else in the core consults it.
 
+// graphWarmDelay is how long after start Graph's network is computed in the background.
+var graphWarmDelay = 20 * time.Second
+
+// warmGraph computes the Graph page's network in the background shortly after start (graph.md
+// "Graph page"), so the first open finds the gazetteer, the edges and the network already in
+// memory. It runs once, off the main thread, and only when the wake policy allows background work.
+func (c *Core) warmGraph() {
+	if c.graph == nil {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(graphWarmDelay):
+		}
+		if c.graph.State() != graph.StateOn || !c.pollsAllowed() {
+			return
+		}
+		start := time.Now()
+		r, err := c.graph.Network(c.ctx, 0)
+		if err != nil {
+			c.log.Debug().Err(err).Msg("Graph's network warm-up failed")
+			return
+		}
+		c.log.Info().Int("people", len(r.Nodes)).Int("links", len(r.Links)).Dur("took", time.Since(start)).Msg("Graph's network warmed")
+	}()
+}
+
 // openGraph opens Graph beside the main store. A Graph that fails to open is left off: chat never
 // depends on it.
 func (c *Core) openGraph() {
@@ -267,13 +298,35 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.network":
 		p, err := parse[struct {
-			Limit int `json:"limit"` // 0 for 250, -1 for all
+			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		r, err := c.graph.Network(ctx, p.Limit)
-		return r, ok, err
+		if err != nil || r == nil || len(r.Nodes) == 0 {
+			return r, ok, err
+		}
+		// Each person's profiles, for the page's profile filter; on a copy, the result is cached.
+		out := *r
+		out.Nodes = make([]graph.NetworkNode, len(r.Nodes))
+		copy(out.Nodes, r.Nodes)
+		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
+			in := map[int64][]string{}
+			for _, pr := range profiles {
+				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
+					for id := range persons {
+						in[id] = append(in[id], pr.ID)
+					}
+				}
+			}
+			for i := range out.Nodes {
+				if ps := in[out.Nodes[i].Person.ID]; len(ps) > 0 {
+					out.Nodes[i].Profiles = ps
+				}
+			}
+		}
+		return &out, ok, nil
 
 	case "graph.circles":
 		cs, err := c.graph.Circles(ctx)

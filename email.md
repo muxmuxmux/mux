@@ -23,6 +23,13 @@ into Matrix events.
 - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
   subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
   back through IMAP is the same item.
+- **Authentication:** each fetched message keeps the result of its topmost `Authentication-Results`
+  header, the one the user's mail server added (`mx.google.com` for Gmail): the DMARC result and
+  the From domain it was checked for. Tracking uses it as its anti-phishing gate (see
+  [tracking.md](tracking.md#the-authentication-gate)), and sender logos keep the latest Gmail
+  verdict per sender address and domain (see
+  [sender-logos.md](sender-logos.md#authenticated-senders)). One shared helper of the email source
+  parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
 - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
   the lowercased address and whose `email` key is that address. The account's own address is the
   account's login, so it belongs to the self person.
@@ -85,6 +92,17 @@ into Matrix events.
   each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
   unless its login was rejected.
+
+### Lookback for Tracking
+
+When Tracking is turned on, and again on its **Scan again** (see
+[tracking.md](tracking.md#lookback)), each Gmail and Outlook account searches its server once for
+likely bookings and orders of the last two years (Tracking's setting): Gmail with `UID SEARCH X-GM-RAW` on All Mail,
+Outlook with `UID SEARCH SINCE` and an OR of `SUBJECT` and `BODY` phrases. It uses a separate,
+short-lived, read-only connection (`EXAMINE`, `BODY.PEEK`), fetches at most the newest 600 matches
+not stored yet, and stores them like a first sync: in their threads, silently, with their
+authentication result. It runs as a poll, never in Doze or offline, and resumes after an
+interruption because stored messages are skipped by Message-ID.
 
 ### Actions
 
@@ -307,8 +325,11 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
   - Tracking pixels stay removed either way.
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
   contact profile.
-- **Links** never open inside the web view. Tapping one shows the real URL, and opens it in the
-  system browser after the user confirms.
+- **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
+  the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
+  shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
+  link's text in the email's HTML with its address, and a link in an email that failed DMARC always
+  warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
 - **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
   text bubbles, and the email fills the bubble edge to edge.
 - **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with

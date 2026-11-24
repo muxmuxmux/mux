@@ -50,6 +50,8 @@ type IMAP struct {
 	token   string
 	sent    []*Msg
 	auths   []string
+	// searches are the lookback searches received.
+	searches []string
 }
 
 // Msg is one message in All Mail.
@@ -74,8 +76,12 @@ type fakeConn struct {
 	inDrafts bool
 	inSent   bool
 	lits     []string
-	// told is how many messages the client was last told the selected mailbox has (guarded by f.mu).
-	told int
+	// told is how many messages the client was last told the selected mailbox has; missed holds the
+	// untagged responses (EXPUNGE, FETCH) it was not sent because it was not idling. A real server
+	// sends them with its next response; this one does when IDLE starts. Guarded by f.mu.
+	told    int
+	missed  []string
+	inInbox bool
 }
 
 // box is the selected mailbox's message list.
@@ -260,15 +266,21 @@ func (f *IMAP) SetFlags(uid uint32, flags ...string) {
 			seq = i + 1
 		}
 	}
+	line := fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " "))
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, line)
 		}
 	}
 	f.mu.Unlock()
 	for _, c := range idlers {
-		c.write(fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " ")))
+		c.write(line)
 	}
 }
 
@@ -464,6 +476,8 @@ func (c *fakeConn) run() {
 				v = 5
 			}
 			c.told = n
+			c.missed = nil
+			c.inInbox = !c.inDrafts && !c.inSent
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
@@ -473,6 +487,60 @@ func (c *fakeConn) run() {
 				if strings.EqualFold(args[k], "SINCE") {
 					since, _ = time.Parse("2-Jan-2006", strings.Trim(args[k+1], `"`))
 				}
+			}
+			// Gmail's X-GM-RAW: any quoted phrase of the query in the message (newer_than is ignored);
+			// an OR of SUBJECT, BODY or HEADER terms: any of them.
+			var anyOf []string
+			for k := 0; k+1 < len(args); k++ {
+				switch strings.ToUpper(args[k]) {
+				case "X-GM-RAW":
+					for _, p := range strings.Split(c.arg(args[k+1]), `"`)[1:] {
+						if p = strings.TrimSpace(p); p != "" && p != "OR" && p != ")" {
+							anyOf = append(anyOf, strings.ToLower(p))
+						}
+					}
+				}
+			}
+			if len(anyOf) == 0 && strings.Contains(strings.ToUpper(line), " OR ") {
+				toks := tokens(strings.NewReplacer("(", " ", ")", " ").Replace(line))
+				for k := 0; k+1 < len(toks); k++ {
+					switch strings.ToUpper(toks[k]) {
+					case "SUBJECT", "BODY":
+						anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+1])))
+					case "HEADER":
+						if k+2 < len(toks) {
+							anyOf = append(anyOf, strings.ToLower(c.arg(toks[k+2])))
+						}
+					}
+				}
+			}
+			if len(anyOf) > 0 {
+				var ids []string
+				c.f.mu.Lock()
+				for i, m := range *c.box() {
+					if !since.IsZero() && m.Date.Before(since) {
+						continue
+					}
+					low := strings.ToLower(string(m.Raw))
+					hit := false
+					for _, p := range anyOf {
+						if strings.Contains(low, p) {
+							hit = true
+						}
+					}
+					if !hit {
+						continue
+					}
+					if uid {
+						ids = append(ids, strconv.FormatUint(uint64(m.UID), 10))
+					} else {
+						ids = append(ids, strconv.Itoa(i+1))
+					}
+				}
+				c.f.mu.Unlock()
+				c.f.searches = append(c.f.searches, line)
+				c.write("* SEARCH " + strings.Join(ids, " ") + "\r\n" + tag + " OK searched\r\n")
+				continue
 			}
 			var headerName, headerVal string
 			for k := 0; k+2 < len(args); k++ {
@@ -565,8 +633,13 @@ func (c *fakeConn) run() {
 			if n > c.told {
 				c.told, grew = n, true
 			}
+			missed := c.missed
+			c.missed = nil
 			c.f.mu.Unlock()
 			c.write("+ idling\r\n")
+			for _, line := range missed {
+				c.write(line)
+			}
 			if grew {
 				c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
 			}
@@ -812,14 +885,19 @@ func (f *IMAP) Expunge(uid uint32) {
 	}
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
+		if c.told > 0 {
+			c.told--
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 		}
 	}
 	f.mu.Unlock()
-	if seq == 0 {
-		return
-	}
 	for _, c := range idlers {
 		c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 	}
@@ -852,6 +930,13 @@ func (f *IMAP) Stall(on bool) {
 }
 
 // Conns counts open client connections.
+// Searches are the lookback searches the server received.
+func (f *IMAP) Searches() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.searches...)
+}
+
 func (f *IMAP) Conns() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,8 @@ type batteryState struct {
 	// cached is the last decision and when it was made; it is dropped when an input changes.
 	cached   *wakepolicy.Decision
 	cachedAt time.Time
+	// loggedKey is the outcome last written to the log.
+	loggedKey string
 }
 
 // decisionTTL bounds how long a cached decision is used while no input changed: night, quiet hours
@@ -257,10 +260,36 @@ func (c *Core) wakeDecision() wakepolicy.Decision {
 	b.mu.Unlock()
 	s := c.batterySettings()
 	d := wakepolicy.Decide(s, c.policyInputs(s))
+	c.keepDecision(d)
+	return d
+}
+
+// keepDecision caches a fresh decision and logs it when its outcome changed, so the diagnostic log
+// shows what the policy decided and why (battery.md "The policy").
+func (c *Core) keepDecision(d wakepolicy.Decision) {
+	var active []string
+	muted := 0
+	for _, f := range d.Factors {
+		switch {
+		case !f.Active:
+		case strings.HasPrefix(f.ID, "muted:"):
+			muted++ // account IDs stay out of the log
+		default:
+			active = append(active, f.ID)
+		}
+	}
+	key := fmt.Sprintf("%s|%d|%v|%s|%d|%s|%d", d.Level, d.ConnectionSec, d.Exact, d.PollMode, d.PollEverySec, strings.Join(active, ","), muted)
+	b := &c.battery
 	b.mu.Lock()
 	b.cached, b.cachedAt = &d, time.Now()
+	changed := key != b.loggedKey
+	b.loggedKey = key
 	b.mu.Unlock()
-	return d
+	if changed {
+		c.log.Info().Str("level", d.Level).Int64("connection_s", d.ConnectionSec).Bool("exact", d.Exact).
+			Str("poll_mode", d.PollMode).Strs("active", active).Int("muted_accounts", muted).
+			Str("reason", d.ConnectionReason).Str("polls", d.PollReason).Msg("Wake policy")
+	}
 }
 
 // pollsAllowed reports whether a poll pass may run now (battery.md "Polls").
@@ -327,7 +356,7 @@ type BatteryFeature struct {
 	Cadence string `json:"cadence"`
 	LastTS  int64  `json:"last_ts,omitempty"`
 	NextTS  int64  `json:"next_ts,omitempty"`
-	// Link names where its settings are: "accounts", "graph", "language", "contacts", "".
+	// Link names where its settings are: "accounts", "graph", "language", "contacts", "privacy", "".
 	Link string `json:"link,omitempty"`
 }
 
@@ -357,9 +386,7 @@ func (c *Core) batteryStatus() (*BatteryStatus, error) {
 	s := c.batterySettings()
 	in := c.policyInputs(s)
 	d := wakepolicy.Decide(s, in)
-	c.battery.mu.Lock()
-	c.battery.cached, c.battery.cachedAt = &d, time.Now()
-	c.battery.mu.Unlock()
+	c.keepDecision(d)
 	st := &BatteryStatus{Settings: s, Inputs: in, Decision: d, SinceTS: c.startedAt.UnixMilli(),
 		PollsHeld: c.pollsHeldUntil()}
 	dues, err := c.timerDues()
@@ -525,19 +552,18 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		bf := BatteryFeature{ID: "graph_birthdays", Title: "Telegram birthdays (Graph)", On: birthdays, Link: "graph",
 			Cadence: "Every " + wakepolicy.FormatDuration(tgBirthdaysEvery) + ", at poll passes"}
 		sf.State, bf.State = onText(stories), onText(birthdays)
-		t := &c.graphTG
-		t.mu.Lock()
-		for _, due := range t.stories {
-			if ms := due.UnixMilli(); sf.NextTS == 0 || ms < sf.NextTS {
-				sf.NextTS = ms
+		if on {
+			if accs, err := c.Store.ListAccountsByNetwork(ctx, "telegram"); err == nil {
+				for _, a := range accs {
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchStories, a.ID).UnixMilli(); ms > 0 && (sf.NextTS == 0 || ms < sf.NextTS) {
+						sf.NextTS = ms
+					}
+					if ms := c.graph.TelegramNext(ctx, graph.TGFetchBirthdays, a.ID).UnixMilli(); ms > 0 && (bf.NextTS == 0 || ms < bf.NextTS) {
+						bf.NextTS = ms
+					}
+				}
 			}
 		}
-		for _, due := range t.birthdays {
-			if ms := due.UnixMilli(); bf.NextTS == 0 || ms < bf.NextTS {
-				bf.NextTS = ms
-			}
-		}
-		t.mu.Unlock()
 		if sf.NextTS > 0 {
 			sf.LastTS = sf.NextTS - tgStoriesEvery.Milliseconds()
 		}
@@ -570,6 +596,36 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 	{
 		f := BatteryFeature{ID: "directory", Title: "Contact directory", On: true, NextTS: c.nextDirectoryDue(), Link: "contacts",
 			State: "Each account's contact list", Cadence: "Scheduled steps; " + pollNote}
+		out = append(out, f)
+	}
+	{
+		// Sender logos (sender-logos.md "Lookups and caching").
+		set, _ := c.Store.LogoSettings(c.ctx)
+		f := BatteryFeature{ID: "logos", Title: "Sender logos", On: set.BIMI || set.Favicon, NextTS: c.nextLogosDue(), Link: "privacy",
+			State: "Authenticated email senders' brand logos", Cadence: "Every " + wakepolicy.FormatDuration(logosEvery) + ", each domain at most daily; " + pollNote}
+		if !f.On {
+			f.State, f.Cadence, f.NextTS = "Off", "Never", 0
+		}
+		c.logos.mu.Lock()
+		if !c.logos.last.IsZero() {
+			f.LastTS = c.logos.last.UnixMilli()
+		}
+		c.logos.mu.Unlock()
+		out = append(out, f)
+	}
+	// Tracking (tracking.md): reading new mail and texts as they arrive, its service polls and reminders.
+	if c.tracking != nil {
+		set := c.tracking.Settings(ctx)
+		f := BatteryFeature{ID: "tracking", Title: "Tracking", On: set.Enabled, Link: "accounts", NextTS: c.nextTrackingPoll()}
+		switch {
+		case !set.Enabled:
+			f.State, f.Cadence = "Off", "Never"
+		case set.DeliveryService == "off" && set.FlightService == "off":
+			f.State, f.Cadence = "Reads new emails and texts", "When they arrive; reminders on time"
+		default:
+			f.State = "Live updates on"
+			f.Cadence = "Deliveries every 3 h (30 min out for delivery), flights hourly from a day before; " + pollNote
+		}
 		out = append(out, f)
 	}
 	out = append(out, BatteryFeature{ID: "language", Title: "Transcription and translation", On: false, Link: "language",

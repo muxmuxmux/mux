@@ -33,6 +33,10 @@ Licences of note
   Corporation for the module is known.
 - ML Kit (translation, language identification, barcode scanning, the Gemini Nano prompt API) is
   not open source: it is under the ML Kit Terms of Service (https://developers.google.com/ml-kit/terms).
+- The BIMI mark-certificate roots in core/logos/roots/mvarcs.pem come from MVARCS
+  (https://github.com/markcerts/mvarcs, The Unlicense): the root certificates the Mark Verifying
+  Authorities (DigiCert, Entrust, GlobalSign, SSL.com) publish. Sender logos are rasterised by
+  github.com/srwiley/oksvg and github.com/srwiley/rasterx (BSD-3-Clause).
 
 Native code
 -----------
@@ -134,7 +138,7 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (119)
+Go modules in the core (121)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
@@ -203,6 +207,8 @@ Go modules in the core (119)
 - github.com/segmentio/asm, v1.2.1, MIT, https://github.com/segmentio/asm
 - github.com/skip2/go-qrcode, v0.0.0-20200617195104-da1b6568686e, MIT, https://github.com/skip2/go-qrcode
 - github.com/slack-go/slack (github.com/beeper/slackgo), v0.0.0-20261109170826-c51406334f5e, BSD-2-Clause, https://github.com/beeper/slackgo
+- github.com/srwiley/oksvg, v0.0.0-20221011165216-be6e8873101c, BSD-3-Clause, https://github.com/srwiley/oksvg
+- github.com/srwiley/rasterx, v0.0.0-20210519020934-456a8d69b780, BSD-3-Clause, https://github.com/srwiley/rasterx
 - github.com/Teamwork/mailstrip, v0.0.0-20160509132136-e1c70b98b074, MIT, https://github.com/Teamwork/mailstrip
 - github.com/tidwall/gjson, v1.20.0, MIT, https://github.com/tidwall/gjson
 - github.com/tidwall/match, v1.2.0, MIT, https://github.com/tidwall/match
@@ -255,7 +261,7 @@ Go modules in the core (119)
 - mellium.im/xmpp, v0.23.0, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmpp
 - rsc.io/qr, v0.2.0, BSD-3-Clause, https://pkg.go.dev/rsc.io/qr
 
-Android and Kotlin libraries (145)
+Android and Kotlin libraries (146)
 - Activity, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Compose, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Kotlin Extensions, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
@@ -278,6 +284,7 @@ Android and Kotlin libraries (145)
 - AutoValue Annotations, 1.6.3, Apache-2.0, https://github.com/google/auto/auto-value-parent/auto-value-annotations
 - barcode-scanning, 17.3.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning
 - barcode-scanning-common, 17.0.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning-common
+- Browser, 1.10.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/browser#1.10.0
 - Camera Core, 1.4.2, Apache-2.0 OR BSD License, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
 - Camera Lifecycle, 1.4.2, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
 - Camera Video, 1.4.2, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/camera#1.4.2
@@ -762,10 +769,11 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (7)
+Data, models and artwork (8)
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
 - ML Kit models and Gemini Nano, Google Play services, ML Kit Terms of Service, https://developers.google.com/ml-kit/terms
+- MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright
 - OPUS-MT translation models (mul-en, en-mul), Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975, Apache-2.0, https://huggingface.co/Helsinki-NLP/opus-mt-mul-en
 - Simple Icons network marks, 16.38.1, CC0-1.0 (trademarks of their owners), https://simpleicons.org

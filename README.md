@@ -10,7 +10,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 ## Goals
 
-- One hub list that mixes chats, email threads, GitHub threads and, later, calendar events and meetings.
+- One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+  later, calendar events and meetings.
 - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
   events and meetings in one timeline, with each per-channel conversation still reachable.
 - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
@@ -38,6 +39,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
 - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+- [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
+  verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.
 - [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
   needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
@@ -48,6 +51,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+- [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
+  chat each with a status card, optional live updates, reminders, past trips and a two-year backfill.
 - [requests.md](requests.md): message requests, friend requests and invitations per network, and
   the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
@@ -67,7 +72,12 @@ fetches from every source itself, the way Beeper's on-device mode does.
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.
 - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
+- [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
+  replies learned on the device from the user's own short messages (on by default), shown in chats
+  and notifications only when the model is confident.
 - [sync.md](sync.md): syncing user-curated state between devices.
+- [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
+  suspicious links and the optional Google Safe Browsing check.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 

@@ -60,7 +60,8 @@ fun MessageText(api: Api, item: Item, ownMenu: Boolean = true) {
                 }
             } else {
                 val shown = st.shownText(item, item.summary)
-                Text(shown.text)
+                // Links open on a tap and show the link sheet on a long-press (links.md).
+                LinkText(remember(shown.text) { linkify(shown.text) }, itemId = item.id)
                 TranslationNote(st, item, shown)
             }
             if (translation && st.texts.containsKey(item.id)) {

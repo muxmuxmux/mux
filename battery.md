@@ -12,13 +12,15 @@ The core's schedules fall into three kinds (see
 [architecture.md](architecture.md#timers-and-wake-ups)):
 
 - **Exact schedules** are work the user expects at its time: snoozes, send later, profile summary
-  edges, calendar surfaces and event reminders, and Graph's 9:00 announcement. They always wake the
+  edges, calendar surfaces and event reminders, Graph's 9:00 announcement, and Tracking's check-in
+  and leave-for-the-airport reminders. They always wake the
   phone on time, with an exact alarm, whatever the policy says.
 - **The connection check** (the keepalive) keeps chat connections open while the CPU sleeps (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
-  stories and birthdays) never wake the phone themselves. The policy decides whether they run at
+  stories and birthdays, sender-logo lookups, Tracking's lookback and live updates) never wake the phone
+  themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
 
@@ -118,7 +120,8 @@ way. A poll that waits runs on the next allowed pass; nothing is skipped.
 
 ### Exact schedules
 
-Always on time: "Snoozes, send later, reminders and calendar always wake on time."
+Always on time: "Snoozes, send later, reminders and calendar always wake on time." Tracking's
+reminders are among them.
 
 ## Alarms on Android
 
@@ -127,12 +130,19 @@ Always on time: "Snoozes, send later, reminders and calendar always wake on time
 - A connection check of 5 minutes or more is not time-critical: the core asks for an inexact alarm
   (`setAndAllowWhileIdle`), which Android may batch with other apps' wake-ups. Android may deliver an
   inexact alarm up to 75 % of its delay late, so the core requests it at 4/7 of the interval after the
-  last check; it then lands no later than the interval. **[unverified on One UI]** that Samsung keeps
+  last check; it then lands no later than the interval. Counting from the last check keeps the time the same
+  however often the alarm is re-armed. **[unverified on One UI]** that Samsung keeps
   this window.
 - When an exact schedule falls before the inexact alarm's latest delivery, the core sets the exact
   alarm for it instead.
 - Any wake-up in the last half of the check interval runs the connection check early, so the phone
   wakes once rather than twice.
+- The core announces its next wake-up after every change, so several announcements come at once
+  around a start. The app sets the alarm only when the time or exactness differs from the alarm it
+  holds (or after it fired), so the phone holds one alarm.
+- The core logs the policy's outcome at info ("Wake policy": level, interval, exactness, poll mode,
+  active signals, muted account count and the reasons) each time it changes, and "Device state"
+  carries every signal above, the muted channels only as a count.
 - `timers.next` and the `timers.next` event carry `exact` (true or false) with `due_ts`.
 - Doze limits allow-while-idle alarms: a battery-exempt app may fire them about once a minute, others
   once per 9 minutes **[unverified on One UI]**. Stretched intervals stay well within both.
@@ -178,7 +188,16 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Email (IMAP IDLE);
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
    - GitHub, message requests and the contact directory (polls);
+   - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
+     [sender-logos.md](sender-logos.md#lookups-and-caching));
+   - Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a
+     poll, never in Doze), live updates (polls at the cadence in
+     [tracking.md](tracking.md#live-updates), shown only while a service is set) and reminders
+     (exact);
    - Transcription and translation: only when asked, never in the background.
+   - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
+     updated once per sent message, and Rebuild only when asked (see
+     [suggested-replies.md](suggested-replies.md#battery)).
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,
    Doze exit, or "while awake" for a timer pass when the CPU was already running), what ran,

@@ -110,10 +110,13 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
 fun SendLaterBar(due: Long, onChange: (Long) -> Unit, onClose: () -> Unit) {
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+    var pickCustom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun set(ts: Long) {
-        if (ts <= nowMillis()) error = "Pick a time in the future." else { error = null; onChange(ts) }
+        error = sendTimeError(ts, nowMillis())
+        if (error == null) onChange(ts)
     }
+    if (pickCustom) SendTimePicker(initialMillis = due, onDismiss = { pickCustom = false }, onPicked = { pickCustom = false; set(it) })
     BarFrame(Glyphs.Clock, onClose) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -123,11 +126,15 @@ fun SendLaterBar(due: Long, onChange: (Long) -> Unit, onClose: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp)) {
+                // The Snooze sheet's kind of presets, resolved in local time (views.md "Composer").
                 val now = MinuteClock.now
-                PresetChip("In 1 h") { set(nowMillis() + 3_600_000L) }
-                val tonight = localTimeOf(now, 0, 20, 0)
-                if (tonight > now) PresetChip("Tonight") { set(tonight) }
-                PresetChip("Tomorrow morning") { set(localTimeOf(now, 1, 9, 0)) }
+                val zone = remember { localZoneId() }
+                for (preset in remember(now / 60_000L) { sendLaterPresets(now, zone) }) {
+                    PresetChip(preset.label) {
+                        set(sendLaterPresets(nowMillis(), zone).firstOrNull { it.label == preset.label }?.ts ?: preset.ts)
+                    }
+                }
+                PresetChip("Custom…") { pickCustom = true }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }

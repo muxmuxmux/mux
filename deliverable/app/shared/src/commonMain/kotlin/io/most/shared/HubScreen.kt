@@ -133,6 +133,9 @@ fun HubScreen(
     var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
+    // Tracking's past trips, below the active ones (tracking.md "Past trips").
+    var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
+    var pastOpen by remember { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
     var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
@@ -164,7 +167,8 @@ fun HubScreen(
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
-            api.client.events.collect { evt -> if (evt.type() in HubEvents) refresh.trySend(Unit) }
+            // scheduled.changed too, for the rows' clock mark (views.md "Hub list").
+            api.client.events.collect { evt -> if (evt.type() in HubEvents || evt.type() == "scheduled.changed") refresh.trySend(Unit) }
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
@@ -179,6 +183,9 @@ fun HubScreen(
                 }
                 val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
                 threads = t
+                pastTrips = if (channel?.network == TrackingNetwork)
+                    runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
+                else emptyList()
                 allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
@@ -235,6 +242,14 @@ fun HubScreen(
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val focus = remember { FocusRequester() }
+    // While the rail offers Graph, its page's data and first pictures are fetched in the
+    // background, a while after the hub shows, so the first open is quick (graph.md "Graph page").
+    val graphOn = LocalGraph.current?.state == "on"
+    LaunchedEffect(graphOn) {
+        if (!graphOn) return@LaunchedEffect
+        kotlinx.coroutines.delay(25_000)
+        try { GraphNetworkPrefetch.warm(api) } catch (e: Exception) { e.rethrowCancellation() }
+    }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -249,6 +264,11 @@ fun HubScreen(
         keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
+    // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
+    var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(session.searching) {
+        if (session.searching) trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
+    }
     // Leaving search restores the hub as it was.
     fun exitSearch() {
         session.exit()
@@ -302,7 +322,8 @@ fun HubScreen(
             bottomContent = railBottomContent,
             views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
                 scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-                requests = railCounts.requestsShown, requestCount = railCounts.requests),
+                requests = railCounts.requestsShown, requestCount = railCounts.requests,
+                trackingActive = railCounts.trackingActive),
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
         )
     }, profileSwipe = profileSwipe) {
@@ -384,7 +405,7 @@ fun HubScreen(
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // Search mode shows only the type chips; the hub's own filters show otherwise
                     // (views.md "Search and filters").
-                    if (session.searching) SearchTypeChips(session.type) { session.pick(it) }
+                    if (session.searching) SearchTypeChips(session.type, trackingChips) { session.pick(it) }
                     else HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
                 }
             }) {
@@ -425,7 +446,7 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -482,6 +503,12 @@ fun HubScreen(
                             }
                             if (mutedOpen) rowItems(mutedRows)
                         }
+                        if (pastTrips.isNotEmpty()) {
+                            item(key = "past-trips") {
+                                PastTripsDivider(pastTrips.size, pastOpen) { pastOpen = !pastOpen }
+                            }
+                            if (pastOpen) rowItems(pastTrips)
+                        }
                     }
                 }
             }
@@ -527,6 +554,21 @@ private fun SelectedMark(size: Int = 44) {
 }
 
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+/** Tracking's "Past (N)" section under the active chats (tracking.md "Past trips"). */
+@Composable
+private fun PastTripsDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(pastTripsLabel(count), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
@@ -694,6 +736,11 @@ private fun ThreadRow(
                     }
                     if (thread.draft.isNotBlank()) {
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
+                    if (thread.scheduled > 0) {
+                        Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
                     Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

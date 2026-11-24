@@ -29,7 +29,7 @@ type scheduler struct {
 	running sync.Mutex
 }
 
-func (c *Core) scheduleAdd(convID int64, text, replyTo string, dueTS int64) (*store.ScheduledSend, error) {
+func (c *Core) scheduleAdd(convID int64, text, replyTo, original string, dueTS int64) (*store.ScheduledSend, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, errors.New("empty message")
@@ -43,12 +43,12 @@ func (c *Core) scheduleAdd(convID int64, text, replyTo string, dueTS int64) (*st
 	} else if conv == nil {
 		return nil, errors.New("no such conversation")
 	}
-	m, err := c.Store.AddScheduled(c.ctx, convID, text, replyTo, dueTS)
+	m, err := c.Store.AddScheduled(c.ctx, convID, text, replyTo, strings.TrimSpace(original), dueTS)
 	if err != nil {
 		return nil, err
 	}
 	c.log.Info().Int64("scheduled_id", m.ID).Int64("conversation_id", convID).Time("due", time.UnixMilli(dueTS)).Msg("Scheduled a message")
-	c.scheduledChanged()
+	c.scheduledChanged(convID)
 	return m, nil
 }
 
@@ -60,15 +60,23 @@ func (c *Core) scheduleUpdate(id int64, text string, dueTS int64) (*store.Schedu
 	if err := c.Store.UpdateScheduled(c.ctx, id, text, dueTS); err != nil {
 		return nil, err
 	}
-	c.scheduledChanged()
-	return c.Store.GetScheduled(c.ctx, id)
+	m, err := c.Store.GetScheduled(c.ctx, id)
+	if err != nil || m == nil {
+		return m, err
+	}
+	c.scheduledChanged(m.ConversationID)
+	return m, nil
 }
 
 func (c *Core) scheduleCancel(id int64) error {
 	if err := c.Store.CancelScheduled(c.ctx, id); err != nil {
 		return err
 	}
-	c.scheduledChanged()
+	var convIDs []int64
+	if m, _ := c.Store.GetScheduled(c.ctx, id); m != nil {
+		convIDs = append(convIDs, m.ConversationID)
+	}
+	c.scheduledChanged(convIDs...)
 	return nil
 }
 
@@ -82,7 +90,12 @@ func (c *Core) scheduleSendNow(id int64) (*store.ScheduledSend, error) {
 	return c.Store.GetScheduled(c.ctx, id)
 }
 
-func (c *Core) scheduleList() ([]*store.ScheduledSend, error) {
+// scheduleList lists the Scheduled screen's messages; given conversations, only their pending and
+// sending ones, soonest first (views.md "Pending scheduled messages").
+func (c *Core) scheduleList(convIDs ...int64) ([]*store.ScheduledSend, error) {
+	if len(convIDs) > 0 {
+		return c.Store.PendingScheduledOf(c.ctx, convIDs)
+	}
 	return c.Store.ListScheduled(c.ctx, time.Now().Add(-keepDone).UnixMilli())
 }
 
@@ -131,7 +144,11 @@ func (c *Core) runScheduled(reason string) int {
 	}
 	c.sched.mu.Unlock()
 	if len(due) > 0 {
-		c.scheduledChanged()
+		convIDs := make([]int64, 0, len(due))
+		for _, m := range due {
+			convIDs = append(convIDs, m.ConversationID)
+		}
+		c.scheduledChanged(convIDs...)
 	}
 	return sent
 }
@@ -153,14 +170,18 @@ func (c *Core) nextScheduledDue() int64 {
 }
 
 // scheduledChanged wakes the shared timer loop, tells the platform its next wake-up time (the
-// Android alarm), and tells the UI.
-func (c *Core) scheduledChanged() {
+// Android alarm), and tells the UI which conversations' queues changed (none named: any may have).
+func (c *Core) scheduledChanged(convIDs ...int64) {
 	select {
 	case c.reminderWake <- struct{}{}:
 	default:
 	}
 	c.publishNextTimer()
-	c.publish(map[string]any{"type": "scheduled.changed", "next_due_ts": c.nextScheduledDue()})
+	ev := map[string]any{"type": "scheduled.changed", "next_due_ts": c.nextScheduledDue()}
+	if len(convIDs) > 0 {
+		ev["conversation_ids"] = convIDs
+	}
+	c.publish(ev)
 }
 
 // startScheduled runs once the networks have started: it fails messages a crash left half sent and

@@ -31,6 +31,12 @@ object Alarms {
      * Android may batch it with other apps' wake-ups.
      */
     fun schedule(context: Context, dueTs: Long, exact: Boolean = true) {
+        // The core announces its next wake-up after every change, and several changes come at once
+        // around a start: re-setting the same alarm is skipped, so the phone holds one alarm.
+        synchronized(this) {
+            if (armed == dueTs to exact) return
+            armed = dueTs to exact
+        }
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val pi = pending(context)
         if (dueTs <= 0) {
@@ -50,6 +56,9 @@ object Alarms {
         }
     }
 
+    /** The alarm last set, as (due time, exact); null after it fired or before the first one. */
+    private var armed: Pair<Long, Boolean>? = null
+
     fun onNextEvent(context: Context, evt: JsonObject) = schedule(context, evt.long("due_ts") ?: 0, evt.exact())
 
     private fun JsonObject.exact() = (this["exact"] as? kotlinx.serialization.json.JsonPrimitive)?.content != "false"
@@ -57,6 +66,8 @@ object Alarms {
     /** Asks the core to fire what is due and re-arms for the next time. */
     fun tick(context: Context) {
         try {
+            // The alarm fired: whatever comes next must be set again, even at the same time.
+            synchronized(this) { armed = null }
             AndroidCore.ensureStarted(context)
             val res = AndroidCore.callBlocking("timers.tick", JsonObject(emptyMap())) as? JsonObject
             schedule(context, res?.long("due_ts") ?: 0, res?.exact() ?: true)

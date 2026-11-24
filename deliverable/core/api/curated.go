@@ -384,11 +384,18 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"calendar", c.nextCalendarDue(), true},
 		// Graph's 9:00 announcement, only on a day with something to announce (graph.md).
 		{"graph", c.nextGraphDue(), true},
+		// Tracking's check-in and leave-for-the-airport reminders (tracking.md).
+		{"tracking_reminder", c.nextTrackingReminder(), true},
 		// Polls: directory steps (directory.md "Scheduler"), GitHub's inbox (github.md "Sync") and
 		// message requests (requests.md).
 		{"directory", c.nextDirectoryDue(), false},
 		{"github", c.nextGitHubDue(), false},
 		{"requests", c.nextRequestsDue(), false},
+		// Sender-logo lookups (sender-logos.md "Lookups and caching").
+		{"logos", c.nextLogosDue(), false},
+		// Tracking's live-update polls (tracking.md "Polling").
+		{"tracking", c.nextTrackingPoll(), false},
+		{"tracking_lookback", c.nextTrackingLookback(), false},
 	}, nil
 }
 
@@ -421,21 +428,24 @@ func (c *Core) nextTimerDue() (int64, error) {
 
 // nextWake is the alarm the platform should hold: its time and whether it must be exact
 // (battery.md "Alarms on Android"). Exact schedules and a connection check under 5 minutes are
-// exact. A longer check is not: it is requested at 4/7 of the time left, because Android may deliver
-// an inexact alarm up to 75 % of its delay late, so it still lands by the check's due time. An exact
-// schedule before that latest delivery takes the alarm instead; its wake-up runs the check early.
+// exact. A longer check is not: it is requested at 4/7 of the interval after the last check, because
+// Android may deliver an inexact alarm up to 75 % of its delay late, so it still lands by the
+// check's due time. Counting from the last check keeps the time the same across re-arms. An exact
+// schedule before the check's due time takes the alarm instead; its wake-up runs the check early.
 func (c *Core) nextWake() (int64, bool, error) {
 	dues, err := c.timerDues()
 	if err != nil {
 		return 0, false, err
 	}
-	keepaliveExact := true
+	var inexact int64
 	for _, d := range dues {
 		if d.owner == "keepalive" && d.due > 0 {
-			keepaliveExact = c.wakeDecision().Exact
+			if dec := c.wakeDecision(); !dec.Exact {
+				inexact = dec.Connection().Milliseconds()
+			}
 		}
 	}
-	due, exact, owner := chooseWake(time.Now().UnixMilli(), dues, keepaliveExact)
+	due, exact, owner := chooseWake(time.Now().UnixMilli(), dues, inexact)
 	if due > 0 {
 		c.log.Debug().Str("owner", owner).Bool("exact", exact).Time("due", time.UnixMilli(due)).Msg("Next wake-up")
 	}
@@ -443,9 +453,9 @@ func (c *Core) nextWake() (int64, bool, error) {
 }
 
 // chooseWake picks the alarm from the schedules at now: the earliest exact schedule, or, for a
-// keepalive that may be inexact, an inexact alarm at 4/7 of its time left unless an exact schedule
-// falls before the keepalive's due time.
-func chooseWake(now int64, dues []timerDue, keepaliveExact bool) (int64, bool, string) {
+// keepalive with an inexact interval (0: exact), an inexact alarm at 4/7 of the interval after the
+// last check, unless an exact schedule falls before the keepalive's due time.
+func chooseWake(now int64, dues []timerDue, inexactInterval int64) (int64, bool, string) {
 	var others []timerDue
 	var keepalive int64
 	for _, d := range dues {
@@ -455,14 +465,10 @@ func chooseWake(now int64, dues []timerDue, keepaliveExact bool) (int64, bool, s
 			others = append(others, d)
 		}
 	}
-	if keepalive > 0 && !keepaliveExact {
+	if keepalive > 0 && inexactInterval > 0 {
 		exactNext, owner := earliestDue(others, true)
 		if exactNext == 0 || exactNext > keepalive {
-			trigger := now
-			if keepalive > now {
-				trigger = now + (keepalive-now)*4/7
-			}
-			return trigger, false, "keepalive"
+			return max(now, keepalive-inexactInterval*3/7), false, "keepalive"
 		}
 		return exactNext, true, owner
 	}
@@ -538,8 +544,12 @@ func (c *Core) runDue(reason string) []string {
 		c.runDirectory(reason)
 		c.runGitHub(reason)
 		c.pollRequests()
+		c.runLogos()
+		c.pollTracking()
+		c.runTrackingLookback()
 	}
 	c.fireProfileSummaries()
+	c.fireTracking()
 	c.fireCalendar()
 	c.fireGraph()
 	return ran

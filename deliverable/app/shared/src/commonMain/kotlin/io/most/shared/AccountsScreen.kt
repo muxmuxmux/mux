@@ -72,19 +72,22 @@ fun AccountsScreen(
     var addingBitchat by remember { mutableStateOf(false) }
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
+    // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
+    var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
         suspend fun load() {
             try {
                 accounts = api.accounts(); nets = api.networks(); error = null
+                trackingSupported = runCatching { api.trackingStatus() }.isSuccess
             } catch (e: Exception) {
                 error = e.message
             }
         }
         load()
         api.client.events.collect { evt ->
-            if (evt.type() in setOf("account.changed", "account.removed", "network.changed", "core.ready")) load()
+            if (evt.type() in setOf("account.changed", "account.removed", "network.changed", "core.ready", TrackingChangedEvent)) load()
         }
     }
 
@@ -150,13 +153,15 @@ fun AccountsScreen(
                     fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
             }
             PhoneCalendarCard()
-            val unused = nets.filter { n -> accounts.none { it.network == n.id } }
+            val unused = nets.filter { n -> accounts.none { it.network == n.id } && n.id != TrackingNetwork }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
             // LocalSend has one account at most too (localsend.md).
             val localsendAddable = LocalSendHook.available && accounts.none { it.network == "localsend" }
             // KDE Connect has one account at most, like Bitchat (kdeconnect.md).
             val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
-            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable) {
+            // Tracking has one account at most; adding it turns Tracking on and runs the backfill (tracking.md).
+            val trackingAddable = trackingSupported && accounts.none { it.network == TrackingNetwork }
+            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable || trackingAddable) {
                 Spacer(Modifier.height(16.dp))
                 Text("Add a network", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -173,6 +178,14 @@ fun AccountsScreen(
                         if (kdeAddable) AddNetworkRow(
                             NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
                             onClick = { addingKdeConnect = true },
+                        )
+                        if (trackingAddable) AddNetworkRow(
+                            NetworkInfo(id = TrackingNetwork, displayName = "Tracking (deliveries and flights)", running = true),
+                            onClick = {
+                                scope.launch {
+                                    try { api.trackingSet(enabled = true); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            },
                         )
                     }
                 }
