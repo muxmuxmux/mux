@@ -494,16 +494,112 @@ func TestPastTripsAreKeptArchivedAndGrouped(t *testing.T) {
 	if res.PastTrips != 1 || res.PastByYear["flight:2026"] != 3 || res.PastByAirline["AC"] != 1 || res.PastByAirline["OS"] != 1 {
 		t.Fatalf("tally: %+v", res)
 	}
+	// The hub lists the trip in place of its three flights, under Past.
 	past, err := f.st.ListThreads(ctx, store.HubFilter{PastOnly: true, Networks: []string{Network}})
-	if err != nil || len(past) != 3 {
-		t.Fatalf("the Past section lists them: %d %v", len(past), err)
+	if err != nil || len(past) != 1 || past[0].Title != "🧳 Trip to Vienna, Aug 2026" || past[0].Preview == "" {
+		t.Fatalf("the Past section lists the trip: %+v %v", past, err)
 	}
 	if active, _ := f.st.ListThreads(ctx, store.HubFilter{Networks: []string{Network}}); len(active) != 0 {
 		t.Fatalf("not in the active list: %d", len(active))
 	}
 	card, err := f.e.Card(ctx, got[0].conv)
-	if err != nil || card.TripTitle != "Trip to Vienna, Aug 2026" || len(card.Trip) != 2 || card.StatusLabel != "Landed" {
+	if err != nil || card.TripTitle != "Trip to Vienna, Aug 2026" || len(card.Trip) != 2 || card.StatusLabel != "Landed" || card.TripConversationID == 0 {
 		t.Fatalf("card: %+v %v", card, err)
+	}
+	trip, err := f.e.Card(ctx, card.TripConversationID)
+	if err != nil || trip.Kind != "trip" || len(trip.Legs) != 3 || trip.StatusLabel != "Completed" || trip.Legs[0].What != "AC 846 YYZ→FRA" ||
+		trip.Legs[0].Code != "QX7K2B" || trip.Legs[1].ConversationID == 0 {
+		t.Fatalf("trip card: %+v %v", trip, err)
+	}
+	// The trip gathers the booking email once, as itself, marked where it comes from.
+	items, handled, err := f.e.Items(ctx, card.TripConversationID, 0, 50)
+	if err != nil || !handled || len(items) != 1 || items[0].Kind != "email" || items[0].Via == nil || items[0].Via.Label != "from Air Canada email" {
+		t.Fatalf("trip items: %+v %v", items, err)
+	}
+	// Taken out by hand, a leg is its own chat again; added back, it rejoins.
+	if err = f.e.SplitFromTrip(ctx, got[2].conv); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.e.TripGroups(ctx); len(g) != 1 || len(g[0].IDs) != 2 {
+		t.Fatalf("after split: %+v", g)
+	}
+	if cands, _ := f.e.TripCandidates(ctx, f.e.tripOf(ctx, got[0].conv)); len(cands) != 1 || cands[0].ConversationID != got[2].conv {
+		t.Fatalf("candidates: %+v", cands)
+	}
+	if err = f.e.JoinTrip(ctx, got[2].conv, f.e.tripOf(ctx, got[0].conv)); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.e.TripGroups(ctx); len(g) != 1 || len(g[0].IDs) != 3 {
+		t.Fatalf("after join: %+v", g)
+	}
+}
+
+func TestRentalJoinsTheTripAndReminds(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	// Picked up at the arrival airport after landing: the airport ties it to the trip.
+	f.email(f.now, "reservations@hertz.com", "Hertz", "Your Hertz reservation",
+		"Confirmation number: K12345678\n\nPick-up\nLondon Heathrow Airport (LHR)\nSun 13 Dec 2026 at 09:00\n\nReturn\nLondon Heathrow Airport (LHR)\nSat 19 Dec 2026 at 08:00\n\nCar class: Compact", "",
+		"mx.google.com; dmarc=pass header.from=hertz.com")
+	f.scan()
+	if g := f.e.TripGroups(ctx); len(g) != 1 || len(g[0].IDs) != 2 {
+		t.Fatalf("the rental joins the trip: %+v", g)
+	}
+	// Off by default; on, two hours before pick-up and return.
+	var flightCheckin int64 = f.e.NextReminderDue(ctx)
+	on := true
+	_ = f.e.Set(ctx, Change{PickupReminder: &on, ReturnReminder: &on, CheckinReminder: new(bool)})
+	london, _ := time.LoadLocation("Europe/London")
+	if due := f.e.NextReminderDue(ctx); due != time.Date(2026, 12, 13, 7, 0, 0, 0, london).UnixMilli() {
+		t.Fatalf("pick-up reminder at %v (check-in was %v)", time.UnixMilli(due), time.UnixMilli(flightCheckin))
+	}
+	f.now = time.Date(2026, 12, 13, 7, 5, 0, 0, london)
+	if n := f.e.FireReminders(ctx); n != 1 {
+		t.Fatalf("fired %d", n)
+	}
+	if due := f.e.NextReminderDue(ctx); due != time.Date(2026, 12, 19, 6, 0, 0, 0, london).UnixMilli() {
+		t.Fatalf("return reminder at %v", time.UnixMilli(due))
+	}
+	// A past rental never reminds.
+	f.now = time.Date(2026, 12, 20, 9, 0, 0, 0, london)
+	if f.e.NextReminderDue(ctx) != 0 || f.e.FireReminders(ctx) != 0 {
+		t.Fatal("past rentals never remind")
+	}
+}
+
+func TestTrackingChatGathersItsSources(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	amazonShipped(f, f.now, pass)
+	f.scan()
+	f.text(f.now.Add(26*time.Hour), "69877", "", "UPS: Your package "+upsNum+" is out for delivery today.")
+	f.email(f.now.Add(27*time.Hour), "alerts@fake.example.org", "UPS", "Delivered", "Your package "+upsNum+" was delivered. UPS tracking.", "",
+		"mx.google.com; dmarc=none header.from=fake.example.org")
+	f.scan()
+	conv := f.all()[0].conv
+	items, handled, err := f.e.Items(ctx, conv, 0, 50)
+	if err != nil || !handled || len(items) != 3 {
+		t.Fatalf("items: %+v %v", items, err)
+	}
+	if items[0].Kind != "email" || items[1].Kind != "message" || items[2].Kind != "email" {
+		t.Fatalf("the sources themselves, in time order: %s %s %s", items[0].Kind, items[1].Kind, items[2].Kind)
+	}
+	if items[0].Via.Label != "from Amazon.ca email" || items[1].Via.Label != "from 69877 text" || !items[0].Via.Authenticated {
+		t.Fatalf("labels: %+v %+v", items[0].Via, items[1].Via)
+	}
+	if items[2].Via.Authenticated {
+		t.Fatal("the unverified email keeps its mark")
+	}
+	if items[0].Via.ConversationID == conv || items[0].ConversationID == conv {
+		t.Fatal("the source stays in its own thread")
+	}
+	if _, handled, _ := f.e.Items(ctx, items[0].ConversationID, 0, 50); handled {
+		t.Fatal("an email thread is not a tracking chat")
 	}
 }
 

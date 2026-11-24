@@ -43,6 +43,8 @@ func (c *Core) startTracking() {
 		c.log.Warn().Err(err).Msg("Tracking failed to start")
 		return
 	}
+	// Trips are gathered from what is stored, also on the update that adds them.
+	_ = c.tracking.SyncTrips(c.ctx)
 	c.runTrackingScan()
 }
 
@@ -112,6 +114,9 @@ func (c *Core) runTrackingScan() {
 }
 
 func (c *Core) trackingChanged() {
+	if c.tracking != nil {
+		_ = c.tracking.SyncTrips(c.ctx)
+	}
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})
 	c.publish(map[string]any{"type": "tracking.changed"})
@@ -334,6 +339,29 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		}
 		card, err := c.tracking.Card(c.ctx, p.ConversationID)
 		return card, ok, err
+	case "tracking.trip_split", "tracking.trip_join", "tracking.trip_candidates":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			// Into is the trip, or an item chat of the trip, to add the item to.
+			Into int64 `json:"into_conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		switch method {
+		case "tracking.trip_candidates":
+			list, err := c.tracking.TripCandidates(c.ctx, p.ConversationID)
+			return list, ok, err
+		case "tracking.trip_split":
+			err = c.tracking.SplitFromTrip(c.ctx, p.ConversationID)
+		default:
+			err = c.tracking.JoinTrip(c.ctx, p.ConversationID, p.Into)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.trackingChanged()
+		return nil, ok, nil
 	case "tracking.refresh":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`

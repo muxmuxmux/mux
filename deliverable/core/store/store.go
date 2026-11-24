@@ -481,8 +481,10 @@ const conversationSelect = `
 		EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
-	LEFT JOIN most_item p ON p.id = (
-		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1)
+	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
+		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)
+			AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1) ELSE (
+		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1) END
 	LEFT JOIN most_identity pi ON pi.id = p.sender_identity_id`
 
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
@@ -516,7 +518,8 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	if limit <= 0 {
 		limit = 200
 	}
-	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`
+	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`
 	if !includeArchived {
 		where += ` AND c.archived = 0`
 	}
@@ -584,6 +587,49 @@ type Item struct {
 	Reactions []Reaction `json:"reactions,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
 	Reply *ReplyPreview `json:"reply,omitempty"`
+	// Via marks an item shown in a view that gathers it from its own conversation, such as a
+	// tracking chat or a trip (tracking.md "What is in a chat").
+	Via *ItemVia `json:"via,omitempty"`
+}
+
+// ItemVia says where a gathered item comes from.
+type ItemVia struct {
+	// Label is "from Amazon email", "from UPS text".
+	Label string `json:"label"`
+	// Authenticated is false for a source that did not pass the authentication gate.
+	Authenticated bool `json:"authenticated"`
+	// ConversationID is the item's own conversation.
+	ConversationID int64 `json:"conversation_id"`
+}
+
+// ItemsByNativeIDs returns the stored items with these native IDs, with their relations folded,
+// in no particular order.
+func (s *Store) ItemsByNativeIDs(ctx context.Context, ids []string) ([]*Item, error) {
+	var out []*Item
+	for start := 0; start < len(ids); start += 400 {
+		batch := ids[start:min(start+400, len(ids))]
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.native_id IN (`+placeholders(len(batch))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			it, err := scanItem(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, it)
+		}
+		rows.Close()
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	return out, s.foldRelations(ctx, out)
 }
 
 // KindPending is the item kind of a WhatsApp message that could not be decrypted yet: a silent
