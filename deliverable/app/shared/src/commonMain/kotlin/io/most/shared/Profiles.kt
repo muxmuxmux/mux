@@ -69,9 +69,7 @@ data class ProfileList(val profiles: List<Profile> = emptyList(), val everything
 
 @Serializable
 data class OtherClaim(val profileId: String = "", val byAccount: Boolean = false, val byPerson: Boolean = false, val accountIds: List<String> = emptyList(),
-    val byRepo: Boolean = false, val repos: List<String> = emptyList(),
-    /** The member keys of the claim: "acct:<account>" or "repo:<account>/<owner>/<name or *>". */
-    val scopes: List<String> = emptyList())
+    val byRepo: Boolean = false, val repos: List<String> = emptyList())
 
 @Serializable
 data class ProfileMatch(
@@ -89,12 +87,6 @@ data class ProfileMatch(
     val others: List<OtherClaim> = emptyList(),
     /** The repositories that bring the thread in ("owner/name"). */
     val repos: List<String> = emptyList(),
-    /** The member keys that bring the thread in (see [OtherClaim.scopes]). */
-    val scopes: List<String> = emptyList(),
-    /** A person member brings the thread in. */
-    val byPerson: Boolean = false,
-    /** Profiles whose broader account or organization member this profile's more specific one beats. */
-    val outranks: List<String> = emptyList(),
 )
 
 @Serializable
