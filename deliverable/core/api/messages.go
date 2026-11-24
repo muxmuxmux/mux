@@ -40,6 +40,8 @@ type Features struct {
 	ReceiptOverride string `json:"receipt_override,omitempty"`
 	SendTyping      bool   `json:"send_typing"`
 	ReceiptBanner   bool   `json:"receipt_banner"`
+	// FetchLinkPreviews: the app may fetch previews for links without one (chat-networks.md).
+	FetchLinkPreviews bool `json:"fetch_link_previews"`
 	// Chat actions: true when the network takes them, false when they stay on this device
 	// (chat-networks.md "Chat actions").
 	NetworkMute       bool `json:"network_mute"`
@@ -107,6 +109,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.Incognito = mode != ModeNormal
 	f.SendTyping = policy.TypingAllowed(mode)
 	f.ReceiptBanner = !c.hideReceiptBanner()
+	f.FetchLinkPreviews = c.mayFetchLinkPreviews(conv, mode)
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
 		return f, nil

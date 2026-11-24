@@ -159,6 +159,15 @@ func (c *Core) sendReceiptNow(convID int64) error {
 	return c.sendReadReceipt(convID)
 }
 
+// mayFetchLinkPreviews is whether the app may fetch a link's page for this chat: the setting is on,
+// the chat's mode is Normal, and it is not a Bitchat chat (chat-networks.md "Link previews").
+func (c *Core) mayFetchLinkPreviews(conv *store.Conversation, mode ReceiptMode) bool {
+	c.mu.Lock()
+	on := c.settings.FetchLinkPreviews
+	c.mu.Unlock()
+	return on && mode == ModeNormal && !bitchatConversation(conv)
+}
+
 // privacyView is the receipt policy as the UI reads it.
 func (c *Core) privacyView() map[string]any {
 	c.mu.Lock()
@@ -174,6 +183,7 @@ func (c *Core) privacyView() map[string]any {
 	return map[string]any{
 		"incognito": c.settings.Incognito, "receipt_mode": chosen, "send_typing": !c.settings.TypingOff,
 		"network_receipt_modes": nets, "receipt_banner": !c.settings.HideReceiptBanner,
+		"link_previews": c.settings.FetchLinkPreviews,
 	}
 }
 
@@ -206,6 +216,9 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	if p.ReceiptBanner != nil {
 		c.settings.HideReceiptBanner = !*p.ReceiptBanner
 	}
+	if p.LinkPreviews != nil {
+		c.settings.FetchLinkPreviews = *p.LinkPreviews
+	}
 	if p.NetworkReceiptModes != nil {
 		if c.settings.NetworkReceiptModes == nil {
 			c.settings.NetworkReceiptModes = map[string]string{}
@@ -232,6 +245,7 @@ type privacyParams struct {
 	ReceiptMode         *string           `json:"receipt_mode"`
 	SendTyping          *bool             `json:"send_typing"`
 	ReceiptBanner       *bool             `json:"receipt_banner"`
+	LinkPreviews        *bool             `json:"link_previews"`
 	NetworkReceiptModes map[string]string `json:"network_receipt_modes"`
 }
 

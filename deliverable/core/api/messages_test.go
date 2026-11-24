@@ -147,3 +147,31 @@ func TestNothingSentAutomatically(t *testing.T) {
 		t.Fatalf("settings view %v", view)
 	}
 }
+
+// TestLinkPreviewFetching: off by default; when on, only in Normal-mode chats (chat-networks.md
+// "Link previews").
+func TestLinkPreviewFetching(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newBareCore(t)
+	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"})
+	conv, _, _ := c.Store.EnsureConversation(ctx, "!t:most.local", "telegram:1", "dm")
+	may := func() bool {
+		f, _ := c.features(conv)
+		return f.FetchLinkPreviews
+	}
+	if may() {
+		t.Fatal("fetching is on by default")
+	}
+	if _, _, err := c.handleReceipts("settings.set_privacy", []byte(`{"link_previews":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !may() {
+		t.Fatal("fetching not allowed in a Normal chat")
+	}
+	if _, _, err := c.handleReceipts("settings.set_privacy", []byte(`{"receipt_mode":"manual"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if may() {
+		t.Fatal("fetching allowed in a Manual chat")
+	}
+}
