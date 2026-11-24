@@ -24,8 +24,9 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * One-time codes on Android (views.md "One-time codes", apps.md "Android notifications"): a code
- * gets its own heads-up notification on the "One-time codes" channel with **Copy 123 456**, in place
- * of the message's usual notification. Copy goes through [CopyCodeActivity], which copies without
+ * gets its own heads-up notification on the "One-time codes" channel with **Copy 123 456**, **Why?**
+ * and **Not a code**, in place of the message's usual notification. Why? and Not a code open the
+ * code's source view in `most`. Copy goes through [CopyCodeActivity], which copies without
  * opening `most` and collapses the shade. Nothing is marked read and no receipt is sent. The code is
  * never logged.
  */
@@ -46,7 +47,17 @@ object CodeNotifications {
         })
     }
 
-    private fun notificationId(itemId: Long) = 700_000 + (itemId and 0xfffff).toInt()
+    fun notificationId(itemId: Long) = 700_000 + (itemId and 0xfffff).toInt()
+
+    /** Opens `most` at a code's source view, with the Not a code choices open when [notACode]. */
+    private fun sourceIntent(context: Context, itemId: Long, notACode: Boolean): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://code/$itemId" + if (notACode) "?not" else ""))
+            .putExtra(Notifications.EXTRA_SCREEN, if (notACode) "otp_not" else "otp")
+            .putExtra(EXTRA_ITEM, itemId)
+            .putExtra(Notifications.EXTRA_TAP, java.util.UUID.randomUUID().toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     /**
      * Handles an item.added event that carries a code. Returns true when the code was shown, so the
@@ -99,6 +110,10 @@ object CodeNotifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(context, id + 1, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(0, "Copy ${code.display}", copyPending)
+            .addAction(0, "Why?", PendingIntent.getActivity(context, id + 2, sourceIntent(context, code.itemId, false),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(0, "Not a code", PendingIntent.getActivity(context, id + 3, sourceIntent(context, code.itemId, true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         val left = code.expiresAt - now
         if (left > 0) builder.setTimeoutAfter(left)
         try {

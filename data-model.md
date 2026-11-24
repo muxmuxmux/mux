@@ -87,7 +87,8 @@ records how each account knows an identity (see [directory.md](directory.md#prov
 - `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
   messages that kept a `search` row alive.
 - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
-  display and search.
+  display and search. A contact card's `extra.raw_phones` lists its numbers that are not E.164, as
+  written; they are shown with the card's phones but are not keys.
 
 ## Person
 
@@ -293,10 +294,28 @@ deleting the Tracking account:
   text or service checkpoint that said something about it, with the finding as JSON. The card is
   the fold of the authenticated rows in time order, so it can always be rebuilt.
 
+`tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
+conversation gathers; the hub lists the trip in their place, and the trip's preview is its items'
+newest. It is derived and rebuilt after every change.
+
 An email item's payload keeps `auth`, the result of the topmost `Authentication-Results` header
 (`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,
 results, the services' monthly usage and backoff) is in `most_source_state` under the account
 `tracking:device`; its settings are preferences of scope `tracking`.
+
+## One-time codes
+
+[One-time code](views.md#one-time-codes) state is user-curated and local, in two tables:
+
+- `otp_rule(id, kind, value, label, created_ts)`: the user's **Not a code** rules, unique per kind
+  and value. `kind` is `sender` (a lowercased email address or sender ID), `domain` (a lowercased
+  registrable domain), `subject` (a normalised subject start: folded, lower case, without
+  `Re:`/`Fwd:`, cut before the first `:`, `@`, `-` separator or digit) or `chat` (a conversation's
+  native ID). `label` is what the settings list shows (the chat's title).
+- `otp_detection(id, item_id, conversation_id, network, sender, sender_name, subject, masked, why,
+  score, ts)`: the last 20 codes offered, for Settings → One-time codes. `masked` is the code with
+  all but its last two characters hidden; the code itself is never stored here. Older rows are
+  deleted as new ones arrive.
 
 ## Item texts
 

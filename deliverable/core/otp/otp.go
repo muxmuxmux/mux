@@ -4,6 +4,7 @@
 package otp
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -25,6 +26,11 @@ type Input struct {
 	Network string
 	// Title is the conversation's title.
 	Title string
+	// Calendar marks an email with a text/calendar part.
+	Calendar bool
+	// Attachments are an email's attachment file names and MIME types; an .ics or text/calendar
+	// attachment makes it calendar mail.
+	Attachments []string
 }
 
 // Confidence levels. Only High codes are copied automatically.
@@ -47,15 +53,49 @@ type Code struct {
 	Confidence string `json:"confidence"`
 	// TelegramLogin marks Telegram's own login code, which is never copied automatically.
 	TelegramLogin bool `json:"telegram_login,omitempty"`
+	// Score is the candidate's score; a code is offered at Threshold or more.
+	Score int `json:"score"`
+	// Match is the code as the message writes it ("123-456"), for highlighting.
+	Match string `json:"match"`
+	// Keyword is the code word nearest the code, as the message writes it ("verification code").
+	Keyword string `json:"keyword"`
+	// Distance is how many characters lie between the keyword and the code.
+	Distance int `json:"distance"`
+	// Reasons name what else raised or lowered the score ("says not to share it").
+	Reasons []string `json:"reasons,omitempty"`
 }
 
-// Score thresholds.
+// Why is the source view's line: "“code” right next to it · from no-reply@example.com · score 8"
+// (views.md "One-time codes").
+func (c *Code) Why(sender string) string {
+	where := "near it"
+	switch {
+	case c.Distance <= 3:
+		where = "right next to it"
+	case c.Distance <= keywordReach:
+		where = fmt.Sprintf("%d characters away", c.Distance)
+	}
+	parts := []string{fmt.Sprintf("“%s” %s", strings.TrimSpace(c.Keyword), where)}
+	if sender != "" {
+		parts = append(parts, "from "+sender)
+	}
+	parts = append(parts, fmt.Sprintf("score %d", c.Score))
+	return strings.Join(parts, " · ")
+}
+
+// Score thresholds (views.md "One-time codes"): a code is offered at Threshold or more, and is
+// high confidence at highScore or more.
 const (
-	highScore   = 5
-	mediumScore = 3
+	highScore = 6
+	Threshold = 4
 	// keywordReach is how far (in characters) a code may be from its keyword.
-	keywordReach = 60
+	keywordReach = 40
 	sameLineNear = 32
+	// emailReach is how much of an email's text is read, in characters, after its subject.
+	emailReach = 1000
+	// shortMessage and longMessage bound a chat message that raises or lowers the score.
+	shortMessage = 160
+	longMessage  = 600
 )
 
 // strongKeywords name a code. Matching is case- and diacritic-insensitive on word starts; a keyword
@@ -67,7 +107,12 @@ var strongKeywords = []string{
 	"kod", // sk, cs, pl, hu (folded from kód)
 	"jednorazove heslo",
 	"codigo", "codice", "einmalpasswort", "einmalcode",
+	"verification", "one-time", "overovaci",
 }
+
+// weakKeywords also name things that are not codes (a card PIN, a dial-in PIN, a bank TAN list, an
+// email verification link): they count for less.
+var weakKeywords = map[string]bool{"pin": true, "tan": true, "verification": true, "one-time": true, "overovaci": true}
 
 // inflections are the endings a keyword may take (Slavic and Hungarian cases, plurals).
 var inflections = map[string][]string{
@@ -94,6 +139,8 @@ var notCodeWords = map[string]bool{
 	"rabatt": true, "gutschein": true, "slevovy": true, "postovy": true, "sledovaci": true, "rezervacny": true,
 	"rezervacni": true, "error": true, "status": true, "dress": true, "color": true, "colour": true,
 	"swift": true, "bic": true, "bank": true, "sort": true, "product": true, "item": true, "your promo": true,
+	// Booking and meeting codes are not sign-in codes (AOSP's detector dropped "confirmation" too).
+	"confirmation": true, "reservation": true, "order": true, "conference": true, "meeting": true, "participant": true,
 }
 
 // contextWords make a code more likely; each counts once, as a prefix of a word.
@@ -169,6 +216,7 @@ type candidate struct {
 	value, display string
 	prefix         string
 	span           span
+	keyword        span
 	alnum          bool
 	score          int
 	distance       int
@@ -176,25 +224,72 @@ type candidate struct {
 
 // Detect returns the message's one-time code, or nil when it has none that is likely enough.
 func Detect(in Input) *Code {
-	text := normalize(in.Text)
+	c := Score(in)
+	if c == nil || c.Score < Threshold {
+		return nil
+	}
+	return c
+}
+
+// Score returns the message's best code candidate with its score, whatever the score, or nil when
+// there is no candidate at all, or the message is calendar mail or a meeting invitation.
+func Score(in Input) *Code {
+	email := IsEmail(in)
+	body := normalize(in.Text)
+	if email {
+		body = firstRunes(body, emailReach)
+	}
+	text := body
 	if in.Subject != "" {
 		text = normalize(in.Subject) + "\n" + text
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
+	if CalendarMail(in) {
+		return nil
+	}
 	orig := []rune(text)
 	folded := foldRunes(orig)
 	fs := string(folded)
+	if meeting(fs) {
+		return nil
+	}
 
 	keywords := findKeywords(folded)
 	if len(keywords) == 0 {
 		return nil
 	}
+	var reasons []string
+	lengthAdj := 0
+	if !email {
+		switch n := utf8.RuneCountInString(strings.TrimSpace(body)); {
+		case n <= shortMessage:
+			lengthAdj = 1
+			reasons = append(reasons, "a short message")
+		case n > longMessage:
+			lengthAdj = -1
+			reasons = append(reasons, "a long message")
+		}
+	} else if in.Subject != "" {
+		sub := foldRunes([]rune(normalize(in.Subject)))
+		for _, k := range findKeywords(sub) {
+			if !weakKeyword(sub, k) {
+				lengthAdj = 1
+				reasons = append(reasons, "a code word in the subject")
+				break
+			}
+		}
+	}
+	notCodes, orderMsg := trackingNumbers(in, text)
+	if orderMsg {
+		reasons = append(reasons, "an order, delivery or booking message")
+	}
 	ctxBonus := 0
 	for _, w := range contextWords {
 		if hasWordPrefix(folded, fold(w)) {
 			ctxBonus = 1
+			reasons = append(reasons, "speaks of signing in or verifying")
 			break
 		}
 	}
@@ -202,34 +297,44 @@ func Detect(in Input) *Code {
 	for _, w := range dontShare {
 		if strings.Contains(fs, fold(w)) {
 			shareBonus = 1
+			reasons = append(reasons, "says not to share it")
 			break
 		}
 	}
 	expiresIn := expiry(fs)
-	if expiresIn > 0 {
+	if expiresIn > 0 && shareBonus == 0 {
 		shareBonus = 1
+		reasons = append(reasons, "says how long it is valid")
 	}
 	senderBonus := 0
 	if codeSender(in) {
 		senderBonus = 1
+		reasons = append(reasons, "a sender that sends codes")
+	}
+	orderAdj := 0
+	if orderMsg {
+		orderAdj = -2
 	}
 
 	cands := candidates(text, orig, folded)
 	var kept []*candidate
 	for _, c := range cands {
-		if rejected(c, orig, folded, keywords) {
+		if rejected(c, orig, folded, keywords) || notCodes[c.value] {
 			continue
 		}
-		d, sameLine := nearestKeyword(c.span, keywords, orig)
+		d, sameLine, kw := nearestKeyword(c.span, keywords, orig)
 		if d > keywordReach {
 			continue
 		}
-		c.distance = d
+		c.distance, c.keyword = d, kw
 		switch {
 		case sameLine && d <= sameLineNear:
 			c.score += 3
 		default:
 			c.score += 2
+		}
+		if weakKeyword(folded, kw) {
+			c.score--
 		}
 		if !c.alnum && len(c.value) == 6 {
 			c.score++
@@ -240,7 +345,7 @@ func Detect(in Input) *Code {
 		if aloneOrBold(c.span, orig) {
 			c.score++
 		}
-		c.score += ctxBonus + shareBonus + senderBonus
+		c.score += ctxBonus + shareBonus + senderBonus + lengthAdj + orderAdj
 		kept = append(kept, c)
 	}
 	if len(kept) == 0 {
@@ -259,10 +364,12 @@ func Detect(in Input) *Code {
 			best = c
 		}
 	}
-	if best.score < mediumScore {
-		return nil
+	if len(distinct) > 1 {
+		reasons = append(reasons, "more than one number")
 	}
-	code := &Code{Value: best.value, Display: best.display, ExpiresIn: expiresIn, Confidence: Medium}
+	code := &Code{Value: best.value, Display: best.display, ExpiresIn: expiresIn, Confidence: Medium,
+		Score: best.score, Match: string(orig[best.span.start:best.span.end]), Distance: best.distance,
+		Keyword: keywordText(orig, folded, best.keyword), Reasons: reasons}
 	if best.score >= highScore {
 		code.Confidence = High
 	}
@@ -522,7 +629,7 @@ func rejected(c *candidate, orig, folded []rune, keywords []span) bool {
 	}
 	// A year, unless right after a keyword.
 	if !c.alnum && len(c.value) == 4 && c.value >= "1900" && c.value <= "2099" {
-		d, _ := nearestKeyword(c.span, keywords, orig)
+		d, _, _ := nearestKeyword(c.span, keywords, orig)
 		if d > 12 {
 			return true
 		}
@@ -649,10 +756,10 @@ func partOfNumber(orig []rune, s, e int) bool {
 	return false
 }
 
-// nearestKeyword is the distance in characters to the nearest keyword, and whether it is on the
-// same line.
-func nearestKeyword(c span, keywords []span, orig []rune) (int, bool) {
-	best, same := 1<<30, false
+// nearestKeyword is the distance in characters to the nearest keyword, whether it is on the same
+// line, and the keyword.
+func nearestKeyword(c span, keywords []span, orig []rune) (int, bool, span) {
+	best, same, at := 1<<30, false, span{}
 	for _, k := range keywords {
 		var d, from, to int
 		if k.end <= c.start {
@@ -664,10 +771,10 @@ func nearestKeyword(c span, keywords []span, orig []rune) (int, bool) {
 		}
 		sl := !strings.ContainsRune(string(orig[from:to]), '\n')
 		if d < best || d == best && sl {
-			best, same = d, sl
+			best, same, at = d, sl, k
 		}
 	}
-	return best, same
+	return best, same, at
 }
 
 // aloneOrBold reports a code alone on its line or set in bold (*123456*).

@@ -95,13 +95,12 @@ fun HubSearchBar(session: SearchSession, focus: FocusRequester, onExit: () -> Un
 
 /** The type chips: All and one per content type, single-select (views.md "Search and filters"). */
 @Composable
-fun SearchTypeChips(selected: String?, onPick: (String?) -> Unit) {
+fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyList(), onPick: (String?) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val chips = listOf<Pair<String?, String>>(null to "All") + SearchContentTypes
-        for ((type, label) in chips) {
+        for ((type, label) in searchChips(trackingAvailable)) {
             val on = type == selected
             FilterChip(
                 selected = on,
@@ -190,7 +189,9 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
     val person = r.person
     val chat = r.chat
     val item = r.message?.item
+    val tracking = r.tracking
     when {
+        tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -218,6 +219,22 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
         }
         item != null && r.type == "media" -> MediaStrip(api, listOf(item))
         else -> ContentCard(r, item, openItem) { Snippet(r) }
+    }
+}
+
+/** A delivery, flight, booking or trip: the status card's one line, its status in the card's tone. */
+@Composable
+private fun TrackingResult(t: TrackingHit, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(t.summary, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val color = when (t.tone) {
+            "good" -> MaterialTheme.colorScheme.primary
+            "bad" -> MaterialTheme.colorScheme.error
+            "warn" -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        val line = listOfNotNull(if (t.active) null else "Past", t.matched.ifBlank { null }).joinToString(" · ")
+        if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
 

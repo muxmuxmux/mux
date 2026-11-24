@@ -98,6 +98,55 @@ and it does not work for alphanumeric codes.
 - **F-Droid OTP helpers** (e.g. OTP Helper, SecureOTP). They use a notification listener to
   auto-copy codes and post their own copy notification. On Android 15 they need the appops grant.
 
+### Extraction heuristics compared
+
+Reviewed after a calendar "Updated invitation" email was offered as a code. The current rules are in
+[views.md](../views.md#one-time-codes).
+
+- **Apple.** Apple documents no rules ("iOS detects when an SMS message contains a one-time code",
+  https://developer.apple.com/documentation/security/one-time-codes). Observers found that a keyword
+  such as "code" is needed and codes are numeric (https://www.benthamsgaze.org/?p=2664). For iOS 26's
+  codes from other apps' notifications, only numeric codes of 3–8 digits are detected
+  (https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/keyboard-suggestions).
+  The domain-bound last line is `@example.com #123456` (https://github.com/WICG/sms-one-time-codes).
+- **Android SMS Retriever / User Consent / WebOTP.** These are formats, not detectors. Retriever
+  needs at most 140 bytes, the code and an 11-character app hash
+  (https://developers.google.com/identity/sms-retriever/verify). User Consent needs a 4–10 character
+  alphanumeric string with a digit, delivered within 5 minutes
+  (https://developers.google.com/identity/sms-retriever/user-consent/request). WebOTP's last line is
+  `@host #code` (https://developer.chrome.com/docs/identity/web-apis/web-otp).
+- **AOSP's notification OTP detector** (Android 15 sensitive notifications,
+  `NotificationOtpDetectionHelper` in ExtServices,
+  https://android.googlesource.com/platform/packages/modules/ExtServices/+/refs/heads/main/java/src/android/ext/services/notification/NotificationOtpDetectionHelper.java):
+  - candidates of 5–8 letters or digits with a digit, or exactly 4 digits, or `123 456`;
+  - rejects dash dates, 10-digit phone numbers, 19xx/20xx years, and three lowercase letters in a row;
+  - needs a context word within 50 characters, in the same or the previous sentence: pin, passcode,
+    TAN, otp, 2fa, two-factor, login, auth, code, secret, verify, one-time, access, validate.
+    "confirm"/"confirmation" were removed because confirmation numbers are not codes;
+  - checks only message, email and social notifications, and only English.
+- **Gmail's Copy code chip** (September 2026, Android and iOS) sits under the subject and sometimes
+  in the list; Google publishes no criteria
+  (https://www.androidauthority.com/gmail-copy-2fa-codes-inbox-3713263/,
+  https://9to5google.com/2026/09/19/gmail-copy-code/). Google Messages' OTP detection is described
+  as machine learning, with no published rules.
+- **Open source.**
+  - XposedSmsCode (https://github.com/tianma8023/XposedSmsCode) needs a keyword first, takes 4–8
+    digits within 30 characters, and ranks 6 digits, then 4, then other numbers, then alphanumerics.
+  - OTP Helper (https://github.com/jd1378/otphelper) has many languages' phrases, skips amounts and
+    currencies, and ignores "discount code", "barcode" and the like. It strips addresses, domains
+    and "Ending 1234" first.
+  - MessAuto (https://github.com/hxhlb/MessAuto) needs a configurable trigger keyword.
+- **What they share:** a keyword is always required; a 30–50 character window; 4–8 digits;
+  6 digits ranked first; exclusions for dates, phones, years, amounts, card endings and links.
+- **What none has:** calendar and meeting exclusions. AOSP even counts "pin" and "access", so a
+  dial-in "Access code: 123 456" plausibly passes. `most` adds:
+  - calendar mail and meeting exclusions;
+  - weak keywords (PIN, TAN);
+  - the 1,000-character email window;
+  - Tracking's numbers;
+  - a 10-minute freshness;
+  - user rules.
+
 ### Great and annoying
 
 - **Great:**
