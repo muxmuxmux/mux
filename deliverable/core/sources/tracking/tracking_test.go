@@ -511,6 +511,9 @@ func TestPastTripsAreKeptArchivedAndGrouped(t *testing.T) {
 		trip.Legs[0].Code != "QX7K2B" || trip.Legs[1].ConversationID == 0 {
 		t.Fatalf("trip card: %+v %v", trip, err)
 	}
+	if trip.Brief.Lead != "Trip to Vienna" || trip.Brief.When != "1–15 Aug" || trip.Brief.Extra != "" {
+		t.Fatalf("trip brief: %+v", trip.Brief)
+	}
 	// The trip gathers the booking email once, as itself, marked where it comes from.
 	items, handled, err := f.e.Items(ctx, card.TripConversationID, 0, 50)
 	if err != nil || !handled || len(items) != 1 || items[0].Kind != "email" || items[0].Via == nil || items[0].Via.Label != "from Air Canada email" {

@@ -542,6 +542,22 @@ func TestCarRentalMarkup(t *testing.T) {
 	}
 }
 
+func TestBriefPerKind(t *testing.T) {
+	del := Details{Kind: KindDelivery, Status: StageInTransit, Store: "Amazon", Item: "Wool Socks", Parcels: []Parcel{{"ups", upsTest}},
+		ExpectedTS: time.Date(2026, 12, 8, 0, 0, 0, 0, toronto).UnixMilli()}
+	b := BuildCard(1, &del, toronto).Brief
+	if b.Lead != "Amazon: Wool Socks" || b.Status != "In transit" || b.When != "ETA Tue 8 Dec" || b.Progress != 0.6 ||
+		b.CopyValue != upsTest || b.TrackURL == "" || b.TrackLabel != "Track on UPS" {
+		t.Fatalf("delivery: %+v", b)
+	}
+	fl := Details{Kind: KindFlight, Airline: "AC", Number: "856", Status: FlightOnTime, PNR: "QX7K2B",
+		From: Place{Code: "YYZ", Gate: "D41"}, To: Place{Code: "LHR"}, Depart: Times{Local: "2026-12-11T09:40"}}
+	b = BuildCard(2, &fl, toronto).Brief
+	if b.Lead != "AC 856 YYZ→LHR" || b.When != "Fri 09:40" || b.Status != "On time" || b.Extra != "Gate D41" || b.CopyValue != "QX7K2B" || b.TrackURL != "" {
+		t.Fatalf("flight: %+v", b)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")

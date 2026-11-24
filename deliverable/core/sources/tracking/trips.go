@@ -342,6 +342,20 @@ func (e *Engine) tripCard(ctx context.Context, convID int64) (*trk.Card, error) 
 		}
 		last = max(last, l.end)
 	}
+	c.Brief = trk.Brief{Lead: strings.TrimSpace(strings.TrimPrefix(conv.Title, "🧳 ")), When: tripDates(first, last, e.o.Loc())}
+	if i := strings.LastIndex(c.Brief.Lead, ", "); i > 0 {
+		c.Brief.Lead = c.Brief.Lead[:i] // "Trip to Vienna, Aug 2026": the dates say when
+	}
+	for _, l := range legs {
+		if l.start > now {
+			c.Brief.Extra = "Next: " + strings.TrimSpace(l.leg.What+" "+l.leg.When)
+			c.Brief.CopyValue, c.Brief.CopyLabel = l.leg.Code, "Booking code"
+			break
+		}
+	}
+	if c.Brief.CopyValue == "" {
+		c.Brief.CopyLabel = ""
+	}
 	switch {
 	case last > 0 && last < now:
 		c.Status, c.StatusLabel, c.Tone = trk.StatusCompleted, "Completed", "good"
@@ -571,4 +585,16 @@ func (e *Engine) MarkRead(ctx context.Context, convID int64) {
 	if t := e.tripOf(ctx, convID); t != 0 {
 		_ = e.SyncTrips(ctx)
 	}
+}
+
+// tripDates is a trip's span: "1–15 Aug", "30 Dec – 2 Jan".
+func tripDates(first, last int64, loc *time.Location) string {
+	if first == 0 {
+		return ""
+	}
+	a := time.UnixMilli(first).In(loc).Format("2006-01-02")
+	if last == 0 {
+		return trk.RangeLabel(a, a)
+	}
+	return trk.RangeLabel(a, time.UnixMilli(last).In(loc).Format("2006-01-02"))
 }

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +87,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val githubThread = rememberGitHubThread(api, conv)
     // A tracking chat's status card (tracking.md "Status card").
     val trackingCard = rememberTrackingCard(api, conv)
+    val trackingPill = remember(conversationId) { TrackingPillState() }
+    PlatformBackHandler(enabled = trackingPill.expanded) { trackingPill.collapse() }
 
     DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
@@ -222,15 +225,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
-            if (conv?.network == TrackingNetwork) trackingCard.card?.let { card ->
-                if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it })
-                else TrackingStatusCard(card, onOpenConversation)
-            }
+            // A tracking chat's card floats over the timeline, collapsed to one line (tracking.md "Collapsed and expanded").
+            val pinned = trackingCard.card?.takeIf { conv?.network == TrackingNetwork }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
-                // Space between the last message and the composer (views.md "Composer").
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
+                // Space between the last message and the composer (views.md "Composer"), and under the pinned card.
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else 0.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
@@ -285,6 +287,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             } }
+            pinned?.let { card ->
+                TrackingPinnedCard(card, trackingPill, Modifier.align(Alignment.TopCenter)) {
+                    if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it }, embedded = true)
+                    else TrackingStatusCard(card, onOpenConversation, embedded = true)
+                }
+            }
+            }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
             chatActions.Dialogs()

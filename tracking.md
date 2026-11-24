@@ -238,9 +238,31 @@ tracking chat is a view that gathers them.
 
 ## Status card
 
-The top of a tracking chat shows a status card, built from the authenticated findings in time order
-and the live updates; later facts replace earlier ones, field by field. The channel view reads it
-with `tracking.card`.
+The top of a tracking chat or trip shows a status card, built from the authenticated findings in
+time order and the live updates; later facts replace earlier ones, field by field. The channel view
+reads it with `tracking.card`.
+
+### Collapsed and expanded
+
+The card floats over the timeline, pinned to the top of the chat, on a translucent raised surface;
+the timeline scrolls underneath it, with room at its top so the first message is never hidden.
+
+- **Collapsed** (the default): a slim pill of **one line** that never wraps and ends in "…" when it
+  does not fit (at 360 dp with the rail open too):
+  - **Delivery:** the store or item · the stage · the expected or delivered day ("Amazon: Wool
+    socks · In transit · ETA Tue 9 Dec"), with a thin progress bar under it for the stage reached.
+  - **Flight:** flight and route · departure · status, and the gate or delay when known ("AC 856
+    YYZ→LHR · Fri 9:40 · On time · Gate D41").
+  - **Other bookings:** name · when · status.
+  - **Trip:** name · dates · the next leg ("Trip to Vienna · 1–15 Aug · Next: OS 71 Sat 15 Aug").
+  - On its right, small icon buttons where they fit: **Copy** the tracking number or booking code,
+    and **Track on <carrier>**.
+- **Expanded:** tapping the pill opens the full card below with every detail and action described
+  here, at most half the screen high, scrolling inside. Tapping its header, swiping it up or Back
+  collapses it again. Opening and closing animate, and are instant under the system's reduced
+  motion.
+- The core words the collapsed line's parts (`brief`: `lead`, `status`, `when`, `extra`,
+  `progress`, `copy_value`, `copy_label`, `track_url`, `track_label`); the app joins them per kind.
 
 ### Delivery
 
@@ -521,7 +543,8 @@ window again with them.
   [views.md](views.md#channel-rail)), while the Tracking account exists. Its badge is the number of
   active (not archived) tracking chats, not unread ones. Tapping it filters the hub to them.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
-- **Chat:** the status card at the top, the items below it, no composer. The header's menu has
+- **Chat:** the status card floating at the top, collapsed to one line until tapped (see
+  [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
 - **Accounts:** a **Tracking** card. Its account settings hold:
   - **Track deliveries and flights** (on by default);

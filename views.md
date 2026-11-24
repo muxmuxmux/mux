@@ -280,7 +280,9 @@ list) is narrowed to the space beside it.
      Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
      active ones first, then a collapsed **Past (N)** section (see
      [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
-     gathers as their own bubbles, each under a small "from … email" label.
+     gathers as their own bubbles, each under a small "from … email" label, under a one-line status
+     pill floating at the top that expands to the full card on a tap (see
+     [tracking.md](tracking.md#collapsed-and-expanded)).
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
