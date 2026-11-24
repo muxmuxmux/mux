@@ -17,10 +17,12 @@ class EmailRenderingTest {
 
     @Test
     fun linkifyKeepsTheTextAndAddsLinks() {
-        val opened = mutableListOf<String>()
-        val text = linkify("Go to https://example.com now") { opened.add(it) }
+        val text = linkify("Go to https://example.com now")
         assertEquals("Go to https://example.com now", text.text)
-        assertEquals(1, text.getLinkAnnotations(0, text.length).size)
+        // Links are LinkText's own annotations, so a long-press can show the link sheet (links.md).
+        val links = text.getStringAnnotations(LINK_TAG, 0, text.length)
+        assertEquals(1, links.size)
+        assertEquals("https://example.com", links[0].item)
     }
 
     @Test

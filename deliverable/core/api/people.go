@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"most/core/logos"
 	"most/core/people"
 	"most/core/store"
 )
@@ -249,6 +250,9 @@ type personView struct {
 	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
 	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
 	Photo *store.PhotoChoice `json:"photo,omitempty"`
+	// LogoVerified is true when the picture is a BIMI logo from a Verified Mark Certificate
+	// (views.md "Contact profile").
+	LogoVerified bool `json:"logo_verified,omitempty"`
 }
 
 // photoParams names a chosen photo: an identity's (person) or a conversation's (group) picture, a
@@ -260,6 +264,8 @@ type photoParams struct {
 	Conversation   string `json:"conversation"`
 	// Path is the app's cropped image; the core copies it into the blob store.
 	Path string `json:"path"`
+	// Logo pins a person's sender logo or initials: "bimi", "favicon" or "initials".
+	Logo string `json:"logo"`
 }
 
 // photoChoice turns photo params into a choice, storing an own photo as a local blob (never uploaded).
@@ -275,6 +281,12 @@ func (c *Core) photoChoice(p photoParams) (*store.PhotoChoice, error) {
 		return &store.PhotoChoice{Identity: p.Identity}, nil
 	case p.Conversation != "":
 		return &store.PhotoChoice{Conversation: p.Conversation}, nil
+	case p.Logo != "":
+		switch p.Logo {
+		case logos.PinBIMI, logos.PinFavicon, logos.PinInitials:
+			return &store.PhotoChoice{Logo: p.Logo}, nil
+		}
+		return nil, errors.New("unknown logo choice")
 	}
 	return nil, nil
 }
@@ -379,7 +391,11 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo}, ok, nil
+		verified, err := c.Store.LogoVerifiedByBlob(ctx, d.Avatar)
+		if err != nil {
+			return nil, ok, err
+		}
+		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
 		p, err := parse[photoParams](params)

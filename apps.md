@@ -114,6 +114,15 @@ disclaimer.
 - Each notification has two actions:
   - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
     sent automatically. The sent reply then shows in the notification, or why it failed.
+    - Its choices are the learned suggestions that clear the confidence threshold, at most 5. When
+      there are none, it has no choices, so the system's own smart replies can show instead (System
+      UI shows an app's choices in place of generated ones, not both); contextual actions may show
+      either way. **System suggestions in notifications** turns the system's off (see
+      [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
+      only when the user taps it, like typed text.
+    - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
+      receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
+      Instagram).
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
@@ -162,7 +171,9 @@ disclaimer.
     instead of its conversation's notification. The title is the grouped code, the text is the
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
-  - Its one action is **Copy 123 456**. The action starts `CopyCodeActivity`, a translucent
+  - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
+    open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+  - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
     in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
@@ -174,7 +185,8 @@ disclaimer.
   - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
     code.
   - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
-    if the keyguard is not locked. Writing the clipboard from the background is allowed on Android
+    if the keyguard is not locked. The core leaves out codes below the threshold and those a
+    user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
     10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
 
 ### Reminders and alarms (Android)

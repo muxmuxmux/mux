@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +23,37 @@ class SearchStateTest {
         s.pick(null) // the All chip
         assertNull(s.type)
         assertEquals(null, nextType(null, null))
+    }
+
+    @Test
+    fun trackingChipsShowOnlyForKindsTheUserHas() {
+        // No All chip and no network chips: nothing selected means everything.
+        val none = searchChips(emptyList()).map { it.second }
+        assertEquals(listOf("Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
+        val some = searchChips(listOf("flights", "deliveries")).map { it.first }
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        // Every chip has its own glyph.
+        val all = searchChips(TrackingSearchTypes.map { it.first }).map { it.first }
+        assertEquals(all.size, all.map { SearchGlyphs.of(it) }.toSet().size)
+        assertTrue(all.none { SearchGlyphs.of(it) == Glyphs.Search })
+        // Tracking chips are single-select with the rest.
+        val s = SearchSession()
+        s.pick("file")
+        s.pick("flights")
+        assertEquals("flights", s.type)
+        s.pick("flights")
+        assertNull(s.type)
+    }
+
+    @Test
+    fun trackingResultsDecodeAndBlend() {
+        val json = """{"results":[{"kind":"tracking","type":"flights","score":130.0,
+            "tracking":{"conversation_id":4,"kind":"flight","summary":"✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed","active":false,"matched":"QX7Z2K"}}]}"""
+        val r = MostJson.decodeFromJsonElement<SearchResponse>(kotlinx.serialization.json.Json.parseToJsonElement(json))
+        val t = r.results[0].tracking!!
+        assertEquals(4L, t.conversationId)
+        assertEquals("QX7Z2K", t.matched)
+        assertEquals(listOf("trk-flight-4"), blendSearchRows(r.results, emptyList(), null).map { it.key })
     }
 
     @Test

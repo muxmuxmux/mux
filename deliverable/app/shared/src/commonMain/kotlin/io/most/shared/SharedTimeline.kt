@@ -121,10 +121,3 @@ fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActio
     return actions
 }
 
-/** The person view's and merged group's source badge: the network, opening that chat. */
-@Composable
-fun SourceBadge(network: String, onClick: () -> Unit) {
-    Row(Modifier.clickable(onClick = onClick).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(network, 12)
-    }
-}

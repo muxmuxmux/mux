@@ -224,7 +224,6 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
     var all by remember { mutableStateOf(false) }
     var why by remember { mutableStateOf<GraphMoment?>(null) }
     val scope = rememberCoroutineScope()
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     suspend fun load() { events = if (on) runCatching { api.graphLifeEvents(personId) }.getOrDefault(emptyList()) else emptyList() }
     LaunchedEffect(personId, on) { load() }
     if (events.isEmpty()) return
@@ -241,7 +240,7 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
                     TextButton(onClick = { why = m }) { Text("Why?") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (m.pointerUrl.isNotBlank()) TextButton(onClick = { runCatching { uri.openUri(m.pointerUrl) } }) { Text("Open in app") }
+                    if (m.pointerUrl.isNotBlank()) TextButton(onClick = { Links.tap(m.pointerUrl) }) { Text("Open in app") }
                     if (m.conversationId != 0L) TextButton(onClick = { onOpenConversation(m.conversationId, "") }) { Text("Open") }
                     for (a in m.actions) {
                         val label = when (a) { "confirm" -> "Confirm"; "reject" -> "Not right"; "dismiss" -> "Dismiss"; else -> a }

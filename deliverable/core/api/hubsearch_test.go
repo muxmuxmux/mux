@@ -53,6 +53,8 @@ func describe(rs []*RankedResult) string {
 			fmt.Fprintf(&b, "person %s (%s) %.1f\n", r.Person.DisplayName, r.Reason, r.Score)
 		case "chat":
 			fmt.Fprintf(&b, "chat %s %.1f\n", r.Chat.Title, r.Score)
+		case "tracking":
+			fmt.Fprintf(&b, "tracking %s %s %.1f\n", r.Type, r.Tracking.Summary, r.Score)
 		default:
 			fmt.Fprintf(&b, "%s %q %.1f\n", r.Type, r.Message.Text, r.Score)
 		}

@@ -85,7 +85,115 @@ func TestSinkOTP(t *testing.T) {
 	}
 }
 
-// TestOTPNeverLogged: the item.added event carries the code under "otp", which the log redactor
+// TestOTPRules: Not a code rules leave a message's code out, the recent detections keep a masked
+// code, the explanation says why, and mail older than 10 minutes never offers one (views.md
+// "One-time codes").
+func TestOTPRules(t *testing.T) {
+	ctx := context.Background()
+	c, events := newBareCore(t)
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "gmessages:1", Kind: "chat", Network: "gmessages"})
+	convID, _, err := st.EnsureConversation(ctx, "!shop:most.local", "gmessages:1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	const text = "Your Example login code: 120934. Valid for 5 minutes."
+	body, _ := json.Marshal(map[string]string{"msgtype": "m.text", "body": text})
+	var n int64
+	seq := 0
+	add := func(ts int64) map[string]any {
+		seq++
+		it := &store.Item{ConversationID: convID, NativeID: "$otp" + jsonInt(int64(seq)), Kind: "message", TS: ts, Summary: text, Payload: body}
+		if _, err := st.InsertItem(ctx, it, true); err != nil {
+			t.Fatal(err)
+		}
+		n = it.ID
+		(*sink)(c).ItemAdded(ctx, it, true)
+		all := events()
+		for i := len(all) - 1; i >= 0; i-- {
+			if all[i]["type"] == "item.added" {
+				return all[i]
+			}
+		}
+		t.Fatal("no item.added")
+		return nil
+	}
+	if e := add(now - 11*60*1000); e["otp"] != nil {
+		t.Fatalf("an 11-minute-old message offered a code: %v", e["otp"])
+	}
+	e := add(now)
+	code, _ := e["otp"].(map[string]any)
+	if code == nil || code["code"] != "120934" || code["why"] == "" {
+		t.Fatalf("otp = %v", e["otp"])
+	}
+	choices, _ := code["choices"].([]any)
+	if len(choices) == 0 {
+		t.Fatalf("no choices: %v", code)
+	}
+	res, err := c.handle("otp.recent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := res.(map[string]any)["detections"].([]store.OTPDetection)
+	if len(ds) != 1 || ds[0].Masked != "•••• 34" || ds[0].Why == "" || ds[0].ItemID != n {
+		t.Fatalf("detections = %+v", ds)
+	}
+	exp, err := c.explainOTP(ctx, n)
+	if err != nil || exp.Code == nil || exp.Code.Value != "120934" || exp.Why == "" || exp.Ruled != nil {
+		t.Fatalf("explain = %+v, %v", exp, err)
+	}
+
+	if _, err := c.handle("otp.rule_add", json.RawMessage(`{"kind":"chat","item_id":`+jsonInt(n)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	if e := add(now); e["otp"] != nil {
+		t.Fatalf("a ruled-out chat offered a code: %v", e["otp"])
+	}
+	res, _ = c.handle("otp.rules", nil)
+	rules := res.(map[string]any)["rules"].([]store.OTPRule)
+	if len(rules) != 1 || rules[0].Kind != "chat" || rules[0].Value != "!shop:most.local" {
+		t.Fatalf("rules = %+v", rules)
+	}
+	if exp, _ := c.explainOTP(ctx, n); exp.Ruled == nil {
+		t.Error("explain does not name the rule")
+	}
+	if _, err := c.handle("otp.rule_delete", json.RawMessage(`{"id":`+jsonInt(rules[0].ID)+`}`)); err != nil {
+		t.Fatal(err)
+	}
+	if e := add(now); e["otp"] == nil {
+		t.Fatal("no code after the rule was deleted")
+	}
+	if _, err := c.handle("otp.rule_add", json.RawMessage(`{"kind":"bogus","value":"x"}`)); err == nil {
+		t.Error("a bogus rule kind was accepted")
+	}
+}
+
+func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// TestOTPRuleMatch: sender, domain and subject rules match emails as data-model.md says.
+func TestOTPRuleMatch(t *testing.T) {
+	src := &otpSource{email: true, sender: "calendar@mail.example.com", domain: "example.com", subject: "updated invitation", chat: "!x"}
+	for _, tc := range []struct {
+		rule store.OTPRule
+		want bool
+	}{
+		{store.OTPRule{Kind: "sender", Value: "calendar@mail.example.com"}, true},
+		{store.OTPRule{Kind: "sender", Value: "other@example.com"}, false},
+		{store.OTPRule{Kind: "domain", Value: "example.com"}, true},
+		{store.OTPRule{Kind: "domain", Value: "example.org"}, false},
+		{store.OTPRule{Kind: "subject", Value: "updated invitation"}, true},
+		{store.OTPRule{Kind: "subject", Value: "updated"}, true},
+		{store.OTPRule{Kind: "subject", Value: "invitation"}, false},
+		{store.OTPRule{Kind: "chat", Value: "!x"}, true},
+	} {
+		if got := src.ruled([]store.OTPRule{tc.rule}) != nil; got != tc.want {
+			t.Errorf("%+v: got %v", tc.rule, got)
+		}
+	}
+}
+
+// TestOTPNeverLogged:the item.added event carries the code under "otp", which the log redactor
 // masks, so an event that reached the log would not show it (safety.md).
 func TestOTPNeverLogged(t *testing.T) {
 	line, _ := json.Marshal(map[string]any{"level": "info", "evt": map[string]any{"otp": &otpEvent{Code: "482913", Display: "482 913"}}})

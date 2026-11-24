@@ -144,3 +144,15 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # unmodified from the Go module proxy (core/go.sum holds its content hash). ISC; its ircevent
 # package (from thoj/go-ircevent) is BSD-3-Clause. It has no dependencies of its own.
 github.com/ergochat/irc-go  v0.7.0  d7165282e8200220568bbab8ec3bb9b445ebaeb3  https://github.com/ergochat/irc-go
+
+# Sender logos (sender-logos.md "Rendering the SVG", "BIMI"): BIMI logos (SVG Tiny PS) are
+# rasterised in Go, never in the app, by these pure-Go libraries (BSD-3-Clause), used unmodified
+# from the Go module proxy (core/go.sum holds their content hashes). Website icons are decoded with
+# the standard library and golang.org/x/image/draw, already in the module graph.
+github.com/srwiley/oksvg    v0.0.0-20221011165216-be6e8873101c  be6e8873101c44443f4a5f471c3e50cbe38bab5e  https://github.com/srwiley/oksvg
+github.com/srwiley/rasterx  v0.0.0-20210519020934-456a8d69b780  456a8d69b780dc66f493b7fc10cf4313a0132221  https://github.com/srwiley/rasterx
+# The mark-certificate roots BIMI evidence must chain to: the Mark Verifying Authorities' published
+# roots (DigiCert, Entrust, GlobalSign, SSL.com), as collected by MVARCS (The Unlicense), embedded
+# unaltered as core/logos/roots/mvarcs.pem.
+#   mvarcs  https://github.com/markcerts/mvarcs  482fffe648b828b4e918812925737fb6feb48ae2  cacert.pem
+#           sha256 b8eeff0b3f0e43bd9c19a13cd0852bb0750290e0eed60fd68a1493fd9de3e8a8

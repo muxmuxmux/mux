@@ -26,6 +26,7 @@ const (
 
 // Field weights: where the match was.
 const (
+	fieldCode   = 1.3 // a tracking number, order number, booking code or flight number, exactly
 	fieldName   = 1.0 // a person's name or a chat's title
 	fieldHandle = 0.8 // a handle, email address, phone number or another identity name
 	fieldGraph  = 0.7 // a Graph fact: city, employer, group, circle
@@ -36,6 +37,7 @@ const (
 var typeWeight = map[string]float64{
 	"person":   1.0,
 	"chat":     0.95,
+	"tracking": 0.95, // a delivery, flight, booking or trip, like a conversation
 	"file":     0.65,
 	"message":  0.6,
 	"media":    0.6,
@@ -51,26 +53,27 @@ const (
 	closeWeight  = 0.6
 	recentWeight = 0.5
 
-	closeEngaged     = 0.5  // someone the user chats with
-	closeCard        = 0.35 // a contact card
-	closeDirFriend   = 0.15 // a directory friend or connection
-	closeDirMember   = 0.05 // another directory member
-	closeSearch      = 0.0  // known only from a live search
-	closeGroupChat   = 0.3  // a group chat the user is in, before its volume and recency
-	closeVolumeMax   = 0.2  // up to this much for the number of messages…
-	closeVolumeFull  = 1000 // …reached at this many
-	closeRecentMax   = 0.2  // up to this much for recent activity…
-	closeRecentDays  = 90.0 // …fading with this time constant
-	closeStarred     = 0.15 // Graph's Keep in touch star
-	closeCadence     = 0.05 // a hand-set Keep in touch cadence
-	recencyDays      = 30.0 // a message's recency fades with this time constant
-	diversityDecay   = 0.6  // each further message of one conversation counts this much of the one before
-	maxPerConv       = 5    // at most this many messages of one conversation
-	maxHubResults    = 60
-	liveWeight       = 0.5 // a live network result scores this much of the same local match…
-	liveCap          = 45  // …and never more, below a decent local person or group (66 or more)
-	typoMinLen       = 4   // query words shorter than this never match by typo
-	typoTwoEditsFrom = 8   // query words this long allow two edits
+	closeEngaged        = 0.5  // someone the user chats with
+	closeCard           = 0.35 // a contact card
+	closeDirFriend      = 0.15 // a directory friend or connection
+	closeDirMember      = 0.05 // another directory member
+	closeSearch         = 0.0  // known only from a live search
+	closeGroupChat      = 0.3  // a group chat the user is in, before its volume and recency
+	closeTrackingActive = 0.5  // a delivery, flight or booking still under way
+	closeVolumeMax      = 0.2  // up to this much for the number of messages…
+	closeVolumeFull     = 1000 // …reached at this many
+	closeRecentMax      = 0.2  // up to this much for recent activity…
+	closeRecentDays     = 90.0 // …fading with this time constant
+	closeStarred        = 0.15 // Graph's Keep in touch star
+	closeCadence        = 0.05 // a hand-set Keep in touch cadence
+	recencyDays         = 30.0 // a message's recency fades with this time constant
+	diversityDecay      = 0.6  // each further message of one conversation counts this much of the one before
+	maxPerConv          = 5    // at most this many messages of one conversation
+	maxHubResults       = 60
+	liveWeight          = 0.5 // a live network result scores this much of the same local match…
+	liveCap             = 45  // …and never more, below a decent local person or group (66 or more)
+	typoMinLen          = 4   // query words shorter than this never match by typo
+	typoTwoEditsFrom    = 8   // query words this long allow two edits
 )
 
 // closenessIn are the facts closeness is computed from.

@@ -146,6 +146,8 @@ fun PersonScreen(
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
@@ -175,7 +177,7 @@ fun PersonScreen(
                 merged?.let { entries = it }
                 merged != null
             },
-            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
+            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         for (c in p.channels) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
@@ -248,6 +250,9 @@ fun PersonScreen(
     }
 
     val p = person
+    // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
+    val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
     // The channel rail replaces the network chips (views.md "Network filter and search").
     TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
@@ -284,7 +289,7 @@ fun PersonScreen(
                 }
             },
         )
-    }) { padding ->
+    }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
@@ -293,12 +298,13 @@ fun PersonScreen(
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {
                             try {
+                                val since = rowKeys.version
                                 entries = jumpPage(hit, { q -> api.timeline(personId, q) }, nets)
                                 hasOlder = true
                                 highlight = hit.id
                                 searchOpen = false; searchQuery = ""
-                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
-                                if (idx >= 0) listState.scrollToItem(idx)
+                                // By the row's key, so pending bubbles or moments never shift it.
+                                rowKeys.awaitIndex(personRowKey(hit.id), since)?.let { listState.scrollToItem(it) }
                             } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                         }
                     }
@@ -314,13 +320,24 @@ fun PersonScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
+                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
+                })
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
+                if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
+                    PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
+                        // Edit: back in the composer, on its conversation, in send-later mode at its time.
+                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
+                        draft = m.text
+                        pendingSends.startEdit(m)
+                    }
+                }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
-                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
@@ -329,6 +346,8 @@ fun PersonScreen(
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
+                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -341,7 +360,7 @@ fun PersonScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
-                                badge = { SourceBadge(e.network, onBadge) })
+                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
@@ -351,7 +370,7 @@ fun PersonScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else PersonBubble(api, item, e.network, onBadge = onBadge)
+                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) { PersonBubble(api, item) }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
                     }
@@ -359,7 +378,7 @@ fun PersonScreen(
                 if (entries.isEmpty() && p != null) {
                     item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                 }
-            }
+            } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
@@ -407,7 +426,17 @@ fun PersonScreen(
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
+                    contextBar = {
+                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
+                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                            onPick = { draft = it }, onSend = { conv, text ->
+                                // A long-press is the user's explicit send of that chip.
+                                scope.launch {
+                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
@@ -421,7 +450,8 @@ fun PersonScreen(
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.
-                    onSchedule = if (targetConv != null && emailReply == null) { text, due -> api.scheduleSend(targetConv, text, due) } else null,
+                    onSchedule = if (targetConv != null && emailReply == null) { text, due, original -> pendingSends.schedule(targetConv, text, due, original) } else null,
+                    pending = pendingSends,
                     translate = translateSend.takeIf { targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     onSend = {
@@ -448,7 +478,7 @@ fun PersonScreen(
 }
 
 @Composable
-private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> Unit) {
+private fun PersonBubble(api: Api, item: Item) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -464,9 +494,6 @@ private fun PersonBubble(api: Api, item: Item, network: String, onBadge: () -> U
             }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.clickable(onClick = onBadge).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NetworkIcon(network, 12)
-                }
                 val meta = buildString {
                     append(friendlyTime(item.ts, MinuteClock.now))
                     if (item.edited) append(" · edited")
