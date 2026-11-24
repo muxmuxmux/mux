@@ -54,6 +54,8 @@ class MostService : Service() {
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
         BitchatRadio.init(this)
+        LocalNetwork.init(this)
+        KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
             scope.launch {
@@ -61,7 +63,11 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
-                        "account.changed" -> Notifications.onAccountsChanged()
+                        "account.changed" -> {
+                            Notifications.onAccountsChanged()
+                            LocalNetwork.refresh()
+                        }
+                        "core.ready", "account.removed" -> LocalNetwork.refresh()
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
@@ -71,16 +77,30 @@ class MostService : Service() {
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)
                         "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
+                        "localsend.state" -> LocalSendAndroid.onState(this@MostService, evt)
+                        "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
+                        "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
+                        "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
+                        "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
             // The call history syncs on change, at start and every six hours (phone.md).
             scope.launch {
                 CallHistory.periodic(this@MostService)
                 while (true) {
                     kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
                     CallHistory.periodic(this@MostService)
+                }
+            }
+            // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
+            Arrivals.start(this)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(Arrivals.PERIOD_MS)
+                    Arrivals.periodic(this@MostService)
                 }
             }
         }

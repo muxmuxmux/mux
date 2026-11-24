@@ -64,7 +64,7 @@ data class HubSelection(val ids: Set<String> = emptySet()) {
 }
 
 /** A thread whose every network is email: its menu has no chat actions (views.md "Long-press menu"). */
-fun Thread.isEmailOnly(): Boolean = networks.isNotEmpty() && networks.all { it == "gmail" }
+fun Thread.isEmailOnly(): Boolean = networks.isNotEmpty() && networks.all { it in EmailNetworks }
 
 /** The conversations a row's Mute and Mark read cover: all of the thread's. */
 fun Thread.allConversationIds(): List<Long> = conversationIds.ifEmpty { listOf(conversationId) }.filter { it != 0L }

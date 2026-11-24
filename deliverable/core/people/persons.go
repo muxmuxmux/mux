@@ -365,6 +365,9 @@ func tierRank(p *PersonSummary) int {
 	return best
 }
 
+// TierRank is tierRank for hub search's closeness (views.md "Ranking").
+func TierRank(p *PersonSummary) int { return tierRank(p) }
+
 func relationStrength(relation string) int {
 	switch relation {
 	case "friend", "connection", "contact", "address_book":

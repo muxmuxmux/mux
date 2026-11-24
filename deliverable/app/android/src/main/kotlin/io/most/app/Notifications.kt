@@ -80,7 +80,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x", "irc", "line", "matrix", "xmpp", "bonjour")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile
@@ -495,6 +495,39 @@ object Notifications {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(id, n)
+        } catch (e: SecurityException) {
+        }
+    }
+
+    private const val CHANNEL_KDECONNECT_PAIR = "kdeconnect_pair"
+
+    /**
+     * A computer asks to pair while the app is not on screen (kdeconnect.md "Pairing"): the tap
+     * opens the app, where the pair dialog with the verification key waits.
+     */
+    fun onKdeConnectPairRequest(context: Context, evt: JsonObject) {
+        if (appResumed || !canPost(context)) return
+        val device = evt["device"] as? JsonObject ?: return
+        val name = (device["name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A computer" }
+        val key = (device["verification_key"] as? JsonPrimitive)?.content.orEmpty()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_KDECONNECT_PAIR) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_KDECONNECT_PAIR, "KDE Connect pairing", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A computer on the network asks to pair"
+            })
+        }
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val n = NotificationCompat.Builder(context, CHANNEL_KDECONNECT_PAIR)
+            .setSmallIcon(R.drawable.ic_net_kdeconnect)
+            .setContentTitle("Pair with $name?")
+            .setContentText(if (key.isBlank()) "Open most to answer" else "Key $key. Open most to answer")
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .setContentIntent(PendingIntent.getActivity(context, 699_999, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(699_999, n)
         } catch (e: SecurityException) {
         }
     }

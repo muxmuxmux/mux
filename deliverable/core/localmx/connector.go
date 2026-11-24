@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -76,11 +77,15 @@ type Connector struct {
 	RequestChanged func(ctx context.Context, conversationID int64, request bool)
 
 	bot *Intent
+	// router is the HTTP mux of MatrixConnectorWithServer. Nothing serves it: there is no
+	// homeserver to reach the bridge.
+	router *http.ServeMux
 }
 
 var (
 	_ bridgev2.MatrixConnector                       = (*Connector)(nil)
 	_ bridgev2.MatrixConnectorWithArbitraryRoomState = (*Connector)(nil)
+	_ bridgev2.MatrixConnectorWithServer             = (*Connector)(nil)
 )
 
 // New creates the connector for one bridge. network is the most_account network name.
@@ -91,6 +96,7 @@ func New(bridgeID, network string, st *store.Store, blobs *Blobs, sink Sink, log
 	c := &Connector{BridgeID: bridgeID, Network: network, Store: st, Blobs: blobs, Sink: sink,
 		Log: log.With().Str("component", "localmx").Logger()}
 	c.bot = &Intent{c: c, mxid: BotMXID(bridgeID), kind: intentBot}
+	c.router = http.NewServeMux()
 	return c
 }
 
@@ -99,6 +105,14 @@ func (c *Connector) Start(ctx context.Context) error { return nil }
 func (c *Connector) PreStop()                        {}
 func (c *Connector) Stop()                           {}
 func (c *Connector) ServerName() string              { return ServerName }
+
+// GetPublicAddress reports no public address, so a connector builds no direct-media or webhook
+// URLs. LINE's connector refuses to start without the interface but uses neither method
+// (chat-networks.md "LINE").
+func (c *Connector) GetPublicAddress() string { return "" }
+
+// GetRouter returns a mux that no listener serves: routes a connector adds are never reached.
+func (c *Connector) GetRouter() *http.ServeMux { return c.router }
 
 func (c *Connector) GetCapabilities() *bridgev2.MatrixCapabilities {
 	// BatchSending must be true, otherwise bridgev2 skips history backfill.

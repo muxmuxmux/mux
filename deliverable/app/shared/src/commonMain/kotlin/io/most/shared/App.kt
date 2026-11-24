@@ -47,7 +47,6 @@ sealed interface Screen {
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
     data object PeopleDirectory : Screen
     data object GraphSettings : Screen
-    data object Circles : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     data class GraphMap(val query: String? = null) : Screen
     data object Profiles : Screen
@@ -70,6 +69,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
+    KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
     val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
     val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
     fun push(s: Screen) { stack.add(s) }
@@ -211,7 +211,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
-                Screen.Circles -> CirclesScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
@@ -229,6 +228,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 androidx.compose.runtime.key(stack.size, current) { render(current) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api) { id, title -> push(Screen.Channel(id, title)) }
+                // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
+                LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
         }
     } }
@@ -254,12 +255,20 @@ fun networkColor(network: String): Color = when (network) {
     "linkedin" -> Color(0xFF0A66C2)
     "slack" -> Color(0xFF611F69)
     "reddit" -> Color(0xFFFF4500)
+    "matrix" -> Color(0xFF000000)
     "instagram" -> Color(0xFFD62976)
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
+    "line" -> Color(0xFF00C300)
     "bitchat" -> Color(0xFF2FB872)
+    "localsend" -> Color(0xFF008080)
+    "kdeconnect" -> Color(0xFF1D99F3)
+    "irc" -> Color(0xFF00897B)
+    "xmpp" -> Color(0xFF002B5C)
+    "bonjour" -> Color(0xFF8E24AA)
     "gmail" -> Color(0xFFD93025)
+    "outlook" -> Color(0xFF0078D4)
     else -> Color(0xFF888888)
 }
 
