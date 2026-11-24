@@ -83,7 +83,7 @@ class RequestsTest {
 
     @Test
     fun narrowListsPutTheActionsUnderTheText() {
-        // A 360 dp phone with the 64 dp rail open leaves 296 dp for the list.
+        // A 360 dp phone with the 56 dp rail open leaves 304 dp for the list.
         assertFalse(requestActionsInline(360.dp - RailWidth))
         assertFalse(requestActionsInline(360.dp))
         assertTrue(requestActionsInline(600.dp - RailWidth))

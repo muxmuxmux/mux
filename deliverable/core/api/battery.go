@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,8 @@ type batteryState struct {
 	// cached is the last decision and when it was made; it is dropped when an input changes.
 	cached   *wakepolicy.Decision
 	cachedAt time.Time
+	// loggedKey is the outcome last written to the log.
+	loggedKey string
 }
 
 // decisionTTL bounds how long a cached decision is used while no input changed: night, quiet hours
@@ -257,10 +260,36 @@ func (c *Core) wakeDecision() wakepolicy.Decision {
 	b.mu.Unlock()
 	s := c.batterySettings()
 	d := wakepolicy.Decide(s, c.policyInputs(s))
+	c.keepDecision(d)
+	return d
+}
+
+// keepDecision caches a fresh decision and logs it when its outcome changed, so the diagnostic log
+// shows what the policy decided and why (battery.md "The policy").
+func (c *Core) keepDecision(d wakepolicy.Decision) {
+	var active []string
+	muted := 0
+	for _, f := range d.Factors {
+		switch {
+		case !f.Active:
+		case strings.HasPrefix(f.ID, "muted:"):
+			muted++ // account IDs stay out of the log
+		default:
+			active = append(active, f.ID)
+		}
+	}
+	key := fmt.Sprintf("%s|%d|%v|%s|%d|%s|%d", d.Level, d.ConnectionSec, d.Exact, d.PollMode, d.PollEverySec, strings.Join(active, ","), muted)
+	b := &c.battery
 	b.mu.Lock()
 	b.cached, b.cachedAt = &d, time.Now()
+	changed := key != b.loggedKey
+	b.loggedKey = key
 	b.mu.Unlock()
-	return d
+	if changed {
+		c.log.Info().Str("level", d.Level).Int64("connection_s", d.ConnectionSec).Bool("exact", d.Exact).
+			Str("poll_mode", d.PollMode).Strs("active", active).Int("muted_accounts", muted).
+			Str("reason", d.ConnectionReason).Str("polls", d.PollReason).Msg("Wake policy")
+	}
 }
 
 // pollsAllowed reports whether a poll pass may run now (battery.md "Polls").
@@ -357,9 +386,7 @@ func (c *Core) batteryStatus() (*BatteryStatus, error) {
 	s := c.batterySettings()
 	in := c.policyInputs(s)
 	d := wakepolicy.Decide(s, in)
-	c.battery.mu.Lock()
-	c.battery.cached, c.battery.cachedAt = &d, time.Now()
-	c.battery.mu.Unlock()
+	c.keepDecision(d)
 	st := &BatteryStatus{Settings: s, Inputs: in, Decision: d, SinceTS: c.startedAt.UnixMilli(),
 		PollsHeld: c.pollsHeldUntil()}
 	dues, err := c.timerDues()

@@ -278,14 +278,15 @@ fun HubScreen(
     }
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
-    PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
-        when {
-            session.searching -> when (session.back(imeShown)) {
-                SearchBack.HideKeyboard -> hideKeyboard()
-                else -> exitSearch()
-            }
-            searchClosable -> exitSearch()
-            else -> rail.animateTo(scope, false)
+    // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
+    // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
+    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
+    PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
+        when (hubBackAction) {
+            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
+            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            HubBack.ToInbox -> chrome.pick(null)
+            HubBack.Exit -> {}
         }
     }
     // Back ends selection first (views.md "Multi-select").

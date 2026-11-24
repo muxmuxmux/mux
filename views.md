@@ -314,6 +314,13 @@ list) is narrowed to the space beside it.
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
   channel within the active profile, packed tightly, with no name under it. The tile's description
   names it for accessibility.
+- The rail's spacing is one even gap of 8 dp: the margin on the left and right of the tiles, at the
+  top and bottom of the rail, between two tiles, and on each side of a divider (which adds no gap
+  of its own).
+- Every count on the rail (unread on a channel or label, and the Drafts, Send later, Snoozed and
+  Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a neutral
+  pill with even padding and a thin ring in the rail's colour, never the accent fill. It reads
+  "99+" above 99. It stays legible in light and dark themes.
 - Only where a network has several accounts does a short tag (at most 8 characters) sit under the
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
@@ -321,8 +328,14 @@ list) is narrowed to the space beside it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
-- Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
-  the filter.
+- Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
+  filter.
+- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
+  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+  Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
+  selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
+  collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
+  channel name) open and close it.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -405,8 +418,8 @@ scrolling page.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
-  a narrow screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
+  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -629,10 +642,16 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - The **Labels** screen, in Settings → Labels, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
+- At the top of the Labels screen, a short explainer in the secondary text colour says what labels
+  are for: "Labels are your own tags for chats and people, like Family or Climbing. A label works
+  across every network, so labelling a person tags their WhatsApp, Telegram and email together. Use
+  them to filter the inbox from the sidebar, or as the recipient list for a broadcast. Labels stay
+  on this device and never reach the networks." With no labels yet, it adds: "Long-press a chat →
+  Labels… to add one, or tap New label."
 - **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
-  labels.
+  labels. With no labels yet, it shows "No labels yet." followed by the same explainer.
 - A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
@@ -1053,21 +1072,31 @@ The same composer serves the channel view, the person view and the merged group 
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
 - **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
-  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
-  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
-  features' entries. A chat with one channel still has the dropdown when it offers those.
-- **One pill.** The field and the Send button join into one connected pill: the field's outer
-  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
-  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
-  field grows, the Send button stays anchored at the bottom.
+  text. It carries a compact channel control: just the chosen channel's network icon, with no
+  chevron, which opens the dropdown on tap. Its content description names the channel ("Send via
+  WhatsApp, change"). The dropdown starts with **Send later…** and **Translate…**, then a divider,
+  then the channels, then the other features' entries. A chat with one channel still has the
+  dropdown when it offers those.
+- **Matching corners.** The field and the Send button share one shape: every corner of both,
+  outer and inner, has the same radius (half the one-line height), with a small gap between them,
+  so nothing looks nested. A multi-line field keeps the same corner radius as it grows, and the
+  Send button stays anchored at the bottom. This holds in the light and the dark theme.
+- **Mode badges.** The send icon stays a paper plane in every mode. Translate mode adds a small
+  translate badge ("文A") at its top corner; send-later mode adds a small clock badge at its bottom
+  corner; with both on, both badges show. The content description says what Send does: "Send",
+  "Send translation", "Schedule" or "Schedule translation".
 - **Space above the composer.** The timeline keeps about 10 dp of space between the last message
   and the composer, in the channel, person and group views.
-- **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
-  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
-  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
-  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
-  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Send later mode.** Send later… turns the mode on at once with a default time that is never in
+  the past: the next 9:00, which is today when it is before 8:00 and otherwise tomorrow (weekends
+  included). A bar above the field shows two chips, the date ("Mon 24 Nov ▾") and the time
+  ("9:00 ▾"), and the relative hint ("in 18 h"). Tapping the date chip opens only the date picker;
+  tapping the time chip opens only the time picker. Preset chips, resolved in local time like the
+  Snooze sheet's, set both at once: **In 1 hour**, **This evening** (18:00, before 17:00 only),
+  **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time). A
+  time in the past, from a chip or Custom…, is refused with "Pick a time in the future." and the
+  previous time stays. Its × leaves the mode. While it is on, pressing Send schedules the message
+  instead of sending it.
 - **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
   "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
   or **Detect**; the right chip picks the target. An explicit source is never overridden by
@@ -1075,12 +1104,20 @@ The same composer serves the channel view, the person view and the merged group 
   mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
+- **Translate and send later together.** The two modes combine: with both bars showing, Send
+  schedules the translation (only a ready preview, as in translate mode) for the chosen time, and
+  never the original. Turning one mode on leaves the other as it is.
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
   later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
+- **Suggested replies.** In the channel view, when learned suggestions are on for chats and the
+  last message is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). Tapping a
+  chip puts its text in the field; long-pressing it sends it at once. The row hides while the field
+  has text, while replying to or editing a message, and in email and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 
@@ -1697,6 +1734,9 @@ action. It is organised into sections.
   [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
+- **Suggested replies:** the [Suggested replies](suggested-replies.md#settings--suggested-replies)
+  page: system suggestions in notifications, learned suggestions with their options, a field to
+  try a message, the current suggestions, every tracked phrase, pinned replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.

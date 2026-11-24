@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -196,5 +197,31 @@ class ChannelRailTest {
         val f = PhoneChannel.apply(HubFilter(accountIds = listOf("whatsapp:1")))
         assertEquals(listOf("androidcalllog"), f.networks)
         assertEquals(emptyList<String>(), f.accountIds)
+    }
+
+    @Test
+    fun railCountsStayNarrowAndTheSpacingIsEven() {
+        assertEquals("7", railCountText(7))
+        assertEquals("99", railCountText(99))
+        assertEquals("99+", railCountText(100))
+        assertEquals("99+", railCountText(12_345))
+        // A 40 dp tile with the one gap on each side.
+        assertEquals(RailGap * 2 + 40.dp, RailWidth)
+    }
+
+    @Test
+    fun backGoesKeyboardSearchInboxThenExit() {
+        val whatsappChannel = railChannels(listOf(whatsapp)).single()
+        // Searching on WhatsApp with the keyboard up: each Back peels one layer.
+        assertEquals(HubBack.HideKeyboard, hubBack(searching = true, keyboardShown = true, searchClosable = true, channel = whatsappChannel))
+        assertEquals(HubBack.ExitSearch, hubBack(searching = true, keyboardShown = false, searchClosable = true, channel = whatsappChannel))
+        assertEquals(HubBack.ToInbox, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = whatsappChannel))
+        assertEquals(HubBack.Exit, hubBack(searching = false, keyboardShown = false, searchClosable = false, channel = null))
+        // A search area shown without search mode is left first too.
+        assertEquals(HubBack.ExitSearch, hubBack(searching = false, keyboardShown = false, searchClosable = true, channel = null))
+        // Every kind of rail selection goes back to Inbox, filters included.
+        for (c in railFilterChannels + PhoneChannel + RailChannel("label:1", "Family", network = "", labelId = 1)) {
+            assertEquals(HubBack.ToInbox, hubBack(false, false, false, c), c.key)
+        }
     }
 }

@@ -114,6 +114,13 @@ disclaimer.
 - Each notification has two actions:
   - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
     sent automatically. The sent reply then shows in the notification, or why it failed.
+    - Its choices are the learned suggestions, when they are on for notifications, and the system
+      may add its own smart replies and contextual actions unless **System suggestions in
+      notifications** is off (see [suggested-replies.md](suggested-replies.md)). A choice is sent
+      only when the user taps it, like typed text.
+    - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
+      receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
+      Instagram).
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever

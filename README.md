@@ -70,6 +70,9 @@ fetches from every source itself, the way Beeper's on-device mode does.
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.
 - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
+- [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
+  opt-in replies learned on the device from the user's own short messages, in chats and
+  notifications.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.

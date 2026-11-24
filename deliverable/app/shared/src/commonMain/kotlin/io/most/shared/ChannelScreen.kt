@@ -297,6 +297,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             if (conv?.network == TrackingNetwork) return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
+            // Suggested replies above the composer while the last message is theirs (views.md "Composer").
+            val replySettings = rememberReplySettings(api)
+            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null)
+            val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown)
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
@@ -305,6 +309,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
+                    if (chipsShown) SuggestedReplyChips(replyChips, onPick = { draft = it }, onSend = { text ->
+                        // A long-press is the user's explicit send of that chip.
+                        scope.launch {
+                            try {
+                                api.sendMessage(conversationId, text, null)
+                                error = null
+                                reloadLatest()
+                                toNewest()
+                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                        }
+                    })
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
                 },
