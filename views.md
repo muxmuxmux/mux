@@ -158,6 +158,10 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+- While Graph is on (see [graph.md](graph.md#today)), a **Today** entry follows (below Drafts when
+  it shows). It is a destination, not a filter: tapping it opens the Today screen. It has a dot,
+  not a count, while Today has a card the user has not seen. It is absent while Graph is off or
+  paused.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
@@ -1048,6 +1052,20 @@ Hub search and New conversation show their results in groups (see
    section shows **Search <network> for "<query>"**, and a network that is backing off says so in
    one line.
 4. **Messages**: matching items.
+
+## Today and Graph settings
+
+- **Today** opens from the rail's Today entry while Graph is on. It is described in
+  [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
+  person, one line, its source, **Why do I see this?** and its actions.
+- **Graph** in the hub's overflow menu opens the Graph settings screen:
+  - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
+    and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
+    Graph's data**;
+  - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
+    contacts, what it needs, its switch, and **Forget** (what was learned from it);
+  - the people hidden from Graph, each with **Show again**;
+  - **Delete Graph's data**, which asks for confirmation.
 
 ## People directory
 

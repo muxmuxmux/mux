@@ -123,6 +123,13 @@ Suggestions are ranked, highest first, by:
 
 The Suggestions list is sorted by this rank.
 
+### Graph
+
+Graph (see [graph.md](graph.md)) is an optional layer over persons. It names people by identity,
+`(network, native_id)`, so its facts follow a person through merges and splits the way their
+messages do, and nothing here depends on it: grouping, tiers, suggestions and the merge-op log are
+the same with Graph off.
+
 ## Person name and picture
 
 - A rename always wins.
