@@ -257,7 +257,8 @@ list) is narrowed to the space beside it.
   narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
   name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
   archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
-  Requests the rows are the pending requests with their own actions. Search under any of them is
+  Requests the rows are the pending requests with their own actions, at most two on the row and the
+  rest in its menu (see [requests.md](requests.md#requests-view)). Search under any of them is
   the full search (people, chats, messages and content) scoped to that filter's threads (see
   [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
   opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
