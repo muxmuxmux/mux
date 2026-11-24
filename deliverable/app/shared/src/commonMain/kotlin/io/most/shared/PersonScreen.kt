@@ -407,7 +407,17 @@ fun PersonScreen(
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    contextBar = { timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
+                    contextBar = {
+                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
+                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                            onPick = { draft = it }, onSend = { conv, text ->
+                                // A long-press is the user's explicit send of that chip.
+                                scope.launch {
+                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {

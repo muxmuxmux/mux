@@ -153,6 +153,33 @@ fun replyChipsShown(settings: ReplySettings?, conv: Conversation?, items: List<I
     return !last.fromMe
 }
 
+/**
+ * The conversation the chip row is for in a view with a Send dropdown (the person view, a merged
+ * group): the existing chat the dropdown targets, when the chips show for it. Only that chat's
+ * messages count, so its last message decides, and the core ranks with its language and contact.
+ * Null for a new chat, an email address, or when the chips don't show.
+ */
+fun replyChipsTarget(settings: ReplySettings?, target: ReplyTarget?, items: List<Item>, draft: String, replying: Boolean, editing: Boolean): Long? {
+    val ch = (target as? ReplyTarget.Existing)?.channel ?: return null
+    val conv = Conversation(id = ch.id, accountId = ch.accountId, network = ch.network, kind = ch.kind, title = ch.title)
+    val own = items.filter { it.conversationId == ch.id }
+    return ch.id.takeIf { replyChipsShown(settings, conv, own, draft, replying, editing) }
+}
+
+/**
+ * The chip row for the person and merged group views: ranked for the chat [target] names, asked for
+ * when it changes or a new message arrives there. [onSend] sends to that chat.
+ */
+@Composable
+fun TargetReplyChips(api: Api, target: ReplyTarget?, items: List<Item>, draft: String, replying: Boolean, editing: Boolean,
+                     onPick: (String) -> Unit, onSend: (conversationId: Long, text: String) -> Unit) {
+    val settings = rememberReplySettings(api)
+    val conv = replyChipsTarget(settings, target, items, draft, replying, editing)
+    val lastId = items.lastOrNull { it.conversationId == conv }?.id
+    val list = rememberReplySuggestions(api, conv ?: 0L, lastId, conv != null)
+    if (conv != null) SuggestedReplyChips(list, onPick) { onSend(conv, it) }
+}
+
 /** A state as the Settings page names it. */
 fun replyStateLabel(state: String): String = when (state) {
     "candidate" -> "Suggested"

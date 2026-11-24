@@ -110,7 +110,8 @@ private fun maxOffset(imagePx: Int, other: Int, view: Float, zoom: Float): Float
 /**
  * The Choose photo screen. [current] is the chosen candidate key, "" for Automatic, or null with
  * [ownPhoto] set for a photo of the user's own. [onPick] gets a candidate key, "" for Automatic;
- * [onOwn] gets the cropped file.
+ * [onOwn] gets the cropped file. A person's picker also offers [logoTiles] (sender-logos.md), with
+ * the website-icon risk note under the grid when [riskNote].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,6 +124,8 @@ fun ChoosePhotoDialog(
     onPick: suspend (String) -> Unit,
     onOwn: suspend (String) -> Unit,
     onDismiss: () -> Unit,
+    logoTiles: List<LogoTile> = emptyList(),
+    riskNote: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -163,7 +166,7 @@ fun ChoosePhotoDialog(
                         OutlinedButton(onClick = { pick(PickSource.Camera) }, enabled = !busy) { Text("Take photo") }
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp)) }
-                    LazyVerticalGrid(GridCells.Adaptive(96.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                    LazyVerticalGrid(GridCells.Adaptive(96.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item(key = "auto") {
                             // The best network picture, whichever it is at the time.
@@ -181,6 +184,25 @@ fun ChoosePhotoDialog(
                                 Avatar(c.label, c.network, c.avatar, api, size = 72)
                             }
                         }
+                        // Sender logos and initials (views.md "Choose photo").
+                        items(logoTiles, key = { it.key }) { l ->
+                            val label = when (l.state) {
+                                "loading" -> l.label + "\nLoading…"
+                                "none" -> l.label + "\nNo icon"
+                                else -> l.label
+                            }
+                            Tile(label, selected = current == l.key, onClick = { if (l.selectable) run { onPick(l.key) } }) {
+                                Box(contentAlignment = Alignment.BottomEnd) {
+                                    // Initials and an icon still loading show the person's initial.
+                                    Avatar(title, "", l.avatar, api, size = 72)
+                                    if (l.verified) VerifiedBadge(22)
+                                }
+                            }
+                        }
+                    }
+                    if (riskNote) {
+                        Text(WEBSITE_ICON_RISK, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                     }
                 }
             }
@@ -261,6 +283,7 @@ private fun CropPhoto(path: String, onCancel: () -> Unit, onDone: (String) -> Un
 fun photoKey(photo: PhotoChoice?, group: Boolean): String? = when {
     photo == null -> ""
     photo.blob.isNotBlank() -> null
+    !group && photo.logo.isNotBlank() -> logoKey(photo.logo)
     group -> photo.conversation
     else -> photo.identity
 }

@@ -149,18 +149,27 @@ data class PersonDetail(
     val defaultChannel: DefaultChannel? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
+    val logoVerified: Boolean = false,
 )
 
-/** A chosen photo: an identity's ("network/native") or a group conversation's picture, or the user's own blob. */
+/**
+ * A chosen photo: an identity's ("network/native") or a group conversation's picture, the user's own
+ * blob, or a pinned sender logo or initials ([logo] "bimi", "favicon" or "initials").
+ */
 @Serializable
-data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "")
+data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "", val logo: String = "")
 
-/** Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file ([path]), or Automatic. */
-suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "") {
+/**
+ * Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file
+ * ([path]), a sender logo or initials ([logo]), or Automatic.
+ */
+suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "", logo: String = "") {
     client.call("person.set_photo", buildJsonObject {
         put("person_id", personId)
         if (identity.isNotBlank()) put("identity", identity)
         if (path.isNotBlank()) put("path", path)
+        if (logo.isNotBlank()) put("logo", logo)
     })
 }
 
