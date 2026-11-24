@@ -373,7 +373,65 @@ func (g *Graph) NextNotifyDue(ctx context.Context) int64 {
 	if done, _ := metaGet(ctx, db, "notify/day"); done == now.Format(time.DateOnly) || now.Hour() >= notifyLast {
 		at = at.AddDate(0, 0, 1)
 	}
+	// Wake the phone only for a day with something to announce, so Graph never pulls the core's
+	// next timer forward for nothing.
+	if !g.hasNoticeOn(ctx, at) {
+		return 0
+	}
 	return at.UnixMilli()
+}
+
+type noticeCache struct {
+	gen  int64
+	days map[string]bool
+}
+
+// hasNoticeOn reports whether a day has a birthday (or, today, a visitor) to announce, cached
+// until Graph's data changes.
+func (g *Graph) hasNoticeOn(ctx context.Context, day time.Time) bool {
+	key := day.Format(time.DateOnly)
+	gen := g.gen.Load()
+	g.noticeMu.Lock()
+	if c := g.notices; c != nil && c.gen == gen {
+		if v, ok := c.days[key]; ok {
+			g.noticeMu.Unlock()
+			return v
+		}
+	}
+	g.noticeMu.Unlock()
+	loc := g.loc()
+	now := g.now().In(loc)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	found := false
+	if g.NotifyBirthdays(ctx) {
+		if hidden, err := g.hiddenAnchors(ctx); err == nil {
+			if cards, err := g.dateCards(ctx, day0, hidden); err == nil {
+				for _, c := range cards {
+					if c.Kind == KindBirthday && c.Day == key {
+						found = true
+						break
+					}
+				}
+			}
+		}
+	}
+	if !found && g.NotifyInTown(ctx) && key == day0.Format(time.DateOnly) {
+		if ms, err := g.AllMoments(ctx); err == nil {
+			for _, m := range ms {
+				if m.Kind == KindInTown {
+					found = true
+					break
+				}
+			}
+		}
+	}
+	g.noticeMu.Lock()
+	if g.notices == nil || g.notices.gen != gen {
+		g.notices = &noticeCache{gen: gen, days: map[string]bool{}}
+	}
+	g.notices.days[key] = found
+	g.noticeMu.Unlock()
+	return found
 }
 
 // BirthdayNotice is one birthday to announce.

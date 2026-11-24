@@ -382,7 +382,8 @@ A small interactive graph of the person's links (see [Connections](#connections-
   Bratislava today", opening the person view. On by default, with its own switch, **Notify me when
   someone is in town**.
 - Both use one **Birthdays and visitors** notification channel and are announced once per person and
-  day.
+  day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
+  announce.
 
 ## Moments
 
@@ -428,8 +429,11 @@ A world map of where people live.
   centroid is used, never a precise point.
 - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
   [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
-  from the whole world to a street. Tiles load only for what is on screen, are cached, carry only
-  the tile's coordinates, and show the attribution.
+  from the whole world to a street, in whole zoom levels from 1 to 19 (the tile server's range;
+  no gesture, search or Zoom in goes past it). Tiles, people and gestures share one projection, so
+  people stay on their place at every zoom, and the map draws only inside its own area, below the
+  search field. Tiles load only for what is on screen, are cached, carry only the tile's
+  coordinates, and show the attribution.
 - **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
