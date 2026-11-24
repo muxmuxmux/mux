@@ -21,6 +21,7 @@ NETWORKS = {
     "gmessages": "gmessages",
     "linkedin": "linkedin",
     "reddit": "reddit",
+    "instagram": "instagram",
     "signal": "signal",
     "discord": "discord",
     "x": "x",

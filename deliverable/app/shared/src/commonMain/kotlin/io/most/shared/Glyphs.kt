@@ -202,6 +202,38 @@ object Glyphs {
     }
 
     /**
+     * Instagram: the app's own mark, not Instagram's camera logo: a photo print (a square frame with
+     * a deeper bottom edge) holding a heart.
+     */
+    val Instagram: ImageVector = glyph("instagram") {
+        stroked(2f) {
+            moveTo(6f, 3.5f)
+            lineTo(18f, 3.5f)
+            curveTo(19.4f, 3.5f, 20.5f, 4.6f, 20.5f, 6f)
+            lineTo(20.5f, 18f)
+            curveTo(20.5f, 19.4f, 19.4f, 20.5f, 18f, 20.5f)
+            lineTo(6f, 20.5f)
+            curveTo(4.6f, 20.5f, 3.5f, 19.4f, 3.5f, 18f)
+            lineTo(3.5f, 6f)
+            curveTo(3.5f, 4.6f, 4.6f, 3.5f, 6f, 3.5f)
+            close()
+            // The print's deeper bottom edge.
+            moveTo(3.5f, 16f)
+            lineTo(20.5f, 16f)
+        }
+        filled {
+            moveTo(12f, 13.4f)
+            curveTo(9.3f, 11.5f, 7.7f, 10.1f, 7.7f, 8.5f)
+            curveTo(7.7f, 7.3f, 8.6f, 6.4f, 9.8f, 6.4f)
+            curveTo(10.7f, 6.4f, 11.5f, 6.9f, 12f, 7.7f)
+            curveTo(12.5f, 6.9f, 13.3f, 6.4f, 14.2f, 6.4f)
+            curveTo(15.4f, 6.4f, 16.3f, 7.3f, 16.3f, 8.5f)
+            curveTo(16.3f, 10.1f, 14.7f, 11.5f, 12f, 13.4f)
+            close()
+        }
+    }
+
+    /**
      * Bitchat: most's own mesh mark, three nodes in a triangle joined by links, with a small
      * radio arc above the top node. It is not Bitchat's logo.
      */
@@ -703,6 +735,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
     "reddit" -> Glyphs.Reddit
+    "instagram" -> Glyphs.Instagram
     "signal" -> Glyphs.Signal
     "discord" -> Glyphs.Discord
     "x" -> Glyphs.X
