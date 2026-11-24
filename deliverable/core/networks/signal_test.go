@@ -3,6 +3,9 @@
 package networks
 
 import (
+	"bytes"
+	"encoding/base64"
+	"strings"
 	"testing"
 
 	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
@@ -78,5 +81,26 @@ func TestLibsignalLoads(t *testing.T) {
 	}
 	if libsignalgo.Version != "v0.106.1" {
 		t.Errorf("libsignalgo expects libsignal %s; update build-libsignal.sh and deps.lock", libsignalgo.Version)
+	}
+}
+
+// TestSignalUsernameLink builds Signal's own username link from the account record's link data,
+// in the form signalmeow decodes: 32 bytes of entropy, then the 16-byte server ID.
+func TestSignalUsernameLink(t *testing.T) {
+	entropy := bytes.Repeat([]byte{1}, 32)
+	server := bytes.Repeat([]byte{2}, 16)
+	link := signalUsernameLink("alice.01", entropy, server)
+	if !strings.HasPrefix(link, "https://signal.me/#eu/") {
+		t.Fatalf("link: %q", link)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "https://signal.me/#eu/"))
+	if err != nil || len(raw) != 48 || !bytes.Equal(raw[:32], entropy) || !bytes.Equal(raw[32:], server) {
+		t.Fatalf("decoded: %v %x", err, raw)
+	}
+	if signalUsernameLink("", entropy, server) != "" || signalUsernameLink("alice.01", entropy[:5], server) != "" {
+		t.Error("no username or no link data, no link")
+	}
+	if n, _ := Get("signal"); n.OwnHandle == nil {
+		t.Error("Signal reads its own handle")
 	}
 }

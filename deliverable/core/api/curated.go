@@ -140,11 +140,11 @@ type draftParams struct {
 	Text           string `json:"text"`
 }
 
+// reminderParams snoozes a thread until DueTS (views.md "Reminders and snooze"). Older clients also
+// send notify and archive; every snooze notifies and hides the thread, so they are ignored.
 type reminderParams struct {
 	threadParams
-	DueTS   int64 `json:"due_ts"`
-	Notify  bool  `json:"notify"`
-	Archive bool  `json:"archive"`
+	DueTS int64 `json:"due_ts"`
 }
 
 // threadState is a thread's archive and reminder state, for the screens' thread menu.
@@ -233,23 +233,15 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		if p.DueTS <= time.Now().UnixMilli() {
-			return nil, ok, errors.New("the reminder time is in the past")
+			return nil, ok, errors.New("the snooze time is in the past")
 		}
-		archive := p.Archive || !p.Notify // a snooze always hides the thread
-		prev, err := c.Store.ClearReminder(ctx, tid)
-		if err != nil {
+		if _, err = c.Store.ClearReminder(ctx, tid); err != nil {
 			return nil, ok, err
 		}
-		if err = c.Store.SetReminder(ctx, tid, p.DueTS, p.Notify, archive); err != nil {
+		if err = c.Store.SetReminder(ctx, tid, p.DueTS, true, true); err != nil {
 			return nil, ok, err
 		}
-		if archive {
-			err = c.Store.ArchiveThread(ctx, tid)
-		} else if prev != nil && prev.Archive && prev.FiredTS == 0 {
-			// The replaced snooze hid the thread; this reminder does not.
-			err = c.Store.UnarchiveThread(ctx, tid)
-		}
-		if err != nil {
+		if err = c.Store.ArchiveThread(ctx, tid); err != nil {
 			return nil, ok, err
 		}
 		c.remindersChanged()
@@ -270,7 +262,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		if r != nil && r.Archive && r.FiredTS == 0 {
-			// The thread was hidden only until the reminder.
+			// Unsnooze: the thread was hidden only until the snooze.
 			if err = c.Store.UnarchiveThread(ctx, tid); err != nil {
 				return nil, ok, err
 			}
@@ -455,10 +447,6 @@ func (c *Core) fireReminder(r *store.Reminder, ts int64) error {
 	if t == nil {
 		return c.Store.DeleteReminder(c.ctx, r.Key)
 	}
-	if !r.Notify && t.LastActivityTS > r.CreatedTS {
-		// A new message already ended the snooze.
-		return c.Store.DeleteReminder(c.ctx, r.Key)
-	}
 	if r.Archive {
 		if err = c.Store.UnarchiveThread(c.ctx, r.ThreadID); err != nil {
 			return err
@@ -467,29 +455,38 @@ func (c *Core) fireReminder(r *store.Reminder, ts int64) error {
 	if err = c.Store.MarkReminderFired(c.ctx, r.Key, ts); err != nil {
 		return err
 	}
-	c.log.Info().Str("thread_id", r.ThreadID).Bool("notify", r.Notify).Msg("Reminder fired")
-	if r.Notify {
-		evt := map[string]any{"type": "reminder.fired", "thread_id": r.ThreadID, "title": t.Title,
-			"conversation_id": t.ConversationID, "kind": t.Kind, "network": t.PreviewNetwork, "avatar": t.Avatar}
-		if t.PersonID != nil {
-			evt["person_id"] = *t.PersonID
-		}
-		if t.GroupID != 0 {
-			evt["group_id"] = t.GroupID
-		}
-		c.publish(evt)
+	c.log.Info().Str("thread_id", r.ThreadID).Msg("Snooze fired")
+	// Every snooze notifies (views.md "Reminders and snooze").
+	evt := map[string]any{"type": "reminder.fired", "thread_id": r.ThreadID, "title": t.Title,
+		"conversation_id": t.ConversationID, "kind": t.Kind, "network": t.PreviewNetwork, "avatar": t.Avatar}
+	if t.PersonID != nil {
+		evt["person_id"] = *t.PersonID
 	}
+	if t.GroupID != 0 {
+		evt["group_id"] = t.GroupID
+	}
+	c.publish(evt)
 	return nil
 }
 
-// clearFiredReminder clears a fired reminder once its thread is read (views.md: the mark stays
-// until the user opens the thread).
+// clearFiredReminder runs when the user reads a conversation (views.md "Reminders and snooze"). A
+// fired snooze's mark goes. A pending snooze whose thread had a new message since it was set ends
+// too: the user has seen the chat, so it does not fire later.
 func (c *Core) clearFiredReminder(convID int64) {
-	key, err := c.Store.FiredReminderOf(c.ctx, convID)
-	if err != nil || key == "" {
+	r, err := c.Store.ReminderOfConversation(c.ctx, convID)
+	if err != nil || r == nil {
 		return
 	}
-	if err = c.Store.DeleteReminder(c.ctx, key); err == nil {
+	if r.FiredTS == 0 {
+		t, err := c.Store.GetThread(c.ctx, r.ThreadID)
+		if err != nil || t == nil || t.LastActivityTS <= r.CreatedTS {
+			return
+		}
+	}
+	if err = c.Store.DeleteReminder(c.ctx, r.Key); err == nil {
 		c.publishHubChanged()
+		if r.FiredTS == 0 {
+			c.remindersChanged()
+		}
 	}
 }

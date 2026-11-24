@@ -259,6 +259,9 @@ object Notifications {
         val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
         val held = delivery == "held"
         if (evt["notify"] != JsonPrimitive(true) && !held) return
+        // A one-time code gets its own notification with Copy, in place of this one (views.md
+        // "One-time codes"); a held or silent delivery shows it silently, at once.
+        if (evt["otp"] != null && CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent")) return
         val item = decode<Item>(evt["item"]) ?: return
         // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
         val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
@@ -393,7 +396,7 @@ object Notifications {
         post(context, conversationId, alert = false)
     }
 
-    /** A reminder came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
+    /** A snooze came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
     fun onReminder(context: Context, evt: JsonObject) {
         if (!canPost(context)) return
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
@@ -403,8 +406,8 @@ object Notifications {
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Reminder: $title")
-            .setContentText("You asked to be reminded about this chat")
+            .setContentTitle("Snoozed: $title")
+            .setContentText("You snoozed this chat until now")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

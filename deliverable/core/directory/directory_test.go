@@ -243,8 +243,8 @@ func TestLiveSearch(t *testing.T) {
 		t.Fatalf("pending for a short query: %v", p)
 	}
 	// A newer query cancels an older one still in its debounce.
-	l.Start("s2", "Nom", []Target{ft}, nil)
-	l.Start("s3", "Nomi", []Target{ft}, nil)
+	l.Start("s2", "Nad", []Target{ft}, nil)
+	l.Start("s3", "Nadj", []Target{ft}, nil)
 	r := <-results
 	if r.SearchID != "s3" || len(r.Hits) != 2 || r.State != "done" {
 		t.Fatalf("result: %+v", r)
@@ -257,7 +257,7 @@ func TestLiveSearch(t *testing.T) {
 	if origin != store.OriginSearch {
 		t.Fatalf("hit stored as %q", origin)
 	}
-	// "Nadja F" extends "Nomi": answered from the cache, filtered, without a request.
+	// "Nadja F" extends "Nadj": answered from the cache, filtered, without a request.
 	res := l.RunNow(ctx, "s4", ft, "Nadja F", nil)
 	if len(res.Hits) != 1 || res.Hits[0].Name != "Nadja Ford" || len(ft.searches) != 1 {
 		t.Fatalf("cached: %+v, searches %v", res, ft.searches)

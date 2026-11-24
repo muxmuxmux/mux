@@ -27,7 +27,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |
 | **P1** | Drafts in every composer, kept on the device | feature |
-| **P1** | Chat reminders ("Remind me") and snooze | feature |
+| **P1** | Chat snooze: hide a chat until a time, then notify | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
 | **P1** | Message blasts, throttled, with review and confirm | feature |
@@ -39,6 +39,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
 | **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; the Connections view; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
 | P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
+| **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
@@ -90,7 +91,7 @@ helper (see [apps.md](apps.md)).
 ## Phase 3: Android app (3 weeks)
 
 The same Compose UI with the core in the foreground service, MessagingStyle notifications,
-battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+battery onboarding, the background checks, and Google Messages on the phone where it runs there.
 
 ## Pulled forward
 

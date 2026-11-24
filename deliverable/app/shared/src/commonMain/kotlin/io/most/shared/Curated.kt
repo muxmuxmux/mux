@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,10 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -61,9 +54,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // User-curated thread state (views.md "Drafts", "Archive", "Reminders and snooze"): the composer
-// draft hook, the thread menu, the reminder and snooze pickers and the Archived view.
+// draft hook, the thread menu, the Snooze sheet and the Archived view.
 
-/** A thread's reminder or snooze; [firedTs] is set once it came due. */
+/** A thread's snooze; [firedTs] is set once it came due. */
 @Serializable
 data class ReminderInfo(val dueTs: Long = 0, val notify: Boolean = false, val archive: Boolean = false, val createdTs: Long = 0, val firedTs: Long = 0)
 
@@ -94,10 +87,10 @@ suspend fun Api.archive(threadId: String?, conversationId: Long = 0): ThreadStat
 suspend fun Api.unarchive(threadId: String?, conversationId: Long = 0): ThreadState =
     client.request("thread.unarchive", threadParams(threadId, conversationId))
 
-/** A reminder ([notify]) or a snooze (hides the thread) at [dueTs]. */
-suspend fun Api.setReminder(threadId: String?, conversationId: Long, dueTs: Long, notify: Boolean, archive: Boolean): ThreadState =
+/** Snoozes the thread until [dueTs]: hidden until then, with a notification at that time. */
+suspend fun Api.snooze(threadId: String?, conversationId: Long, dueTs: Long): ThreadState =
     client.request("reminder.set", JsonObject(threadParams(threadId, conversationId) + buildJsonObject {
-        put("due_ts", dueTs); put("notify", notify); put("archive", archive)
+        put("due_ts", dueTs)
     }))
 
 suspend fun Api.clearReminder(threadId: String?, conversationId: Long = 0): ThreadState =
@@ -147,86 +140,17 @@ fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0):
     return state
 }
 
-// ---- reminders and snooze ----
+// ---- snooze ----
 
 /** What the thread menu's dialog is choosing. */
-enum class ReminderMode { Remind, Snooze, Labels }
-
-/** The preset times (views.md): later today (3 h, not after 21:00), tomorrow 9:00, next Monday 9:00. */
-fun reminderPresets(now: Long = nowMillis()): List<Pair<String, Long>> {
-    val out = mutableListOf<Pair<String, Long>>()
-    if (localHourOf(now) < 21) out += "Later today" to now + 3 * 3600_000L
-    out += "Tomorrow" to localTimeOf(now, 1, 9, 0)
-    out += "Next week" to localTimeOf(now, 8 - localDayOfWeek(now), 9, 0)
-    return out
-}
+enum class ThreadDialog { Snooze, Labels }
 
 /**
- * Remind me… or Snooze…: the presets, Custom…, and for a reminder the "Archive until then" option,
- * for a snooze "Until a new message".
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReminderDialog(
-    mode: ReminderMode,
-    onPick: (dueTs: Long, archive: Boolean) -> Unit,
-    onUntilMessage: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var archive by remember { mutableStateOf(false) }
-    var custom by remember { mutableStateOf(0) } // 0 = presets, 1 = date, 2 = time
-    val dateState = rememberDatePickerState(initialSelectedDateMillis = nowMillis())
-    val timeState = rememberTimePickerState(initialHour = 9, initialMinute = 0)
-    when (custom) {
-        1 -> DatePickerDialog(onDismissRequest = { custom = 0 },
-            confirmButton = { TextButton(enabled = dateState.selectedDateMillis != null, onClick = { custom = 2 }) { Text("Next") } },
-            dismissButton = { TextButton(onClick = { custom = 0 }) { Text("Cancel") } }) { DatePicker(dateState) }
-        2 -> AlertDialog(onDismissRequest = { custom = 0 },
-            title = { Text("Time") },
-            text = { TimePicker(timeState) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val date = dateState.selectedDateMillis ?: return@TextButton
-                    onPick(localDateTime(date, timeState.hour, timeState.minute), archive)
-                }) { Text("Set") }
-            },
-            dismissButton = { TextButton(onClick = { custom = 1 }) { Text("Back") } })
-        else -> AlertDialog(onDismissRequest = onDismiss,
-            title = { Text(if (mode == ReminderMode.Remind) "Remind me" else "Snooze until") },
-            text = {
-                Column {
-                    for ((label, ts) in reminderPresets()) {
-                        Row(Modifier.fillMaxWidth().combinedClick { onPick(ts, archive) }.padding(vertical = 10.dp)) {
-                            Text(label, modifier = Modifier.weight(1f))
-                            Text(friendlyTime(ts, MinuteClock.now), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().combinedClick { custom = 1 }.padding(vertical = 10.dp)) { Text("Custom…") }
-                    if (mode == ReminderMode.Snooze) {
-                        Row(Modifier.fillMaxWidth().combinedClick(onUntilMessage).padding(vertical = 10.dp)) { Text("Until a new message") }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = archive, onCheckedChange = { archive = it })
-                            Text("Archive until then")
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.combinedClick(onClick: () -> Unit): Modifier = combinedClickable(onClick = onClick)
-
-/**
- * The thread actions shared by hub rows and screen headers: Remind me…, Snooze…, Clear reminder,
+ * The thread actions shared by hub rows and screen headers: Snooze…, Unsnooze or Clear, Labels…,
  * Archive and Unarchive. [MenuItems] go into a menu; [Dialogs] must stay composed outside it.
  */
 class ThreadActions internal constructor(private val api: Api, private val scope: CoroutineScope, private val onChanged: () -> Unit) {
-    internal var dialog by mutableStateOf<Pair<String?, Pair<Long, ReminderMode>>?>(null)
+    internal var dialog by mutableStateOf<Pair<String?, Pair<Long, ThreadDialog>>?>(null)
     var error by mutableStateOf<String?>(null)
         internal set
 
@@ -239,12 +163,13 @@ class ThreadActions internal constructor(private val api: Api, private val scope
     /** Menu entries for a thread ([threadId]) or the thread of [conversationId]. */
     @Composable
     fun MenuItems(threadId: String?, conversationId: Long, archived: Boolean, reminder: ReminderInfo?, dismiss: () -> Unit) {
-        DropdownMenuItem(text = { Text("Remind me…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ReminderMode.Remind) })
-        DropdownMenuItem(text = { Text("Snooze…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ReminderMode.Snooze) })
+        DropdownMenuItem(text = { Text("Snooze…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Snooze) })
         if (reminder != null) {
-            DropdownMenuItem(text = { Text("Clear reminder") }, onClick = { dismiss(); act { api.clearReminder(threadId, conversationId) } })
+            // Unsnooze while pending; Clear removes the mark once it has come due.
+            DropdownMenuItem(text = { Text(if (reminder.firedTs > 0) "Clear" else "Unsnooze") },
+                onClick = { dismiss(); act { api.clearReminder(threadId, conversationId) } })
         }
-        DropdownMenuItem(text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ReminderMode.Labels) })
+        DropdownMenuItem(text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Labels) })
         if (archived) {
             DropdownMenuItem(text = { Text("Unarchive") }, onClick = { dismiss(); act { api.unarchive(threadId, conversationId) } })
         } else {
@@ -257,16 +182,15 @@ class ThreadActions internal constructor(private val api: Api, private val scope
         val d = dialog ?: return
         val (threadId, rest) = d
         val (conversationId, mode) = rest
-        if (mode == ReminderMode.Labels) {
+        if (mode == ThreadDialog.Labels) {
             LabelPickerDialog(api, threadId, conversationId, onDone = { dialog = null; onChanged() })
             return
         }
-        ReminderDialog(mode,
-            onPick = { ts, archive ->
+        SnoozeSheet(
+            onSnooze = { ts ->
                 dialog = null
-                act { api.setReminder(threadId, conversationId, ts, notify = mode == ReminderMode.Remind, archive = archive) }
+                act { api.snooze(threadId, conversationId, ts) }
             },
-            onUntilMessage = { dialog = null; act { api.archive(threadId, conversationId) } },
             onDismiss = { dialog = null })
     }
 }
@@ -303,11 +227,10 @@ fun ThreadMenuButton(api: Api, threadId: String? = null, conversationId: Long = 
     actions.Dialogs()
 }
 
-/** The hub row's reminder mark: "Reminder" once due, otherwise when it is set for. */
+/** The hub row's snooze mark: "Snoozed" once due, otherwise "Snoozed until <time>". */
 fun reminderLabel(r: ReminderInfo?): String? = when {
     r == null -> null
-    r.firedTs > 0 -> "Reminder"
-    r.notify -> "Reminder ${friendlyTime(r.dueTs, MinuteClock.now)}"
+    r.firedTs > 0 -> "Snoozed"
     else -> "Snoozed until ${friendlyTime(r.dueTs, MinuteClock.now)}"
 }
 
@@ -346,7 +269,7 @@ fun ArchivedScreen(api: Api, onBack: () -> Unit, onOpenThread: (Thread) -> Unit)
                             Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenThread(t) }, onLongClick = { menu = true })
                                 .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val title = t.title.ifBlank { "Unnamed chat" }
-                                Avatar(title, t.previewNetwork.ifBlank { t.networks.firstOrNull() ?: "" }, t.avatar, api)
+                                avatarBadgeOf(t).let { b -> Avatar(title, b.network, t.avatar, api, channels = b.channels) }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row {

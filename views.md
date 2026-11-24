@@ -97,9 +97,14 @@ The hub list is the first screen.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
-- Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
-  time come only from that network's or account's conversations.
+- Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
+  item with the unread count. There is no line listing the row's networks or accounts. While the hub
+  is filtered to a network or account, a row's preview, unread count and time come only from that
+  network's or account's conversations.
+- The avatar's badge says where the row lives. A row on one channel shows that network's icon. A row
+  that spans more than one channel or network (several conversations) shows one **several channels**
+  badge instead: a stack-of-layers glyph in a neutral circle, described as "N channels" for
+  accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
@@ -113,11 +118,14 @@ The hub list is the first screen.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
 - Archived rows are hidden from the hub and listed in the [Archived](#archive) view. A row whose
-  reminder or snooze has come due sits at the top of the unpinned rows with a "Reminder" mark (see
+  snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
+- Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
+  rest of the row opens it.
 
 ### Top bar
 
+- During [multi-select](#multi-select) the contextual selection bar replaces the top bar.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
   [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
@@ -283,27 +291,50 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown quietly:
+Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
-  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
-  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
-  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
-  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
-  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
-  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
-  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
-  dropdown, profile and edit rows, new conversation, filters and search results all use it.
-- Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
-- Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
-  holding a heart, never Instagram's camera logo.
-- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
-  surface, such as the Send button, it sits in the same neutral circle.
+- Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
+  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
+  Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
+  With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
+  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
+  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
+  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
+  search results all use it.
+- **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
+  brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
+  rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
+  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
+  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
+    glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
+  - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
+    at the bottom.
+  - Multi-colour marks sit on white, as the brands show them: Gmail's red, blue, green and yellow
+    "M" envelope (the 2020 logo), Slack's four-colour hash (the 2019 logo), Google Messages' three
+    blue bubbles (the 2022 icon) and Messenger's bubble filled with its blue-to-purple-to-coral
+    gradient and a white lightning bolt (the 2020 logo).
+  - Reddit's mark (the round bubble with the Snoo cut out) and GitHub's (the round Octocat disc) are
+    drawn in the brand colour, Reddit #FF4500 and GitHub #181717, on white.
+  - On a dark theme, near-black brands (X, GitHub, Bitchat) are lightened slightly, so the shape
+    stays visible on the dark surface.
+  - An avatar's badge has a thin ring in the surface colour around it, separating it from the
+    picture.
+  - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
+- **One-colour network icons** (colour icons off): each icon is the single-colour mark alone, drawn
+  in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
+  reads the same in light and dark themes.
+- With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
+  on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
-  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
-  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
+  view's header, the Send dropdown's entries and the channel rail, which then has one
   entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
@@ -314,8 +345,8 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
-- **Remind me…** and **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), or **Clear
-  reminder** while one is set or has come due.
+- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
+  snooze is pending or **Clear** once it has come due.
 - **Archive**, or **Unarchive** in the Archived view (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
@@ -323,6 +354,47 @@ Long-pressing a hub row opens its menu:
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
   [chat-networks.md](chat-networks.md#chat-actions)). Rows of email threads have none of these.
+
+### Multi-select
+
+The user acts on many hub rows at once.
+
+- Tapping a row's picture starts selection with that row selected. Long-pressing a row still opens
+  its [long-press menu](#long-press-menu), which stays the way to act on one row.
+- While selecting, tapping a row or its picture selects or deselects it instead of opening it, and
+  long-pressing a row does the same. A selected row's picture turns into a check mark in a filled
+  circle, and the row gets a subtle highlight. Deselecting the last row ends selection.
+- The top bar becomes a contextual bar: **✕**, which ends selection, "N selected", **Select all**,
+  which selects every row of the currently filtered list (the muted block's rows only while it is
+  expanded), the most common actions as icons, and a "⋮" overflow with the rest. Back ends
+  selection.
+- Selection survives scrolling. When the list changes (a filter, the channel rail, a sync), only the
+  rows still in it stay selected. Opening search ends selection.
+- The actions are the long-press menu's, applied to every selected row exactly as the single-row
+  action applies them; a person row spanning several networks acts on all of its conversations:
+  - **Mark read** (an icon), while a selected row has unread messages, marks every conversation of
+    each row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
+    [Incognito](#incognito)). **Mark unread** (an icon, or in the overflow when Mark read is shown),
+    while a selected chat row has none unread, marks that row's most recent conversation unread.
+  - **Archive** (an icon).
+  - **Mute**, or **Unmute** when every selected row is muted. Rows of email threads are skipped, as
+    their menu has no Mute.
+  - **Snooze…** (an icon), which opens the same Snooze sheet as a single row (see
+    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
+    picked, and **Unsnooze** while a selected row is snoozed.
+  - **Pin to top**, which pins the unpinned rows in list order at the end of the pinned rows, or
+    **Unpin** when every selected row is pinned.
+  - **Labels…** shows every label with a check box: checked when every selected row has it,
+    half-checked when some do. Saving adds the checked labels to every row, removes the unchecked
+    ones from every row and leaves the half-checked ones as they are.
+  - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
+    profile, or **Automatic** returns them to automatic.
+  - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
+    conversation). The confirmation states the count, and how many are deleted on their network
+    and how many only on this device; nothing is deleted before it is confirmed.
+- After an action, selection ends and a snackbar says what was done ("Archived 5 conversations").
+  For Archive, Mute, Unmute, Pin, Unpin and Labels the snackbar offers **Undo**, which restores each
+  row's previous state. When some rows fail, the snackbar says how many.
 
 ### New conversation
 
@@ -431,7 +503,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
   labels.
-- A labelled row shows its labels as small coloured dots after its network glyphs.
+- A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
 - A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
@@ -441,28 +513,45 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 
 ### Reminders and snooze
 
-**Remind me…** brings a chat back at a set time with a notification. **Snooze…** hides it until a
-set time, or until a new message arrives.
+**Snooze…** hides a chat until a set time, then brings it back with a notification. It is the
+only reminder action; there is no separate "Remind me".
 
-- Both are on a hub row's long-press menu and in the header of the person view, the channel view
-  and a merged group, and apply to the whole thread.
-- The times offered are **Later today** (in 3 hours), **Tomorrow** (9:00), **Next week** (Monday
-  9:00) and **Custom…**, which picks a date and time. Later today is not offered after 21:00.
-- Remind me has an option, **Archive until then**, which hides the thread until the reminder fires.
-  Snooze always hides it; its extra choice is **Until a new message**, which has no time.
-- At the due time:
-  - a reminder posts a local notification naming the chat, and the chat returns to the hub;
-  - a snoozed chat returns to the hub without a notification;
-  - either way, the row moves to the top of the unpinned rows with a "Reminder" mark, until the
-    user opens it or taps **Clear reminder**.
-- A hidden thread also comes back early when a new message arrives, like any archived thread. That
-  ends a snooze; a reminder still fires at its time.
-- A thread has at most one reminder or snooze; setting a new one replaces it.
+- It is on a hub row's long-press menu and in the "…" menu of the person view, the channel view and
+  a merged group, and applies to the whole thread.
+- Snooze… opens a sheet. At its top, in large text, is the selected time (for example "Tomorrow
+  10:00"); it starts at the first preset. Below it are the presets, each showing the time it
+  resolves to, computed in local time:
+  - **In 1 hour** and **In 3 hours**, from now, to the minute;
+  - **This evening** (18:00 today), offered only before 17:00;
+  - **Tomorrow morning** (10:00 tomorrow);
+  - **This weekend** (Saturday 10:00), offered Monday to Thursday;
+  - **Next week** (Monday 10:00 of the following week);
+  - **Custom…**, which picks a date and then a time, starting from the selected time.
+- Under the presets is a row that nudges the selected time: **−1 h** and **+1 h**, **−1 d** and
+  **+1 d**, **−1 w** and **+1 w**. Days and weeks keep the wall-clock time across a daylight saving
+  change. A minus button is disabled when its step would put the time in the past.
+- Tapping a preset selects it; **Snooze** confirms the selected time. Long-pressing a preset
+  snoozes to it at once.
+- The chat is hidden from the hub until the time comes, like an archived chat, and listed in the
+  Archived view with its "Snoozed until …" mark.
+- A new message brings the chat back early, like any archived chat, still marked "Snoozed until
+  …". Opening the chat after that new message ends the snooze, so nothing fires. Otherwise the
+  notification still comes at the set time.
+- At the due time the core posts a local notification naming the chat, and the row moves to the
+  top of the unpinned rows with a "Snoozed" mark until the user opens the chat or taps **Clear**.
+- While a snooze is pending the menu offers **Unsnooze**, which cancels it and brings the chat back
+  to the hub; once it has come due, the entry is **Clear**, which removes the mark.
+- A thread has at most one snooze; snoozing again replaces it.
 - Times are kept by the core, so they survive restarts. On Android an exact alarm wakes the core at
   the due time, even in Doze. Anything that came due while the device was off fires when the core
   next starts.
-- Reminders are user-curated state, stored by a stable thread key (see
+- Snoozes are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
+- Earlier versions had two actions, Remind me (optionally archiving) and a notification-less
+  Snooze, which could also wait "until a new message". On upgrade, every timed snooze becomes a
+  snooze that notifies at its time, and a reminder that did not archive keeps firing at its time
+  without hiding the chat. An "until a new message" snooze was a plain archive, so it stays hidden
+  until a new message arrives; it can no longer be created.
 
 ## Profiles
 
@@ -500,7 +589,14 @@ Membership is decided per conversation:
      **person** is a member of it, or
    - the conversation is a GitHub thread whose **repository** (on that account) is a member of it,
      or whose owner is a member as `owner/*`.
-3. A conversation that no custom profile claims is in **Global**.
+3. **The most specific scope wins.** An account holds its GitHub organizations, and an organization
+   its repositories. When several profiles claim a conversation through its account, its
+   organization or its repository, only the profiles with the most specific of these claims keep
+   it; the broader claims give way and are not a conflict. A profile that excludes the thread takes
+   no part, so excluding it from the most specific profile hands it to the next most specific claim.
+   A person member is not on this ladder: it claims the person's thread alongside whichever profile
+   the ladder gives it to.
+4. A conversation that no custom profile claims is in **Global**.
 
 - **Group chats follow their account**, never their members: a group, a group email thread or a
   merged group is claimed through the accounts of its conversations (or an explicit assignment), not
@@ -508,16 +604,29 @@ Membership is decided per conversation:
   account, except GitHub threads, which also follow their repository.
 - Example: with the work GitHub account's `initech/*` in Work and Matus's own repositories in
   Personal, an issue in `initech/api` is in Work, and one in `matusfaro/most` is in Personal, even
-  when both accounts see them. A repository member and an account member that point at different
-  profiles make the thread ambiguous, like a person member on another profile's account.
+  when both accounts see them.
+- Example: with the whole GitHub account in Personal and `initech/*` on the same account in Work,
+  every `initech` thread is in Work only and the rest of the account is in Personal. Nothing is
+  ambiguous. Adding `initech/api` to a third profile moves that repository's threads there and leaves
+  the rest of `initech` in Work.
+- The same ladder applies to any account with sub-scopes a profile can hold; today GitHub
+  organizations and repositories are the only ones.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
-  row's preview, unread count, time and network glyphs come only from its conversations in that
+  row's preview, unread count, time and avatar badge come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
   work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
 - A person member covers the person through merges and splits (see
   [people.md](people.md#profiles)).
-- A conversation that two custom profiles claim is **ambiguous**: it shows in both until the user
-  resolves it (see [Matches and ambiguity](#matches-and-ambiguity)).
+- A conversation that two custom profiles still claim after the most specific scope wins is
+  **ambiguous**: it shows in both until the user resolves it (see
+  [Matches and ambiguity](#matches-and-ambiguity)). That happens only when the claims are equally
+  specific, or on different ladders:
+  - both profiles hold the same account, the same organization or the same repository;
+  - one holds the person and the other the account (or organization or repository) of the
+    person's conversation, such as a colleague who is a member of Personal texting on the work
+    WhatsApp that is in Work. A person and an account are different kinds of scope, neither more
+    specific than the other, so the user decides;
+  - both hold the same person.
 
 ### Switching profile
 
@@ -560,6 +669,17 @@ active profile's editor directly (the list under Everything). A custom profile's
   organization member `owner/*`, the default way to claim GitHub threads. An expand arrow on the
   row reveals that organization's repositories, collapsed by default, each with its own switch for
   a single-repository member;
+- under an account, organization or repository row, a **scope note** when another custom profile
+  holds an overlapping scope, so the user sees the outcome before and after flipping the switch:
+  - the same scope: "Also in Personal, so its chats show in both" in the error colour while this
+    profile holds it too, or "In Personal" while it does not;
+  - a narrower scope in another profile: "Org initech is in Work; this profile gets the rest of
+    GitHub" (or "Org initech is in Work" while this profile does not hold the row); several are
+    joined, as "Org acme and org initech are in Work";
+  - a broader scope in another profile, while this profile holds the row: "Personal has the rest of
+    GitHub". The row's chats are this profile's; this is not a conflict.
+  - An account is named by its network alone ("GitHub") while the network has one account, else
+    with the account ("GitHub · matus").
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -574,11 +694,17 @@ The **Matches** section of a profile's editor lists the threads the profile hold
 got there: **account** (with the account's name), **person**, **repository** (with the repository's
 name), **both** (more than one of these), or **assigned**.
 
-- **Ambiguous** threads come first and are highlighted:
-  - a thread with a conversation that another custom profile also claims;
-  - in particular, a person member of this profile whose conversation is on an account that belongs
-    to another profile, or a repository member whose account belongs to another profile.
-  Each says which other profile claims it and how ("Also in Personal through WhatsApp · +1 613…").
+- **Ambiguous** threads come first and are highlighted: a thread with a conversation that another
+  custom profile also holds after the most specific scope wins (see
+  [Which profile a conversation is in](#which-profile-a-conversation-is-in)), such as a person
+  member of this profile whose conversation is on an account that belongs to another profile.
+- Each ambiguous thread says why, naming both profiles and what each holds: "In both Work and
+  Personal because both include GitHub org acme" when they hold the same scope, or "In both Work
+  and Personal: Work includes WhatsApp · +1 613…, Personal includes the person" when they hold
+  different kinds of scope.
+- A thread this profile holds through a more specific scope than another profile's says so, in
+  the normal colour: "Through GitHub org initech, ahead of Personal's GitHub". It is not
+  ambiguous. Threads a more specific scope in another profile takes are not listed.
 - Each ambiguous thread offers one-tap resolutions: **Keep in <this profile>**, **Move to <other
   profile>** (one per other profile), **Move to Global** and **Exclude**. The first three assign the
   thread; Exclude keeps it out of this profile only.
@@ -624,7 +750,7 @@ into one chat.
 ### Header
 
 The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
-[Pinning](#pinning)), Remind me…, Snooze… and Archive (see
+[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
@@ -1180,6 +1306,47 @@ The **Voice and translation** screen, in Settings → Language, holds:
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 
+## One-time codes
+
+`most` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
+from every source: SMS and RCS, email, WhatsApp, Telegram, Signal and the other chats. It offers each
+code where it can be used at once. The research and the options weighed are in
+[plan/one-time-codes.md](plan/one-time-codes.md).
+
+- **Which messages:** an incoming message from someone else that notifies (or is held for a
+  profile's summary) and is less than 15 minutes old. History, the user's own messages and muted
+  chats never offer a code.
+- **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
+  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be near a code word in
+  one of several languages: "code", "OTP", "PIN", "passcode", "kód", "Bestätigungscode", "código"
+  and others. Amounts, dates, times, phone numbers, card endings, links, and order, tracking,
+  reference and promo codes are not codes. Each code gets a confidence: high or medium.
+- **The issuer** is the service the code is for ("Your Revolut code…", "G-" for Google, an SMS sender
+  name, the email's sender), shown with the source: "Revolut · SMS".
+- **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
+  minutes. After it, the code is no longer offered; the message stays.
+- **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
+  in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
+  "Expires in 9 min", and a **Copy 123 456** button (see
+  [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
+- **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
+  the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
+  **Copy** and **✕**. Tapping the text opens the chat. It goes away when the code is copied,
+  dismissed or expired, and the same code is never offered twice.
+- **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
+  suggestion show dots. Copying changes nothing else: the message is not marked read, no read
+  receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
+  later follows the receipt policy as always.
+- **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
+  only while the phone is unlocked and never Telegram's own login code. The banner and the
+  notification then say "Copied". `most` does not clear the clipboard afterwards: it cannot tell
+  from the background whether the user copied something since. Android clears it on its own.
+- **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
+  any other message.
+- **Settings:** **One-time codes** (on) and **Copy codes automatically** (off), on Settings →
+  Notifications (see [Sections](#sections)). The channel's sound and lock-screen behaviour are
+  Android's own channel settings.
+
 ## Search
 
 Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
@@ -1216,26 +1383,61 @@ action. It is organised into sections.
 
 ### Sections
 
-- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards, the
-  connection doctor, the calendar and phone sources, and Bitchat.
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
+  among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People directory](#people-directory), with the merge suggestions (see
   [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
   splitting people.
+- **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
+  networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
-  the event reminders (in the calendar account's settings).
+  the event reminders (in the calendar account's settings). It also holds the
+  [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
 - **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
   [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+- **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
+  icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
+  across restarts.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
-- **About:** the app's name and what it is.
+- **About:** the app's name and what it is, and its licences (see [About](#about)).
+
+### About
+
+The About page says what `most` is and meets the AGPL's offer of source. It shows:
+
+- **most**, the one-line description, and the version: the version name, the build number
+  (versionCode) and the git commit the APK was built from, when the build knows it
+  ("0.1.0 (build 1, 802c6d9)").
+- **Licence:** "most is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
+  in the app.
+- **Source code on GitHub:** opens https://github.com/smotanacom/most in the browser.
+- **Report an issue:** opens https://github.com/smotanacom/most/issues in the browser.
+- **Open-source licences:** opens the list of every third-party component bundled in the APK.
+
+The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
+core (the mautrix bridges, mautrix-go, gotd, whatsmeow, signalmeow and the rest), the Android and
+Kotlin libraries, the native libraries (libsignal-ffi, whisper.cpp), and the data, models and
+artwork (the speech and translation models, ML Kit, the GeoNames gazetteer, OpenStreetMap tiles and
+the Simple Icons network marks with their trademark note). Each row shows the component's name,
+version and licence; tapping it shows its link (opened in the browser) and its full licence text.
+A search field filters the list by name or licence.
+
+- The list is generated at build time, never maintained by hand: the Go modules from `go list` over
+  the packages linked into `libmost.so` with each module's own licence files, the Android libraries
+  from their Maven metadata (the AboutLibraries Gradle plugin), and the native, data and model
+  entries from a short checked-in list beside `deliverable/NOTICE`. `deliverable/NOTICE` carries
+  the same attributions in text.
+- The list and the texts ship inside the APK as one compressed file, so both screens work offline.
+  Only the GitHub links need the network.
 
 ### Where the old menu items went
 
@@ -1320,8 +1522,12 @@ Each chat account's settings page has a **Contacts sync** section (see
 - LinkedIn and Messenger accounts offer **Import connections** and **Import friends**: the user
   picks their export file, with the steps to request it from the network.
 
-The Accounts page has a **Contacts** card with the global **Search networks while typing** switch,
-on by default, and one status line per account's directory.
+Settings → **Contacts** holds what concerns contacts across accounts:
+
+- **Phone contacts:** whether the phone's address book is used, with the **Use phone contacts**
+  opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
+- The global **Search networks while typing** switch, on by default.
+- One status line per account's directory.
 
 ## Connect
 
@@ -1349,10 +1555,18 @@ in the hub's top bar, beside the "…" menu (one tap).
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
   - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;
   - Telegram: `https://t.me/<username>`, or `https://t.me/+<number>` without a username;
-  - Signal: `https://signal.me/#p/<number>` (E.164);
-  - Messenger: `https://www.facebook.com/profile.php?id=<id>`;
-  - LinkedIn: `https://www.linkedin.com/in/<id>`;
-  - Instagram and X: `https://www.instagram.com/<username>`, `https://x.com/<username>`;
+  - Signal: the account's username link, `https://signal.me/#eu/…`, the code Signal itself shows
+    under Profile → QR code or link, read from the account record the device already synced; or
+    `https://signal.me/#p/<number>` (E.164) when the account has no username;
+  - Messenger: `https://m.me/<username or id>`, which opens a Messenger chat (a
+    `facebook.com/profile.php` link opens the Facebook profile instead);
+  - LinkedIn: `https://www.linkedin.com/in/<slug>?fromQR=1`, the form LinkedIn's own QR code holds,
+    with the account's public profile slug. The connector knows only the member ID, which no
+    profile link accepts, so the core reads the slug once with the account's own session (one
+    request to LinkedIn's own profile endpoint, kept for hours). Without a slug there is no
+    LinkedIn code;
+  - Instagram: `https://www.instagram.com/<username>`; X: `https://x.com/<username>`, or
+    `https://x.com/intent/user?user_id=<id>` without a username;
   - Discord: `https://discord.com/users/<id>`;
   - Reddit: `https://www.reddit.com/user/<username>`;
   - GitHub: `https://github.com/<login>`;
@@ -1363,9 +1577,46 @@ in the hub's top bar, beside the "…" menu (one tap).
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code.
+- **Captions.** A code that only works in some conditions, or opens a profile rather than a chat,
+  has one line under the handle on the card: "Works if they can find you by phone number" (a
+  Telegram phone link), "Works if your number is findable on Signal" (a Signal phone link), "Opens
+  your profile, not a chat" (LinkedIn, Instagram, X, GitHub, Reddit), "Opens your profile, not a
+  chat; some details only show to friends" (Discord) and "Scan with Bitchat to verify". A
+  contact's codes say "their" instead of "your".
+- **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
+  **Copy address** or **Copy code** for a phone, email or Bitchat code).
+  - **Share** opens the system share sheet with a picture and a text. The picture is the code
+    1024 px wide on white with a margin, and under it the person's name and the network and handle,
+    so it makes sense on its own. The text is a short line with the link, which the receiver can
+    tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", or for Bitchat,
+    whose code is not a link, "Verify me on Bitchat: bitchat://verify?…". The picture is kept in
+    the app's cache, one file per network that each share overwrites; other networks' pictures go
+    after a day.
+  - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
+    text reads "Nadja on WhatsApp: …".
+  - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
+- **Which apps open the codes.** What each code does when scanned, from the networks' documentation;
+  none of it has been tried on a phone yet, and no network documents what its in-app scanner does
+  with a plain link:
+
+  | Code | Phone camera or Lens | The app's own scanner | Opens | Limits | Verified |
+  |---|---|---|---|---|---|
+  | WhatsApp `wa.me/<number>` | opens WhatsApp | not documented for plain `wa.me` links | a chat | the number must be on WhatsApp | link: docs; scanner: unverified |
+  | Telegram `t.me/<username>` | opens Telegram | Telegram's own username codes are this link | a chat | a public username | docs |
+  | Telegram `t.me/+<number>` | opens Telegram | not documented | a chat | only when the user's privacy settings let others find them by number | docs; setting name: unverified |
+  | Signal username link `signal.me/#eu/…` | opens Signal | Signal's own code | a chat | stops working when the user resets their link | docs |
+  | Signal `signal.me/#p/<number>` | opens Signal | not documented | a chat | "Who can find me by my number" must allow it | setting: docs; link form: unverified |
+  | Messenger `m.me/<username or id>` | opens Messenger | not documented | a chat | numeric personal IDs are not documented | unverified |
+  | LinkedIn `linkedin.com/in/<slug>?fromQR=1` | opens LinkedIn | LinkedIn's own code holds this URL | the profile, with Connect | a public profile slug | the code's URL: decoded from LinkedIn's own code; slug: docs |
+  | Instagram `instagram.com/<username>` | opens Instagram | not documented for plain links | the profile | a private account shows little | unverified |
+  | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |
+  | Discord `discord.com/users/<id>` | opens Discord | the scanner is for signing in | the profile | Profile Privacy can hide details from non-friends | privacy: docs; link: unverified |
+  | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
+  | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
-  identities (phones, emails, usernames and network IDs), with the same card and wrapping chips.
+  identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and
+  Share and Copy buttons.
   Share mode does not scan, so its background is dark instead of the camera: the screen is held out
   for someone else to scan a friend's details, and a scan there would leave it unclear whose details
   it belongs to.
@@ -1377,7 +1628,8 @@ in the hub's top bar, beside the "…" menu (one tap).
     Telegram;
   - `signal.me/#p/<number>` and `signal.me/#eu/…` usernames: Signal;
   - `linkedin.com/in/<id>`: LinkedIn; `instagram.com/<username>`: Instagram;
-    `x.com/<username>` and `twitter.com/<username>`: X; `discord.com/users/<id>`: Discord, and
+    `x.com/<username>`, `twitter.com/<username>` and `x.com/intent/user?user_id=`: X;
+    `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
     `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
     `reddit.com/user/<name>`: Reddit;

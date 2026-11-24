@@ -112,6 +112,8 @@ type Core struct {
 	calls     callTracker
 	sched     scheduler
 	profiles  profileState
+	// handles caches the accounts' own handles for Connect (connect.go).
+	handles ownHandles
 
 	people      *people.Engine
 	peopleDirty chan struct{}

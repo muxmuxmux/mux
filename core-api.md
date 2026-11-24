@@ -43,10 +43,9 @@ It also offers the actions the hub, person view and merge screens need:
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
-- reminders and snooze (see [views.md](views.md#reminders-and-snooze)): set and clear a thread's
-  reminder or snooze, and a tick that fires whatever is due. The core pushes the next due time as
-  an event, so the platform can wake it with an alarm, and pushes each fired reminder that
-  notifies, for the platform to show
+- snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
+  its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
+  so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
 - blasts (see [outbound.md](outbound.md#message-blasts)): preview a blast's recipients, channels
   and texts; create it, which needs the explicit confirmation flag; list blasts; get one with each
   recipient's status; retry its failed recipients; and stop it. The core sends a confirmed blast's

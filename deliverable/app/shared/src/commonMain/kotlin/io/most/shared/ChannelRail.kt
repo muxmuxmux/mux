@@ -197,7 +197,10 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            Box(
+            if (icon == null && color == null && network != null && NetworkLogos.colour) {
+                // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
+                NetworkTile(network, 40.dp, RoundedCornerShape(12.dp), markFraction = 0.55f, selected = selected, contentDescription = null)
+            } else Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,

@@ -35,6 +35,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -56,6 +57,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +74,20 @@ private fun chipGlyph(network: String): ImageVector = when (network) {
     "contact", "phone" -> Glyphs.Contact
     "email" -> Glyphs.Mail
     else -> networkGlyph(network)
+}
+
+/** The network ID whose colours a Connect chip takes: a phone number is a call, a contact a contact. */
+fun chipColourNetwork(network: String): String = when (network) {
+    "phone" -> "androidcalllog"
+    "contact" -> "androidcontacts"
+    else -> network
+}
+
+/** A Connect chip's icon: the colour network icon while those are on, else the plain glyph. */
+@Composable
+private fun ChipIcon(network: String, size: Int) {
+    if (NetworkLogos.colour) NetworkTile(chipColourNetwork(network), size.dp, contentDescription = null)
+    else Icon(chipGlyph(network), contentDescription = null, modifier = Modifier.size(size.dp))
 }
 
 /** Draws a QR code with its quiet zone, dark on white whatever the theme. */
@@ -126,6 +143,8 @@ fun ConnectScreen(
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openUrl = rememberUrlOpener { notice = it }
+    val shareCode = rememberQrSharer { notice = it }
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(sharePersonId) {
         try {
@@ -215,7 +234,14 @@ fun ConnectScreen(
                             val code = list.firstOrNull { it.key == picked } ?: list.first()
                             // While a scan's card is open the code shrinks so both fit, and stays scannable.
                             val qrMax = if (scan != null) minOf(180.dp, screenHeight * 0.25f) else screenHeight * 0.5f
-                            CodeCard(code, ownerName, ownerAvatar, api, qrMax)
+                            CodeCard(code, ownerName, ownerAvatar, api, qrMax, own = !share,
+                                onShare = {
+                                    shareCode(QrSharePayload(slot = code.network, content = code.content,
+                                        title = ownerName.ifBlank { if (share) "" else "My code" },
+                                        caption = "${code.label} · ${code.handle}",
+                                        text = shareText(code, ownerName, own = !share)))
+                                },
+                                onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
                             if (scan == null) {
                                 FlowRow(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.55f))
@@ -224,7 +250,7 @@ fun ConnectScreen(
                                 ) {
                                     for (c in list) {
                                         FilterChip(selected = c.key == code.key, onClick = { pick(c.key) },
-                                            leadingIcon = { Icon(chipGlyph(c.network), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            leadingIcon = { ChipIcon(c.network, 16) },
                                             label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 labelColor = Color.White,
@@ -297,8 +323,18 @@ private fun OverlayText(text: String, color: Color = Color.White) {
 }
 
 /** The solid white card with whose code it is and the code itself, scannable over any background. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CodeCard(code: QrCode, ownerName: String, ownerAvatar: String, api: Api, qrMax: Dp) {
+private fun CodeCard(
+    code: QrCode,
+    ownerName: String,
+    ownerAvatar: String,
+    api: Api,
+    qrMax: Dp,
+    own: Boolean,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -321,6 +357,21 @@ private fun CodeCard(code: QrCode, ownerName: String, ownerAvatar: String, api: 
             Spacer(Modifier.height(4.dp))
             Text(code.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1A56DB))
             Text(code.handle, fontWeight = FontWeight.Medium, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Codes that only work in some conditions, or open a profile rather than a chat, say so.
+            codeCaption(code, own)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF555555), textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            val accent = Color(0xFF1A56DB)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                Button(onClick = onShare, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)) {
+                    Text(shareLabel(code, ownerName, own), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(onClick = onCopy, colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) {
+                    Text(copyLabel(code), maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -343,7 +394,7 @@ private fun ScanCard(
     Card(modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(chipGlyph(s.network.ifBlank { if (s.kind == ScanKind.Contact) "contact" else "" }), contentDescription = null, modifier = Modifier.size(22.dp))
+                ChipIcon(s.network.ifBlank { if (s.kind == ScanKind.Contact) "contact" else "" }, 22)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.networkName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
