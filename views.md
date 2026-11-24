@@ -1471,7 +1471,7 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
   |---|---|
   | exact (the whole name or field is the query) | 1.00 |
   | prefix (the name starts with the query) | 0.85 |
-  | word prefix (a word starts with each query word; for messages, a whole word) | 0.70 |
+  | word prefix (a word starts with each query word) | 0.70 |
   | typo (each query word of 4 or more letters within 1 edit, or 2 edits from 8 letters, of a word) | 0.45 |
   | substring (inside a word) | 0.30 |
 
@@ -1479,20 +1479,23 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
   0.65.
 - **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
   (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
-- **type**: person 1.0, chat 0.95, file 0.65, message, media, location, link and event 0.6, call
-  0.5.
+- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
+  call 0.5.
 - **closeness**, for people, and for messages and chats through their conversation's person
   (0 to 1, capped):
   - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
-    friend or connection 0.15, another directory member 0.05, a search result 0;
+    friend or connection 0.15, another directory member 0.05, a search result 0; a group chat
+    starts at 0.3;
   - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
   - how recently: up to 0.2, fading over about three months since the last activity;
   - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
 - **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
+  With type chips and no query, messages are listed by time alone, newest first, with no
+  per-conversation limit.
 - **diversity**: within one conversation, each further message counts 0.6 times the one before
   it, and at most 5 messages of one conversation are listed, so one long thread does not flood
   the list. A person found several ways is listed once, with their best reason.
-- Ties go to the most recent, then the name.
+- Ties go to the most recent, then the name. The list holds at most 60 results.
 
 ### Search in other screens
 
