@@ -144,6 +144,9 @@ type NewChatOption struct {
 	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn
 	// connections", directory.md "Provenance").
 	Known string `json:"known,omitempty"`
+	// Media is what the network takes in a 1:1, so the composer offers it before the chat exists
+	// (chat-networks.md "Sending media"); nil when unknown.
+	Media *MediaFeatures `json:"media,omitempty"`
 }
 
 // isChatNetwork reports whether network is a bridge network linked into this build.
@@ -198,6 +201,11 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 		opt.AccountID, opt.Available, opt.Reason = caps.AccountID, caps.StartChat, caps.StartReason
 		if opt.Available && network == "gmessages" && len(ii.Phones) == 0 {
 			opt.Available, opt.Reason = false, "No phone number for this contact on Messages"
+		}
+		if opt.Available {
+			if h, login, err := c.chatLogin(network, opt.AccountID); err == nil {
+				opt.Media = c.dmMediaOf(h, login)
+			}
 		}
 		out = append(out, opt)
 	}

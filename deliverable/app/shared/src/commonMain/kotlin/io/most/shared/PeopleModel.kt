@@ -36,6 +36,8 @@ data class Thread(
     val draft: String = "",
     val archived: Boolean = false,
     val reminder: ReminderInfo? = null,
+    /** The thread's pending send-later messages, for the row's clock mark (views.md "Hub list"). */
+    val scheduled: Int = 0,
     val labels: List<Long> = emptyList(),
     /** owner/name of the thread's GitHub conversations. */
     val githubRepos: List<String> = emptyList(),
@@ -149,18 +151,27 @@ data class PersonDetail(
     val defaultChannel: DefaultChannel? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
+    val logoVerified: Boolean = false,
 )
 
-/** A chosen photo: an identity's ("network/native") or a group conversation's picture, or the user's own blob. */
+/**
+ * A chosen photo: an identity's ("network/native") or a group conversation's picture, the user's own
+ * blob, or a pinned sender logo or initials ([logo] "bimi", "favicon" or "initials").
+ */
 @Serializable
-data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "")
+data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "", val logo: String = "")
 
-/** Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file ([path]), or Automatic. */
-suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "") {
+/**
+ * Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file
+ * ([path]), a sender logo or initials ([logo]), or Automatic.
+ */
+suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: String = "", logo: String = "") {
     client.call("person.set_photo", buildJsonObject {
         put("person_id", personId)
         if (identity.isNotBlank()) put("identity", identity)
         if (path.isNotBlank()) put("path", path)
+        if (logo.isNotBlank()) put("logo", logo)
     })
 }
 
@@ -201,6 +212,8 @@ data class NewChatOption(
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
     val known: String = "",
+    /** What the network takes in a 1:1, offered before the chat exists (chat-networks.md "Sending media"). */
+    val media: MediaFeatures? = null,
 )
 
 /** What a network can do for new conversations (views.md "New conversation"). */
@@ -275,6 +288,8 @@ data class HubFilter(
     val spaces: List<String> = emptyList(),
     /** Only threads whose person has a Graph moment today; applied in the app (graph.md "Moments"). */
     val momentsOnly: Boolean = false,
+    /** Only conversations their source archived: Tracking's past trips (tracking.md "Past trips"). */
+    val pastOnly: Boolean = false,
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -291,6 +306,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.snoozedOnly) put("snoozed_only", true)
+        if (filter.pastOnly) put("past_only", true)
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))

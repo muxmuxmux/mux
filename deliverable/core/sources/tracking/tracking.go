@@ -1,0 +1,1471 @@
+// Package tracking is the Tracking source (tracking.md): it reads stored emails and Google Messages
+// texts, keeps one conversation per delivery, flight or booking with its status card, polls the
+// user's optional live-update services and fires the check-in reminders. Detection itself is the
+// pure package most/core/tracking.
+//
+// Logs and errors never carry numbers, codes, names or message text (safety.md).
+package tracking
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"most/core/sources/gmail"
+	"most/core/store"
+	trk "most/core/tracking"
+)
+
+// Network and account of the Tracking source.
+const (
+	Network   = "tracking"
+	AccountID = Network + ":device"
+	prefScope = "tracking"
+	// backfillVersion is bumped when detection improves enough to read the window again.
+	backfillVersion = "3"
+	scanBatch       = 400
+)
+
+// Sink receives the source's changes.
+type Sink interface {
+	ItemAdded(ctx context.Context, it *store.Item, notify bool)
+	ConversationChanged(ctx context.Context, conversationID int64)
+}
+
+// Blobs reads a cached raw MIME by its blob ref; an error when it is not on the device.
+type Blobs func(ref string) ([]byte, error)
+
+// Secrets keeps the services' API keys.
+type Secrets interface {
+	Get(key string) (string, error)
+	Put(key, value string) error
+	Delete(key string) error
+}
+
+// Options configure the engine.
+type Options struct {
+	Store   *store.Store
+	Sink    Sink
+	Blobs   Blobs
+	Secrets Secrets
+	HTTP    *http.Client
+	Now     func() time.Time
+	Loc     func() *time.Location
+	// Bases overrides service base URLs, for tests.
+	Bases map[string]string
+}
+
+// Engine is the Tracking source.
+type Engine struct {
+	o  Options
+	mu sync.Mutex
+	// backfilling is set while the backfill runs.
+	backfilling bool
+}
+
+// New makes the engine.
+func New(o Options) *Engine {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Loc == nil {
+		o.Loc = func() *time.Location { return time.Local }
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: 30 * time.Second}
+	}
+	return &Engine{o: o}
+}
+
+func (e *Engine) st() *store.Store { return e.o.Store }
+
+// Settings are the user's Tracking settings (tracking.md "What the user sees").
+type Settings struct {
+	Enabled         bool           `json:"enabled"`
+	DeliveryService string         `json:"delivery_service"`
+	FlightService   string         `json:"flight_service"`
+	CheckinReminder bool           `json:"checkin_reminder"`
+	LeaveReminder   bool           `json:"leave_reminder"`
+	LeaveMinutes    int            `json:"leave_minutes"`
+	Budgets         map[string]int `json:"budgets"`
+	// LookbackDays is how far back the server lookback and the backfill read (tracking.md "Lookback").
+	LookbackDays int `json:"lookback_days"`
+}
+
+// Settings reads the settings; Tracking is on by default.
+func (e *Engine) Settings(ctx context.Context) Settings {
+	p, _ := e.st().Prefs(ctx, prefScope)
+	s := Settings{Enabled: p["enabled"] != "0", DeliveryService: p["delivery_service"], FlightService: p["flight_service"],
+		CheckinReminder: p["checkin_reminder"] != "0", LeaveReminder: p["leave_reminder"] == "1", LeaveMinutes: 180, Budgets: map[string]int{}}
+	if s.DeliveryService == "" {
+		s.DeliveryService = "off"
+	}
+	if s.FlightService == "" {
+		s.FlightService = "off"
+	}
+	if n, err := strconv.Atoi(p["leave_minutes"]); err == nil && n > 0 {
+		s.LeaveMinutes = n
+	}
+	s.LookbackDays = LookbackDays
+	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
+		s.LookbackDays = n
+	}
+	for _, svc := range Services {
+		s.Budgets[svc.ID] = svc.Budget
+		if n, err := strconv.Atoi(p["budget."+svc.ID]); err == nil && n >= 0 {
+			s.Budgets[svc.ID] = n
+		}
+	}
+	return s
+}
+
+// Change is a settings change; nil fields stay.
+type Change struct {
+	Enabled         *bool          `json:"enabled"`
+	DeliveryService *string        `json:"delivery_service"`
+	FlightService   *string        `json:"flight_service"`
+	CheckinReminder *bool          `json:"checkin_reminder"`
+	LeaveReminder   *bool          `json:"leave_reminder"`
+	LeaveMinutes    *int           `json:"leave_minutes"`
+	Budgets         map[string]int `json:"budgets"`
+	LookbackDays    *int           `json:"lookback_days"`
+}
+
+// Set applies a settings change.
+func (e *Engine) Set(ctx context.Context, c Change) error {
+	st := e.st()
+	b := func(v bool) string {
+		if v {
+			return "1"
+		}
+		return "0"
+	}
+	if c.Enabled != nil {
+		if err := st.SetPref(ctx, prefScope, "enabled", b(*c.Enabled)); err != nil {
+			return err
+		}
+		if *c.Enabled {
+			if err := EnsureAccount(ctx, st); err != nil {
+				return err
+			}
+		}
+	}
+	if c.DeliveryService != nil {
+		switch *c.DeliveryService {
+		case "off", "aftership", "ship24":
+		default:
+			return fmt.Errorf("unknown delivery service %q", *c.DeliveryService)
+		}
+		_ = st.SetPref(ctx, prefScope, "delivery_service", *c.DeliveryService)
+		e.reschedule(ctx)
+	}
+	if c.FlightService != nil {
+		switch *c.FlightService {
+		case "off", "aviationstack", "aeroapi":
+		default:
+			return fmt.Errorf("unknown flight service %q", *c.FlightService)
+		}
+		_ = st.SetPref(ctx, prefScope, "flight_service", *c.FlightService)
+		e.reschedule(ctx)
+	}
+	if c.CheckinReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "checkin_reminder", b(*c.CheckinReminder))
+	}
+	if c.LeaveReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "leave_reminder", b(*c.LeaveReminder))
+	}
+	if c.LeaveMinutes != nil && *c.LeaveMinutes > 0 && *c.LeaveMinutes <= 24*60 {
+		_ = st.SetPref(ctx, prefScope, "leave_minutes", strconv.Itoa(*c.LeaveMinutes))
+	}
+	if c.LookbackDays != nil {
+		if *c.LookbackDays < 30 || *c.LookbackDays > 3*365 {
+			return fmt.Errorf("lookback must be 30 to %d days", 3*365)
+		}
+		_ = st.SetPref(ctx, prefScope, "lookback_days", strconv.Itoa(*c.LookbackDays))
+	}
+	for id, n := range c.Budgets {
+		if serviceByID(id) == nil || n < 0 {
+			return fmt.Errorf("unknown service %q", id)
+		}
+		_ = st.SetPref(ctx, prefScope, "budget."+id, strconv.Itoa(n))
+	}
+	return nil
+}
+
+// EnsureAccount creates the Tracking account.
+func EnsureAccount(ctx context.Context, st *store.Store) error {
+	if a, err := st.GetAccount(ctx, AccountID); err == nil && a != nil {
+		return nil
+	}
+	if err := st.UpsertAccount(ctx, &store.Account{ID: AccountID, Kind: "tracking", Network: Network, LoginID: "device", RemoteName: "Tracking"}); err != nil {
+		return err
+	}
+	_, err := st.SetAccountState(ctx, AccountID, "CONNECTED", "", "", "")
+	return err
+}
+
+// Remove turns Tracking off after its account was removed: its keys go too.
+func (e *Engine) Remove(ctx context.Context) {
+	_ = e.st().SetPref(ctx, prefScope, "enabled", "0")
+	for _, s := range Services {
+		if e.o.Secrets != nil {
+			_ = e.o.Secrets.Delete(secretKey(s.ID))
+		}
+	}
+}
+
+// Start creates the account while Tracking is on, so the backfill and the rail entry follow.
+func (e *Engine) Start(ctx context.Context) error {
+	if !e.Settings(ctx).Enabled {
+		return nil
+	}
+	return EnsureAccount(ctx, e.st())
+}
+
+// Active counts the chats that are not archived, by kind.
+type Active struct {
+	Total      int `json:"active"`
+	Deliveries int `json:"deliveries"`
+	Flights    int `json:"flights"`
+	Other      int `json:"other"`
+}
+
+// CountActive counts active chats.
+func (e *Engine) CountActive(ctx context.Context) (Active, error) {
+	var a Active
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.kind, COUNT(*) FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
+		WHERE c.archived = 0 GROUP BY t.kind`)
+	if err != nil {
+		return a, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var n int
+		if err = rows.Scan(&k, &n); err != nil {
+			return a, err
+		}
+		a.Total += n
+		switch k {
+		case trk.KindDelivery:
+			a.Deliveries += n
+		case trk.KindFlight:
+			a.Flights += n
+		default:
+			a.Other += n
+		}
+	}
+	return a, rows.Err()
+}
+
+// source is one email or text to read.
+type source struct {
+	itemID   int64
+	native   string
+	kind     string
+	ts       int64
+	payload  string
+	summary  string
+	blobRef  string
+	convID   int64
+	network  string
+	sender   string // SMS: the sender's name or short code
+	phone    string // SMS: the sender's phone number
+	subject  string
+	authed   bool
+	fromName string
+}
+
+// candidates reads the emails and 1:1 texts after the cursor, up to through, since a time.
+func (e *Engine) candidates(ctx context.Context, after, through, since int64, limit int) ([]source, int64, error) {
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT it.id, it.native_id, it.kind, it.ts, it.payload, it.summary, it.blob_ref, it.conversation_id, a.network,
+			COALESCE(si.display_name, ''),
+			COALESCE((SELECT k.value FROM most_identity_key k WHERE k.identity_id = si.id AND k.type = 'phone' LIMIT 1), '')
+		FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id JOIN most_account a ON a.id = c.account_id
+		LEFT JOIN most_identity si ON si.id = it.sender_identity_id
+		WHERE it.id > ? AND it.id <= ? AND it.from_me = 0 AND it.relation_type = '' AND it.ts >= ?
+			AND ((it.kind = 'email' AND a.network IN ('gmail', 'outlook', 'imap')) OR (it.kind = 'message' AND a.network = 'gmessages' AND c.kind = 'dm'))
+		ORDER BY it.id LIMIT ?`, after, through, since, limit)
+	if err != nil {
+		return nil, after, err
+	}
+	defer rows.Close()
+	var out []source
+	last := after
+	for rows.Next() {
+		var s source
+		if err = rows.Scan(&s.itemID, &s.native, &s.kind, &s.ts, &s.payload, &s.summary, &s.blobRef, &s.convID, &s.network, &s.sender, &s.phone); err != nil {
+			return nil, after, err
+		}
+		last = s.itemID
+		out = append(out, s)
+	}
+	return out, last, rows.Err()
+}
+
+// Read is the outcome of reading one source.
+type Read struct {
+	Findings []trk.Finding
+	Authed   bool
+	Email    bool
+	Parsed   bool // read in full (passed the quick check)
+}
+
+// read detects what one source says.
+func (e *Engine) read(s *source) Read {
+	loc := e.o.Loc()
+	if s.kind != "email" {
+		var m struct {
+			Body string `json:"body"`
+		}
+		_ = json.Unmarshal([]byte(s.payload), &m)
+		body := m.Body
+		if body == "" {
+			body = s.summary
+		}
+		if !trk.Candidate("", body, "") {
+			return Read{}
+		}
+		s.authed = trk.SMSSenderTrusted(s.sender, s.phone)
+		s.subject = firstLine(body)
+		s.fromName = s.sender
+		fs := trk.Detect(trk.Input{Network: "gmessages", TS: time.UnixMilli(s.ts), From: s.sender, FromName: s.sender, Text: body, Zone: loc})
+		return Read{Findings: fs, Authed: s.authed, Parsed: true}
+	}
+	p, err := gmail.DecodePayload(json.RawMessage(s.payload))
+	if err != nil {
+		return Read{Email: true}
+	}
+	s.subject, s.fromName = p.Subject, firstNonEmpty(p.From.Name, p.From.Addr)
+	if !trk.Candidate(p.Subject, p.Text, p.From.Addr) {
+		return Read{Email: true}
+	}
+	in := trk.Input{Network: s.network, TS: time.UnixMilli(s.ts), From: p.From.Addr, FromName: p.From.Name, Subject: p.Subject, Text: p.Text, Zone: loc}
+	var auth gmail.AuthResult
+	if p.Auth != nil {
+		auth = *p.Auth
+	}
+	if s.blobRef != "" && e.o.Blobs != nil {
+		if raw, err := e.o.Blobs(s.blobRef); err == nil {
+			if parsed, err := gmail.Parse(raw); err == nil && parsed != nil {
+				in.HTML = parsed.HTML
+				if p.Auth == nil {
+					auth = parsed.Auth
+				}
+				if in.Text == "" {
+					in.Text, _ = gmail.Strip(parsed.PlainText, parsed.HTML)
+				}
+			}
+		}
+	}
+	s.authed = auth.Authenticated(s.network, p.From.Addr)
+	if s.authed {
+		in.Domain = auth.Domain
+	}
+	return Read{Findings: trk.Detect(in), Authed: s.authed, Email: true, Parsed: true}
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len([]rune(s)) > 100 {
+		s = string([]rune(s)[:99]) + "…"
+	}
+	return s
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// ScanNew reads the emails and texts that arrived since the last scan and applies their findings
+// at once. Before the backfill has run it does nothing: the backfill reads them.
+func (e *Engine) ScanNew(ctx context.Context) (changed bool, err error) {
+	if !e.Settings(ctx).Enabled {
+		return false, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := e.st()
+	cur, _ := st.SourceState(ctx, AccountID, "cursor")
+	if cur == "" {
+		return false, nil
+	}
+	cursor, _ := strconv.ParseInt(cur, 10, 64)
+	now := e.o.Now()
+	for {
+		batch, last, err := e.candidates(ctx, cursor, 1<<62, now.AddDate(0, 0, -e.Settings(ctx).LookbackDays).UnixMilli(), scanBatch)
+		if err != nil {
+			return changed, err
+		}
+		for i := range batch {
+			r := e.read(&batch[i])
+			for _, f := range r.Findings {
+				c, err := e.apply(ctx, &batch[i], f, r.Authed, applyOpts{notify: true, create: true})
+				if err != nil {
+					return changed, err
+				}
+				changed = changed || c
+			}
+		}
+		if last == cursor {
+			break
+		}
+		cursor = last
+		_ = st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(cursor, 10))
+		if len(batch) < scanBatch {
+			break
+		}
+	}
+	if changed {
+		e.archivePass(ctx)
+	}
+	return changed, nil
+}
+
+// BackfillResult is what the last backfill did (tracking.md "Backfill").
+type BackfillResult struct {
+	State      string `json:"state"` // pending, running, done or off
+	Emails     int    `json:"emails"`
+	Texts      int    `json:"texts"`
+	Parsed     int    `json:"parsed"`
+	Created    int    `json:"created"`
+	Linked     int    `json:"linked"`
+	Skipped    int    `json:"skipped"`
+	FinishedTS int64  `json:"finished_ts"`
+	// What the server lookback found and stored (tracking.md "Lookback").
+	LookbackMatched int `json:"lookback_matched"`
+	LookbackStored  int `json:"lookback_stored"`
+	// Counts for the read-only check, never shown with data: by carrier, airline and method.
+	Deliveries int            `json:"deliveries"`
+	Flights    int            `json:"flights"`
+	Others     int            `json:"others"`
+	Markup     int            `json:"markup"`
+	Rules      int            `json:"rules"`
+	FailedAuth int            `json:"failed_auth"`
+	ByCarrier  map[string]int `json:"by_carrier,omitempty"`
+	ByAirline  map[string]int `json:"by_airline,omitempty"`
+	ByStore    map[string]int `json:"-"`
+	// Past trips kept as archived chats (tracking.md "Past trips"), by kind and year, by airline,
+	// and the trips they form.
+	PastByYear    map[string]int `json:"past_by_year,omitempty"`
+	PastByAirline map[string]int `json:"past_by_airline,omitempty"`
+	PastTrips     int            `json:"past_trips"`
+	UpcomingTrips int            `json:"upcoming_trips"`
+	SkippedByWhy  map[string]int `json:"skipped_by_why,omitempty"`
+}
+
+// BackfillDue reports whether the backfill has not run at this version.
+func (e *Engine) BackfillDue(ctx context.Context) bool {
+	if !e.Settings(ctx).Enabled {
+		return false
+	}
+	v, _ := e.st().SourceState(ctx, AccountID, "backfill")
+	return v != backfillVersion
+}
+
+// Rescan makes the backfill run again.
+func (e *Engine) Rescan(ctx context.Context) error {
+	e.resetLookback(ctx)
+	return e.RescanStored(ctx)
+}
+
+// RescanStored reads the stored window again, without searching the servers again.
+func (e *Engine) RescanStored(ctx context.Context) error {
+	return e.st().SetSourceState(ctx, AccountID, "backfill", "")
+}
+
+// Backfilling reports whether the backfill runs now.
+func (e *Engine) Backfilling() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.backfilling
+}
+
+// LastBackfill is the last backfill's result.
+func (e *Engine) LastBackfill(ctx context.Context) BackfillResult {
+	var r BackfillResult
+	_, _ = e.st().SourceStateJSON(ctx, AccountID, "backfill_result", &r)
+	var lb BackfillResult
+	if ok, _ := e.st().SourceStateJSON(ctx, AccountID, "lookback_result", &lb); ok {
+		r.LookbackMatched, r.LookbackStored = lb.LookbackMatched, lb.LookbackStored
+	}
+	switch {
+	case !e.Settings(ctx).Enabled:
+		r.State = "off"
+	case e.Backfilling():
+		r.State = "running"
+	case e.BackfillDue(ctx):
+		r.State = "pending"
+	default:
+		r.State = "done"
+	}
+	return r
+}
+
+type pending struct {
+	src    *source
+	f      trk.Finding
+	authed bool
+	keep   bool
+}
+
+// Backfill reads the window's emails and texts, groups the findings by their keys, drops the groups
+// that are already over, and applies the rest in time order, silently (tracking.md "Backfill"). It
+// is idempotent: each source is linked once, and chats are found again by their keys.
+func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
+	e.mu.Lock()
+	if e.backfilling {
+		e.mu.Unlock()
+		return nil, errors.New("backfill already running")
+	}
+	e.backfilling = true
+	e.mu.Unlock()
+	defer func() { e.mu.Lock(); e.backfilling = false; e.mu.Unlock() }()
+	if err := EnsureAccount(ctx, e.st()); err != nil {
+		return nil, err
+	}
+	st := e.st()
+	now := e.o.Now()
+	var maxID int64
+	_ = st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM most_item`).Scan(&maxID)
+	res := &BackfillResult{ByCarrier: map[string]int{}, ByAirline: map[string]int{}, ByStore: map[string]int{}, SkippedByWhy: map[string]int{}}
+	var all []pending
+	cursor := int64(0)
+	since := now.AddDate(0, 0, -e.Settings(ctx).LookbackDays).UnixMilli()
+	for {
+		batch, last, err := e.candidates(ctx, cursor, maxID, since, scanBatch)
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			s := &batch[i]
+			if s.kind == "email" {
+				res.Emails++
+			} else {
+				res.Texts++
+			}
+			r := e.read(s)
+			if r.Parsed {
+				res.Parsed++
+			}
+			for _, f := range r.Findings {
+				all = append(all, pending{src: s, f: f, authed: r.Authed})
+			}
+		}
+		if last == cursor || len(batch) < scanBatch {
+			break
+		}
+		cursor = last
+	}
+	// Group by shared strong keys (union-find over keys).
+	parent := make([]int, len(all))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	byKey := map[string]int{}
+	for i, p := range all {
+		for _, k := range p.f.Keys() {
+			if !k.Strong() {
+				continue
+			}
+			if j, ok := byKey[k.String()]; ok {
+				parent[find(i)] = find(j)
+			} else {
+				byKey[k.String()] = i
+			}
+		}
+	}
+	groups := map[int][]int{}
+	for i := range all {
+		groups[find(i)] = append(groups[find(i)], i)
+	}
+	keep := map[int]bool{}
+	for root, members := range groups {
+		var ev []trk.Evidence
+		authed := false
+		var newest int64
+		for _, i := range members {
+			if all[i].authed {
+				ev = append(ev, trk.Evidence{TS: all[i].src.ts, Finding: all[i].f})
+				authed = true
+			}
+			newest = max(newest, all[i].src.ts)
+		}
+		if !authed {
+			res.SkippedByWhy["unauthenticated"]++
+			continue
+		}
+		sort.SliceStable(ev, func(a, b int) bool { return ev[a].TS < ev[b].TS })
+		d := trk.Fold(ev)
+		if why := over(&d, newest, now); why != "" && !pastTrip(&d, why) {
+			res.SkippedByWhy[d.Kind+":"+why]++
+			res.Skipped++
+			continue
+		}
+		keep[root] = true
+	}
+	for i := range all {
+		all[i].keep = keptByKeys(all[i].f, keep, byKey, find)
+	}
+	sort.SliceStable(all, func(a, b int) bool { return all[a].src.ts < all[b].src.ts })
+	for _, p := range all {
+		if p.f.Method == trk.MethodMarkup {
+			res.Markup++
+		} else {
+			res.Rules++
+		}
+		if !p.authed {
+			res.FailedAuth++
+		}
+	}
+	// Kept groups may create chats; the others only link into chats that exist.
+	for i := range all {
+		p := &all[i]
+		before, _ := e.countTrackings(ctx)
+		if _, err := e.apply(ctx, p.src, p.f, p.authed, applyOpts{notify: false, create: p.keep, backfill: true}); err != nil {
+			return nil, err
+		}
+		if after, _ := e.countTrackings(ctx); after > before {
+			res.Created += after - before
+		}
+	}
+	res.Linked = 0
+	_ = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_tracking_source WHERE method <> 'service'`).Scan(&res.Linked)
+	e.archivePass(ctx)
+	e.tally(ctx, res)
+	res.FinishedTS = e.o.Now().UnixMilli()
+	_ = st.SetSourceStateJSON(ctx, AccountID, "backfill_result", res)
+	// From here on, new items are read as they arrive. The cursor is set before the backfill counts
+	// as done, so an item that arrives in between is never left unread.
+	if cur, _ := st.SourceState(ctx, AccountID, "cursor"); cur == "" {
+		_ = st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(maxID, 10))
+	}
+	_ = st.SetSourceState(ctx, AccountID, "backfill", backfillVersion)
+	e.updateAccountMessage(ctx)
+	return res, nil
+}
+
+// keptByKeys reports whether a finding belongs to a group the backfill keeps.
+func keptByKeys(f trk.Finding, keep map[int]bool, byKey map[string]int, find func(int) int) bool {
+	for _, k := range f.Keys() {
+		if !k.Strong() {
+			continue
+		}
+		if j, ok := byKey[k.String()]; ok && keep[find(j)] {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) countTrackings(ctx context.Context) (int, error) {
+	var n int
+	err := e.st().DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_tracking`).Scan(&n)
+	return n, err
+}
+
+// tally fills the result's counts of what exists now, by kind, carrier and airline.
+func (e *Engine) tally(ctx context.Context, res *BackfillResult) {
+	res.PastByYear, res.PastByAirline = map[string]int{}, map[string]int{}
+	for _, g := range e.TripGroups(ctx) {
+		if g.Past {
+			res.PastTrips++
+		} else {
+			res.UpcomingTrips++
+		}
+	}
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT kind, card, archived_ts > 0, start_ts FROM most_tracking`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, card string
+		var archived bool
+		var start int64
+		if rows.Scan(&kind, &card, &archived, &start) != nil {
+			continue
+		}
+		var d trk.Details
+		_ = json.Unmarshal([]byte(card), &d)
+		if archived && kind != trk.KindDelivery {
+			year := "undated"
+			if start > 0 {
+				year = time.UnixMilli(start).In(e.o.Loc()).Format("2006")
+			}
+			res.PastByYear[kind+":"+year]++
+			if kind == trk.KindFlight {
+				res.PastByAirline[firstNonEmpty(d.Airline, "unknown")]++
+			}
+		}
+		switch kind {
+		case trk.KindDelivery:
+			res.Deliveries++
+			c := "unknown"
+			if len(d.Parcels) > 0 && d.Parcels[0].Carrier != "" {
+				c = d.Parcels[0].Carrier
+			}
+			res.ByCarrier[c]++
+		case trk.KindFlight:
+			res.Flights++
+			res.ByAirline[firstNonEmpty(d.Airline, "unknown")]++
+		default:
+			res.Others++
+		}
+	}
+}
+
+// over says why a tracked thing is already over and is not created (tracking.md "Backfill"), or "".
+func over(d *trk.Details, newest int64, now time.Time) string {
+	n := now.UnixMilli()
+	day := int64(24 * time.Hour / time.Millisecond)
+	switch d.Kind {
+	case trk.KindDelivery:
+		if d.Status == trk.StageDelivered {
+			at := d.DeliveredTS
+			if at == 0 {
+				at = newest
+			}
+			if at < n-7*day {
+				return "delivered"
+			}
+			return ""
+		}
+		if d.Status == trk.StatusCancelled {
+			return "cancelled"
+		}
+		if newest < n-21*day {
+			return "stale"
+		}
+	default:
+		start, end := trk.Window(d)
+		if end == 0 {
+			end = start
+		}
+		if end == 0 {
+			if newest < n-21*day {
+				return "stale"
+			}
+			return ""
+		}
+		if end < n-day {
+			return "past"
+		}
+	}
+	return ""
+}
+
+// pastTrip reports a flight, stay, rental, event or booking that is over but dated: it is kept as
+// an archived chat, so past trips stay visible (tracking.md "Past trips"). Deliveries are not.
+func pastTrip(d *trk.Details, why string) bool {
+	return why == "past" && d.Kind != trk.KindDelivery
+}
+
+type applyOpts struct {
+	notify   bool
+	create   bool
+	backfill bool
+}
+
+// row is a stored tracking.
+type row struct {
+	id     int64
+	convID int64
+	kind   string
+	card   trk.Details
+	svc    string
+	ref    string
+}
+
+func (e *Engine) loadRow(ctx context.Context, id int64) (*row, error) {
+	r := &row{id: id}
+	var card string
+	err := e.st().DB.QueryRowContext(ctx, `SELECT conversation_id, kind, card, service, service_ref FROM most_tracking WHERE id = ?`, id).
+		Scan(&r.convID, &r.kind, &card, &r.svc, &r.ref)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(card), &r.card)
+	return r, nil
+}
+
+// RowOfConversation is the tracking row of a conversation, or 0.
+func (e *Engine) RowOfConversation(ctx context.Context, convID int64) int64 {
+	var id int64
+	_ = e.st().DB.QueryRowContext(ctx, `SELECT id FROM most_tracking WHERE conversation_id = ?`, convID).Scan(&id)
+	return id
+}
+
+// match finds the trackings that hold any of the keys, oldest first.
+func (e *Engine) match(ctx context.Context, kind string, keys []trk.Key) ([]int64, error) {
+	seen := map[int64]bool{}
+	var out []int64
+	for _, k := range keys {
+		rows, err := e.st().DB.QueryContext(ctx, `SELECT k.tracking_id FROM most_tracking_key k JOIN most_tracking t ON t.id = k.tracking_id
+			WHERE k.type = ? AND k.value = ? AND t.kind = ? ORDER BY k.tracking_id`, k.Type, k.Value, kind)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err == nil && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+		rows.Close()
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+// apply links one finding of one source (tracking.md "Merging"). It reports whether anything changed.
+func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed bool, o applyOpts) (bool, error) {
+	keys := f.Keys()
+	if len(keys) == 0 {
+		return false, nil
+	}
+	var strong, weak []trk.Key
+	for _, k := range keys {
+		if k.Strong() {
+			strong = append(strong, k)
+		} else {
+			weak = append(weak, k)
+		}
+	}
+	var ids []int64
+	var err error
+	if len(strong) > 0 {
+		if ids, err = e.match(ctx, f.Kind, strong); err != nil {
+			return false, err
+		}
+	}
+	if len(ids) == 0 && len(strong) == 0 {
+		// A booking code alone links into every chat with it, a flight number without its date
+		// into that flight departing around the message's time; neither creates one.
+		var pnrs []trk.Key
+		for _, k := range weak {
+			if k.Type == "fnum" {
+				ids = append(ids, e.matchFlightNumber(ctx, k.Value, s.ts)...)
+			} else {
+				pnrs = append(pnrs, k)
+			}
+		}
+		if len(pnrs) > 0 {
+			more, err := e.match(ctx, f.Kind, pnrs)
+			if err != nil {
+				return false, err
+			}
+			for _, id := range more {
+				if !containsID(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if len(ids) == 0 {
+			return false, nil
+		}
+		changed := false
+		for _, id := range ids {
+			c, err := e.link(ctx, id, s, f, authed, o, false)
+			if err != nil {
+				return changed, err
+			}
+			changed = changed || c
+		}
+		return changed, nil
+	}
+	if len(ids) == 0 {
+		if !authed || !o.create {
+			return false, nil
+		}
+		if !o.backfill {
+			d := trk.Fold([]trk.Evidence{{TS: s.ts, Finding: f}})
+			if why := over(&d, s.ts, e.o.Now()); why != "" && !pastTrip(&d, why) {
+				return false, nil
+			}
+		}
+		id, err := e.create(ctx, f, keys, s.ts)
+		if err != nil {
+			return false, err
+		}
+		_, err = e.link(ctx, id, s, f, authed, o, true)
+		return true, err
+	}
+	keep := ids[0]
+	if authed && len(ids) > 1 {
+		for _, other := range ids[1:] {
+			if err = e.merge(ctx, keep, other); err != nil {
+				return false, err
+			}
+		}
+		ids = ids[:1]
+	}
+	changed := false
+	for _, id := range ids {
+		if authed {
+			if err = e.addKeys(ctx, id, keys); err != nil {
+				return changed, err
+			}
+		}
+		c, err := e.link(ctx, id, s, f, authed, o, false)
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || c
+	}
+	return changed, nil
+}
+
+// matchFlightNumber finds the flights with a number that depart from a day before to three days
+// after a message.
+func (e *Engine) matchFlightNumber(ctx context.Context, fnum string, ts int64) []int64 {
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT tracking_id, value FROM most_tracking_key WHERE type = 'flight' AND value LIKE ? ESCAPE '\'`,
+		strings.NewReplacer(`%`, `\%`, `_`, `\_`).Replace(fnum)+":%")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	at := time.UnixMilli(ts)
+	for rows.Next() {
+		var id int64
+		var v string
+		if rows.Scan(&id, &v) != nil {
+			continue
+		}
+		_, date, _ := strings.Cut(v, ":")
+		d, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			continue
+		}
+		if !d.Before(at.AddDate(0, 0, -2)) && !d.After(at.AddDate(0, 0, 3)) && !containsID(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func containsID(l []int64, id int64) bool {
+	for _, v := range l {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) create(ctx context.Context, f trk.Finding, keys []trk.Key, ts int64) (int64, error) {
+	st := e.st()
+	native := "tracking/" + f.Kind + "/" + keys[0].String()
+	convID, _, err := st.EnsureConversation(ctx, native, AccountID, "thread")
+	if err != nil {
+		return 0, err
+	}
+	now := e.o.Now().UnixMilli()
+	// The row is born with its card, so no reader ever sees a chat without one.
+	d := trk.Fold([]trk.Evidence{{TS: ts, Finding: f}})
+	trk.Settle(&d, e.o.Now())
+	start, end := trk.Window(&d)
+	cj, _ := json.Marshal(d)
+	res, err := st.DB.ExecContext(ctx, `INSERT INTO most_tracking (conversation_id, kind, status, start_ts, end_ts, card, created_ts, updated_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id) DO NOTHING`, convID, f.Kind, d.Status, start, end, string(cj), now, now)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	if n, _ := res.RowsAffected(); n > 0 {
+		id, _ = res.LastInsertId()
+	} else if err = st.DB.QueryRowContext(ctx, `SELECT id FROM most_tracking WHERE conversation_id = ?`, convID).Scan(&id); err != nil {
+		return 0, err
+	}
+	_ = st.SetConversationTitle(ctx, convID, trk.Title(&f.Details))
+	return id, e.addKeys(ctx, id, keys)
+}
+
+func (e *Engine) addKeys(ctx context.Context, id int64, keys []trk.Key) error {
+	for _, k := range keys {
+		if _, err := e.st().DB.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_key (tracking_id, type, value) VALUES (?, ?, ?)`, id, k.Type, k.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// merge moves another tracking into keep: keys, sources and items; the other chat is removed.
+func (e *Engine) merge(ctx context.Context, keep, other int64) error {
+	k, err := e.loadRow(ctx, keep)
+	if err != nil || k == nil {
+		return err
+	}
+	o, err := e.loadRow(ctx, other)
+	if err != nil || o == nil {
+		return err
+	}
+	db := e.st().DB
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO most_tracking_key (tracking_id, type, value) SELECT ?, type, value FROM most_tracking_key WHERE tracking_id = ?`,
+		`INSERT OR IGNORE INTO most_tracking_source (tracking_id, item_native_id, ts, authenticated, method, finding)
+			SELECT ?, item_native_id, ts, authenticated, method, finding FROM most_tracking_source WHERE tracking_id = ?`,
+	} {
+		if _, err = db.ExecContext(ctx, q, keep, other); err != nil {
+			return err
+		}
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE most_item SET conversation_id = ? WHERE conversation_id = ?`, k.convID, o.convID); err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, (SELECT last_activity_ts FROM most_conversation WHERE id = ?)),
+		unread_count = unread_count + (SELECT unread_count FROM most_conversation WHERE id = ?) WHERE id = ?`, o.convID, o.convID, k.convID); err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, o.convID); err != nil {
+		return err
+	}
+	if o.ref != "" {
+		e.unregister(ctx, o.svc, o.ref)
+	}
+	return nil
+}
+
+// link records one source on a tracking, adds its item, and folds the card again.
+func (e *Engine) link(ctx context.Context, id int64, s *source, f trk.Finding, authed bool, o applyOpts, created bool) (bool, error) {
+	st := e.st()
+	fj, _ := json.Marshal(f)
+	res, err := st.DB.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_source (tracking_id, item_native_id, ts, authenticated, method, finding)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, s.native, s.ts, authed, f.Method, string(fj))
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		// Seen before: a finding read again (a rescan) only refreshes its stored form.
+		_, err = st.DB.ExecContext(ctx, `UPDATE most_tracking_source SET finding = ? WHERE tracking_id = ? AND item_native_id = ?`, string(fj), id, s.native)
+		if err == nil && authed {
+			_, _, err = e.recompute(ctx, id)
+		}
+		return false, err
+	}
+	before, after, err := e.recompute(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	r, err := e.loadRow(ctx, id)
+	if err != nil || r == nil {
+		return false, err
+	}
+	// Only news notifies: an old email that arrives now (the lookback, a late sync) is added silently.
+	fresh := s.ts > e.o.Now().Add(-24*time.Hour).UnixMilli()
+	notify := o.notify && authed && fresh && meaningful(before, after, created, e.o.Now())
+	src := "email"
+	if s.kind != "email" {
+		src = "sms"
+	}
+	line := f.Line
+	if line == "" {
+		line = trk.StatusLabel(f.Kind, f.Status)
+	}
+	summary := strings.TrimSpace(strings.Trim(line+" · "+s.subject, " ·"))
+	payload, _ := json.Marshal(map[string]any{
+		"source": src, "source_item_id": s.itemID, "source_conversation_id": s.convID, "source_native_id": s.native,
+		"network": s.network, "sender": s.fromName, "subject": s.subject, "authenticated": authed, "method": f.Method,
+		"status": f.Status, "status_label": trk.StatusLabel(f.Kind, f.Status),
+	})
+	it := &store.Item{AccountID: AccountID, ConversationID: r.convID, Kind: "tracking", NativeID: fmt.Sprintf("trk/%d/%s", id, s.native),
+		EventType: "most.tracking", TS: s.ts, Summary: summary, Payload: payload}
+	inserted, err := st.InsertItem(ctx, it, notify)
+	if err != nil || !inserted {
+		return false, err
+	}
+	if e.o.Sink != nil && !o.backfill {
+		if full, err := st.GetItem(ctx, it.ID); err == nil && full != nil {
+			it = full
+		}
+		e.o.Sink.ItemAdded(ctx, it, notify)
+		e.o.Sink.ConversationChanged(ctx, r.convID)
+	}
+	return true, nil
+}
+
+// recompute folds a tracking's card from its authenticated sources and stores it with its title.
+func (e *Engine) recompute(ctx context.Context, id int64) (before, after trk.Details, err error) {
+	st := e.st()
+	r, err := e.loadRow(ctx, id)
+	if err != nil || r == nil {
+		return before, after, err
+	}
+	before = r.card
+	rows, err := st.DB.QueryContext(ctx, `SELECT ts, finding FROM most_tracking_source WHERE tracking_id = ? AND authenticated = 1 ORDER BY ts, item_native_id`, id)
+	if err != nil {
+		return before, after, err
+	}
+	var ev []trk.Evidence
+	for rows.Next() {
+		var ts int64
+		var fj string
+		if rows.Scan(&ts, &fj) != nil {
+			continue
+		}
+		var f trk.Finding
+		if json.Unmarshal([]byte(fj), &f) == nil {
+			ev = append(ev, trk.Evidence{TS: ts, Finding: f})
+		}
+	}
+	rows.Close()
+	if len(ev) == 0 {
+		// Only unauthenticated sources: keep the card as it is.
+		return before, before, nil
+	}
+	after = trk.Fold(ev)
+	if after.Kind == "" {
+		after.Kind = r.kind
+	}
+	trk.Settle(&after, e.o.Now())
+	start, end := trk.Window(&after)
+	done := after.DeliveredTS
+	if after.Kind != trk.KindDelivery && after.Arrive.ActTS > 0 {
+		done = after.Arrive.ActTS
+	}
+	cj, _ := json.Marshal(after)
+	next := e.nextPoll(ctx, &after, r)
+	if _, err = st.DB.ExecContext(ctx, `UPDATE most_tracking SET card = ?, status = ?, start_ts = ?, end_ts = ?, done_ts = ?, next_poll_ts = ?, updated_ts = ? WHERE id = ?`,
+		string(cj), after.Status, start, end, done, next, e.o.Now().UnixMilli(), id); err != nil {
+		return before, after, err
+	}
+	if t := trk.Title(&after); t != trk.Title(&before) || before.Kind == "" {
+		_ = st.SetConversationTitle(ctx, r.convID, t)
+	}
+	return before, after, nil
+}
+
+// meaningful reports whether a change notifies (tracking.md "Reminders and notifications").
+func meaningful(before, after trk.Details, created bool, now time.Time) bool {
+	if after.Kind == trk.KindDelivery {
+		if after.Status != before.Status || created {
+			switch after.Status {
+			case trk.StageOutForDelivery, trk.StageDelivered, trk.StageException:
+				return true
+			}
+		}
+		return false
+	}
+	if after.Kind != trk.KindFlight {
+		return !created && after.Status == trk.StatusCancelled && before.Status != after.Status
+	}
+	if after.Status != before.Status && (after.Status == trk.StatusCancelled || after.Status == trk.FlightDelayed) {
+		return true
+	}
+	if after.DelayMin >= 15 && after.DelayMin-before.DelayMin >= 15 {
+		return true
+	}
+	if after.From.Gate != "" && before.From.Gate != "" && after.From.Gate != before.From.Gate {
+		return true
+	}
+	if after.From.Terminal != "" && before.From.Terminal != "" && after.From.Terminal != before.From.Terminal {
+		return true
+	}
+	return false
+}
+
+// ArchivePass archives what is over (tracking.md "Archiving"); it reports how many.
+func (e *Engine) ArchivePass(ctx context.Context) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.archivePass(ctx)
+}
+
+func (e *Engine) archivePass(ctx context.Context) int {
+	st := e.st()
+	now := e.o.Now().UnixMilli()
+	day := int64(24 * time.Hour / time.Millisecond)
+	rows, err := st.DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, t.status, t.start_ts, t.end_ts, t.done_ts, t.service, t.service_ref,
+			(SELECT MAX(ts) FROM most_tracking_source s WHERE s.tracking_id = t.id)
+		FROM most_tracking t WHERE t.archived_ts = 0`)
+	if err != nil {
+		return 0
+	}
+	type cand struct {
+		id, conv            int64
+		svc, ref            string
+		kind, status        string
+		start, end, done, l int64
+	}
+	var cs []cand
+	for rows.Next() {
+		var c cand
+		var last sql.NullInt64
+		if rows.Scan(&c.id, &c.conv, &c.kind, &c.status, &c.start, &c.end, &c.done, &c.svc, &c.ref, &last) == nil {
+			c.l = last.Int64
+			cs = append(cs, c)
+		}
+	}
+	rows.Close()
+	n := 0
+	for _, c := range cs {
+		due := int64(0)
+		switch c.kind {
+		case trk.KindDelivery:
+			switch {
+			case c.status == trk.StageDelivered:
+				due = max(c.done, c.l) + 2*day
+			case c.status == trk.StatusCancelled:
+				due = c.l + 2*day
+			default:
+				due = c.l + 30*day
+			}
+		case trk.KindFlight:
+			switch {
+			case c.status == trk.StatusCancelled:
+				due = c.start + day
+			case c.done > 0:
+				due = c.done + day
+			case c.end > 0:
+				due = c.end + day
+			case c.start > 0:
+				due = c.start + day
+			}
+		default:
+			if c.end > 0 {
+				due = c.end + day
+			} else if c.start > 0 {
+				due = c.start + day
+			}
+		}
+		if due == 0 || due > now {
+			continue
+		}
+		if err := st.SetConversationArchived(ctx, c.conv, true); err != nil {
+			continue
+		}
+		_, _ = st.DB.ExecContext(ctx, `UPDATE most_tracking SET archived_ts = ?, next_poll_ts = 0 WHERE id = ?`, now, c.id)
+		if c.ref != "" {
+			e.unregister(ctx, c.svc, c.ref)
+		}
+		if e.o.Sink != nil {
+			e.o.Sink.ConversationChanged(ctx, c.conv)
+		}
+		n++
+	}
+	if n > 0 {
+		e.updateAccountMessage(ctx)
+	}
+	return n
+}
+
+func (e *Engine) updateAccountMessage(ctx context.Context) {
+	a, err := e.CountActive(ctx)
+	if err != nil {
+		return
+	}
+	_, _ = e.st().SetAccountState(ctx, AccountID, "CONNECTED", "", fmt.Sprintf("%d active", a.Total), "")
+}
+
+// UpdateAccountMessage refreshes the account's "N active" line.
+func (e *Engine) UpdateAccountMessage(ctx context.Context) { e.updateAccountMessage(ctx) }
+
+// Card is a conversation's status card, with its trip and service note; nil when the conversation
+// is not a tracking chat.
+func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
+	id := e.RowOfConversation(ctx, convID)
+	if id == 0 {
+		return nil, nil
+	}
+	r, err := e.loadRow(ctx, id)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	if r.card.Kind == "" {
+		r.card.Kind = r.kind
+	}
+	c := trk.BuildCard(convID, &r.card, e.o.Loc())
+	c.TripTitle, c.Trip = e.trip(ctx, id)
+	set := e.Settings(ctx)
+	svc := set.DeliveryService
+	if r.kind == trk.KindFlight {
+		svc = set.FlightService
+	} else if r.kind != trk.KindDelivery {
+		svc = "off"
+	}
+	if s := serviceByID(svc); s != nil && e.hasKey(s.ID) {
+		c.CanRefresh = true
+		var last int64
+		_ = e.st().DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), 0) FROM most_tracking_source WHERE tracking_id = ? AND method = 'service'`, id).Scan(&last)
+		c.ServiceNote = "Live updates: " + s.Name
+		var polled int64
+		if v, _ := e.st().SourceState(ctx, AccountID, fmt.Sprintf("polled/%d", id)); v != "" {
+			polled, _ = strconv.ParseInt(v, 10, 64)
+		}
+		if polled > 0 {
+			c.ServiceNote += " · checked " + ago(e.o.Now().Sub(time.UnixMilli(polled)))
+		}
+		var perr string
+		_ = e.st().DB.QueryRowContext(ctx, `SELECT poll_error FROM most_tracking WHERE id = ?`, id).Scan(&perr)
+		if perr != "" {
+			c.ServiceNote += " · " + perr
+		}
+	}
+	return c, nil
+}
+
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+}
+
+// TripGroup is one trip: flights, stays, rentals, trains and buses that belong together
+// (tracking.md "Trips"), with its title ("Trip to Vienna, Aug 2026").
+type TripGroup struct {
+	IDs   []int64
+	Convs []int64
+	Title string
+	Start int64
+	Past  bool
+}
+
+// TripGroups groups the trackings into trips: the same booking code, a stay or rental overlapping a
+// flight's or another's dates (a day either side), or a connection (a flight leaving, within a day,
+// from where the previous one landed). Only groups of two or more are trips.
+func (e *Engine) TripGroups(ctx context.Context) []TripGroup {
+	type leg struct {
+		id, conv   int64
+		start, end int64
+		archived   bool
+		d          trk.Details
+	}
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.start_ts, t.end_ts, t.archived_ts > 0, t.card
+		FROM most_tracking t WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts, t.id`)
+	if err != nil {
+		return nil
+	}
+	var legs []leg
+	for rows.Next() {
+		var l leg
+		var card string
+		if rows.Scan(&l.id, &l.conv, &l.start, &l.end, &l.archived, &card) == nil {
+			_ = json.Unmarshal([]byte(card), &l.d)
+			if l.end == 0 {
+				l.end = l.start
+			}
+			legs = append(legs, l)
+		}
+	}
+	rows.Close()
+	parent := make([]int, len(legs))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	day := int64(24 * time.Hour / time.Millisecond)
+	for i := range legs {
+		for j := i + 1; j < len(legs); j++ {
+			a, b := &legs[i], &legs[j]
+			same := a.d.PNR != "" && a.d.PNR == b.d.PNR
+			bothFlights := a.d.Kind == trk.KindFlight && b.d.Kind == trk.KindFlight
+			overlap := a.start > 0 && b.start > 0 && b.start <= a.end+day && b.end >= a.start-day
+			connection := bothFlights && a.d.To.Code != "" && a.d.To.Code == b.d.From.Code && b.start >= a.start && b.start-a.end <= day
+			if same || connection || overlap && !bothFlights {
+				parent[find(j)] = find(i)
+			}
+		}
+	}
+	groups := map[int][]int{}
+	var order []int
+	for i := range legs {
+		r := find(i)
+		if _, ok := groups[r]; !ok {
+			order = append(order, r)
+		}
+		groups[r] = append(groups[r], i)
+	}
+	now := e.o.Now().UnixMilli()
+	var out []TripGroup
+	for _, r := range order {
+		members := groups[r]
+		if len(members) < 2 {
+			continue
+		}
+		g := TripGroup{Past: true}
+		var ds []trk.Details
+		for _, i := range members {
+			g.IDs = append(g.IDs, legs[i].id)
+			g.Convs = append(g.Convs, legs[i].conv)
+			ds = append(ds, legs[i].d)
+			if g.Start == 0 || legs[i].start > 0 && legs[i].start < g.Start {
+				g.Start = legs[i].start
+			}
+			if legs[i].end >= now-day {
+				g.Past = false
+			}
+		}
+		g.Title = trk.TripTitle(ds, e.o.Loc())
+		out = append(out, g)
+	}
+	return out
+}
+
+// trip is a tracking's trip: its title and the other chats of it.
+func (e *Engine) trip(ctx context.Context, id int64) (string, []trk.TripLink) {
+	out := []trk.TripLink{}
+	for _, g := range e.TripGroups(ctx) {
+		for _, m := range g.IDs {
+			if m != id {
+				continue
+			}
+			for i, other := range g.IDs {
+				if other == id {
+					continue
+				}
+				c, err := e.st().GetConversation(ctx, g.Convs[i])
+				if err == nil && c != nil {
+					out = append(out, trk.TripLink{ConversationID: c.ID, Title: c.Title})
+				}
+			}
+			return g.Title, out
+		}
+	}
+	return "", out
+}
+
+// RemoveData deletes every tracking row (the account removal deletes the chats).
+func (e *Engine) RemoveData(ctx context.Context) {
+	_, _ = e.st().DB.ExecContext(ctx, `DELETE FROM most_tracking`)
+}

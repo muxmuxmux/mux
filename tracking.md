@@ -1,0 +1,516 @@
+# Tracking: deliveries and flights
+
+Tracking (P1, at the user's request) follows deliveries, flights and other bookings automatically.
+It reads the emails and texts `most` already stores, makes **one chat per parcel, flight or
+booking**, collects every later update in that chat, and shows a status card at its top. Detection
+is local parsing on the device: nothing is sent anywhere. Live updates from a tracking service are
+optional, off by default, and use the user's own API keys.
+
+Tracking is a native source like Quick Share arrivals (see [nearby-share.md](nearby-share.md)): it
+has one account, `tracking:device`, of kind `tracking` on the network `tracking`, and it writes
+its own conversations and items. It never sends, replies or clicks anything.
+
+## What it reads
+
+- **Emails** of every Gmail and Outlook account (see [email.md](email.md)): the subject, the text,
+  the HTML body and the headers, read from the cached raw MIME. An email whose raw MIME is not on
+  the device is read from its stored text only, which finds no markup and cannot pass the
+  [authentication gate](#the-authentication-gate).
+- **Texts** in Google Messages 1:1 conversations (SMS and RCS, see
+  [chat-networks.md](chat-networks.md#google-messages-sms-mms-and-rcs-p1)).
+- Never the user's own messages, group chats, or other chat networks.
+
+New items are read as they arrive: each new email or text queues a scan, which runs a moment later
+off the receiving path. A scan that finds nothing leaves no trace except its cursor.
+
+## Detection
+
+Each email or text yields zero or more **findings**: one parcel, one flight segment, or one
+booking, with what it says about it. One email can hold several (a round trip is two flights; an
+order can ship in two parcels). Within one email, a finding from markup and a heuristic finding
+about the same parcel or flight are one finding, the markup's fields winning.
+
+### Structured markup
+
+Many stores, carriers and airlines put schema.org data in their HTML emails. `most` reads both
+forms:
+
+- **JSON-LD**: every `<script type="application/ld+json">` block, as one object, an array, or a
+  `@graph` list.
+- **Microdata**: elements with `itemscope` and an `itemtype` under `schema.org`, with their
+  `itemprop` values (`content`, `href`, `src`, `datetime` or the element's text) and nested items.
+
+Types read:
+
+| Type | Becomes | Fields used |
+|---|---|---|
+| `ParcelDelivery` (also inside `Order.orderDelivery`) | a delivery | `trackingNumber`, `carrier` or `provider` name, `trackingUrl`, `expectedArrivalFrom` and `expectedArrivalUntil`, `itemShipped` names, `partOfOrder` (`orderNumber`, `merchant` or `seller`, `orderStatus`), `deliveryStatus` |
+| `Order` | a delivery | `orderNumber`, `merchant` or `seller`, `orderStatus`, `acceptedOffer` item names, `orderDelivery` |
+| `FlightReservation` | a flight | `reservationNumber`, `reservationStatus`, `underName`, `reservationFor` (`flightNumber`, `airline`, `departureAirport`, `arrivalAirport` with `iataCode`, `departureTime`, `arrivalTime`, `departureTerminal`, `departureGate`, `arrivalTerminal`, `arrivalGate`), `airplaneSeat`, `boardingGroup`, `ticketToken`, `checkinUrl` or a `CheckInAction`, `modifyReservationUrl` |
+| `LodgingReservation` | a hotel stay | `reservationNumber`, `reservationFor` (`name`, `address`), `checkinTime`, `checkoutTime` |
+| `RentalCarReservation` | a car rental | `reservationNumber`, `reservationFor` (`name`, `rentalCompany`), `pickupTime`, `pickupLocation`, `dropoffTime`, `dropoffLocation` |
+| `TrainReservation`, `BusReservation` | a train or bus trip | `reservationNumber`, `reservationFor` (`trainNumber` or `busNumber`, `provider`, `departureStation` or `departureBusStop`, `arrivalStation` or `arrivalBusStop`, `departureTime`, `arrivalTime`), `reservedTicket` (`ticketToken`, `ticketedSeat`) |
+| `EventReservation` | an event | `reservationNumber`, `reservationFor` (`name`, `startDate`, `endDate`, `location`), `reservedTicket` or `ticketToken` |
+| `FoodEstablishmentReservation` | a restaurant booking | `reservationNumber`, `reservationFor` (`name`, `address`), `startTime`, `partySize` |
+
+A reservation whose `reservationStatus` is `ReservationCancelled` marks its booking cancelled.
+Markup with an empty `departureTime` (some airlines leave it blank) takes the flight's date and
+times from the email's text, matched by airline and flight number. Order
+statuses map to delivery stages: `OrderProcessing` and `OrderPaymentDue` → Ordered,
+`OrderInTransit` → In transit, `OrderPickupAvailable` → Ready for pickup, `OrderDelivered` →
+Delivered, `OrderProblem` and `OrderReturned` → Exception, `OrderCancelled` → Cancelled.
+
+### Known senders without markup
+
+Emails and texts without markup are read by fixed rules, the same on every device.
+
+- **Stores and carriers** are recognised by the sender's domain: Amazon (`amazon.*`), Walmart
+  (`walmart.com`, `walmart.ca`), FedEx, UPS, USPS, Canada Post, Purolator and DHL. Other stores are
+  named by the sender's display name.
+- **Tracking numbers** are found by pattern, and each pattern names its carrier:
+
+  | Carrier | Pattern | Check |
+  |---|---|---|
+  | UPS | `1Z` and 16 letters or digits | UPS check digit |
+  | Amazon Logistics | `TBA`, `TBC` or `TBM` and 12 digits | none |
+  | USPS | 20 to 22 digits starting `9`; or two letters, 9 digits, `US` | USPS mod-10; S10 check digit |
+  | Canada Post | 16 digits; or two letters, 9 digits, `CA` | Canada Post mod-10 on 16 digits [unverified]; S10 check digit |
+  | FedEx | 12 or 15 digits, near "FedEx" | FedEx mod-11 on 12 digits |
+  | Purolator | 12 digits, or 3 letters and 9 digits, near "Purolator" | none |
+  | DHL | 10 digits near "DHL"; `JJD` and 18 digits; `GM` and 16 to 18 digits | none |
+
+  A number that needs a carrier's name nearby is taken only with that name in the same email or
+  text and a word such as "tracking" within 80 characters of it.
+- **Carrier links:** an email without a number in its text may still link the carrier's tracking
+  page (`ups.com/track?tracknum=…`, `canadapost-postescanada.ca/…#/details/…`, FedEx's `trknbr`,
+  USPS's `tLabels`, Purolator's `pin`, DHL's `tracking-id`); the number and carrier are read from
+  that link.
+- **Track buttons:** a shop's own "Track package" or "Track your order" button, or any link with a
+  tracking parameter (`tracking_number`, `trackingNumber`, `tracknum`, `tn`, `awb`, …), gives its
+  number when it matches a carrier's pattern, or, for a plain number, when the email names the
+  carrier. An order number in such a link (`orderId`, Amazon's `123-1234567-1234567`) counts as the
+  email's order number. A track button in a shop's email with an order or a number marks the stage
+  as Shipped when the text states none, as in Amazon-style "Shipment 1 of 2 … Track package"
+  sections far down the email. A redirect that hides the number cannot be read.
+- **Order numbers:** Amazon's `123-1234567-1234567`, and elsewhere the value after "Order #",
+  "Order number" or "Order no." (5 to 20 letters, digits and dashes, with at least one digit).
+- **Item names:** the quoted product in Amazon-style subjects (`Shipped: "Wool socks…" and 1 more
+  item`), or the line after "Item:" or "Ordered:".
+- **Stage words:** "delivered" → Delivered; "out for delivery" → Out for delivery; "in transit",
+  "on its way", "on the way" → In transit; "shipped", "has shipped", "dispatched" → Shipped; "order
+  confirmation", "thanks for your order", "order received", "Ordered:" → Ordered; "delivery
+  exception", "delivery attempt", "unable to deliver", "held at", "returned to sender" → Exception;
+  "ready for pickup" → Ready for pickup. The latest stage mentioned in the subject wins over the
+  body.
+- **Expected date:** "Arriving <date>", "Estimated delivery: <date>", "Expected delivery <date>",
+  "Arriving today" or "tomorrow" (from the message's own date).
+- **Airlines:** Air Canada, WestJet, Porter, Flair, Air Transat, United, Delta, American, Alaska,
+  JetBlue, Southwest, British Airways, Virgin Atlantic, Lufthansa, Swiss, Austrian, Air France,
+  KLM, Iberia, Aer Lingus, TAP, SAS, Finnair, LOT, Turkish Airlines, Ryanair, easyJet and Wizz Air,
+  each by IATA code, name and sender domains.
+- **Booking sites:** Expedia, Booking.com, Kayak, Hopper, FlightHub, Priceline, Trip.com,
+  Skyscanner, Orbitz, Travelocity, eDreams, Kiwi.com, CheapOair, JustFly, Aeroplan, TripIt, Airbnb,
+  Hotels.com, Agoda and Google are read like airlines: their emails name other airlines' flights.
+- **Flights:** a known airline's code and a 1-to-4 digit number ("AC 856", "AC856", "Flight 856"
+  in that airline's own email), or its name and a number ("WestJet 655", "Air Canada flight 856";
+  a year such as "Air Canada 2026" is not a flight). Its date is ("Fri 12 Dec 2026", "12 Dec",
+  "December 12, 2026", "2026-12-12", or day first "12.12.2026"; a date without a year is the next
+  one on or after the message's date):
+  - a date right after the number ("AC 856 Sat 12 Dec");
+  - else, in itineraries whose segments start with their date ("Departure • Sat 12 Dec … Toronto
+    YYZ … 18:30 06:40 … AC 856"), the date before the number when the times stand between them,
+    with the airport codes between the date and the number;
+  - else the nearest date after the number, or shortly before it;
+  - else a date in the subject ("Your flight is ready for check-in … on 12 Dec").
+  Departure and arrival times ("18:30", "6:30 PM"; an arrival earlier than the departure is the
+  next day) are local at each airport, whatever zone the email names. Airports are IATA codes
+  ("YYZ → LHR", "Toronto (YYZ)", or bare codes in a dated segment).
+- **Without a date:** a check-in reminder or change notice that names a flight but no date ("Check
+  in for your trip … Your flight AC856") links into that flight's chat when one departs from two
+  days before to three days after the message, and never creates one.
+- **Booking codes (PNR):** six letters and digits with at least one letter, after "booking
+  reference", "booking code", "confirmation code", "confirmation number", "record locator",
+  "reservation code" or "PNR".
+- **Passengers, seats, baggage, gate and terminal:** "Passenger: …", "Seat 23A", "Terminal 1",
+  "Gate D41", "1 checked bag" or "Baggage: …", when the text states them.
+- **Flight changes:** "cancelled" → Cancelled; "delayed", "new departure time" → Delayed; "gate
+  change", "now departs from gate" → a new gate; "boarding" → Boarding.
+
+### Texts
+
+Texts from carriers, stores and airlines ("UPS: Your package 1Z… is out for delivery", "Air Canada:
+AC 856 now departs from gate D41") go through the same rules. A text from an airline is read only
+when the airline is named in it or is the sender's name.
+
+## The authentication gate
+
+Anyone can send an email that looks like a shipping notice. Only an **authenticated** email or text
+may create a tracking chat or change its status card:
+
+- **Email:** the email passes DMARC for its From domain. `most` reads the topmost
+  `Authentication-Results` header, the one the user's own mail server added on receipt; any lower
+  one could have been written by the sender. For Gmail its authserv-id must be `mx.google.com`; for
+  Outlook it must be absent or end in `outlook.com` or `hotmail.com` (Microsoft's header carries
+  none) **[unverified]**. The header must say `dmarc=pass` with `header.from` equal to the From
+  address's domain or, as Gmail writes for mail from a subdomain, its parent domain (DMARC's relaxed
+  alignment: `header.from=example.com` for `news.example.com`). Anything else (no header, `fail`, `none`, `temperror`, another domain) is not
+  authenticated.
+- The result is stored with the email when it is fetched (its payload's `auth`: the DMARC result
+  and domain), and for older emails read from the cached raw MIME when Tracking reads them.
+- **Text:** a text from a short code (3 to 6 digits) or from an alphanumeric or business sender ID
+  is authenticated; a text from a regular phone number is not. A Google Messages sender with no
+  phone number whose name is a short code or a business name counts as such a sender (how
+  mautrix-gmessages presents verified RCS business senders is **[unverified]**).
+
+An unauthenticated email or text that names an existing parcel, order or flight is still linked
+into that chat as a message, marked "Not verified", but it never changes the status card, never
+merges chats, and never notifies.
+
+Links on the card are safe by construction: **Track on <carrier>** is built by `most` from the
+carrier and number, never taken from an email. An email's check-in or manage-booking link is used
+only from an authenticated email, and only when its host is the email's authenticated domain, the
+airline's own domain, or a subdomain of either.
+
+## One chat per item
+
+Each parcel, flight or booking is one conversation of kind `thread` on the Tracking account, a
+**standalone thread** (see [views.md](views.md#threads)). Its native ID is
+`tracking/<kind>/<first key>`.
+
+### Merging
+
+Findings are matched to chats by keys:
+
+| Key | Strong (creates and merges) | Example |
+|---|---|---|
+| Tracking number | yes | `tn:1Z…` |
+| Order number, per store | yes | `order:amazon:123-…` |
+| Flight number and local departure date | yes | `flight:AC856:2026-12-12` |
+| Booking confirmation number, per kind | yes | `res:lodging:H7Q2…` |
+| Booking code (PNR) | no: only links | `pnr:ABC123` |
+
+- A finding whose strong keys match a chat joins it and adds its other keys there. That is how the
+  store's "shipped" email (order number and tracking number) and the carrier's text (tracking
+  number only) land in one chat, as do the airline's confirmation and its gate-change text.
+- A finding that matches two chats merges them into the older one: its items, keys and sources
+  move over, and the newer chat is removed. Only authenticated findings merge.
+- A finding with only a booking code links into every flight chat with that code (a "your booking
+  changed" email without flight numbers), and never creates one.
+- A round trip is two chats, one per flight, both with the same booking code, and both in one trip
+  (see [Trips](#trips)).
+- With no match, an authenticated finding creates a chat, unless it is already over (see
+  [Backfill](#backfill)). An unauthenticated one creates nothing.
+
+### Titles
+
+- **Delivery:** "📦 <Store>: <item or order>": "📦 Amazon: Wool socks", "📦 Example Shop: Order
+  12345", and "📦 UPS: 1Z…" while neither store nor item is known. A long item name is cut at 40
+  characters.
+- **Flight:** "✈️ AC 856 YYZ→LHR · Fri 12 Dec", the airline code and number, the airports, and the
+  local departure date.
+- **Hotel:** "🏨 <name> · 12–15 Dec". **Car:** "🚗 <company> · 12 Dec". **Train:** "🚆 <number>
+  <from>→<to> · Fri 12 Dec". **Bus:** "🚌 …". **Event:** "🎟️ <name> · Fri 12 Dec". **Restaurant:**
+  "🍽️ <name> · Fri 12 Dec 19:30".
+
+The title follows the card: it changes when the store, item or route becomes known.
+
+### What is in a chat
+
+Each email or text that a finding came from adds one item of kind `tracking` to the chat, at the
+email's or text's own time. Its summary is the stage or change it brought and the subject or first
+line ("Shipped · Your order is on the way"). Its payload names the source: the source item's ID,
+native ID and conversation, its network, sender name, subject, whether it was authenticated and
+whether it came from markup or rules. Tapping it opens the source email or text in its own
+conversation; the source stays where it is and is never copied.
+
+Live updates from a tracking service (see [Live updates](#live-updates)) add one `tracking` item
+per checkpoint ("In transit · Departed facility · Mississauga, ON"), and reminders add one item
+each ("Check-in is open"). Tracking items are searchable like any other.
+
+## Status card
+
+The top of a tracking chat shows a status card, built from the authenticated findings in time order
+and the live updates; later facts replace earlier ones, field by field. The channel view reads it
+with `tracking.card`.
+
+### Delivery
+
+- A **stage bar**: Ordered → Shipped → In transit → Out for delivery → Delivered, the current stage
+  highlighted. A delivery's stage never moves backwards, except that an exception shows until a
+  later stage arrives. Exception and Ready for pickup show as a coloured label above the bar;
+  Cancelled replaces it.
+- The **carrier**, and each **tracking number** with **Copy**. An order shipped in several parcels
+  lists every number.
+- **Track on <carrier>**, which opens the carrier's public tracking page for the number:
+
+  | Carrier | URL |
+  |---|---|
+  | UPS | `https://www.ups.com/track?tracknum=<n>` |
+  | FedEx | `https://www.fedex.com/wtrk/track/?trknbr=<n>` |
+  | USPS | `https://tools.usps.com/go/TrackConfirmAction?tLabels=<n>` |
+  | Canada Post | `https://www.canadapost-postescanada.ca/track-reperage/en#/details/<n>` |
+  | Purolator | `https://www.purolator.com/en/shipping/tracker?pin=<n>` |
+  | DHL | `https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=<n>` |
+  | Amazon Logistics | `https://track.amazon.com/tracking/<n>` |
+
+  UPS, FedEx and USPS were checked to answer (November 2026); the others are **[unverified]**.
+- The **expected date** ("Arriving Tue 9 Dec", or a range), the **store**, and the **order
+  number** with Copy.
+
+### Flight
+
+- The **booking code (PNR)** with **Copy**.
+- The **airline**, **flight number**, and the **from and to airports** with terminal and gate when
+  known.
+- **Scheduled times**, in each airport's local time, and **estimated** or actual times when a live
+  update or an email gives them, with the delay in minutes.
+- **Seat**, **passenger names** (from the email) and **baggage**, when present.
+- **Check in** (a button) when a check-in link is known, and **Manage booking** when a manage link
+  is.
+- The **boarding pass barcode** when the markup carries a `ticketToken`: `qrCode:`, `aztecCode:`,
+  `barcode128:` or `pdf417:` followed by the data, drawn on the device (QR, Aztec, PDF417 and
+  Code 128). An unknown prefix shows nothing.
+- The **live status**: On time, Delayed (with minutes), Cancelled, Boarding, Departed or Landed.
+  Without a live update it is Scheduled, or what the latest airline email or text said.
+
+Airport local times come from a table of airport time zones built into `most`. For an airport not
+in it, times show as the email wrote them, and reminders use the phone's time zone.
+
+### Other bookings
+
+Hotel stays show the name, address, check-in and check-out; car rentals the company, pick-up and
+drop-off place and time; trains and buses the number, stations, times and seat; events the name,
+place and time; restaurants the name, address, time and party size. Each shows its confirmation
+number with Copy and its barcode when it has a `ticketToken`.
+
+### Trips
+
+Flights, hotel stays, car rentals, trains and buses are one **trip** when they share a booking code,
+when a stay or rental overlaps another's dates (allowing one day either side), or when a flight
+leaves within a day from the airport the previous one landed at (a connection). A trip is named by
+where it went and when: "Trip to Vienna, Aug 2026", the destination being where the longest stop
+was made (a round trip's turning point), or the last arrival of a one-way trip, or the stay's name.
+The card shows "Part of Trip to Vienna, Aug 2026" with a link to each other chat of it. Trips are
+computed when the card is read; nothing about them is stored.
+
+## Live updates
+
+Off by default. With them off, everything above works from emails and texts alone.
+
+In the Tracking account's settings, the user can choose one service for deliveries and one for
+flights, and paste their own API key for it:
+
+| For | Service | Free use | Key from |
+|---|---|---|---|
+| Deliveries | **AfterShip** | no free plan: the API needs the Premium plan (from about US$70 a month, 500 shipments); the plans have a free trial | aftership.com → sign up → organization.automizely.com/api-keys → **Create an API key** |
+| Deliveries | **Ship24** | free plan: 10 shipments a month; Pro US$39 a month for 1,000 | ship24.com → sign up and pick the free plan → dashboard.ship24.com/integrations/api-keys (a "Default" key is made for you) |
+| Flights | **AviationStack** | free plan: 100 requests a month, HTTPS included, non-commercial use | aviationstack.com → sign up for the free plan → the key is on the Dashboard |
+| Flights | **FlightAware AeroAPI** | Personal tier: the first US$5 of queries each month free; a flight lookup costs US$0.005 (about 1,000 a month) | flightaware.com/commercial/aeroapi → Personal → Get started → the key in the AeroAPI portal |
+
+Prices and plans were read on the services' own pages in November 2026 and may change. AfterShip
+is offered because the user asked for it, but Ship24 is the free choice for deliveries.
+
+`most` never creates an account or a key. The keys are kept in the secret store under
+`tracking/<service>/key` (see [data-model.md](data-model.md#secrets)), never in the database or the
+log.
+
+### Deliveries
+
+- Each active delivery's tracking number is registered with the service once (AfterShip:
+  `POST /tracking/2026-07/trackings` with the number and carrier slug; Ship24:
+  `POST /public/v1/trackers/track`, which is idempotent).
+- Then it is polled: about every 3 hours while shipped or in transit, about every 30 minutes while
+  out for delivery, and every 6 hours while only ordered.
+- Each new checkpoint becomes a `tracking` item in the chat and updates the card (stage, expected
+  date).
+- Once delivered, polling stops and the tracking is deleted from AfterShip, so it no longer counts.
+  An archived delivery is unregistered the same way.
+
+### Flights
+
+- Polled by flight number (AviationStack's free plan has no date filter, so its answer is matched
+  to the flight's date; AeroAPI asks for the departure day): from 24 hours before departure, hourly; in the last 3 hours
+  before departure, every 15 minutes; then hourly until landed. After landing, polling stops.
+- Each poll updates status, estimated times, terminals and gates. A change adds a `tracking` item.
+
+### Budgets
+
+- `most` counts each service's requests per calendar month (AfterShip: new trackings; the others:
+  requests) and stops calling it once the month's budget is used up, until the next month.
+- The budget defaults to the service's free allowance (Ship24 10, AviationStack 100, AeroAPI 1,000)
+  or, for AfterShip, 100, and the user can change it.
+- Flight polls are spread so the month's remaining budget lasts: when the planned polls of the
+  month's flights would exceed it, each flight's polls are spaced further apart, keeping at least
+  one poll at 24 hours, 3 hours and 30 minutes before departure.
+- Settings show each service's requests used this month, the budget and what is left, and the last
+  error ("AfterShip rejected the key", "Budget used up until 1 Jan").
+
+### Polling
+
+Polls go through the wake policy as **polls**, never an exact alarm (see
+[battery.md](battery.md#polls)): they run at passes the phone makes anyway, at most every 30
+minutes while the screen is off on Balanced, so a 15-minute cadence applies while the phone is in
+use. A service that answers `401` or `403` stops until the key is replaced; `429` and `5xx` back
+off, doubling from 5 minutes to 2 hours.
+
+## Reminders and notifications
+
+- **Check-in opens:** at departure minus the airline's check-in window (24 hours unless the
+  airline's is known: Air France and KLM 30 hours, TAP and Finnair 36 hours, Lufthansa, Swiss and
+  Austrian 23 hours, SAS 22 hours **[unverified]**), a "Check-in is open" item is added to the
+  flight's chat and notifies. On by default.
+- **Leave for the airport:** optional, off by default: at departure minus a lead time the user
+  sets (default 3 hours), "Time to leave for the airport" is added and notifies.
+- Reminders are exact schedules (see [battery.md](battery.md#exact-schedules)): the user expects
+  them on time. A reminder missed while the phone was off fires once, while the flight has not
+  departed.
+- **Only meaningful changes notify**: a delivery going out for delivery, delivered, or hitting an
+  exception; a flight delayed (15 minutes or more, or further), cancelled, or changing gate or
+  terminal; check-in opening; the reminders. Every other update is added silently, and the chat's
+  unread count moves only with notifying items. Notifications follow the usual rules (see
+  [chat-networks.md](chat-networks.md#notifications)) on the Tracking account's channel.
+- Nothing notifies during [Backfill](#backfill).
+
+## Archiving
+
+- A delivery is archived 2 days after it is delivered, a flight 1 day after it lands (or, without
+  live updates, 1 day after its scheduled arrival), a cancelled flight 1 day after its scheduled
+  departure, and other bookings 1 day after they end.
+- A delivery with no update for 30 days, not delivered, is archived too.
+- Archiving sets the conversation's archive flag, like a Gmail thread out of the Inbox: the chat
+  leaves the hub, stays under **Archived** and in search, and is never deleted. Each chat is
+  archived once; a chat the user brings back stays.
+
+## Backfill
+
+When Tracking is first on, including on the upgrade that adds it, it reads the emails and texts of
+the last **two years** already on the device (the account's setting: 6 months, 1 year or 2 years).
+It is on by default, because it is only local parsing.
+
+- It reads every email and Google Messages text of the window, groups the findings by their keys
+  as above, and decides per group:
+  - a delivery delivered more than **7 days** ago is not created;
+  - a delivery whose newest finding is more than **21 days** old and not delivered is not created;
+  - a flight whose arrival (or departure, when arrival is unknown) is more than 1 day past is not
+    created; a flight known only by its day counts until that day is over, however long ago it
+    was booked; other bookings that ended more than 1 day ago are not created.
+  These groups are the backfill's **skipped** count, by kind and reason (`flight:past`,
+  `delivery:stale`, …); a flight mention without a date, which can only link, counts as
+  `flight:stale`.
+- Then it applies the remaining findings in time order, silently.
+- It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
+  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in the
+  account's settings reruns it.
+- It reads emails only after a quick check of the subject, sender and text, so most emails are
+  never parsed in full.
+- It sees only what is on the device. An email account's first sync keeps only its newest 200
+  messages (see [email.md](email.md#gmail-p1)), often a few weeks, so the [Lookback](#lookback)
+  first fetches the older bookings and orders from the server.
+- Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
+  notifies: an item about a message more than a day old is added silently.
+- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
+  account's settings while and after it runs.
+
+## Past trips
+
+Flights, hotel stays, car rentals, trains, buses, events and restaurant bookings found in the mail
+that are already over are kept too, so the user can look back at earlier trips. Deliveries are not:
+an old delivered parcel is not created.
+
+- They are created **archived**: out of the hub and of Tracking's active count, never notifying,
+  never polled and with no reminders.
+- Each has a **final status**: a flight is **Landed** once its arrival has passed (or **Departed**
+  when only its departure is known), a stay, rental, event or booking **Completed**, and a
+  cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
+- Upcoming items reach the same status after they end, and are archived as in
+  [Archiving](#archiving).
+- Under the **Tracking** rail entry, the active chats come first, then a collapsed **Past (N)**
+  section with the past ones, newest first.
+- Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
+
+## Re-reading after an update
+
+The backfill and the lookback each carry a version. An update that changes detection or the
+lookback's window bumps it, and the next start runs them once more: the lookback searches the
+servers again, and the backfill re-reads the whole window. Re-reading is idempotent and silent:
+each source is already linked to its chat, so cards are refolded and titles updated, nothing is
+added twice, and nothing notifies. Changing **How far back** runs both again too.
+
+## Lookback
+
+A booking is often emailed months before the trip, long before the messages an email account keeps
+on the device. So, when Tracking is first on and again on **Scan again**, each Gmail and Outlook
+account searches its server once for likely bookings and orders of the last **two years** (the same
+setting as the backfill) and stores
+only the matches (see [email.md](email.md#lookback-for-tracking)). The backfill then reads the
+window again with them.
+
+- **Gmail:** one `UID SEARCH X-GM-RAW` on All Mail, with Gmail's own search syntax:
+  `newer_than:730d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
+  code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
+  "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
+  "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
+  `newer_than:` operator and quoted phrases behave over IMAP as in the web search is
+  **[unverified]**.
+- **Outlook:** a plain `UID SEARCH SINCE <date>` with an OR of `SUBJECT` and `BODY` for the same
+  phrases, which any IMAP server supports.
+- The connection is its own, short-lived and read-only: the mailbox is opened with `EXAMINE`, and
+  bodies are fetched with `BODY.PEEK`, so nothing is marked read and no flag or label changes.
+- Only the newest **600** matches per account are fetched, and only those not stored yet (by
+  Message-ID), so a lookback cut short resumes where it stopped.
+- The matches are stored through the usual email path: they appear in their email threads in the
+  hub, like a first sync, silently, and pass the same [authentication gate](#the-authentication-gate)
+  from their own `Authentication-Results` header.
+- It is a **poll** under the wake policy (see [battery.md](battery.md#polls)): it runs at a poll
+  pass while the phone is awake for something anyway, never in Doze and never offline, and it never
+  sets an alarm. A failed search retries after 15 minutes.
+- Its state is kept per account, so it runs once per account, and again for all of them on
+  **Scan again**. The account's settings show how many messages it matched and stored.
+
+## What the user sees
+
+- **Rail:** a **Tracking** entry among the device's own sources, after Quick Share (see
+  [views.md](views.md#channel-rail)), while the Tracking account exists. Its badge is the number of
+  active (not archived) tracking chats, not unread ones. Tapping it filters the hub to them.
+- **Hub:** each tracking chat is a standalone row with its title and its latest item.
+- **Chat:** the status card at the top, the items below it, no composer. The header's menu has
+  **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
+- **Accounts:** a **Tracking** card. Its account settings hold:
+  - **Track deliveries and flights** (on by default);
+  - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
+    **Scan again**, and the last result,
+    including what the lookback matched and stored;
+  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time;
+  - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
+  - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;
+  - how to get each key, as in [Live updates](#live-updates).
+- Removing the Tracking account deletes its chats, its keys and its stored findings; the emails
+  and texts stay. Adding it again from **Add a network** turns it back on and runs the backfill.
+
+## Store
+
+See [data-model.md](data-model.md#tracking).
+
+## Core API
+
+- `tracking.status`: whether Tracking is on, the active count (deliveries, flights, other), the
+  backfill's state and last result, reminder settings, and per service whether a key is set, the
+  month's usage, the budget and the last error.
+- `tracking.set`: `enabled`, `delivery_service` (`off`, `aftership`, `ship24`), `flight_service`
+  (`off`, `aviationstack`, `aeroapi`), `checkin_reminder`, `leave_reminder`,
+  `leave_minutes`, `budgets` (by service). Answers `tracking.status`.
+- `tracking.set_key`: `service` and `key`; an empty key deletes it.
+- `tracking.rescan`: runs the backfill again.
+- `tracking.card`: `conversation_id` → the status card.
+- `tracking.refresh`: `conversation_id` → polls its service now, within the budget.
+- Events: `tracking.changed` when a card, the active count or the status changes.
+
+## Privacy and logging
+
+- Detection runs on the device. Without a service set, nothing about a delivery or flight leaves
+  the phone.
+- With a service set, only the tracking number and carrier (deliveries) or the flight number and
+  date (flights) are sent to it, with the user's key. Never names, addresses, booking codes or
+  email text.
+- Logs carry counts and kinds only: never tracking numbers, booking codes, names, addresses,
+  subjects or message text (see [safety.md](safety.md)).

@@ -230,7 +230,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return c.Store.ListHub(ctx, p.Limit, p.IncludeArchived)
+		return c.reads.ListHub(ctx, p.Limit, p.IncludeArchived)
 
 	case "conversation.get":
 		p, err := parse[struct {
@@ -305,15 +305,22 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			ConversationID int64  `json:"conversation_id"`
 			Text           string `json:"text"`
 			ReplyTo        string `json:"reply_to"`
+			Original       string `json:"original"`
 			DueTS          int64  `json:"due_ts"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.DueTS)
+		return c.scheduleAdd(p.ConversationID, p.Text, p.ReplyTo, p.Original, p.DueTS)
 
 	case "scheduled.list":
-		return c.scheduleList()
+		p, err := parse[struct {
+			ConversationIDs []int64 `json:"conversation_ids"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduleList(p.ConversationIDs...)
 
 	case "scheduled.update":
 		p, err := parse[struct {
@@ -368,6 +375,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleTracking(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleArrivals(method, params); ok {
 			return result, err
 		}
@@ -389,6 +399,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleLogos(method, params); ok {
+			return result, err
+		}
 		if strings.HasPrefix(method, "search.") || strings.HasPrefix(method, "directory.") || method == "people.directory" {
 			if result, ok, err := c.handlePeopleSearch(method, params); ok {
 				return result, err
@@ -399,6 +412,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
+		}
+		if strings.HasPrefix(method, "link.") || method == "settings.set_links" {
+			if result, ok, err := c.handleLinks(method, params); ok {
+				return result, err
+			}
 		}
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
@@ -449,6 +467,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "kdeconnect.") {
 			if result, ok, err := c.handleKDEConnect(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "replies.") {
+			if result, ok, err := c.handleReplies(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "battery.") {
+			if result, ok, err := c.handleBattery(method, params); ok {
 				return result, err
 			}
 		}

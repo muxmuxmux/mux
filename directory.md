@@ -121,8 +121,9 @@ by the network's minimum interval and daily budget:
 
 ## Scheduler
 
-- The core's directory scheduler wakes with the core's other timers: its next due step is one more
-  source of the core's next wake time, so the reminder loop and Android's exact alarm wake it too.
+- The core's directory scheduler runs on the core's timer loop. Its steps are polls, so they never
+  set the exact wake-up alarm (see [architecture.md](architecture.md#timers-and-wake-ups)): a step
+  that came due while the phone slept runs when the core is next awake.
 - Each step runs one page, writes its identities in one transaction, saves the cursor, and computes
   the next due time from the pause and the budget. Person grouping is recomputed once per page.
 - Its state is kept per account in the source state (see [data-model.md](data-model.md)), so it

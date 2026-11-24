@@ -47,6 +47,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -75,9 +76,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The hub list: one row per thread (views.md). Person rows merge all of a person's 1:1 channels;
@@ -107,8 +111,12 @@ fun HubScreen(
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
-    var threads by remember { mutableStateOf<List<Thread>?>(null) }
-    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
+    // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
+    val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
+    var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
+    var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
+    var answered by remember { mutableStateOf(false) }
     var suggestionCount by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
@@ -125,14 +133,32 @@ fun HubScreen(
     var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
-    var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
+    // Tracking's past trips, below the active ones (tracking.md "Past trips").
+    var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
+    var pastOpen by remember { mutableStateOf(false) }
+    var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
+    var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
+    // A snapshot read from the file after the first frame still fills the hub, until the core answers.
+    if (snapshot == null) LaunchedEffect(Unit) {
+        val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
+        if (!answered && threads == null) {
+            threads = late.threads
+            allThreads = late.allThreads
+            accounts = late.accounts
+            labels = late.labels
+        }
+    }
+    LaunchedEffect(threads, answered) {
+        threads?.takeIf { it.isNotEmpty() }?.let { HubTiming.shown(it.size, fromSnapshot = !answered) }
+    }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     LaunchedEffect(api, filter, channel, profileId) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
+        // The remembered profile scopes the first answer too, so an unscoped list never flashes.
+        if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
         if (chrome.pendingChannel != null) {
             try {
                 val accts = api.accounts()
@@ -141,17 +167,30 @@ fun HubScreen(
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
-            api.client.events.collect { evt -> if (evt.type() in HubEvents) refresh.trySend(Unit) }
+            // scheduled.changed too, for the rows' clock mark (views.md "Hub list").
+            api.client.events.collect { evt -> if (evt.type() in HubEvents || evt.type() == "scheduled.changed") refresh.trySend(Unit) }
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
             try {
                 val effective = channel?.apply(filter) ?: filter
-                val t = api.threads(effective.copy(profileId = profileId))
+                // The first answer asks for one screen of rows, which the core and the app turn
+                // around fastest, then the full list follows (views.md "Opening the app").
+                // The rows are decoded off the main thread: a full list is hundreds of them.
+                if (!answered) {
+                    threads = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId), limit = HubSnapshot.FIRST_SCREEN_ROWS) }
+                    answered = true
+                }
+                val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
                 threads = t
-                allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
+                pastTrips = if (channel?.network == TrackingNetwork)
+                    runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
+                else emptyList()
+                allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
+                // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
+                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
                 suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
@@ -174,7 +213,8 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (session.showsResults) emptyList()
+        if (channel?.requests == true) emptyList()
+        else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
@@ -245,14 +285,15 @@ fun HubScreen(
     }
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
-    PlatformBackHandler(enabled = searchClosable || (rail.open && !wide)) {
-        when {
-            session.searching -> when (session.back(imeShown)) {
-                SearchBack.HideKeyboard -> hideKeyboard()
-                else -> exitSearch()
-            }
-            searchClosable -> exitSearch()
-            else -> rail.animateTo(scope, false)
+    // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
+    // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
+    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
+    PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
+        when (hubBackAction) {
+            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
+            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            HubBack.ToInbox -> chrome.pick(null)
+            HubBack.Exit -> {}
         }
     }
     // Back ends selection first (views.md "Multi-select").
@@ -268,7 +309,8 @@ fun HubScreen(
             bottomContent = railBottomContent,
             views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
                 scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-                requests = railCounts.requestsShown, requestCount = railCounts.requests),
+                requests = railCounts.requestsShown, requestCount = railCounts.requests,
+                trackingActive = railCounts.trackingActive),
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
         )
     }, profileSwipe = profileSwipe) {
@@ -325,12 +367,12 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                     IncognitoMenuItem(api) { overflow = false }
                     if (scheduledCount > 0) {
-                        DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
                     }
-                    DropdownMenuItem(
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), 
                         text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
                         onClick = { overflow = false; leaveSearchFor(onSettings) },
                     )
@@ -383,11 +425,15 @@ fun HubScreen(
                             onAddTo = onEditPerson)
                     }
                 }
+                // The Requests filter shows the pending requests in place of the threads (requests.md).
+                channel?.requests == true -> RequestsList(api, onOpenConversation = { id, _ ->
+                    scope.launch { api.conversation(id)?.let(onOpenConversation) }
+                })
                 // Only until the first hub list arrives: a slim bar, not words (views.md "Hub list").
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -444,6 +490,12 @@ fun HubScreen(
                             }
                             if (mutedOpen) rowItems(mutedRows)
                         }
+                        if (pastTrips.isNotEmpty()) {
+                            item(key = "past-trips") {
+                                PastTripsDivider(pastTrips.size, pastOpen) { pastOpen = !pastOpen }
+                            }
+                            if (pastOpen) rowItems(pastTrips)
+                        }
                     }
                 }
             }
@@ -489,6 +541,21 @@ private fun SelectedMark(size: Int = 44) {
 }
 
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
+/** Tracking's "Past (N)" section under the active chats (tracking.md "Past trips"). */
+@Composable
+private fun PastTripsDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(pastTripsLabel(count), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
@@ -657,6 +724,11 @@ private fun ThreadRow(
                     if (thread.draft.isNotBlank()) {
                         Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
+                    // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
+                    if (thread.scheduled > 0) {
+                        Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                    }
                     Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -679,13 +751,13 @@ private fun ThreadRow(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (thread.pinned) {
-                DropdownMenuItem(text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
-                if (canMoveUp) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
-                if (canMoveDown) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
+                if (canMoveUp) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowUp), text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
+                if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
             } else {
-                DropdownMenuItem(text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
         }
     }

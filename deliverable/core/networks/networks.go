@@ -55,6 +55,13 @@ type Settings struct {
 	// automatically is off unless OTPAutoCopy.
 	OTPOff      bool `json:"otp_off,omitempty"`
 	OTPAutoCopy bool `json:"otp_auto_copy,omitempty"`
+	// Links (links.md "Settings"): the warning sheet is on unless LinkWarnOff; links open in the
+	// in-app browser unless LinkOpenBrowser; the sheets show unwrapped redirects unless
+	// LinkUnwrapOff; the Safe Browsing check is off unless SafeBrowsing.
+	LinkWarnOff     bool `json:"link_warn_off,omitempty"`
+	LinkOpenBrowser bool `json:"link_open_browser,omitempty"`
+	LinkUnwrapOff   bool `json:"link_unwrap_off,omitempty"`
+	SafeBrowsing    bool `json:"safe_browsing,omitempty"`
 }
 
 // Network is one linked chat network.
@@ -108,6 +115,9 @@ type Network struct {
 	Requests func(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error)
 	// AnswerRequest, when set, accepts or declines one of them, only on the user's tap.
 	AnswerRequest func(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error
+	// AcceptMessageRequest, when set, accepts a pending message request whose connector has no
+	// accept call of its own (requests.md), only on the user's tap.
+	AcceptMessageRequest func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) error
 	// OwnHandle, when set, reads the account's own public handle that the connector's remote
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.

@@ -202,11 +202,15 @@ func (s *Store) ThreadDrafts(ctx context.Context) (map[string]ThreadDraft, error
 
 // ArchiveThread archives a thread now. A message after this moment unarchives it (views.md).
 func (s *Store) ArchiveThread(ctx context.Context, threadID string) error {
+	return s.ArchiveThreadAt(ctx, threadID, now())
+}
+
+// ArchiveThreadAt archives the thread as of ts: activity after ts brings it back.
+func (s *Store) ArchiveThreadAt(ctx context.Context, threadID string, ts int64) error {
 	key, err := s.keyForThread(ctx, "most_archive", threadID)
 	if err != nil {
 		return err
 	}
-	ts := now()
 	_, err = s.DB.ExecContext(ctx, `
 		INSERT INTO most_archive (thread_key, archived, archived_ts, updated_ts) VALUES (?, 1, ?, ?)
 		ON CONFLICT (thread_key) DO UPDATE SET archived = 1, archived_ts = excluded.archived_ts, updated_ts = excluded.updated_ts`,
@@ -279,6 +283,11 @@ type Reminder struct {
 
 // SetReminder gives a thread one snooze, replacing any other.
 func (s *Store) SetReminder(ctx context.Context, threadID string, dueTS int64, notify, archive bool) error {
+	return s.SetReminderAt(ctx, threadID, dueTS, notify, archive, now())
+}
+
+// SetReminderAt is SetReminder with the time it is set at (its created_ts).
+func (s *Store) SetReminderAt(ctx context.Context, threadID string, dueTS int64, notify, archive bool, createdTS int64) error {
 	keys, err := s.keysOf(ctx, "most_reminder", threadID, false)
 	if err != nil {
 		return err
@@ -298,7 +307,7 @@ func (s *Store) SetReminder(ctx context.Context, threadID string, dueTS int64, n
 		INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES (?, ?, ?, ?, ?, NULL)
 		ON CONFLICT (thread_key) DO UPDATE SET due_ts = excluded.due_ts, notify = excluded.notify, archive = excluded.archive,
 			created_ts = excluded.created_ts, fired_ts = NULL`,
-		key, dueTS, notify, archive, now())
+		key, dueTS, notify, archive, createdTS)
 	return err
 }
 
@@ -465,8 +474,15 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 	if err != nil {
 		return err
 	}
+	scheduled, err := s.PendingScheduledCounts(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range threads {
 		t.Labels = labels[t.ID]
+		for _, c := range t.ConversationIDs {
+			t.Scheduled += scheduled[c]
+		}
 		if d, ok := drafts[t.ID]; ok {
 			t.Draft = d.Text
 		}

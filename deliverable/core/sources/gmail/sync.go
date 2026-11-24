@@ -46,6 +46,8 @@ type Payload struct {
 	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// Auth is the topmost Authentication-Results header's verdict (email.md "Authentication").
+	Auth *AuthResult `json:"auth,omitempty"`
 	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
 	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
@@ -731,6 +733,10 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated,
 	}
+	if parsed.Auth != (AuthResult{}) {
+		a := parsed.Auth
+		p.Auth = &a
+	}
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return 0, err
@@ -773,6 +779,12 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	}
 	if !inserted {
 		return convID, a.applyKnown(ctx, []*meta{m}, validity, map[int64]bool{})
+	}
+	if gm && !fromMe {
+		// Gmail's DMARC verdict on the sender (sender-logos.md "Authenticated senders").
+		if err = RecordSenderAuth(ctx, st, raw, from.Addr, it.TS); err != nil {
+			a.log.Warn().Err(err).Msg("Failed to keep the sender's authentication result")
+		}
 	}
 	for role, list := range map[string][]Address{"to": parsed.To, "cc": parsed.Cc} {
 		for _, addr := range list {

@@ -16,6 +16,7 @@ exactly one thread:
 | An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
+| A tracked delivery, flight or booking | a **standalone thread**, one per item (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec" |
 | An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -74,9 +75,9 @@ Every time the app shows is in one friendly format, the same everywhere: hub row
 reveal, email bubbles, All activity, call items, search results, send-later and broadcast status,
 reminders and snoozes, and notification text. Only a message's **Info** shows the exact time.
 
-- Past: "now" (under a minute), "5 min ago", "2 h ago" (under a day), "Yesterday", "3 days ago"
+- Past: "now" (under a minute), "5 min ago", "2h ago" (under a day), "Yesterday", "3 days ago"
   (under a week), then "Mar 14", and "Mar 14, 2025" in another year.
-- Future: "in 5 min", "in 2 h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
+- Future: "in 5 min", "in 2h" (under 6 hours), "Today 18:00", "Tomorrow 9:00", "Mon 9:00" (within a
   week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
 - Times on screen update every minute.
 
@@ -92,7 +93,17 @@ own keep their words.
   composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
   moment lines (described as "More actions").
 - Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
-  so do labelled actions such as Share, Save, Copy, Change or Clear, and menu items.
+  so do labelled actions such as Share, Save, Copy, Change or Clear.
+- **Menus have icons.** Every item of a dropdown menu starts with an icon for what it does, the same
+  icon for the same action in every menu: the hub's "…", a row's long-press menu, the multi-select
+  overflow, a message's long-press menu, the person, channel and group "…", the email "⋯", the
+  Requests row menu and the settings menus. For example Pin, Mute (a struck bell) and Unmute (a bell),
+  Snooze, Archive, Labels (a tag), Profile, Search in conversation, Open in app (a box with an arrow
+  leaving it), Reply, Edit (a pencil), Copy, Forward, Share, Info and Delete (a bin).
+- In a menu of choices (a language, an account, a receipt setting) the current choice has a check
+  mark in the icon's place.
+- Destructive items (Delete, Delete for me, Exclude, a request's Delete or Decline) have their text
+  and icon in the error colour.
 
 ## Hub list
 
@@ -138,11 +149,34 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
+- A row with a pending scheduled message shows a small clock mark at the start of its preview
+  line, where a draft's "Draft:" sits, in the same colour as the reminder line (see
+  [Pending scheduled messages](#pending-scheduled-messages)).
 - Archived rows are hidden from the hub and listed under the rail's [Archived](#archive) filter. A row whose
   snooze has come due sits at the top of the unpinned rows with a "Snoozed" mark (see
   [Reminders and snooze](#reminders-and-snooze)).
 - Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
   rest of the row opens it.
+
+### Opening the app
+
+Everything the hub shows is stored on the device, so opening the app never waits for a network.
+
+- The hub draws the list it last showed at once, in its first frame, and replaces it with the
+  core's answer when that arrives. The app keeps that last list in memory while its process lives
+  and in one file in its private storage for a cold start. It keeps only the first screen (40
+  rows) of the unfiltered hub (the remembered channel and profile apply, the filter chips do not),
+  and replaces it as the hub refreshes, writing the file at most every few seconds.
+- The first request after opening asks for that first screen only; the full list follows at once.
+  The app decodes the hub's rows off the main thread.
+- The core answers the hub from the store as soon as the store is open, without waiting for any
+  network to start, connect or catch up (see
+  [architecture.md](architecture.md#the-uis-reads)).
+- The first answer is scoped to the remembered profile, so an unscoped list never flashes before
+  it.
+- The log records, with counts only, when the hub first showed rows and whether they came from the
+  snapshot or the core, and how long after the core's start the core first answered the hub list
+  itself (not the Archived or Snoozed lists or the rail's counts of them).
 
 ### Top bar
 
@@ -209,36 +243,51 @@ list) is narrowed to the space beside it.
   1. **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel filter.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)): opens the world
-     map. It is absent while Graph is off or paused.
-  4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
+  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
+     map: opens the world map. It is absent while Graph is off or paused.
+  4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
+     opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
+     off or paused.
+  5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+  6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
      a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
-  6. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+  7. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
      unread badge.
-  7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
+  8. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
-  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
-     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
+  9. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     filters the hub to the pending requests, shown in place of the hub's rows with the rail still
+     open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
-  Drafts, Snoozed, Archived and Muted are filters, like the channels below: tapping one narrows
-  the hub list in place, the rail stays open, and the top bar shows the filter's glyph and name
-  ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
-  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away. Search
-  under any of them is the full search (people, chats, messages and content) scoped to that
-  filter's threads (see [Search and filters](#search-and-filters)). Map, Send later and Requests
-  are destinations: tapping one opens
-  its screen and leaves the hub's filter as it was. Send later stays a screen because it lists
-  scheduled messages, not threads.
-- Under a divider, the channels: one entry per chat network the user has an account on, then
-  **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  **Quick Share** while Quick Share arrivals are in use (see
-  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
-  come from the accounts themselves, so every connected network shows, including ones added later
-  (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
-  Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
-  gets one entry per account. Marketplace chats have no entry of their own; they are under
+  Drafts, Snoozed, Archived, Muted and Requests are filters, like the channels below: tapping one
+  narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
+  name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
+  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
+  Requests the rows are the pending requests with their own actions, at most two on the row and the
+  rest in its menu (see [requests.md](requests.md#requests-view)). Search under any of them is
+  the full search (people, chats, messages and content) scoped to that filter's threads (see
+  [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
+  opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
+  lists scheduled messages, not threads.
+- Below the top section come the channels, in four groups, each under a thin divider:
+  1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
+     history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
+     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
+     while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
+     on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
+     Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
+     Tracking, the hub lists the active chats, then a collapsed **Past (N)** section of past trips
+     (see [tracking.md](tracking.md#past-trips)).
+  2. **Email**: one entry per Gmail or Outlook account, Gmail first.
+  3. **GitHub**: one entry per account, with its organizations and repositories (below).
+  4. **Chat networks**: one entry per chat network the user has an account on, the known networks
+     first (WhatsApp, Messenger, Instagram, Telegram, Signal), then any other (Discord, IRC,
+     LinkedIn, LINE, Matrix, Reddit, Slack, X, XMPP, …) in alphabetical order.
+
+  A group with no entries is left out, with its divider. The entries come from the accounts
+  themselves, so every connected network shows, including ones added later. A network with several
+  accounts gets one entry per account. Marketplace chats have no entry of their own; they are under
   Messenger.
 - While a custom profile exists, the rail lists the active profile's channels: those with at least
   one conversation in the profile, plus every account that belongs to it even before it has any
@@ -270,6 +319,13 @@ list) is narrowed to the space beside it.
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
   channel within the active profile, packed tightly, with no name under it. The tile's description
   names it for accessibility.
+- The rail's spacing is one even gap of 8 dp: the margin on the left and right of the tiles, at the
+  top and bottom of the rail, between two tiles, and on each side of a divider (which adds no gap
+  of its own).
+- Every count on the rail (unread on a channel or label, and the Drafts, Send later, Snoozed and
+  Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a neutral
+  pill with even padding and a thin ring in the rail's colour, never the accent fill. It reads
+  "99+" above 99. It stays legible in light and dark themes.
 - Only where a network has several accounts does a short tag (at most 8 characters) sit under the
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
@@ -277,8 +333,14 @@ list) is narrowed to the space beside it.
 - Tapping an entry filters the hub to that channel: the network for a chat network, the account for
   a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
   glyph and name in place of the wordmark.
-- Tapping **Inbox** clears the channel filter. Swiping left or Back closes the rail without changing
-  the filter.
+- Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
+  filter.
+- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
+  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+  Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
+  selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
+  collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
+  channel name) open and close it.
 - Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
   rail's background without a tile) opens the Accounts screen (see
   [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
@@ -361,8 +423,8 @@ scrolling page.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then closes the rail on
-  a narrow screen.
+- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
+  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
@@ -379,6 +441,8 @@ Network identity is shown by each network's icon:
   and Bitchat, KDE Connect, IRC and Bonjour chat, which have none there, keep the app's own simple glyph (KDE
   Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
   chat's is a speech bubble with two radio arcs, not Apple's logo).
+  With colour icons on, Bonjour chat shows Apple's Bonjour mark, a bitmap the project owner supplied,
+  unaltered on white (its source and checksum are in `deliverable/deps.lock` and NOTICE).
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
   envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
@@ -390,7 +454,7 @@ Network identity is shown by each network's icon:
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
-  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat purple #8E24AA, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat amber #F57C00 (distinct from Reddit #FF4500), generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
   brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
@@ -583,10 +647,16 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - The **Labels** screen, in Settings → Labels, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
+- At the top of the Labels screen, a short explainer in the secondary text colour says what labels
+  are for: "Labels are your own tags for chats and people, like Family or Climbing. A label works
+  across every network, so labelling a person tags their WhatsApp, Telegram and email together. Use
+  them to filter the inbox from the sidebar, or as the recipient list for a broadcast. Labels stay
+  on this device and never reach the networks." With no labels yet, it adds: "Long-press a chat →
+  Labels… to add one, or tap New label."
 - **Labels…** on a hub row's long-press menu, and in the person view's and the channel view's
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
-  labels.
+  labels. With no labels yet, it shows "No labels yet." followed by the same explainer.
 - A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
@@ -737,6 +807,7 @@ Membership is decided per conversation:
 |---|---|
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
 | Archived and Snoozed filters | The profile's archived or snoozed threads |
+| Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
 | Search | The profile, with **Search everywhere** (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
@@ -845,6 +916,30 @@ the name or picture opens the [contact profile](#contact-profile).
 
 - The picture carries no network badge: the network icons under the name already list every
   channel the person thread has. A Graph story ring stays where Graph draws one.
+- The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
+
+### Open in app
+
+**Open in <Network>** in a conversation header's "…" menu opens that exact chat or person in the
+network's own app (or its site when the app is not installed). It shows an "open in another app"
+icon.
+
+- The links are the ones Requests uses, built by the core from the IDs it holds (see
+  [requests.md](requests.md#open-in-app)), so `most` has a single place that knows each network's
+  link form.
+- The person view offers one entry per network the person has a 1:1 chat on ("Open in WhatsApp",
+  "Open in Telegram", …), each for that network's most recently active chat. With several accounts
+  on one network, each entry names its account ("Open in WhatsApp · +1 613…").
+- A channel view offers the entry for its own conversation. A merged group offers one per member
+  conversation with a link.
+- A group chat has a link only where the network's thread ID is its link: Messenger, Instagram,
+  LinkedIn and X. WhatsApp, Telegram and Discord servers have no public link to a group by its ID.
+- An email thread's entry is in its "⋯" menu: **Open in Gmail** opens the thread on the Gmail site,
+  which the Gmail app also claims, at `https://mail.google.com/mail/u/<address>/#all/<thread>`, the
+  thread's Gmail ID (`X-GM-THRID`) in hexadecimal. This form is **[unverified]**: Gmail does not
+  document it. Outlook threads have no link, because Outlook's mail server gives no thread ID.
+- A network without a link for this conversation shows no entry: Signal without a phone number,
+  Outlook, and so on. When no app opens a link, a note says so.
 
 ### Call
 
@@ -921,7 +1016,7 @@ that places it. `most` never places a call itself and never dials on its own.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
 - All activity and a merged group's view offer the same channel rail and search, with Search in
-  conversation in the merged group's "…" menu.
+  conversation and [Open in app](#open-in-app) in the merged group's "…" menu.
 
 ### Reply channel
 
@@ -950,7 +1045,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
-  The tap on Send is the explicit action; nothing is started earlier.
+  The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
+  file, location or voice note: the 1:1 starts when the user taps Send in its preview or dialog.
 - After a send, the channel used is the default for the next message.
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
@@ -970,28 +1066,42 @@ The same composer serves the channel view, the person view and the merged group 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
   microphone. The icons are plain, on the screen's background, with no container or tint behind
-  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows, and the
+  toolbar follows the channel chosen in the Send dropdown. A "new chat" channel shows what the
+  network takes in a 1:1. While a chat's list is still loading, or when the core knows none,
+  the toolbar shows camera, gallery and file rather than emoji alone; an email or GitHub thread
+  shows no attachment actions. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
 - **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
-  text. It carries the dropdown chip (the network glyph and a small chevron). The dropdown starts
-  with **Send later…** and **Translate…**, then a divider, then the channels, then the other
-  features' entries. A chat with one channel still has the dropdown when it offers those.
-- **One pill.** The field and the Send button join into one connected pill: the field's outer
-  (left) corners are rounded and its right corners small where it meets Send; Send's left corners
-  are small and its outer (right) corners rounded, with at most a 1–2 dp seam between them. As the
-  field grows, the Send button stays anchored at the bottom.
+  text. It carries a compact channel control: just the chosen channel's network icon, with no
+  chevron, which opens the dropdown on tap. Its content description names the channel ("Send via
+  WhatsApp, change"). The dropdown starts with **Send later…** and **Translate…**, then a divider,
+  then the channels, then the other features' entries. A chat with one channel still has the
+  dropdown when it offers those.
+- **Matching corners.** The field and the Send button share one shape: every corner of both,
+  outer and inner, has the same radius (half the one-line height), with a small gap between them,
+  so nothing looks nested. A multi-line field keeps the same corner radius as it grows, and the
+  Send button stays anchored at the bottom. This holds in the light and the dark theme.
+- **Mode badges.** The send icon stays a paper plane in every mode. Translate mode adds a small
+  translate badge ("文A") at its top corner; send-later mode adds a small clock badge at its bottom
+  corner; with both on, both badges show. The content description says what Send does: "Send",
+  "Send translation", "Schedule" or "Schedule translation".
 - **Space above the composer.** The timeline keeps about 10 dp of space between the last message
   and the composer, in the channel, person and group views.
-- **Send later mode.** Send later… opens the date and time picker, then shows a bar above the field
-  with two chips, the date ("Mon 24 Nov ▾") and the time ("14:00 ▾"), and the relative hint ("in
-  2 h"). Tapping the date chip opens only the date picker; tapping the time chip opens only the time
-  picker. Small preset chips (**In 1 h**, **Tonight**, **Tomorrow morning**) set both at once. Its ×
-  leaves the mode. While it is on, the Send button shows a clock icon instead of the paper plane, and pressing it
-  schedules the message instead of sending it. In translate mode it shows the translate icon.
+- **Send later mode.** Send later… turns the mode on at once with a default time that is never in
+  the past: the next 9:00, which is today when it is before 8:00 and otherwise tomorrow (weekends
+  included). A bar above the field shows two chips, the date ("Mon 24 Nov ▾") and the time
+  ("9:00 ▾"), and the relative hint ("in 18 h"). Tapping the date chip opens only the date picker;
+  tapping the time chip opens only the time picker. Preset chips, resolved in local time like the
+  Snooze sheet's, set both at once: **In 1 hour**, **This evening** (18:00, before 17:00 only),
+  **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time). A
+  time in the past, from a chip or Custom…, is refused with "Pick a time in the future." and the
+  previous time stays. Its × leaves the mode. While it is on, pressing Send schedules the message
+  instead of sending it.
 - **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
   "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
   or **Detect**; the right chip picks the target. An explicit source is never overridden by
@@ -999,12 +1109,27 @@ The same composer serves the channel view, the person view and the merged group 
   mode. Send
   sends the translation, and the original is kept on the sent message (see
   [Translating what the user sends](#translating-what-the-user-sends)).
+- **Translate and send later together.** The two modes combine: with both bars showing, Send
+  schedules the translation (only a ready preview, as in translate mode) for the chosen time, and
+  never the original. Turning one mode on leaves the other as it is.
+- **After scheduling**, the composer clears and a brief snackbar reads "Scheduled for Tomorrow
+  9:00" with **Undo**, which cancels that scheduled message. The message shows at once as a
+  pending bubble (see [Pending scheduled messages](#pending-scheduled-messages)). Saving an edit of
+  a pending message reads "Rescheduled for …", with no Undo.
 - **After sending**, the timeline scrolls to the newest message, also when it arrives a moment
   later. Scheduling in send-later mode doesn't scroll.
 - **Subject.** While an email address is the target, a Subject field shows above the text field.
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
+- **Suggested replies.** When learned suggestions are on for chats and the last message in the
+  target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
+  (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
+  channel view the target chat is the channel; in the person and merged group views it is the chat
+  the Send dropdown targets, and only that chat's messages count. Tapping a chip puts its text in
+  the field; long-pressing it sends it at once to that chat. The row hides while the field has
+  text, while replying to or editing a message, for a new chat or an email address, and in email
+  and GitHub threads.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 
@@ -1019,7 +1144,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
-- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo).
+- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo). A sender logo from a
+  Verified Mark Certificate carries a small "verified" tick at the picture's foot (see
+  [sender-logos.md](sender-logos.md#bimi)).
 - **Default send channel.** The profile shows the person's default send channel (or "last used")
   with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
   This is the only place it is set (see [Reply channel](#reply-channel)).
@@ -1056,7 +1183,20 @@ and from the picture on a group's profile for that group.
 - A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
   Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
   current choice marked. For a group, the candidates are its conversations' pictures.
-- **Automatic** at the top restores the default, the best available network picture.
+- **Automatic** at the top restores the default: the best available network picture, then a sender
+  logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials. A person's grid
+  also offers, besides the network pictures:
+  - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
+    "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
+    shared domain too, where it is never shown without this pin;
+  - **Website icon from <domain>**, when the person has exactly one email domain, it is used by no
+    other person and it has an authenticated sender. The icon is fetched when the screen opens, even
+    while Settings' website icons are off (within the daily cache of
+    [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
+    or "No icon" when the site has none. A risk note sits under the grid: "Any website can use
+    another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this
+    if you're comfortable with that.";
+  - **Initials**, which keeps the person's initials whatever pictures appear later.
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
@@ -1107,6 +1247,8 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The header shows the conversation's title and its network as a glyph and plain label.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
+  a link (see [Open in app](#open-in-app)).
 - In a group chat, every incoming message shows its sender's name. Tapping the name opens that
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
@@ -1190,6 +1332,29 @@ user taps an action.
 - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
   and the network and account it is on. It is the only place that shows an exact time.
 
+### Pending scheduled messages
+
+Every message scheduled with Send later (see [outbound.md](outbound.md#send-later)) shows in its
+chat until it goes out, so the user can see that it worked.
+
+- In the channel view, the person view and the merged group view, each pending scheduled message
+  of the shown conversations sits at the bottom of the timeline, after the newest message, soonest
+  first. It is an outgoing bubble drawn outlined and dimmed, with a clock icon and "Sends Tomorrow
+  9:00" (the Snooze sheet's time format: "Today 15:40", "Tomorrow 9:00", "Sat 9:00", "Mon 7 Dec
+  9:00"). A translated one carries the translate badge. In a person or group view whose
+  conversations span several networks, it shows its network's icon. While it is going out it
+  reads "Sending…".
+- The bubbles follow the queue live: one that is sent disappears as its normal sent message
+  arrives, and cancelling or editing one, here or on the Scheduled screen, updates it at once.
+- Tapping or long-pressing a pending bubble opens a menu with the Scheduled screen's actions:
+  - **Send now** sends it at once;
+  - **Edit** puts its text back in the composer in send-later mode at its time, on its
+    conversation; Send then saves the change in place of the scheduled message, and closing the
+    send-later bar abandons the edit;
+  - **Change time** opens the composer's presets (In 1 hour, This evening, Tomorrow 9:00, Monday
+    9:00, Custom…); a time in the past is refused;
+  - **Cancel** asks "Cancel this scheduled message?" first, and never sends it.
+
 ### Attachments and emoji
 
 The composer has an attachment button and an emoji button, in the channel view and in the person
@@ -1239,8 +1404,12 @@ view's reply composer.
   lines of description and the site's domain (see
   [chat-networks.md](chat-networks.md#link-previews)). The network's own preview is used when it sent
   one; otherwise the card appears only when **Fetch link previews** is on. A YouTube link shows the
-  video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
-  does, then opens it.
+  video's thumbnail with a play mark. Tapping the card opens the link, as any link does, and
+  long-pressing it shows the link sheet (see [links.md](links.md)).
+- **Links in a bubble's text** are underlined. Tapping one opens it at once, unless it looks
+  suspicious, which shows the warning sheet first; long-pressing one shows the link sheet with the
+  full real address, Open, Copy link and Share (see [links.md](links.md#tap-and-long-press)).
+  Long-pressing elsewhere in the bubble still opens the message menu.
 
 ### Albums
 
@@ -1619,13 +1788,29 @@ action. It is organised into sections.
   [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
+- **Suggested replies:** the [Suggested replies](suggested-replies.md#settings--suggested-replies)
+  page: system suggestions in notifications (on by default), learned suggestions (on by default)
+  with their options and the **Only show confident suggestions** slider, live examples from the
+  user's recent chats that follow the slider, a field to try a message that shows each candidate's
+  confidence, the current suggestions, every tracked phrase, pinned
+  replies, Rebuild and Clear.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
+  [email.md](email.md#rendering)). Its **Sender logos** section (see
+  [sender-logos.md](sender-logos.md#settings)) has **Brand logos (BIMI)**, on by default; **Use
+  website icons for senders**, off by default, with its risk note; and a line saying logos are looked
+  up only for senders Gmail authenticated, at most once a day per domain. Its **Links** section (see
+  [links.md](links.md#settings)) has **Warn about suspicious links**, on by default; **Open links
+  in**, the in-app browser by default or the browser app; **Check links with Google Safe Browsing**,
+  off by default, with its key and privacy note; and **Unwrap tracking redirects when showing the
+  link**, on by default. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
+- **Battery:** the [Settings → Battery](battery.md#settings--battery) page: the wake policy right
+  now with its active effects, the Wake-ups slider, Longest interval and Night, every background
+  feature with how often it runs, the in-memory wake history, and the background checks.
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
@@ -1712,6 +1897,9 @@ Settings → **People** opens the **People** page, which is about merging, not f
   [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
   under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
   directory list or search field under them.
+- Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
+  Search everyone, or opening a search result, never makes a suggestion. A group card only pairs
+  groups whose member lists are complete (see [people.md](people.md#group-merging)).
 - With no open suggestions, the page says "No suggested merges right now." under the Search everyone
   row.
 - The standalone Suggestions route (the same cards on their own) still opens from links.

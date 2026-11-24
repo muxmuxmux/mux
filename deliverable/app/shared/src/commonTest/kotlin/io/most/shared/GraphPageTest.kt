@@ -1,0 +1,210 @@
+package io.most.shared
+
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+
+/** The Graph page (graph.md "Graph page"): Barnes–Hut, filters, selection and share branding. Data is made up. */
+class GraphPageTest {
+    private fun points(n: Int, seed: Int = 7): Pair<FloatArray, FloatArray> {
+        val r = Random(seed)
+        // Clumps, like circles, plus some loners.
+        val x = FloatArray(n); val y = FloatArray(n)
+        for (i in 0 until n) {
+            val c = i % 9
+            x[i] = (c % 3) * 400f + r.nextFloat() * 160f - 80f
+            y[i] = (c / 3) * 400f + r.nextFloat() * 160f - 80f
+        }
+        return x to y
+    }
+
+    /** The quadtree push matches the exact all-pairs push within a few percent of its size. */
+    @Test
+    fun barnesHutMatchesBruteForce() {
+        for (n in listOf(2, 7, 150, 900)) {
+            val (x, y) = points(n)
+            val bx = FloatArray(n); val by = FloatArray(n); val ex = FloatArray(n); val ey = FloatArray(n)
+            repulsionBrute(x, y, 900f, ex, ey)
+            repulsion(x, y, 900f, 0.9f, bx, by)
+            var errSum = 0.0; var magSum = 0.0
+            for (i in 0 until n) {
+                errSum += sqrt(((bx[i] - ex[i]) * (bx[i] - ex[i]) + (by[i] - ey[i]) * (by[i] - ey[i])).toDouble())
+                magSum += sqrt((ex[i] * ex[i] + ey[i] * ey[i]).toDouble())
+            }
+            assertTrue(errSum <= 0.08 * magSum + 1e-3, "n=$n: error $errSum vs size $magSum")
+            // Theta 0 opens every cell: exact.
+            repulsion(x, y, 900f, 0f, bx, by)
+            for (i in 0 until n) assertTrue(abs(bx[i] - ex[i]) < 1e-2f && abs(by[i] - ey[i]) < 1e-2f, "exact at $i")
+        }
+    }
+
+    /** People at one point still push apart (no division by zero, nothing NaN). */
+    @Test
+    fun coincidentPeople() {
+        val x = FloatArray(5) { 10f }; val y = FloatArray(5) { 10f }
+        val fx = FloatArray(5); val fy = FloatArray(5)
+        repulsion(x, y, 900f, 0.9f, fx, fy)
+        for (i in 0 until 5) assertTrue(fx[i].isFinite() && fy[i].isFinite())
+    }
+
+    /** Groups' centres and mean spread, for the settle tests. */
+    private fun groupSpread(s: ForceSim, nodes: List<ForceNode>): Pair<Float, Float> {
+        val groups = nodes.groupBy { it.group }
+        val centres = groups.mapValues { (_, ns) ->
+            val ids = ns.map { s.indexOf(it.id) }
+            ids.map { s.x[it] }.average().toFloat() to ids.map { s.y[it] }.average().toFloat()
+        }
+        var within = 0f; var count = 0
+        for ((g, ns) in groups) for (node in ns) {
+            val i = s.indexOf(node.id); val (cx, cy) = centres.getValue(g)
+            within += sqrt((s.x[i] - cx) * (s.x[i] - cx) + (s.y[i] - cy) * (s.y[i] - cy)); count++
+        }
+        var apart = 0f; var pairs = 0
+        val cs = centres.values.toList()
+        for (i in cs.indices) for (j in i + 1 until cs.size) {
+            apart += sqrt((cs[i].first - cs[j].first) * (cs[i].first - cs[j].first) + (cs[i].second - cs[j].second) * (cs[i].second - cs[j].second)); pairs++
+        }
+        return within / count to apart / pairs
+    }
+
+    /**
+     * The picture starts as a random tangle (circles mixed), untangles into its circles over several
+     * seconds' worth of steps, and then stops (graph.md "Graph page").
+     */
+    @Test
+    fun settlesFromATangle() {
+        val r = Random(5)
+        val nodes = (1L..90L).map { ForceNode(it, "P$it", group = it % 3) }
+        val links = ArrayList<ForceLink>()
+        for (g in 0L..2L) {
+            val ms = nodes.filter { it.group == g }
+            repeat(120) { links.add(ForceLink(ms[r.nextInt(ms.size)].id, ms[r.nextInt(ms.size)].id, 1f + r.nextFloat())) }
+        }
+        repeat(6) { links.add(ForceLink(nodes[r.nextInt(90)].id, nodes[r.nextInt(90)].id, 0.2f)) }
+        val s = ForceSim(nodes, links)
+        val (within0, apart0) = groupSpread(s, nodes)
+        assertTrue(apart0 < within0, "starts mixed: circles' centres $apart0 apart, people $within0 from them")
+        // The same people start the same way.
+        val again = ForceSim(nodes, links)
+        assertEquals(s.x.toList(), again.x.toList())
+        // No hidden warm-up for a page this size.
+        assertEquals(0, ForceSim.warmUpTicks(90))
+        assertTrue(ForceSim.warmUpTicks(3000) in 1..30)
+        var ticks = 0
+        while (s.active && ticks < 5000) { s.tick(); ticks++ }
+        assertTrue(!s.active, "stops")
+        // Visible for several seconds at 60 fps, and stops within about ten.
+        assertTrue(ticks >= 300, "settles over $ticks steps")
+        assertTrue(ticks <= ForceSim.SettleTicks + 1 && ForceSim.SettleTicks <= 600, "settles in $ticks steps (${ForceSim.SettleTicks})")
+        val (within, apart) = groupSpread(s, nodes)
+        assertTrue(apart > 1.5f * within, "circles apart: centres $apart apart, people $within from them")
+        for (i in 0 until s.n) assertTrue(s.x[i].isFinite() && s.y[i].isFinite())
+        // Reduced motion: settle at once reaches the same stop.
+        val instant = ForceSim(nodes, links)
+        instant.settle()
+        assertTrue(!instant.active)
+    }
+
+    /** A step for 2,000 people stays well under a frame budget's worth of work. */
+    @Test
+    fun tickAtTwoThousand() {
+        val r = Random(3)
+        val nodes = (1L..2000L).map { ForceNode(it, "P$it", group = it % 12) }
+        val links = (1..6000).map { ForceLink(r.nextLong(1, 2001), r.nextLong(1, 2001), r.nextFloat() + 0.1f) }
+        val s = ForceSim(nodes, links)
+        repeat(3) { s.tick() } // warm the JIT
+        val start = TimeSource.Monotonic.markNow()
+        repeat(10) { s.tick() }
+        val perTick = start.elapsedNow().inWholeMilliseconds / 10.0
+        println("ForceSim tick at 2000 people: $perTick ms")
+        assertTrue(perTick < 250.0, "tick $perTick ms")
+        for (i in 0 until s.n) assertTrue(s.x[i].isFinite() && s.y[i].isFinite())
+    }
+
+    private val net = GraphNetwork("on",
+        nodes = listOf(
+            GraphNetworkNode(GraphPerson(1, "Alice"), circle = 1, strength = 5.0, networks = listOf("whatsapp"), tier = "engaged",
+                starred = true, city = "Ottawa", country = "CA", profiles = listOf("work")),
+            GraphNetworkNode(GraphPerson(2, "Bob"), circle = 1, strength = 3.0, networks = listOf("telegram", "whatsapp"), tier = "engaged"),
+            GraphNetworkNode(GraphPerson(3, "Carol"), circle = 2, strength = 2.0, networks = listOf("email"), tier = "card", city = "Ottawa", country = "CA"),
+            GraphNetworkNode(GraphPerson(4, "Dave"), circle = 2, strength = 1.0, networks = listOf("telegram"), tier = "engaged", cadenceDays = 30,
+                profiles = listOf("work")),
+        ),
+        links = listOf(GraphNetworkLink(1, 2, 2.0), GraphNetworkLink(2, 3, 0.5), GraphNetworkLink(3, 4, 1.5)),
+        total = 4,
+        circles = listOf(GraphNetworkCircle(1, "Book club", 2), GraphNetworkCircle(2, "Work", 2)))
+
+    private fun ids(n: GraphNetwork) = n.nodes.map { it.person.id }.toSet()
+
+    @Test
+    fun filters() {
+        assertEquals(setOf(1L, 2L, 3L, 4L), ids(applyNetworkFilters(net, NetworkFilters())))
+        assertEquals(setOf(2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(networks = setOf("telegram")))))
+        assertEquals(setOf(3L, 4L), ids(applyNetworkFilters(net, NetworkFilters(circles = setOf(2L)))))
+        assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(profile = "work"))))
+        assertEquals(setOf(1L, 2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(chatOnly = true))))
+        assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(keepInTouchOnly = true))))
+        assertEquals(setOf(1L, 3L), ids(applyNetworkFilters(net, NetworkFilters(place = "city:Ottawa"))))
+        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(maxPeople = 2))))
+        // A minimum strength drops weak links, and people left with none.
+        val strong = applyNetworkFilters(net, NetworkFilters(minStrength = 1.0))
+        assertEquals(2, strong.links.size)
+        assertEquals(setOf(1L, 2L, 3L, 4L), ids(strong))
+        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 1.8))))
+        // Hops from the selection.
+        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(hops = 1), selectedId = 1)))
+        assertEquals(setOf(1L, 2L, 3L), ids(applyNetworkFilters(net, NetworkFilters(hops = 2), selectedId = 1)))
+        // Links only between people still shown.
+        val work = applyNetworkFilters(net, NetworkFilters(profile = "work"))
+        assertTrue(work.links.isEmpty())
+        assertTrue(!NetworkFilters(spacing = 2f).narrowing)
+        assertTrue(NetworkFilters(chatOnly = true).narrowing)
+        val choices = filterChoices(net)
+        assertEquals(listOf("email", "telegram", "whatsapp"), choices.networks)
+        assertTrue(choices.places.any { it.first == "city:Ottawa" } && choices.places.any { it.first == "country:CA" })
+        assertEquals(2.0, choices.maxStrength)
+    }
+
+    @Test
+    fun searchAndSelection() {
+        assertEquals(listOf("Bob"), searchNetwork(net.nodes, "bo").map { it.person.name })
+        // Names that start with the query first, then the most connected.
+        assertEquals(listOf("Alice", "Carol", "Dave"), searchNetwork(net.nodes, "a").map { it.person.name })
+        assertTrue(searchNetwork(net.nodes, "  ").isEmpty())
+        val links = forceDataOf(net).second
+        assertEquals(setOf(2L, 1L, 3L), neighbourhood(links, 2))
+        assertEquals(setOf(4L, 3L), neighbourhood(links, 4))
+        assertTrue(neighbourhood(links, null).isEmpty())
+        // Everyone is drawn at least the old picked size; a picked person larger.
+        assertEquals(26f, forceRadius(0f, false))
+        assertTrue(forceRadius(1f, false) > 26f && forceRadius(0f, true) > forceRadius(1f, false))
+    }
+
+    /** Typing highlights exactly the matching people, accents ignored; nothing typed, nothing highlighted. */
+    @Test
+    fun searchHighlightsOnlyMatches() {
+        val nodes = net.nodes + GraphNetworkNode(GraphPerson(5, "Žofia Šťastná"), circle = 2) + GraphNetworkNode(GraphPerson(6, "Bobby"), circle = 1)
+        assertEquals(setOf(2L, 6L), searchHighlight(nodes, "bob"))
+        assertEquals(setOf(5L), searchHighlight(nodes, "stastna"))
+        assertEquals(setOf(5L), searchHighlight(nodes, " ŽOF"))
+        // Matches only: Bob's neighbours (Alice, Carol) are not in it.
+        assertTrue(1L !in searchHighlight(nodes, "bob")!! && 3L !in searchHighlight(nodes, "bob")!!)
+        assertEquals(emptySet(), searchHighlight(nodes, "xyz"))
+        assertEquals(null, searchHighlight(nodes, ""))
+        assertEquals(null, searchHighlight(nodes, "   "))
+        assertEquals("zofia stastna", foldName("Žofia Šťastná"))
+    }
+
+    /** A chip row fades only at an edge its chips go past. */
+    @Test
+    fun chipRowFades() {
+        assertEquals(ChipRowFade(start = false, end = false), chipRowFade(0, 0))
+        assertEquals(ChipRowFade(start = false, end = true), chipRowFade(0, 300))
+        assertEquals(ChipRowFade(start = true, end = true), chipRowFade(120, 300))
+        assertEquals(ChipRowFade(start = true, end = false), chipRowFade(300, 300))
+    }
+}

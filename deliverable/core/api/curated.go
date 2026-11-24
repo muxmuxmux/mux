@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"most/core/store"
+	"most/core/wakepolicy"
 )
 
 // User-curated thread state (views.md "Drafts", "Archive", "Reminders and snooze"): composer
@@ -212,7 +213,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		if method == "thread.archive" {
-			err = c.Store.ArchiveThread(ctx, tid)
+			err = c.Store.ArchiveThreadAt(ctx, tid, c.now().UnixMilli())
 		} else {
 			err = c.Store.UnarchiveThread(ctx, tid)
 		}
@@ -232,16 +233,17 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		if p.DueTS <= time.Now().UnixMilli() {
+		nowTS := c.now().UnixMilli()
+		if p.DueTS <= nowTS {
 			return nil, ok, errors.New("the snooze time is in the past")
 		}
 		if _, err = c.Store.ClearReminder(ctx, tid); err != nil {
 			return nil, ok, err
 		}
-		if err = c.Store.SetReminder(ctx, tid, p.DueTS, true, true); err != nil {
+		if err = c.Store.SetReminderAt(ctx, tid, p.DueTS, true, true, nowTS); err != nil {
 			return nil, ok, err
 		}
-		if err = c.Store.ArchiveThread(ctx, tid); err != nil {
+		if err = c.Store.ArchiveThreadAt(ctx, tid, nowTS); err != nil {
 			return nil, ok, err
 		}
 		c.remindersChanged()
@@ -272,7 +274,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		return st, ok, err
 
 	case "labels.list":
-		labels, err := c.Store.ListLabels(ctx)
+		labels, err := c.reads.ListLabels(ctx)
 		return map[string]any{"labels": labels, "colors": store.LabelColors}, ok, err
 
 	case "labels.create", "labels.update", "labels.delete":
@@ -323,22 +325,20 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		ready := c.ready
 		c.mu.Unlock()
 		if ready { // before that, the loop fires them once the UI listens
-			c.fireDueReminders()
-			c.runScheduled("alarm")
-			c.runKeepaliveIfDue("alarm")
-			c.runDirectory("alarm")
-			c.runGitHub("alarm")
-			c.fireProfileSummaries()
-			c.fireCalendar()
-			c.fireGraph()
-			c.pollRequests()
+			started := time.Now()
+			ran := c.runDue("alarm")
+			trigger := wakepolicy.TriggerAlarm
+			if len(ran) == 1 && ran[0] == "keepalive" {
+				trigger = wakepolicy.TriggerKeepalive
+			}
+			c.recordWake(trigger, ran, started)
 		}
-		next, err := c.nextTimerDue()
-		return map[string]int64{"due_ts": next}, ok, err
+		next, exact, err := c.nextWake()
+		return map[string]any{"due_ts": next, "exact": exact}, ok, err
 
 	case "timers.next":
-		next, err := c.nextTimerDue()
-		return map[string]int64{"due_ts": next}, ok, err
+		next, exact, err := c.nextWake()
+		return map[string]any{"due_ts": next, "exact": exact}, ok, err
 	}
 	return nil, false, nil
 }
@@ -355,32 +355,204 @@ func (c *Core) remindersChanged() {
 	c.publishNextTimer()
 }
 
-// nextTimerDue is when the core next needs to wake: the earlier of the next reminder and the next
-// send-later message (outbound.md). 0 means nothing is scheduled.
+// timerDue is one on-device schedule's next due time (0 for none). Exact schedules are work the
+// user expects at its time, or a connection that drops without it; only they may wake a sleeping
+// phone with the exact alarm. Polls run whenever the core is awake anyway: while the app is open,
+// at a keepalive pass, or when the device wakes (architecture.md "Timers and wake-ups").
+type timerDue struct {
+	owner string
+	due   int64
+	exact bool
+}
+
+// timerDues lists every schedule the core keeps.
+func (c *Core) timerDues() ([]timerDue, error) {
+	snooze, err := c.Store.NextReminderDue(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return []timerDue{
+		{"snooze", snooze, true},
+		// Send later (outbound.md).
+		{"send_later", c.nextScheduledDue(), true},
+		// Telegram, WhatsApp and Messenger drop a socket left idle while the CPU sleeps
+		// (chat-networks.md "Telegram keepalive").
+		{"keepalive", c.keepaliveDue(), true},
+		// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications").
+		{"profile_edge", c.nextProfileEdge(), true},
+		// Event starts move event threads in the hub; event reminders (calendar-meetings.md).
+		{"calendar", c.nextCalendarDue(), true},
+		// Graph's 9:00 announcement, only on a day with something to announce (graph.md).
+		{"graph", c.nextGraphDue(), true},
+		// Tracking's check-in and leave-for-the-airport reminders (tracking.md).
+		{"tracking_reminder", c.nextTrackingReminder(), true},
+		// Polls: directory steps (directory.md "Scheduler"), GitHub's inbox (github.md "Sync") and
+		// message requests (requests.md).
+		{"directory", c.nextDirectoryDue(), false},
+		{"github", c.nextGitHubDue(), false},
+		{"requests", c.nextRequestsDue(), false},
+		// Sender-logo lookups (sender-logos.md "Lookups and caching").
+		{"logos", c.nextLogosDue(), false},
+		// Tracking's live-update polls (tracking.md "Polling").
+		{"tracking", c.nextTrackingPoll(), false},
+		{"tracking_lookback", c.nextTrackingLookback(), false},
+	}, nil
+}
+
+// earliestDue is the earliest due time among the exact schedules (exact) or all of them, and its
+// owner; 0 and "" when nothing is scheduled.
+func earliestDue(dues []timerDue, exactOnly bool) (int64, string) {
+	var next int64
+	owner := ""
+	for _, d := range dues {
+		if d.due > 0 && (d.exact || !exactOnly) && (next == 0 || d.due < next) {
+			next, owner = d.due, d.owner
+		}
+	}
+	return next, owner
+}
+
+// nextTimerDue is when the platform must wake the core with its exact alarm: the earliest exact
+// schedule. Polls never set it. 0 means nothing is scheduled.
 func (c *Core) nextTimerDue() (int64, error) {
-	next, err := c.Store.NextReminderDue(c.ctx)
+	dues, err := c.timerDues()
 	if err != nil {
 		return 0, err
 	}
-	// Profile summaries come due at schedule edges (chat-networks.md "Profiles and notifications");
-	// directory steps at their scheduled times (directory.md "Scheduler").
-	// Event starts move event threads in the hub; event reminders (calendar-meetings.md).
-	for _, s := range []int64{c.nextScheduledDue(), c.keepaliveDue(), c.nextProfileEdge(), c.nextDirectoryDue(), c.nextGitHubDue(), c.nextCalendarDue(), c.nextGraphDue(), c.nextRequestsDue()} {
-		if s > 0 && (next == 0 || s < next) {
-			next = s
-		}
+	next, owner := earliestDue(dues, true)
+	if next > 0 {
+		c.log.Debug().Str("owner", owner).Time("due", time.UnixMilli(next)).Msg("Next exact wake-up")
 	}
 	return next, nil
 }
 
-// publishNextTimer tells the platform when to wake the core next, so Android can set an exact
-// alarm (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
+// nextWake is the alarm the platform should hold: its time and whether it must be exact
+// (battery.md "Alarms on Android"). Exact schedules and a connection check under 5 minutes are
+// exact. A longer check is not: it is requested at 4/7 of the interval after the last check, because
+// Android may deliver an inexact alarm up to 75 % of its delay late, so it still lands by the
+// check's due time. Counting from the last check keeps the time the same across re-arms. An exact
+// schedule before the check's due time takes the alarm instead; its wake-up runs the check early.
+func (c *Core) nextWake() (int64, bool, error) {
+	dues, err := c.timerDues()
+	if err != nil {
+		return 0, false, err
+	}
+	var inexact int64
+	for _, d := range dues {
+		if d.owner == "keepalive" && d.due > 0 {
+			if dec := c.wakeDecision(); !dec.Exact {
+				inexact = dec.Connection().Milliseconds()
+			}
+		}
+	}
+	due, exact, owner := chooseWake(time.Now().UnixMilli(), dues, inexact)
+	if due > 0 {
+		c.log.Debug().Str("owner", owner).Bool("exact", exact).Time("due", time.UnixMilli(due)).Msg("Next wake-up")
+	}
+	return due, exact, nil
+}
+
+// chooseWake picks the alarm from the schedules at now: the earliest exact schedule, or, for a
+// keepalive with an inexact interval (0: exact), an inexact alarm at 4/7 of the interval after the
+// last check, unless an exact schedule falls before the keepalive's due time.
+func chooseWake(now int64, dues []timerDue, inexactInterval int64) (int64, bool, string) {
+	var others []timerDue
+	var keepalive int64
+	for _, d := range dues {
+		if d.owner == "keepalive" {
+			keepalive = d.due
+		} else {
+			others = append(others, d)
+		}
+	}
+	if keepalive > 0 && inexactInterval > 0 {
+		exactNext, owner := earliestDue(others, true)
+		if exactNext == 0 || exactNext > keepalive {
+			return max(now, keepalive-inexactInterval*3/7), false, "keepalive"
+		}
+		return exactNext, true, owner
+	}
+	due, owner := earliestDue(dues, true)
+	return due, true, owner
+}
+
+// nextLoopDue is when the core's own timer loop next runs something, polls included. Its Go timer
+// only runs while the CPU is awake, so a poll never wakes a sleeping phone. Polls the wake policy
+// holds count from when they may run (battery.md "Polls").
+func (c *Core) nextLoopDue() (int64, error) {
+	dues, err := c.timerDues()
+	if err != nil {
+		return 0, err
+	}
+	if held := c.pollsHeldUntil(); held != 0 {
+		kept := make([]timerDue, 0, len(dues))
+		for _, d := range dues {
+			if !d.exact {
+				if held < 0 {
+					continue
+				}
+				d.due = max(d.due, held)
+			}
+			kept = append(kept, d)
+		}
+		dues = kept
+	}
+	next, _ := earliestDue(dues, false)
+	return next, nil
+}
+
+// publishNextTimer tells the platform when to wake the core next, so Android can set its alarm
+// (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
 func (c *Core) publishNextTimer() {
-	next, err := c.nextTimerDue()
+	next, exact, err := c.nextWake()
 	if err != nil {
 		return
 	}
-	c.publish(map[string]any{"type": "timers.next", "due_ts": next})
+	c.publish(map[string]any{"type": "timers.next", "due_ts": next, "exact": exact})
+}
+
+// runDue runs every schedule that is due and reports what ran, for the wake history. Polls run only
+// when the wake policy allows a poll pass (battery.md "Polls").
+func (c *Core) runDue(reason string) []string {
+	var ran []string
+	allowed := c.pollsAllowed()
+	soon := time.Now().Add(5 * time.Second).UnixMilli()
+	pollDue := false
+	if dues, err := c.timerDues(); err == nil {
+		for _, d := range dues {
+			if d.owner == "keepalive" || d.due <= 0 || d.due > soon {
+				continue
+			}
+			if !d.exact {
+				pollDue = true
+				if !allowed {
+					continue
+				}
+			}
+			ran = append(ran, d.owner)
+		}
+	}
+	c.fireDueReminders()
+	c.runScheduled(reason)
+	if c.runKeepaliveIfDue(reason) {
+		ran = append([]string{"keepalive"}, ran...)
+	}
+	if allowed {
+		if pollDue {
+			c.markPollPass()
+		}
+		c.runDirectory(reason)
+		c.runGitHub(reason)
+		c.pollRequests()
+		c.runLogos()
+		c.pollTracking()
+		c.runTrackingLookback()
+	}
+	c.fireProfileSummaries()
+	c.fireTracking()
+	c.fireCalendar()
+	c.fireGraph()
+	return ran
 }
 
 // reminderLoop fires reminders at their time. Monotonic timers stop while a phone sleeps, so it
@@ -390,7 +562,7 @@ func (c *Core) reminderLoop() {
 	const recheck = time.Minute
 	for {
 		wait := recheck
-		if next, err := c.nextTimerDue(); err == nil && next > 0 {
+		if next, err := c.nextLoopDue(); err == nil && next > 0 {
 			wait = min(recheck, max(0, time.Until(time.UnixMilli(next))))
 		}
 		timer := time.NewTimer(wait)
@@ -401,15 +573,10 @@ func (c *Core) reminderLoop() {
 		case <-c.reminderWake:
 			timer.Stop()
 		case <-timer.C:
-			c.fireDueReminders()
-			c.runScheduled("timer")
-			c.runKeepaliveIfDue("timer")
-			c.runDirectory("timer")
-			c.runGitHub("timer")
-			c.fireProfileSummaries()
-			c.fireCalendar()
-			c.fireGraph()
-			c.pollRequests()
+			started := time.Now()
+			if ran := c.runDue("timer"); len(ran) > 0 {
+				c.recordWake(wakepolicy.TriggerTimer, ran, started)
+			}
 		}
 	}
 }
@@ -420,7 +587,7 @@ func (c *Core) reminderLoop() {
 func (c *Core) fireDueReminders() {
 	c.reminderMu.Lock()
 	defer c.reminderMu.Unlock()
-	ts := time.Now().UnixMilli()
+	ts := c.now().UnixMilli()
 	due, err := c.Store.DueReminders(c.ctx, ts)
 	if err != nil || len(due) == 0 {
 		if err != nil && c.ctx.Err() == nil {

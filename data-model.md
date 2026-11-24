@@ -27,11 +27,11 @@ this model are in [views.md](views.md).
 
 An account is one login.
 
-- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls` or
-  `files`.
+- Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls`,
+  `files` or `tracking`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
   `outlook`, `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
-  `imessage`, `github`, `androidcalllog` or `quickshare`.
+  `imessage`, `github`, `androidcalllog`, `quickshare` or `tracking` (see [tracking.md](tracking.md)).
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
@@ -112,6 +112,7 @@ A conversation is a container for items, always within one account. It is one of
 - a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
 - a GitHub issue, pull request or discussion (see [github.md](github.md))
+- a tracked delivery, flight or booking (see [tracking.md](tracking.md))
 
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
 `meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
@@ -147,6 +148,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
 | `pending` | WhatsApp (a message not decrypted yet) | the placeholder's Matrix content; silent until the real message replaces it and turns it into a `message` (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)) |
 | `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
+| `tracking` | Tracking ([tracking.md](tracking.md)) | what it is (`source`: `email`, `sms`, `service` or `reminder`), the source item's ID, native ID, conversation and network, sender name, subject, whether it was authenticated, `markup` or `rules`, the stage or change it brought, and a service checkpoint's time, text and place |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
@@ -204,8 +206,10 @@ A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is 
 `most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
 group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
 value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
-picture (`{"conversation":"<native_id>"}` a conversation's, for a group), and `{"blob":"<mxc uri>"}`
-a photo of the user's own in the local blob store. No value means Automatic. The people engine
+picture (`{"conversation":"<native_id>"}` a conversation's, for a group), `{"blob":"<mxc uri>"}`
+a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"logo":"favicon"}` or
+`{"logo":"initials"}` a person's sender logo or initials (see
+[sender-logos.md](sender-logos.md#picture-priority)). No value means Automatic. The people engine
 applies a person's choice when it computes `person.avatar`; the hub applies a group's.
 
 ## Pins
@@ -254,6 +258,46 @@ person thread covers all of the person's 1:1 channels.
 - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
   added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
   Deleting a label deletes its `label_thread` rows.
+## Sender logos
+
+The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, never synced:
+
+- `sender_auth(address, domain, org_domain, result, ts)`: the latest Gmail DMARC verdict per sender
+  address (lowercased), by message date. `result` is `pass` (DMARC passed and `header.from` is the
+  `From` domain or a registrable parent of it), `fail`, or another verdict (`none`, `unaligned`, …).
+- `domain_auth(org_domain, result, ts, last_fail_ts)`: the latest verdict per organisational domain,
+  and the time of its latest DMARC fail.
+- `sender_logo(org_domain, kind, status, blob, verified, detail, checked_ts)`: one row per domain and
+  kind (`bimi` or `favicon`). `status` is `ok`, `none` (no record, no icon) or `invalid` (a check
+  failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`
+  marks a VMC. `checked_ts` drives the daily cache.
+- Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
+  means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+
+## Tracking
+
+Tracking (see [tracking.md](tracking.md)) keeps what it derived in three tables, all removable by
+deleting the Tracking account:
+
+- `tracking(id, conversation_id, kind, status, start_ts, end_ts, done_ts, card, archived_ts,
+  service, service_ref, next_poll_ts, poll_error, created_ts, updated_ts)`: one row per tracked
+  parcel, flight or booking, with its conversation (unique). `kind` is `delivery`, `flight`,
+  `lodging`, `car`, `train`, `bus`, `event` or `restaurant`; `status` the stage or flight status;
+  `start_ts` and `end_ts` the departure and arrival, stay or expected window; `done_ts` when it was
+  delivered or landed; `card` the folded status card as JSON; `archived_ts` when it was archived
+  automatically (0 until then). `service` and `service_ref` name its registration with a live
+  service; `next_poll_ts` is its next poll.
+- `tracking_key(tracking_id, type, value)`: its match keys (`tn`, `order`, `flight`, `res`, `pnr`),
+  unique per type, value and row.
+- `tracking_source(tracking_id, item_native_id, ts, authenticated, method, finding)`: each email,
+  text or service checkpoint that said something about it, with the finding as JSON. The card is
+  the fold of the authenticated rows in time order, so it can always be rebuilt.
+
+An email item's payload keeps `auth`, the result of the topmost `Authentication-Results` header
+(`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,
+results, the services' monthly usage and backoff) is in `most_source_state` under the account
+`tracking:device`; its settings are preferences of scope `tracking`.
+
 ## Item texts
 
 Text the device derives from an item, for voice-note transcription and translation (see
@@ -282,7 +326,8 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 
 - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
-  `translate.target` (the translation language, a BCP-47 code), `hub.rail_open` (`1` while the
+  `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
+(see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
   channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
   `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
@@ -294,7 +339,35 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   `translate.send` (the target language while Always for this conversation is on) and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
+- The `replies` scope holds the suggested-reply settings (see
+  [suggested-replies.md](suggested-replies.md)): `system`, `learned`, `chats` and `notifications`
+  (`0` when off; absent means on), `candidates` (10, 20 or 30), `half_life_days`
+  (7 to 365), `min_confidence` (the threshold in percent, 5 to 80; absent means 40), `built_ts`
+  (when the backfill or the last Rebuild finished) and `model_version` (the bank's layout at that
+  build; an older one is rebuilt at start).
 - Removing a setting deletes its row.
+
+## Reply bank
+
+The learned suggested replies (see [suggested-replies.md](suggested-replies.md)) are user-curated
+state in five tables. They hold raw text only for eligible short replies, never whole messages,
+and no foreign key to conversations or accounts, so deleting a chat or account leaves them intact.
+
+- `reply_group(id, norm, intent, lang, uses, score, score_ts, last_ts, pinned, pin_text,
+  suppressed, updated_ts)`: one row per group. `norm` is the normalised form that names it
+  (unique); `score` is the decayed score as of `score_ts`; `pin_text` is the pinned phrase as the
+  user typed it; `suppressed` is set by Delete.
+- `reply_variant(group_id, text, uses, last_ts)`: each exact form the user sent, for the display
+  form and the Settings page.
+- `reply_stat(group_id, kind, key, uses)`: counts per group, of kind `lang` (per detected
+  language), `contact` (per conversation key, `conv:<native_id>`), `feature` (per feature of the
+  message it answered) and `pair` (key empty: how often it answered someone's message).
+- `reply_use(item_native_id, group_id, ts)`: each counted sent message, by native ID and time
+  only, so a message counts once and a half-life change can recompute the scores.
+- `reply_context(key, uses)`: the baseline over every message the user answered, whatever the
+  reply: key `""` is how many, and each other key a feature with its count (the contact features
+  name a conversation key). No text.
+- Clear all learned data deletes every row of the five tables. The settings stay in `pref`.
 
 ## Profiles
 
@@ -341,7 +414,9 @@ they can later sync between devices (see [sync.md](sync.md)).
   "blast", so existing databases need no migration.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
-  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A broadcast's
+  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item.
+  `scheduled_original(scheduled_id, original)` keeps the draft a translated scheduled message was
+  translated from; a message without a row was not translated. A broadcast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
@@ -431,6 +506,8 @@ The store has at least these indexes:
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
+- Tracking's live-update services keep the user's API keys under `tracking/<service>/key`
+  (`aftership`, `ship24`, `aviationstack`, `aeroapi`).
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

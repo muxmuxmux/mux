@@ -270,18 +270,26 @@ through a connection it holds, and the profile plays them.
 
 - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
   for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
-  minutes and only while Graph and the source are on, and stops at the first flood-wait answer
-  until it has passed. Each story's photo or video (at most 20 MB) is downloaded into the blob store
-  and its caption kept; a story is dropped when it expires.
-- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`) at most every 7
-  hours, as Telegram recommends; each gives a `born_on` claim (with the year when shared), trusted
-  below the phone card.
+  minutes and only while Graph and the source are on. One fetch reads at most 3 pages of that list
+  and makes no call per contact (stories Telegram only stubs in the list wait for a later fetch).
+  Only stories not stored yet have their photo or video downloaded (at most 20 MB each, at most 10
+  per fetch), and their caption is kept; a story is dropped when it expires.
+- **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
+  most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
+  shared), trusted below the phone card.
 - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
   `most` makes only when the user taps **Mark seen**.
-- The first poll runs when the core starts and the Telegram account is loaded, then on the timer
-  within those limits. Each poll is bounded (3 minutes for stories, 45 seconds per story file, 1
-  minute for birthdays), so a stuck call never stops the next one, and each writes one log line with
-  its counts (stories, people, media, birthdays), never names.
+- **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
+  account, and recorded before the call is made, so starting the app, a crash or a restart never
+  causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
+  attempt. The first time Graph sees an account (a fresh install, or an install from before this
+  rule), its first fetches wait an hour.
+- **FLOOD_WAIT.** When Telegram answers a Graph call with FLOOD_WAIT, Graph keeps a "not before"
+  time in `graph.db` of 1.5 times the asked wait and makes no Graph call to Telegram for any
+  account until then, logging it once. Chats and the Telegram connection itself are not affected.
+- Each fetch is bounded (3 minutes for stories, 45 seconds per story file, 1 minute for
+  birthdays), so a stuck call never stops the next one, and each writes one log line with its
+  counts (stories, people, media, list calls, downloads, birthdays), never names.
 
 ### Events from email and calendar feeds
 
@@ -364,8 +372,10 @@ with **See all**.
 
 A small interactive graph of the person's links (see [Connections](#connections-1)):
 
-- The person is in the centre; their strongest linked people (at most 14) are around them, each as
-  their picture with their first name; each line's thickness shows the link's weight.
+- The person is pinned in the centre; their strongest linked people (at most 14) are around them,
+  each as their picture with their first name; each line's thickness shows the link's weight, and
+  a stronger link is shorter. It is the same live picture as the [Graph page](#graph-page): people
+  can be dragged about and spring back as it settles, and a pinch zooms.
 - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
@@ -382,7 +392,8 @@ A small interactive graph of the person's links (see [Connections](#connections-
   Bratislava today", opening the person view. On by default, with its own switch, **Notify me when
   someone is in town**.
 - Both use one **Birthdays and visitors** notification channel and are announced once per person and
-  day.
+  day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
+  announce.
 
 ## Moments
 
@@ -416,8 +427,9 @@ main store.
 ## In the channel rail
 
 While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
-**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
-Graph off or paused the entry is absent. Circles and Who do I know at… have no screen of their own:
+**Map** entry right below Drafts, and a **Graph** entry right below Map (see
+[Graph page](#graph-page)). Both are destinations, not filters: tapping one opens its screen. With
+Graph off or paused both entries are absent. Circles and Who do I know at… have no screen of their own:
 they are part of hub search (see [In search](#in-search)).
 
 ## Map
@@ -428,25 +440,58 @@ A world map of where people live.
   centroid is used, never a precise point.
 - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
   [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
-  from the whole world to a street. Tiles load only for what is on screen, are cached, carry only
-  the tile's coordinates, and show the attribution.
-- **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
+  from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
+  fingers, and a double tap, Zoom in, Zoom out, search and My location glide there over about a
+  third of a second (a jump with the system's reduced-motion setting). Zoom stays between 1 and 19
+  (the tile server's range). Tiles come from the nearest whole level and are drawn scaled to the
+  current zoom. Tiles, people and gestures share one projection, so people stay on their place at
+  every zoom, and the map draws only inside its own area, below the search field. Tiles load only
+  for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
+- **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
+  level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
+  closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
+  then asked for again on the next move; the map never leaves a level blank for good.
+- **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
-  Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
-  their city (spread in a small circle when several share it). The core builds the four
+  Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
+  city form one blob at that city, in which each face is that person. The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
-- **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
-  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
-  name and a "+N" circle for the rest. A
-  cluster of one is that person's picture alone. A person with no photo shows the usual initials
-  picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
-  screen are drawn, and pictures are loaded once and kept while the map is open.
-- **Tapping.** Tapping a country, region or city ring opens a sheet listing its people (name, city,
-  the address's source), with **Zoom in**; a person opens their profile.
-- **Search.** A search field finds a city, region or country ("Portugal") and moves the map there.
-- **Your city.** When the user has set their city (Settings → Graph → Your city), **Near me**
-  centres the map on it, and its sheet lists who lives there and within 100 km.
+- **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
+  blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
+  packed in concentric rings: one in the middle, then rings outward, each ring as full as its
+  circumference allows without two pictures overlapping, the outermost ring spread evenly, so the
+  blob reads as a compact disc of faces whose radius grows with the square root of its size.
+  Pictures are 30 dp for up to 8 people and shrink a little for bigger clusters, never below 16 dp.
+  Where neighbouring blobs would overlap, both are scaled down to fit (to no less than half their
+  size); what still overlaps is left to the next zoom level. A cluster of one is that person's
+  picture alone. A person with no photo shows their initial on a coloured disc. The place's name
+  sits under the blob while few clusters are on screen. Only blobs on screen are drawn, and
+  pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
+  people stays smooth.
+- **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
+  its people fit on screen, at least one level closer than now (never past 19), with the same
+  glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
+  blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
+  (name, city, the address's source), and a person there opens their profile.
+- **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
+  translucent surface that follows the light or dark theme, top to bottom:
+  - **Search**: shows the place search field at the top of the map; it finds a city, region or
+    country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
+    back arrow or the system Back;
+  - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
+    zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
+    one coarse location read as in Settings, which keeps only the nearest city; no new permission
+    is asked for beyond that one;
+  - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+  - **Share**: see [Sharing a picture](#sharing-a-picture).
+  The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
+  least 48 dp.
+- People whose place the gazetteer does not know are left off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
+- **Returning keeps your place.** Opening a profile from the map and coming back restores the map
+  exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
+  map only starts afresh when it is opened again from the rail or from a profile's city (closing
+  the map forgets it).
 
 ### The gazetteer
 
@@ -460,7 +505,7 @@ A world map of where people live.
   place, such as a calendar event's location, is tried part by part from its last comma-separated
   part to its first.
 - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
-- A city the gazetteer does not know is listed in its country's sheet by name, without a pin.
+- A city the gazetteer does not know is left off the map.
 
 ### In town and trips
 
@@ -474,6 +519,96 @@ A world map of where people live.
   notification on the day.
 - A calendar event of yours in another city is a **trip**: the profiles of the people who live
   there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
+
+## Graph page
+
+The **Graph** page draws everyone who has at least one [connection](#connections) as one live
+picture, for fun and for seeing one's circles at a glance.
+
+- **What is on it.** Everyone with at least one link, and every link among them; there is no cap
+  (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
+  colour, at the size a picked person used to have (26) and a little larger the more connected
+  they are; a person with no picture shows their initial. Links within a circle take the circle's
+  colour, links across circles are faint grey, and a stronger link is thicker. Names show under
+  people once they are big enough on screen. There is no caption over the picture.
+- **The colours are circles**, not networks: each colour is one circle, a group of people found
+  from how they are linked (see [Circles](#circles)). The filter sheet says so and lists every
+  circle's colour, name and size, each a filter; nothing over the picture labels the colours.
+- **It is alive.** The picture is a force simulation: people push each other apart and links pull
+  them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
+  so separate circles stay in view. Everyone **starts at a random place**, a tangle, and the page
+  shows the picture **untangling** into its circles on its own (no tug needed). The motion is
+  liquid: speed is mostly kept from step to step and the simulation cools slowly, so the settle is
+  visible for several seconds (about 500 steps, some 8 seconds at 60 frames a second); there is no
+  hidden warm-up, except a short one (20 steps) for more than 1,500 people. It always cools to a
+  stop and then draws nothing new, so a settled picture costs no battery. While it settles the
+  view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
+  again). Dragging a person pulls
+  them and, through their links, their neighbours along; letting go lets the picture settle again.
+  Dragging the background pans, and a pinch zooms around the fingers. With the system's
+  reduced-motion setting on, the picture is laid out at once and only moves while dragged.
+- **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
+  groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
+- **Selection.** Tapping a person selects them: they and the people they are linked to (first
+  level) stay at full strength with their names shown, their links are drawn highlighted and
+  thicker, and everyone and everything else fades to about a fifth. A card at the bottom shows
+  their picture, name, how many connections they have on the page, and **Open profile**; Back
+  from the profile returns to the page. Tapping the background clears the selection.
+- **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
+  - **Search**: a field that finds people on the page by name. **As the user types**, the picture
+    highlights exactly the people whose name contains the text (case and accents ignored) and dims
+    everyone else, their links included; the matches' connections are not highlighted. Picking a
+    result from the list selects that one person, moves the picture to them and zooms in, and
+    closes the search. Clearing the text or closing the search restores the picture;
+  - **Filters**: a sheet (below);
+  - **Share**: see [Sharing a picture](#sharing-a-picture);
+  - **Fit all**: shows the whole picture again.
+- **Filters** (the sheet), each narrowing who is drawn; links are kept only between people still
+  drawn. Each group of choices (circles, networks, profiles, people, places) is **one row of chips
+  that scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
+  edge, hinting there is more:
+  - **Networks**: people reachable on any of the chosen networks (WhatsApp, Telegram, email, …);
+  - **Circles**: the chosen circles, each with its colour and name;
+  - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
+  - **People**: everyone, or **only people I chat with** (not those known only from the address
+    book);
+  - **Starred or Keep in touch only**;
+  - **City or country**: one of the places people on the page live in;
+  - sliders: **Max people** (the most connected first), **Minimum link strength** (weaker links
+    hidden, and people left with none), **Spacing** (link length and push), and **Hops from the
+    selected person** (off, 1, 2 or 3: only people within that many links of the selection).
+  - **Reset** returns every filter to everyone.
+- The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
+  library exists.
+- The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
+  the same in-memory edges as the profile's connections: each person with their circle, how
+  connected they are, the networks they can be reached on, whether the user chats with them, star
+  and cadence, city and country, and the profiles they are in; and each circle with its name.
+
+## Sharing a picture
+
+The Graph page and the Map each have **Share**. It opens a **framing mode** over the live view:
+
+- **The frame.** A frame over the view marks what will be shared. It starts square, as wide as
+  the view allows (with a margin) and centred in the space above the controls; dragging the handle
+  on its top or bottom edge changes its height (from a third of its width up to the space
+  available). Under the frame the view stays live: the user pans and pinch-zooms the graph or the
+  map to choose what is inside. Outside the frame is slightly dimmed, and a camera badge on the
+  frame's top left corner shows that this area is the picture. A line at the top says the picture
+  shows people's pictures and, unless hidden, their names.
+- **Floating controls** at the bottom: **Hide names** (a toggle that hides people's names on the
+  Graph page and place names on the Map, applied live while framing), **Cancel** (also the system
+  Back) and **Share**. The page's usual floating controls hide while framing.
+- **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
+  (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
+  on each share, and handed to the receiving app the way Connect's codes are (a `content://` link
+  with read permission only).
+- **Branding**, only in the shared image (never while framing): the `most` logo mark and the
+  wordmark "most" in the bottom right corner, sized to the picture (the mark about a fifteenth of
+  its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
+  readable on any picture. There is no other footer. A shared Map picture also carries the small
+  "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks.
+- Nothing is uploaded by `most`; what the user shares it with is up to them.
 
 ## Connections
 

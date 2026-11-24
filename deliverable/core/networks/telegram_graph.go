@@ -29,8 +29,8 @@ func init() {
 
 // maxStoryPages and maxPeerFetches bound one poll.
 const (
-	maxStoryPages  = 5
-	maxPeerFetches = 30
+	// maxStoryPages bounds the stories.getAllStories pages one fetch reads.
+	maxStoryPages = 3
 	// storyFileTimeout bounds one story's download; a slow one is skipped, the story kept without media.
 	storyFileTimeout = 45 * time.Second
 )
@@ -47,31 +47,30 @@ func telegramAPI(login *bridgev2.UserLogin) (*tg.Client, error) {
 	return cli.API(), nil
 }
 
-func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes int) ([]TelegramStory, error) {
+func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, maxDownloads int, known map[string]bool) ([]TelegramStory, TelegramCalls, error) {
+	var calls TelegramCalls
 	api, err := telegramAPI(login)
 	if err != nil {
-		return nil, err
+		return nil, calls, err
 	}
 	hashes := map[int64]int64{}
-	addUsers := func(us []tg.UserClass) {
-		for _, u := range us {
-			if user, ok := u.(*tg.User); ok {
-				hashes[user.ID] = user.AccessHash
-			}
-		}
-	}
 	var peers []tg.PeerStories
 	req := &tg.StoriesGetAllStoriesRequest{}
 	for page := 0; page < maxStoryPages; page++ {
+		calls.Lists++
 		res, err := api.StoriesGetAllStories(ctx, req)
 		if err != nil {
-			return nil, err
+			return nil, calls, err
 		}
 		all, ok := res.(*tg.StoriesAllStories)
 		if !ok {
 			break // not modified
 		}
-		addUsers(all.Users)
+		for _, u := range all.Users {
+			if user, ok := u.(*tg.User); ok {
+				hashes[user.ID] = user.AccessHash
+			}
+		}
 		peers = append(peers, all.PeerStories...)
 		if !all.HasMore || all.State == "" {
 			break
@@ -80,30 +79,13 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes in
 	}
 	dl := downloader.NewDownloader()
 	var out []TelegramStory
-	fetches := 0
 	for _, ps := range peers {
 		pu, ok := ps.Peer.(*tg.PeerUser)
 		if !ok {
 			continue // channels and groups are not people
 		}
-		items := ps.Stories
-		// The list may carry "skipped" stubs; one peer request fills them in.
-		skipped := false
-		for _, it := range items {
-			if _, ok := it.(*tg.StoryItemSkipped); ok {
-				skipped = true
-			}
-		}
-		if skipped && fetches < maxPeerFetches {
-			fetches++
-			if full, err := api.StoriesGetPeerStories(ctx, &tg.InputPeerUser{UserID: pu.UserID, AccessHash: hashes[pu.UserID]}); err == nil {
-				addUsers(full.Users)
-				items = full.Stories.Stories
-			} else if _, flood := tgerr.AsFloodWait(err); flood {
-				return out, err
-			}
-		}
-		for _, it := range items {
+		// Stories the list only stubs ("skipped") are left for a later poll: no per-contact calls.
+		for _, it := range ps.Stories {
 			s, ok := it.(*tg.StoryItem)
 			if !ok {
 				continue
@@ -112,7 +94,9 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes in
 				Expire: int64(s.ExpireDate) * 1000, Caption: s.Caption}
 			loc, mime, size := storyLocation(s.Media)
 			st.Mime = mime
-			if loc != nil && (size == 0 || size <= int64(maxBytes)) && ctx.Err() == nil {
+			isKnown := known[fmt.Sprintf("%d:%d", pu.UserID, s.ID)]
+			if loc != nil && !isKnown && calls.Downloads < maxDownloads && (size == 0 || size <= int64(maxBytes)) && ctx.Err() == nil {
+				calls.Downloads++
 				var buf bytes.Buffer
 				fileCtx, cancel := context.WithTimeout(ctx, storyFileTimeout)
 				_, err := dl.Download(api, loc).Stream(fileCtx, &limitWriter{w: &buf, n: maxBytes})
@@ -120,13 +104,13 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes in
 				if err == nil {
 					st.Data = buf.Bytes()
 				} else if _, flood := tgerr.AsFloodWait(err); flood {
-					return out, err
+					return out, calls, err
 				}
 			}
 			out = append(out, st)
 		}
 	}
-	return out, nil
+	return out, calls, nil
 }
 
 // storyLocation is the file of a story's photo (its largest size) or video.

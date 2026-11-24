@@ -270,10 +270,11 @@ fun TranslateMenuItems(st: ItemTextState, item: Item, close: () -> Unit) {
     if (!LanguageTools.translation.available || item.kind != "message") return
     if (translatableText(st, item) != null && st.text(item.id, "original") == null) {
         val has = st.text(item.id, "translation") != null
-        DropdownMenuItem(text = { Text(if (has) "Translate again" else "Translate") }, onClick = { close(); st.translateItem(item) })
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(if (has) "Translate again" else "Translate") }, onClick = { close(); st.translateItem(item) })
     }
     val on = st.conversationPrefs[item.conversationId]?.get(TranslatePrefs.INCOMING) == "1"
     DropdownMenuItem(
+        leadingIcon = menuIcon(Glyphs.Translate),
         text = { Text("Always translate incoming") },
         trailingIcon = { if (on) Text("✓") },
         onClick = { close(); st.setConversation(item.conversationId, TranslatePrefs.INCOMING, if (on) "" else "1") },
@@ -415,11 +416,12 @@ class TranslateSend internal constructor(
                 always != null -> "Translate and send → ${languageName(always)}…"
                 else -> pairLabel()?.let { "Translate and send ($it)…" } ?: "Translate and send…"
             },
+            icon = Glyphs.Translate,
             enabled = draft().isNotBlank(),
             onClick = { presetAlways = always != null; open = true },
         ))
         if (always != null && conversationId != null) {
-            out += ComposerEntry(label = "Stop translating", onClick = { st.setConversation(conversationId, TranslatePrefs.SEND, "") })
+            out += ComposerEntry(label = "Stop translating", icon = MenuGlyphs.Block, onClick = { st.setConversation(conversationId, TranslatePrefs.SEND, "") })
         }
         return out
     }
@@ -614,7 +616,7 @@ private fun LanguagePicker(current: String?, first: List<String>, onPick: (Strin
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             val top = first.distinct().filter { it in langs }
             for (l in top + langs.filter { it !in top }.sortedBy { languageName(it) }) {
-                DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { open = false; onPick(l) })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(languageName(l)) }, onClick = { open = false; onPick(l) })
             }
         }
     }
@@ -650,7 +652,7 @@ private fun UndetectedActions(st: ItemTextState, item: Item) {
                 modifier = Modifier.clickable { pick = true }.padding(top = 2.dp))
             DropdownMenu(expanded = pick, onDismissRequest = { pick = false }, modifier = Modifier.heightIn(max = 360.dp)) {
                 for (l in availableSources().sortedBy { languageName(it) }) {
-                    DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pick = false; st.translateItem(item, l) })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Translate), text = { Text(languageName(l)) }, onClick = { pick = false; st.translateItem(item, l) })
                 }
             }
         }

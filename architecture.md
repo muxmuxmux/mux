@@ -70,6 +70,41 @@ The core consists of these packages:
   discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
   multicast lock while it runs.
 
+### The UI's reads
+
+- The store and every bridge share one SQLite connection pool. After a start, bridges catching up
+  fill it with writers waiting for SQLite's single write lock.
+- The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+  prefs. They use their own small read-only pool on the same file instead. In WAL mode these
+  readers never wait for a writer, so the hub is answered as soon as the store is open, while
+  networks start and catch up (see [views.md](views.md#opening-the-app)).
+
+### Timers and wake-ups
+
+The core keeps every on-device schedule (snoozes, send later, connection keepalives, polls) and has
+one timer loop for them. On Android an exact alarm wakes a sleeping phone for that timer (see
+[apps.md](apps.md#reminders-and-alarms-android)). Each wake-up costs battery, so only due work sets
+the exact alarm:
+
+- **Exact:** work the user expects at its time, or a connection that drops without it. These are
+  snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph's 9:00
+  announcement on a day with something to announce, and the connection keepalive while a
+  connection needs one (see [chat-networks.md](chat-networks.md#telegram-keepalive)), at the
+  interval the wake policy sets. The core's next due time is what it reports as `timers.next`; a
+  stretched keepalive may use an inexact alarm (see [battery.md](battery.md#alarms-on-android)).
+- **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests, the contact
+  directory's steps and Graph's Telegram polls. They never set the exact alarm. They run when the
+  core is awake anyway: while the app is open, at a keepalive pass the wake policy allows, or when
+  the device wakes. A poll that came due while the phone slept runs at the next of these.
+- A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
+  so it never kicks a poll early.
+- The core logs the owner of the next exact wake-up at debug level.
+- How often the connection keepalive wakes the phone, and whether polls run at keepalive passes, is
+  decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
+  depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
+  muted networks. Exact schedules are never deferred. Each wake-up is recorded in an in-memory
+  history that Settings → Battery shows.
+
 ## Two ingestion paths into one store
 
 The store is the unification layer. Items reach it along exactly two paths:

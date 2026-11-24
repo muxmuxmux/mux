@@ -29,16 +29,16 @@ import androidx.compose.ui.unit.dp
 // in BrandMarks.kt. All use a 24×24 viewport and are
 // tinted by the caller.
 
-private fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+internal fun glyph(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .apply(block).build()
 
-private val Fill = SolidColor(Color.Black)
+internal val Fill = SolidColor(Color.Black)
 
-private fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.stroked(width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = null, stroke = Fill, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
 
-private fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
+internal fun ImageVector.Builder.filled(evenOdd: Boolean = false, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
     path(fill = Fill, pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero, pathBuilder = block)
 
 object Glyphs {
@@ -379,6 +379,15 @@ object Glyphs {
         }
     }
 
+    /** Open in another app: a box with an arrow leaving it (requests.md "Open in app"). */
+    val OpenExternal: ImageVector = glyph("open_external") {
+        stroked(2f) {
+            moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f)
+            moveTo(20f, 4f); lineTo(11f, 13f)
+            moveTo(18f, 14f); lineTo(18f, 19f); lineTo(5f, 19f); lineTo(5f, 6f); lineTo(10f, 6f)
+        }
+    }
+
     val Add: ImageVector = glyph("add") {
         stroked(2.4f) {
             moveTo(12f, 5f); lineTo(12f, 19f)
@@ -500,6 +509,16 @@ object Glyphs {
             lineTo(18f, 20.5f)
             curveTo(19.1f, 20.5f, 20f, 19.6f, 20f, 18.5f)
             lineTo(20f, 13.5f)
+        }
+    }
+
+    /** Tracking: a parcel, a box seen from the front corner with its lid's seam and tape (tracking.md). */
+    val Parcel: ImageVector = glyph("parcel") {
+        stroked(1.8f) {
+            moveTo(12f, 3f); lineTo(20f, 7.2f); lineTo(20f, 16.8f); lineTo(12f, 21f); lineTo(4f, 16.8f); lineTo(4f, 7.2f); close()
+            moveTo(4f, 7.2f); lineTo(12f, 11.4f); lineTo(20f, 7.2f)
+            moveTo(12f, 11.4f); lineTo(12f, 21f)
+            moveTo(8f, 5.1f); lineTo(16f, 9.3f); lineTo(16f, 12.6f)
         }
     }
 
@@ -762,6 +781,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
     "quickshare" -> Glyphs.Arrival
+    TrackingNetwork -> Glyphs.Parcel
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

@@ -92,6 +92,22 @@ form the **self** person. It never appears in the hub as a person thread and is 
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
 - Persons the user split apart are never suggested again.
+- **Only people the user knows.** Both persons of a suggestion, and so every member of a
+  suggestion card, must be people the user has a real relationship with. A person counts when one
+  of its identities is:
+  - someone the user chats with: in a 1:1 conversation, or in a group of at most 50 people
+    counting the user;
+  - on a contact card;
+  - someone the user emailed or got email from;
+  - in a network's own chat list (directory `chat` provenance);
+  - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
+    Telegram contact, an address-book entry.
+
+  Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
+  into a card either: people known only from a live search, including a search result the user
+  tapped or looked up; workspace members and other directory members; and people seen only in
+  groups of more than 50. Suggestions are recomputed from scratch, so suggestions that involve
+  strangers disappear at the next recomputation, which runs at every start.
 - Identities that take part only in Facebook Marketplace chats (see
   [views.md](views.md#marketplace-threads)) are never suggested: a Marketplace buyer or seller is
   not a contact.
@@ -109,11 +125,13 @@ Directories add thousands of identities, so persons have a **tier**:
 Suggestions treat directory identities as networks, but not as chats:
 
 - Two persons that are both `directory` are never suggested, like two card-only persons.
-- A `directory` person is suggested only against an `engaged` or `card` person.
+- A `directory` person is suggested only against an `engaged` or `card` person, and only when it
+  is a friend, connection or contact (see [Suggestions](#suggestions)).
 - When the shorter name is a single word, it must match exactly one `directory` person; otherwise
   the match is too weak and is not suggested.
 - A person shows at most 3 open suggestions, the highest ranked.
-- Identities known only from a live search (`search` provenance) are never suggested.
+- Identities known only from a live search or a lookup (`search` or `lookup` provenance) are
+  never suggested.
 
 Suggestions are ranked, highest first, by:
 
@@ -146,9 +164,13 @@ the same with Graph off.
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages and the rest. This is the **Automatic** choice.
+  WhatsApp, Telegram, Messenger, Google Messages and the rest. With no identity picture, an email
+  sender on a domain no other person uses can show a **sender logo**: its domain's BIMI logo, or,
+  when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
+  is the **Automatic** choice.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
-  person's identities, or a photo of their own (see [views.md](views.md#choose-photo)). A chosen
+  person's identities, a photo of their own, the person's BIMI logo or website icon, or initials
+  (see [views.md](views.md#choose-photo)). A chosen
   identity photo follows that identity's picture as it changes, but no other identity's picture
   replaces it; a photo of the user's own never changes. If the chosen identity leaves the person
   (a split) or loses its picture, the Automatic choice applies. **Automatic** clears the choice.
@@ -159,6 +181,10 @@ the same with Graph off.
   profile, search results and notifications.
 - A photo of the user's own is kept on the device as a local media file. It is never uploaded to
   any network.
+- **Sender domains.** The people grouping also feeds the sender-logo domain heuristic: per
+  organisational email domain, the number of distinct persons with an address on it (see
+  [sender-logos.md](sender-logos.md#the-domain-heuristic)). It is recomputed with the grouping, so
+  a merge or split changes which domains are shared.
 - Groups work the same way: a group thread's picture can be chosen from the pictures of its
   conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
 
@@ -302,6 +328,16 @@ decides.
   - `group_dismiss` lists the conversations of a dismissed group suggestion.
   - Replaying the ops in order gives the merged groups; a later op wins over an earlier one for the
     same pair of conversations.
+- **Complete member lists only.** A group is suggested only when both groups' member lists are
+  complete. A list is complete when the group's network hands `most` the full member list and
+  that list has arrived (at least two other members are known). Per network:
+  - complete: WhatsApp, Signal, Google Messages, Messenger, Instagram, LinkedIn, X, Matrix and
+    Reddit send every member of a group chat;
+  - never complete: Telegram syncs only the first 20 members of a bigger group and none of a group
+    that hides its members, and `most` cannot tell which case it has; Slack caps channel member
+    lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
+    member; LINE does not say. Their groups are never suggested, and the user merges them by hand
+    with **Edit**.
 - **Group suggestions** compare the members of group chats on different networks, resolved to
   persons through person grouping and leaving out the user's own identities:
   - the same set of at least 2 other members ("Same members");
