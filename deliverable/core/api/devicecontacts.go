@@ -61,6 +61,7 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 	c.log.Info().Str("network", p.Network).Int("cards", res.Cards).Int("changed", res.Changed).Int("removed", res.Removed).
 		Msg("Synced device contacts")
 	c.publishAccount(devicecontacts.AccountID(p.Network))
+	c.graphCards(p.Network, params)
 	if res.Changed > 0 || res.Removed > 0 {
 		c.markPeopleDirty()
 	}

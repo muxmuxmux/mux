@@ -58,14 +58,32 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
         items: () -> List<Item>,
         loadOlder: suspend () -> Boolean,
         rowOf: (UnreadMark) -> Int,
+        /** The message the user marked the chat unread from, if any: the divider goes there. */
+        unreadFrom: String? = null,
     ) {
         if (opened) return
         opened = true
         var pages = 0
+        val total = unreadBy.values.sum()
+        if (!unreadFrom.isNullOrBlank() && total > 0) {
+            while (items().none { it.nativeId == unreadFrom } && pages < 20 && loadOlder()) pages++
+            items().firstOrNull { it.nativeId == unreadFrom }?.let { start ->
+                val m = UnreadMark(start.id, total)
+                mark = m
+                scope.launch { listState.openAtRow(rowOf(m)) }
+                return
+            }
+        }
         while (unreadBeyondPage(items(), unreadBy) && pages < 20 && loadOlder()) pages++
         val m = unreadMarkOf(items(), unreadBy) ?: return
         mark = m
         scope.launch { listState.openAtRow(rowOf(m)) }
+    }
+
+    /** Moves the divider to a message the user just marked the chat unread from. */
+    fun moveTo(itemId: Long, count: Int) {
+        opened = true
+        mark = UnreadMark(itemId, count)
     }
 }
 

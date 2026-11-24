@@ -105,10 +105,24 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
+  (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
+  (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked
+  to a person (`connect.save`), and starting the 1:1 for a scanned identifier on a network
+  (`connect.message`), the only one of these that goes to a network, on the user's tap
 - spaces (see [chat-networks.md](chat-networks.md#discord-p1)): an account's spaces (Discord's
   guilds) with whether each is bridged, and bridging or unbridging one, which takes effect when the
   account next connects. Conversations and hub rows carry their Discord guild (ID and name), and
   hub requests take a guild filter (`space:<account>/<guild>`)
+
+- Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
+  source registry with each source's switch, turning it on, pausing it or turning it off with its
+  data deleted, switching a source and forgetting what a source gave; the Today feed (its day
+  sections, each card with its evidence and actions); acting on a card (seen, dismiss, snooze,
+  fine as it is); the places people live, filtered by a query; hiding a person from Graph and showing them again; and a person's facts with
+  their sources. The core pushes `graph.changed` when Graph's state or the Today feed may have
+  changed, and `graph.reread_contacts` when the platform should read the phone's contacts again.
+  Every Graph request answers "off" (or empty) while Graph is off
 
 - item texts (see [views.md](views.md#voice-notes-and-translation)): get the stored texts of a set
   of items, store a transcript, translation or original for an item, and delete one; and
@@ -126,9 +140,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
-- mark a conversation read (the read receipt goes out unless Incognito is on);
-- typing started and stopped (dropped while Incognito is on);
-- get and set Incognito (see [chat-networks.md](chat-networks.md#incognito));
+- mark a conversation read, as opening the chat (the receipt policy decides whether it is marked
+  read and whether a receipt goes out) or as the user's **Mark as read** (marked read, and the
+  receipt goes out unless the chat's mode is Incognito);
+- send a read receipt for a conversation now, as an explicit user action;
+- typing started and stopped (dropped when the typing switch is off or the chat's mode is
+  Incognito);
+- get and set the receipt policy: the quick Incognito toggle, the chosen mode, the typing switch,
+  per-network modes and the banner switch, and a chat's own override (see
+  [chat-networks.md](chat-networks.md#incognito)); the features of a conversation include its
+  effective mode;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach

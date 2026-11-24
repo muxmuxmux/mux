@@ -191,3 +191,28 @@ func TestResummarizeUnwrapsBracketedLinks(t *testing.T) {
 		t.Fatalf("summary %q", got.Summary)
 	}
 }
+
+// A fintech-style newsletter: screen-tall wrappers, percentage-height tables, a hidden
+// preheader and spacer rows. Only the styles that tie height to the view go.
+func TestNeutralizeHeights(t *testing.T) {
+	in := `<div style="min-height:100vh;background:#fff"><table width="600" height="100%" style="height:100%;width:600px">` +
+		`<tr><td height="24" style="height:24px;line-height:24px">&nbsp;</td></tr>` +
+		`<tr><td style="display:none;max-height:0;overflow:hidden">Preheader</td></tr>` +
+		`<tr><td style='height: 50vh; padding:8px'>Body</td></tr></table></div>`
+	out := NeutralizeHeights(in)
+	for _, gone := range []string{"min-height", "100vh", `height="100%"`, "height:100%", "50vh"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%q survived: %s", gone, out)
+		}
+	}
+	for _, kept := range []string{`height="24"`, "height:24px", "width:600px", "display:none", "max-height:0", "padding:8px", "background:#fff"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("%q was dropped: %s", kept, out)
+		}
+	}
+	raw := "From: news@wealth.example\r\nSubject: Your statement\r\nContent-Type: text/html\r\n\r\n" + in
+	r, err := Render([]byte(raw), false)
+	if err != nil || strings.Contains(r.HTML, "100vh") {
+		t.Fatalf("render keeps view-tall styles: %v %s", err, r.HTML)
+	}
+}

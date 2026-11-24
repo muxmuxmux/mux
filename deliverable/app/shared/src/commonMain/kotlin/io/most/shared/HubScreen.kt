@@ -79,21 +79,21 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
-    onMerge: () -> Unit,
-    onSuggestions: () -> Unit,
-    onLogs: () -> Unit,
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
     onArchived: () -> Unit = {},
-    onLabels: () -> Unit = {},
-    onBlasts: () -> Unit = {},
     onScheduled: () -> Unit = {},
-    onVoiceSettings: () -> Unit = {},
-    onPeople: () -> Unit = {},
+    /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
+    onSettings: () -> Unit = {},
+    /** Opens Connect (views.md "Connect"): the QR button while search is shown, and the menu entry. */
+    onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
+    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Settings → Graph (graph.md). */
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -202,6 +202,7 @@ fun HubScreen(
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
             draftCount = draftCount,
+            topContent = railTopContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
@@ -228,22 +229,24 @@ fun HubScreen(
                         }
                     }
                 }
+                // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
+                var scheduledCount by remember { mutableStateOf(0) }
+                LaunchedEffect(overflow) {
+                    if (overflow) scheduledCount = try { api.scheduledList().count { it.status == "pending" } }
+                        catch (e: Exception) { e.rethrowCancellation(); 0 }
+                }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    DropdownMenuItem(text = { Text("People") }, onClick = { overflow = false; onPeople() })
-                    DropdownMenuItem(text = { Text("Merge contacts") }, onClick = { overflow = false; onMerge() })
-                    DropdownMenuItem(
-                        text = { Text(if (suggestionCount > 0) "Suggestions ($suggestionCount)" else "Suggestions") },
-                        onClick = { overflow = false; onSuggestions() },
-                    )
-                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
-                    DropdownMenuItem(text = { Text("Labels") }, onClick = { overflow = false; onLabels() })
-                    DropdownMenuItem(text = { Text("Blasts") }, onClick = { overflow = false; onBlasts() })
-                    DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
-                    DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
-                    DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
-                    DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
+                    if (onConnect != null) DropdownMenuItem(text = { Text("Connect") }, onClick = { overflow = false; onConnect() })
                     IncognitoMenuItem(api) { overflow = false }
+                    DropdownMenuItem(text = { Text("Archived") }, onClick = { overflow = false; onArchived() })
+                    if (scheduledCount > 0) {
+                        DropdownMenuItem(text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
+                        onClick = { overflow = false; onSettings() },
+                    )
                 }
             }
         })
@@ -252,7 +255,8 @@ fun HubScreen(
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -351,6 +355,8 @@ fun HubScreen(
             }
             }
             }
+        }
+        HubSearchActions(search.open && onConnect != null, Modifier.align(Alignment.BottomStart)) { onConnect?.invoke() }
         }
     }
     }

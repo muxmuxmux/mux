@@ -1,0 +1,20 @@
+most — third-party notices
+
+Network marks
+-------------
+The network marks in app/shared/src/commonMain/kotlin/io/most/shared/BrandMarks.kt and the
+notification icons generated from them (app/android/src/main/res/drawable/ic_net_*.xml marked
+"BrandMarks.kt") come from Simple Icons 16.38.1 (https://simpleicons.org,
+https://github.com/simple-icons/simple-icons), released under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). They are regenerated with
+deliverable/scripts/gen-brand-marks.py and gen-network-icons.py.
+
+The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta
+Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal
+Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.) and GitHub
+(GitHub Inc.). most is not affiliated with, sponsored or endorsed by any of them. The marks are used
+only to show which network a message or chat is on.
+
+Brands whose owners had their marks removed from Simple Icons (LinkedIn, Slack), and networks that
+have no mark there (Bitchat), are shown with most's own neutral glyphs; their marks are not taken
+from any other source. The app icon is most's own bridge logo.

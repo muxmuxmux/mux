@@ -233,6 +233,36 @@ type personView struct {
 	NewChats []*NewChatOption `json:"new_chats"`
 	// DefaultChannel is the person's default send channel, when set and still there (views.md).
 	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
+	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
+	Photo *store.PhotoChoice `json:"photo,omitempty"`
+}
+
+// photoParams names a chosen photo: an identity's (person) or a conversation's (group) picture, a
+// local image file to keep as the user's own photo, or Automatic when all are empty.
+type photoParams struct {
+	PersonID       int64  `json:"person_id"`
+	ConversationID int64  `json:"conversation_id"`
+	Identity       string `json:"identity"`
+	Conversation   string `json:"conversation"`
+	// Path is the app's cropped image; the core copies it into the blob store.
+	Path string `json:"path"`
+}
+
+// photoChoice turns photo params into a choice, storing an own photo as a local blob (never uploaded).
+func (c *Core) photoChoice(p photoParams) (*store.PhotoChoice, error) {
+	switch {
+	case p.Path != "":
+		hash, err := c.copyIntoBlobs(p.Path)
+		if err != nil {
+			return nil, err
+		}
+		return &store.PhotoChoice{Blob: string(c.blobs.URI(hash))}, nil
+	case p.Identity != "":
+		return &store.PhotoChoice{Identity: p.Identity}, nil
+	case p.Conversation != "":
+		return &store.PhotoChoice{Conversation: p.Conversation}, nil
+	}
+	return nil, nil
 }
 
 type mergeParams struct {
@@ -323,7 +353,31 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def}, ok, nil
+		photo, err := c.Store.PersonPhoto(ctx, d.ID)
+		if err != nil {
+			return nil, ok, err
+		}
+		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo}, ok, nil
+
+	case "person.set_photo":
+		p, err := parse[photoParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ch, err := c.photoChoice(p)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.SetPersonPhoto(ctx, p.PersonID, ch); err != nil {
+			return nil, ok, err
+		}
+		// The engine applies the choice to the person's picture (people.md "Person name and picture").
+		change, err := c.people.Recompute(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return nil, ok, nil
 
 	case "person.set_default_channel":
 		p, err := parse[struct {

@@ -27,11 +27,14 @@ object PhoneContactsHook {
 
     /** Asks for READ_CONTACTS and, once granted, syncs. Called only from a "Use phone contacts" tap. */
     var request: (() -> Unit)? = null
+
+    /** Reads the address book again now, when Graph is turned on (graph.md "On and off"). */
+    var resync: (() -> Unit)? = null
 }
 
 /**
  * The phone contacts card for the Accounts and Suggestions screens: an explicit "Use phone contacts"
- * button while access is not granted, and why Google Contacts needs "Sign in with Google".
+ * button while access is not granted, and that Google contacts come through the phone's contacts.
  */
 @Composable
 fun PhoneContactsCard(modifier: Modifier = Modifier, showWhenOn: Boolean = true) {
@@ -51,8 +54,8 @@ fun PhoneContactsCard(modifier: Modifier = Modifier, showWhenOn: Boolean = true)
                     Text("Use phone contacts")
                 }
             }
-            Text("Google Contacts needs \"Sign in with Google\". A Gmail account added with an app password " +
-                "doesn't give access to its contacts.", style = MaterialTheme.typography.bodySmall,
+            Text("Google contacts come in through your phone's contacts: keep contact sync on for your Google " +
+                "account in the phone's settings.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
     }

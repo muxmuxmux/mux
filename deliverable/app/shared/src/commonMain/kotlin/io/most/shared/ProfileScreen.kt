@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +60,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("gcontacts", "androidcontacts", "maccontacts", "whatsapp", "messenger", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "discord")
+    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "discord", "x")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -94,6 +96,8 @@ fun ProfileScreen(
     onAllActivity: (Long) -> Unit,
     onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
+    /** Opens Connect in share mode with this person's codes (views.md "Connect"). */
+    onShare: ((Long) -> Unit)? = null,
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -103,6 +107,7 @@ fun ProfileScreen(
     // The person's email addresses, for the default send channel's Change menu.
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var defaultMenu by remember { mutableStateOf(false) }
+    var choosingPhoto by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -136,7 +141,17 @@ fun ProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    // Tapping the picture opens Choose photo (views.md "Contact profile").
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                        Avatar(p.displayName, "", p.avatar, api, size = 84)
+                    }
+                    if (choosingPhoto) {
+                        ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
+                            current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
+                            onPick = { key -> api.setPersonPhoto(p.id, identity = key); load() },
+                            onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
+                            onDismiss = { choosingPhoto = false })
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
@@ -149,6 +164,7 @@ fun ProfileScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                GraphAbout(api, p.id) // Graph's facts with their sources; nothing while Graph is off (graph.md "Profile")
                 // The default send channel (views.md "Contact profile"): set only here.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val d = p.defaultChannel
@@ -217,6 +233,7 @@ fun ProfileScreen(
                     // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                     TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
                     TextButton(onClick = { renaming = true }) { Text("Rename") }
+                    if (onShare != null) TextButton(onClick = { onShare(p.id) }) { Text("Share") }
                 }
                 HorizontalDivider()
                 SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")

@@ -68,7 +68,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 /** The rail's Drafts entry (views.md "Drafts"). */
 val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
 
-private val railOrder =listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
@@ -143,6 +143,8 @@ fun ChannelRail(
     bottomContent: @Composable ColumnScope.() -> Unit = {},
     /** The number of drafts; the Drafts entry shows below Inbox only while there are some. */
     draftCount: Int = 0,
+    /** Destinations below Inbox and Drafts, such as Graph's Today (graph.md "Today"). */
+    topContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -159,6 +161,7 @@ fun ChannelRail(
             if (draftCount > 0) {
                 RailEntry(DraftsChannel.label, null, selected?.drafts == true, draftCount, icon = Glyphs.Compose) { onPick(DraftsChannel) }
             }
+            topContent()
             for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
                 icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
             if (labels.isNotEmpty()) {

@@ -363,7 +363,7 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 		for _, o := range q.Origins {
 			if o == "card" {
 				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
-					WHERE pi.person_id = p.id AND i.network IN ('gcontacts', 'androidcontacts', 'maccontacts', 'linkedinexport', 'fbexport'))`)
+					WHERE pi.person_id = p.id AND i.network IN ('androidcontacts', 'maccontacts', 'linkedinexport', 'fbexport', 'qrcontacts'))`)
 			} else if f, ok := originFilters[o]; ok {
 				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
 					WHERE pi.person_id = p.id AND `+f+`)`)

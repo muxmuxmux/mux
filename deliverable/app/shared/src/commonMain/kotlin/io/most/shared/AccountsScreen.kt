@@ -244,7 +244,7 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     "device's link to it and keeps its chats.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (net.id == "whatsapp" || net.id == "messenger") Text(
+            if (net.id == "whatsapp" || net.id == "messenger" || net.id == "instagram") Text(
                 "Each login is a new linked session. Add Meta accounts one at a time, days apart.",
                 style = MaterialTheme.typography.bodySmall,
             )
