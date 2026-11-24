@@ -98,8 +98,13 @@ Send later schedules one message in one conversation for a time the user picks.
 
 ### Send later on the device (P1)
 
-- The composer's Send menu has a **Send later…** entry. It asks for a date and time and schedules
-  the composer's text on the composer's channel. The composer then clears.
+- The composer's Send menu has a **Send later…** entry. It starts at the next 9:00 (today before
+  8:00, otherwise tomorrow), never a time in the past, and offers presets (In 1 hour, This evening,
+  Tomorrow 9:00, Monday 9:00) and a custom date and time; a time in the past is refused (see
+  [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
+  channel, and the composer clears.
+- Send later combines with the composer's translate mode: what is scheduled is the translation the
+  preview shows, not the original. The scheduled message carries only the translated text.
 - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
 - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
   message at its due time through the same path as Send.
