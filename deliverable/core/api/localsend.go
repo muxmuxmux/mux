@@ -560,20 +560,32 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 	sendID := randomHex(8)
 	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
 		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "waiting"}}
+	// Every file is checked before anything is stored, so a bad pick leaves no half-made send.
+	for _, f := range files {
+		if st, err := os.Stat(f.Path); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return nil, nil, errors.New("the file cannot be read")
+		}
+	}
 	now := time.Now()
 	var items []*store.Item
-	for i, f := range files {
-		st, err := os.Stat(f.Path)
-		if err != nil || !st.Mode().IsRegular() {
-			return nil, nil, fmt.Errorf("the file cannot be read: %v", err)
+	abandon := func(err error) (*LocalSendTransfer, []*store.Item, error) {
+		for _, native := range s.items {
+			_ = in.SetStatus(c.ctx, native, "failed", err.Error())
 		}
+		return nil, nil, err
+	}
+	for i, f := range files {
 		hash, err := c.copyIntoBlobs(f.Path)
 		if err != nil {
-			return nil, nil, err
+			return abandon(err)
 		}
 		blob, err := c.blobs.PathFor(c.blobs.URI(hash))
 		if err != nil {
-			return nil, nil, err
+			return abandon(err)
+		}
+		st, err := os.Stat(blob)
+		if err != nil {
+			return abandon(err)
 		}
 		name := strings.TrimSpace(f.Name)
 		if name == "" {
@@ -584,7 +596,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		native := in.ItemID(sendID, fileID)
 		it, err := in.Outgoing(c.ctx, cid, native, content, now.Add(time.Duration(i)*time.Millisecond), "pending")
 		if err != nil {
-			return nil, nil, err
+			return abandon(err)
 		}
 		items = append(items, it)
 		s.items[fileID] = native
@@ -595,7 +607,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		native := in.ItemID(sendID, fileID)
 		it, err := in.Outgoing(c.ctx, cid, native, localsendTextContent(t), now.Add(time.Duration(len(files))*time.Millisecond), "pending")
 		if err != nil {
-			return nil, nil, err
+			return abandon(err)
 		}
 		items = append(items, it)
 		s.items[fileID] = native
