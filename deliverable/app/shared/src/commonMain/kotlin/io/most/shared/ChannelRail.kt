@@ -197,34 +197,62 @@ fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmp
 fun firstSyncing(a: Account): Boolean =
     a.kind in setOf("chat", "email") && a.state in setOf("", "STARTING", "CONNECTING", "BACKFILLING")
 
-private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
+/** The chat networks' order in the rail: the known ones, then any other alphabetically (views.md "Channel rail"). */
+private val railOrder = listOf("whatsapp", "messenger", "instagram", "telegram", "signal")
 
 /**
- * The rail's channels: one per chat network with an account, then Phone while the call history has
- * its account, Quick Share while arrivals have theirs, then one per Gmail or Outlook account.
+ * The rail's device group, in order (views.md "Channel rail"): what lives on the phone (SMS/RCS,
+ * calls, Quick Share), then the on-device local exchanges that need no account on a server.
+ */
+private val deviceOrder = listOf("gmessages", PhoneNetwork, ArrivalsNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
+
+/** The groups of the rail's channels, in their order; a thin divider sits between two groups. */
+enum class RailGroup { Device, Email, GitHub, Chat }
+
+/** The group a channel belongs to, by its network. */
+fun railGroupOf(c: RailChannel): RailGroup = when (c.network) {
+    in deviceOrder -> RailGroup.Device
+    in EmailNetworks -> RailGroup.Email
+    "github" -> RailGroup.GitHub
+    else -> RailGroup.Chat
+}
+
+/** One entry per network, or one per account where a network has several, told apart by a short tag (views.md). */
+private fun networkEntries(n: String, accts: List<Account>): List<RailChannel> =
+    if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
+    else accts.sortedBy { it.id }.map {
+        RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id, tag = railTag(it))
+    }
+
+/**
+ * The rail's channels, in groups (views.md "Channel rail"): the device's own sources (Google Messages,
+ * Phone, Quick Share, Bitchat, LocalSend, KDE Connect, Bonjour), then one entry per Gmail or Outlook
+ * account, then GitHub, then the chat networks.
  */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
-    // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
-    val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
-        // Known networks in their order, then any other chat network (Reddit, Discord, …) alphabetically.
-        .sortedWith(compareBy({ (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }, { (n, _) -> n }))
-        .flatMap { (n, accts) ->
-            if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
-            else accts.sortedBy { it.id }.map {
-                RailChannel("acct:${it.id}", "${networkLabel(n)} · ${shortAccountName(it)}", n, it.id, tag = railTag(it))
-            }
+    val byNetwork = accounts.groupBy { it.network }
+    val device = deviceOrder.flatMap { n ->
+        val accts = byNetwork[n].orEmpty()
+        when {
+            accts.isEmpty() -> emptyList()
+            n == PhoneNetwork -> listOf(PhoneChannel)
+            // Quick Share arrivals, like Phone, once their account exists (nearby-share.md).
+            n == ArrivalsNetwork -> listOf(ArrivalsChannel)
+            else -> networkEntries(n, accts)
         }
-    val phone = if (accounts.any { it.network == PhoneNetwork }) listOf(PhoneChannel) else emptyList()
-    // Quick Share arrivals, like Phone, once their account exists (nearby-share.md).
-    val arrivals = if (accounts.any { it.network == ArrivalsNetwork }) listOf(ArrivalsChannel) else emptyList()
-    // One entry per Gmail or Outlook account, Gmail first (views.md "Channel rail").
+    }
+    // One entry per Gmail or Outlook account, Gmail first.
     val email = accounts.filter { it.network in EmailNetworks }
         .sortedWith(compareBy({ it.network != "gmail" }, { it.remoteName.ifBlank { it.id } }))
     val mail = email.map {
         RailChannel("acct:${it.id}", it.remoteName.ifBlank { networkLabel(it.network) }, it.network, it.id,
             tag = if (email.size > 1) railTag(it) else null)
     }
-    return chats + phone + arrivals + mail + githubRailChannels(accounts)
+    val chats = accounts.filter { it.kind == "chat" && it.network !in deviceOrder }.groupBy { it.network }.entries
+        // Known networks in their order, then any other chat network (Reddit, Discord, …) alphabetically.
+        .sortedWith(compareBy({ (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }, { (n, _) -> n }))
+        .flatMap { (n, accts) -> networkEntries(n, accts) }
+    return device + mail + githubRailChannels(accounts) + chats
 }
 
 /** The longest tag under a rail tile. */
@@ -315,9 +343,15 @@ fun ChannelRail(
                     }
                 }
             }
-            if (channels.isNotEmpty()) RailDivider()
-            for (c in channels) RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
-                icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
+            // A thin divider before the channels and between their groups (device, email, GitHub, chats).
+            var group: RailGroup? = null
+            for (c in channels) {
+                val g = railGroupOf(c)
+                if (g != group) RailDivider()
+                group = g
+                RailEntry(c.label, c.network, selected?.key == c.key, unread(c), tag = c.tag,
+                    icon = c.repo?.let { if (it.endsWith("/*")) Glyphs.Org else Glyphs.Repo }) { onPick(c) }
+            }
             if (labels.isNotEmpty()) {
                 // The user's labels (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
