@@ -31,7 +31,7 @@ const (
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
 	backfillVersion = "1"
-	backfillDays    = 60
+	backfillDays    = LookbackDays
 	scanBatch       = 400
 )
 
@@ -433,6 +433,9 @@ type BackfillResult struct {
 	Linked     int    `json:"linked"`
 	Skipped    int    `json:"skipped"`
 	FinishedTS int64  `json:"finished_ts"`
+	// What the server lookback found and stored (tracking.md "Lookback").
+	LookbackMatched int `json:"lookback_matched"`
+	LookbackStored  int `json:"lookback_stored"`
 	// Counts for the read-only check, never shown with data: by carrier, airline and method.
 	Deliveries   int            `json:"deliveries"`
 	Flights      int            `json:"flights"`
@@ -457,6 +460,12 @@ func (e *Engine) BackfillDue(ctx context.Context) bool {
 
 // Rescan makes the backfill run again.
 func (e *Engine) Rescan(ctx context.Context) error {
+	e.resetLookback(ctx)
+	return e.RescanStored(ctx)
+}
+
+// RescanStored reads the stored window again, without searching the servers again.
+func (e *Engine) RescanStored(ctx context.Context) error {
 	return e.st().SetSourceState(ctx, AccountID, "backfill", "")
 }
 
@@ -471,6 +480,10 @@ func (e *Engine) Backfilling() bool {
 func (e *Engine) LastBackfill(ctx context.Context) BackfillResult {
 	var r BackfillResult
 	_, _ = e.st().SourceStateJSON(ctx, AccountID, "backfill_result", &r)
+	var lb BackfillResult
+	if ok, _ := e.st().SourceStateJSON(ctx, AccountID, "lookback_result", &lb); ok {
+		r.LookbackMatched, r.LookbackStored = lb.LookbackMatched, lb.LookbackStored
+	}
 	switch {
 	case !e.Settings(ctx).Enabled:
 		r.State = "off"
@@ -955,7 +968,9 @@ func (e *Engine) link(ctx context.Context, id int64, s *source, f trk.Finding, a
 	if err != nil || r == nil {
 		return false, err
 	}
-	notify := o.notify && authed && meaningful(before, after, created, e.o.Now())
+	// Only news notifies: an old email that arrives now (the lookback, a late sync) is added silently.
+	fresh := s.ts > e.o.Now().Add(-24*time.Hour).UnixMilli()
+	notify := o.notify && authed && fresh && meaningful(before, after, created, e.o.Now())
 	src := "email"
 	if s.kind != "email" {
 		src = "sms"

@@ -82,7 +82,14 @@ Emails and texts without markup are read by fixed rules, the same on every devic
 - **Carrier links:** an email without a number in its text may still link the carrier's tracking
   page (`ups.com/track?tracknum=…`, `canadapost-postescanada.ca/…#/details/…`, FedEx's `trknbr`,
   USPS's `tLabels`, Purolator's `pin`, DHL's `tracking-id`); the number and carrier are read from
-  that link. Links through a shop's redirect cannot be read.
+  that link.
+- **Track buttons:** a shop's own "Track package" or "Track your order" button, or any link with a
+  tracking parameter (`tracking_number`, `trackingNumber`, `tracknum`, `tn`, `awb`, …), gives its
+  number when it matches a carrier's pattern, or, for a plain number, when the email names the
+  carrier. An order number in such a link (`orderId`, Amazon's `123-1234567-1234567`) counts as the
+  email's order number. A track button in a shop's email with an order or a number marks the stage
+  as Shipped when the text states none, as in Amazon-style "Shipment 1 of 2 … Track package"
+  sections far down the email. A redirect that hides the number cannot be read.
 - **Order numbers:** Amazon's `123-1234567-1234567`, and elsewhere the value after "Order #",
   "Order number" or "Order no." (5 to 20 letters, digits and dashes, with at least one digit).
 - **Item names:** the quoted product in Amazon-style subjects (`Shipped: "Wool socks…" and 1 more
@@ -356,7 +363,7 @@ off, doubling from 5 minutes to 2 hours.
 ## Backfill
 
 When Tracking is first on, including on the upgrade that adds it, it reads the emails and texts of
-the last **60 days** already on the device. It is on by default, because it is only local parsing.
+the last **180 days** already on the device. It is on by default, because it is only local parsing.
 
 - It reads every email and Google Messages text of the window, groups the findings by their keys
   as above, and decides per group:
@@ -370,11 +377,43 @@ the last **60 days** already on the device. It is on by default, because it is o
   account's settings reruns it.
 - It reads emails only after a quick check of the subject, sender and text, so most emails are
   never parsed in full.
-- It sees only what is on the device: an email account's first sync keeps its newest 200 messages
-  (see [email.md](email.md#gmail-p1)), so a booking emailed before them is not found. Fetching
-  older booking emails from the server is not built.
+- It sees only what is on the device. An email account's first sync keeps only its newest 200
+  messages (see [email.md](email.md#gmail-p1)), often a few weeks, so the [Lookback](#lookback)
+  first fetches the older bookings and orders from the server.
+- Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
+  notifies: an item about a message more than a day old is added silently.
 - Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
   account's settings while and after it runs.
+
+## Lookback
+
+A booking is often emailed months before the trip, long before the messages an email account keeps
+on the device. So, when Tracking is first on and again on **Scan again**, each Gmail and Outlook
+account searches its server once for likely bookings and orders of the last **180 days** and stores
+only the matches (see [email.md](email.md#lookback-for-tracking)). The backfill then reads the
+window again with them.
+
+- **Gmail:** one `UID SEARCH X-GM-RAW` on All Mail, with Gmail's own search syntax:
+  `newer_than:180d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
+  code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
+  "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
+  "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
+  `newer_than:` operator and quoted phrases behave over IMAP as in the web search is
+  **[unverified]**.
+- **Outlook:** a plain `UID SEARCH SINCE <date>` with an OR of `SUBJECT` and `BODY` for the same
+  phrases, which any IMAP server supports.
+- The connection is its own, short-lived and read-only: the mailbox is opened with `EXAMINE`, and
+  bodies are fetched with `BODY.PEEK`, so nothing is marked read and no flag or label changes.
+- Only the newest **300** matches per account are fetched, and only those not stored yet (by
+  Message-ID), so a lookback cut short resumes where it stopped.
+- The matches are stored through the usual email path: they appear in their email threads in the
+  hub, like a first sync, silently, and pass the same [authentication gate](#the-authentication-gate)
+  from their own `Authentication-Results` header.
+- It is a **poll** under the wake policy (see [battery.md](battery.md#polls)): it runs at a poll
+  pass while the phone is awake for something anyway, never in Doze and never offline, and it never
+  sets an alarm. A failed search retries after 15 minutes.
+- Its state is kept per account, so it runs once per account, and again for all of them on
+  **Scan again**. The account's settings show how many messages it matched and stored.
 
 ## What the user sees
 
@@ -386,7 +425,8 @@ the last **60 days** already on the device. It is on by default, because it is o
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
 - **Accounts:** a **Tracking** card. Its account settings hold:
   - **Track deliveries and flights** (on by default);
-  - **Read emails and texts from the last 60 days** with **Scan again**, and the last result;
+  - **Read emails and texts from the last 180 days** with **Scan again**, and the last result,
+    including what the lookback matched and stored;
   - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time;
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
   - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;

@@ -48,7 +48,7 @@ func stageOfText(s string) string {
 	case has("was delivered", "been delivered", "delivered:", "delivered today", "package delivered", "parcel delivered",
 		"order delivered", "your delivery is complete", "is delivered", "delivered to"):
 		return StageDelivered
-	case has("in transit", "on its way", "on the way", "en route"):
+	case has("in transit", "on its way", "on the way", "on their way", "en route"):
 		return StageInTransit
 	case has("has shipped", "shipped:", "have shipped", "was shipped", "been shipped", "dispatched", "your shipment", "label created", "shipping confirmation", "shipped"):
 		return StageShipped
@@ -78,8 +78,12 @@ func deliveryRules(in *Input) []Finding {
 		hint = carrier.ID
 	}
 	parcels := findParcels(text, hint)
-	if len(parcels) == 0 && in.HTML != "" {
-		parcels = linkParcels(in.HTML)
+	var links LinkHints
+	if in.HTML != "" {
+		links = linkHints(in.HTML, text)
+	}
+	if len(parcels) == 0 {
+		parcels = links.Parcels
 	}
 	f := Finding{Method: MethodRules}
 	f.Kind = KindDelivery
@@ -96,6 +100,8 @@ func deliveryRules(in *Input) []Finding {
 		}
 	} else if m := orderNumRe.FindStringSubmatch(text); m != nil && hasDigit(m[1]) && f.StoreKey != "" {
 		f.Order = m[1]
+	} else if links.Order != "" && f.StoreKey != "" {
+		f.Order = links.Order
 	}
 	if m := quotedItemRe.FindStringSubmatch(strings.TrimSpace(in.Subject)); m != nil {
 		f.Item = strings.TrimRight(strings.TrimSpace(m[1]), ".…")
@@ -112,6 +118,14 @@ func deliveryRules(in *Input) []Finding {
 	if f.Status == "" && (len(f.Parcels) > 0 || f.Order != "") {
 		// Shops often put the stage below a long header.
 		f.Status = stageOfText(firstChars(in.Text, 4000))
+	}
+	if f.Status == "" && links.TrackButton && (len(f.Parcels) > 0 || f.Order != "") {
+		// A "Track package" button in a shop's own email: a shipment section, often far down
+		// ("Shipment 1 of 2 … Track package").
+		f.Status = stageOfText(in.Text)
+		if f.Status == "" || f.Status == StageOrdered {
+			f.Status = StageShipped
+		}
 	}
 	if len(f.Parcels) == 0 && f.Order == "" {
 		return nil
