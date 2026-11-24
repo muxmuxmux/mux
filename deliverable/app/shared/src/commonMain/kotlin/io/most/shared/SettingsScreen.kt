@@ -229,6 +229,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
+                    PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })

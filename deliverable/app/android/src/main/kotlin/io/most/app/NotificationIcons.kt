@@ -30,6 +30,7 @@ object NotificationIcons {
         "discord" -> R.drawable.ic_net_discord
         "x" -> R.drawable.ic_net_x
         "bitchat" -> R.drawable.ic_net_bitchat
+        "localsend" -> R.drawable.ic_net_localsend
         "gmail" -> R.drawable.ic_net_gmail
         "email", "imap" -> R.drawable.ic_net_mail
         "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts

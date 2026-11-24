@@ -1,0 +1,900 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"mime"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"maunium.net/go/mautrix/event"
+
+	"most/core/localmx"
+	"most/core/secrets"
+	"most/core/sources"
+	"most/core/sources/localsend"
+	"most/core/store"
+)
+
+// LocalSend, opt-in file sharing with devices on the same Wi-Fi (localsend.md). The core runs the
+// whole protocol; the platform only holds Android's multicast lock while it runs. Nothing listens
+// until the user turns LocalSend on, nothing is received without the user's Accept, and nothing is
+// sent but what the user sent from a device's thread or the share sheet.
+
+const (
+	localsendConfigKey   = "localsend.config"
+	localsendIdentityKey = "localsend/identity"
+	localsendModeOpen    = "open"
+	localsendModeAlways  = "always"
+	// localsendPINWait is how long a send waits for the PIN the receiver asked for.
+	localsendPINWait = 5 * time.Minute
+)
+
+type localsendConfig struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	Alias   string `json:"alias"`
+}
+
+type localsendRuntime struct {
+	mu      sync.Mutex
+	cfg     localsendConfig
+	loaded  bool
+	visible bool
+	id      *localsend.Identity
+	peer    *localsend.Peer
+	inbox   *localsend.Inbox
+	sends   map[string]*localsendSend
+	// options, when set (tests), adjusts the peer's options before it starts.
+	options func(*localsend.Options)
+}
+
+// LocalSendStatus is LocalSend's state for its card and settings.
+type LocalSendStatus struct {
+	Enabled     bool   `json:"enabled"`
+	Mode        string `json:"mode"`
+	Alias       string `json:"alias"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	AccountID   string `json:"account_id,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Nearby      int    `json:"nearby"`
+	Running     bool   `json:"running"`
+}
+
+// LocalSendDevice is a device nearby, as the UI lists it.
+type LocalSendDevice struct {
+	Fingerprint string `json:"fingerprint"`
+	Alias       string `json:"alias"`
+	Model       string `json:"model,omitempty"`
+	Type        string `json:"type"`
+}
+
+// LocalSendOffer is an incoming transfer waiting for Accept or Decline.
+type LocalSendOffer struct {
+	ID       string               `json:"id"`
+	Device   LocalSendDevice      `json:"device"`
+	Verified bool                 `json:"verified"`
+	Text     bool                 `json:"text"`
+	Size     int64                `json:"size"`
+	Files    []LocalSendOfferFile `json:"files"`
+}
+
+// LocalSendOfferFile is one file of an offer; Preview is a text message's text.
+type LocalSendOfferFile struct {
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	Mime    string `json:"mime"`
+	Preview string `json:"preview,omitempty"`
+}
+
+// LocalSendTransfer is one of the user's sends, as the UI shows its progress.
+type LocalSendTransfer struct {
+	ID             string `json:"id"`
+	ConversationID int64  `json:"conversation_id"`
+	Fingerprint    string `json:"fingerprint"`
+	Alias          string `json:"alias"`
+	Files          int    `json:"files"`
+	Sent           int    `json:"sent"`
+	// State is waiting, pin_required, sending, sent, failed or cancelled.
+	State    string `json:"state"`
+	WrongPIN bool   `json:"wrong_pin,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+type localsendSend struct {
+	info   LocalSendTransfer
+	device localsend.Device
+	files  []localsend.OutFile
+	items  map[string]string // file ID -> item native ID
+	pin    chan string
+	cancel context.CancelFunc
+}
+
+func (c *Core) localsendLoadConfig() {
+	l := &c.localsend
+	if l.loaded {
+		return
+	}
+	l.loaded = true
+	l.cfg.Mode = localsendModeOpen
+	if raw, err := c.Store.Meta(c.ctx, localsendConfigKey); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &l.cfg)
+	}
+	if l.cfg.Mode != localsendModeAlways {
+		l.cfg.Mode = localsendModeOpen
+	}
+}
+
+func (c *Core) localsendSaveConfig() error {
+	raw, _ := json.Marshal(c.localsend.cfg)
+	return c.Store.SetMeta(c.ctx, localsendConfigKey, string(raw))
+}
+
+// localsendWanted: on, and either Always or the app is on screen (localsend.md "Modes").
+func (l *localsendRuntime) wanted() bool {
+	return l.cfg.Enabled && (l.cfg.Mode == localsendModeAlways || l.visible)
+}
+
+// startLocalSend runs LocalSend at start when the user left it on in Always mode; in the default
+// mode it starts when the app comes on screen.
+func (c *Core) startLocalSend() {
+	c.localsendApply()
+}
+
+// localsendSetVisible follows the app on and off screen.
+func (c *Core) localsendSetVisible(on bool) {
+	c.localsend.mu.Lock()
+	c.localsend.visible = on
+	c.localsend.mu.Unlock()
+	c.localsendApply()
+}
+
+// localsendApply starts or stops the peer to match the switch, the mode and the app's visibility.
+func (c *Core) localsendApply() {
+	l := &c.localsend
+	l.mu.Lock()
+	c.localsendLoadConfig()
+	var stop *localsend.Peer
+	var err error
+	if l.wanted() {
+		err = c.localsendRunLocked()
+	} else if l.peer != nil {
+		stop = c.localsendDetachLocked()
+	}
+	l.mu.Unlock()
+	if err != nil {
+		c.log.Err(err).Msg("LocalSend did not start")
+	}
+	if stop != nil {
+		stop.Stop()
+		c.log.Info().Msg("LocalSend off")
+	}
+	go c.publishLocalSendState()
+}
+
+// localsendIdentityLocked loads the identity, creating one the first time.
+func (c *Core) localsendIdentityLocked(create bool) (*localsend.Identity, error) {
+	l := &c.localsend
+	if l.id != nil {
+		return l.id, nil
+	}
+	raw, err := c.secrets.Get(localsendIdentityKey)
+	if err == nil {
+		id := &localsend.Identity{}
+		if err = json.Unmarshal([]byte(raw), id); err != nil {
+			return nil, err
+		}
+		l.id = id
+		return id, nil
+	}
+	if !errors.Is(err, secrets.ErrNotFound) || !create {
+		return nil, err
+	}
+	id, err := localsend.NewIdentity()
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(id)
+	if err = c.secrets.Put(localsendIdentityKey, string(data)); err != nil {
+		return nil, err
+	}
+	l.id = id
+	return id, nil
+}
+
+func localsendDeviceType() (model, kind string) {
+	switch runtime.GOOS {
+	case "android":
+		return "Android", "mobile"
+	case "darwin":
+		return "macOS", "desktop"
+	}
+	return runtime.GOOS, "desktop"
+}
+
+func (c *Core) localsendRunLocked() error {
+	l := &c.localsend
+	if l.peer != nil {
+		return nil
+	}
+	id, err := c.localsendIdentityLocked(true)
+	if err != nil {
+		return err
+	}
+	fp := id.Fingerprint()
+	if l.cfg.Alias == "" {
+		l.cfg.Alias = "most " + fp[:4]
+		_ = c.localsendSaveConfig()
+	}
+	accountID := localsend.AccountID(fp)
+	acc := &store.Account{ID: accountID, Kind: "chat", Network: localsend.Network, LoginID: fp,
+		RemoteName: l.cfg.Alias, State: sources.StateConnected}
+	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
+		return err
+	}
+	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	model, kind := localsendDeviceType()
+	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
+		Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+	if l.options != nil {
+		l.options(&opt)
+	}
+	peer, err := localsend.NewPeer(opt)
+	if err != nil {
+		return err
+	}
+	if err = peer.Start(); err != nil {
+		(*sink)(c).AccountState(c.ctx, accountID, sources.StateTransient, "LocalSend could not listen: "+err.Error())
+		return err
+	}
+	l.peer = peer
+	if l.sends == nil {
+		l.sends = map[string]*localsendSend{}
+	}
+	(*sink)(c).AccountState(c.ctx, accountID, sources.StateConnected, "")
+	c.log.Info().Int("port", peer.Port()).Msg("LocalSend on")
+	return nil
+}
+
+// localsendDetachLocked takes the running peer out and cancels the sends; the caller stops it
+// without the lock, as stopping waits for its handlers.
+func (c *Core) localsendDetachLocked() *localsend.Peer {
+	l := &c.localsend
+	peer := l.peer
+	l.peer = nil
+	for _, s := range l.sends {
+		s.cancel()
+	}
+	if l.inbox != nil {
+		(*sink)(c).AccountState(c.ctx, l.inbox.AccountID, "OFF", "LocalSend is off")
+	}
+	return peer
+}
+
+// localsendShutdown stops LocalSend with the core.
+func (c *Core) localsendShutdown() {
+	l := &c.localsend
+	l.mu.Lock()
+	peer := c.localsendDetachLocked()
+	l.mu.Unlock()
+	if peer != nil {
+		peer.Stop()
+	}
+}
+
+func (c *Core) localsendStatus() *LocalSendStatus {
+	l := &c.localsend
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c.localsendLoadConfig()
+	st := &LocalSendStatus{Enabled: l.cfg.Enabled, Mode: l.cfg.Mode, Alias: l.cfg.Alias, Running: l.peer != nil}
+	if id, err := c.localsendIdentityLocked(false); err == nil && id != nil {
+		st.Fingerprint = id.Fingerprint()
+		st.AccountID = localsend.AccountID(st.Fingerprint)
+	}
+	if l.peer != nil {
+		st.Port = l.peer.Port()
+		st.Nearby = len(l.peer.Devices())
+	}
+	return st
+}
+
+func (c *Core) publishLocalSendState() {
+	c.publish(map[string]any{"type": "localsend.state", "state": c.localsendStatus()})
+}
+
+// localsendConfigure turns LocalSend on or off and sets its mode and alias, on the user's tap.
+func (c *Core) localsendConfigure(enabled *bool, mode, alias *string) (*LocalSendStatus, error) {
+	l := &c.localsend
+	l.mu.Lock()
+	c.localsendLoadConfig()
+	cfg := l.cfg
+	if mode != nil {
+		if *mode != localsendModeOpen && *mode != localsendModeAlways {
+			l.mu.Unlock()
+			return nil, errors.New("mode must be open or always")
+		}
+		cfg.Mode = *mode
+	}
+	if alias != nil {
+		a := strings.TrimSpace(*alias)
+		if a == "" || utf8.RuneCountInString(a) > 64 || strings.ContainsFunc(a, func(r rune) bool { return r < 0x20 }) {
+			l.mu.Unlock()
+			return nil, errors.New("the name needs 1 to 64 characters")
+		}
+		cfg.Alias = a
+	}
+	if enabled != nil {
+		cfg.Enabled = *enabled
+	}
+	l.cfg = cfg
+	err := c.localsendSaveConfig()
+	if err == nil && alias != nil {
+		if l.peer != nil {
+			l.peer.SetAlias(cfg.Alias)
+			l.peer.Announce()
+		}
+		if l.inbox != nil {
+			fp := ""
+			if l.id != nil {
+				fp = l.id.Fingerprint()
+			}
+			_ = c.Store.UpsertAccount(c.ctx, &store.Account{ID: l.inbox.AccountID, Kind: "chat", Network: localsend.Network,
+				LoginID: fp, RemoteName: cfg.Alias})
+			defer c.publishAccount(l.inbox.AccountID)
+		}
+	}
+	l.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	c.localsendApply()
+	if enabled != nil && *enabled {
+		// The account exists from the first switch-on, even before the app shows it running.
+		c.localsendEnsureAccount()
+	}
+	return c.localsendStatus(), nil
+}
+
+// localsendEnsureAccount creates the account (and identity) when LocalSend is on but not running,
+// as in the default mode while the app is in the background.
+func (c *Core) localsendEnsureAccount() {
+	l := &c.localsend
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.peer != nil {
+		return
+	}
+	id, err := c.localsendIdentityLocked(true)
+	if err != nil {
+		return
+	}
+	fp := id.Fingerprint()
+	if l.cfg.Alias == "" {
+		l.cfg.Alias = "most " + fp[:4]
+		_ = c.localsendSaveConfig()
+	}
+	accountID := localsend.AccountID(fp)
+	_ = c.Store.UpsertAccount(c.ctx, &store.Account{ID: accountID, Kind: "chat", Network: localsend.Network, LoginID: fp,
+		RemoteName: l.cfg.Alias, State: "OFF"})
+	if l.inbox == nil {
+		l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	}
+	go c.publishAccount(accountID)
+}
+
+// localsendRemoveAccount turns LocalSend off when its account is removed; the identity stays.
+func (c *Core) localsendRemoveAccount() {
+	l := &c.localsend
+	l.mu.Lock()
+	c.localsendLoadConfig()
+	l.cfg.Enabled = false
+	_ = c.localsendSaveConfig()
+	peer := c.localsendDetachLocked()
+	l.inbox = nil
+	l.mu.Unlock()
+	if peer != nil {
+		peer.Stop()
+	}
+	go c.publishLocalSendState()
+}
+
+func (c *Core) localsendPeer() (*localsend.Peer, *localsend.Inbox) {
+	l := &c.localsend
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.peer, l.inbox
+}
+
+// localsendConversation reports whether a conversation is a LocalSend device's thread.
+func localsendConversation(conv *store.Conversation) bool {
+	return conv != nil && conv.Network == localsend.Network
+}
+
+func (c *Core) localsendFeatures(conv *store.Conversation, f *Features) {
+	peer, in := c.localsendPeer()
+	if peer == nil || in == nil || conv.AccountID != in.AccountID {
+		f.UnavailableReason = "LocalSend is off"
+		return
+	}
+	// Any file goes; the receiver decides (localsend.md "Sending").
+	anyType := func() *MediaKind { return &MediaKind{MimeTypes: map[string]int{}, rejected: map[string]bool{}} }
+	f.Media = &MediaFeatures{Kinds: map[string]*MediaKind{"image": anyType(), "video": anyType(), "audio": anyType(), "file": anyType()}}
+}
+
+func toDevice(d localsend.Device) LocalSendDevice {
+	return LocalSendDevice{Fingerprint: d.Fingerprint, Alias: d.Alias, Model: d.Model, Type: d.Type}
+}
+
+func toOffer(o localsend.Offer) *LocalSendOffer {
+	out := &LocalSendOffer{ID: o.ID, Device: toDevice(o.Device), Verified: o.Verified, Text: o.Text, Size: o.Size}
+	for _, f := range o.Files {
+		of := LocalSendOfferFile{Name: f.FileName, Size: f.Size, Mime: f.FileType}
+		if f.IsText() {
+			of.Preview = *f.Preview
+		}
+		out.Files = append(out.Files, of)
+	}
+	return out
+}
+
+// guessMime fills a missing or generic file type from the name.
+func guessMime(name, given string) string {
+	given = strings.TrimSpace(given)
+	if given != "" && given != "application/octet-stream" {
+		return given
+	}
+	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); t != "" {
+		return strings.TrimSpace(strings.SplitN(t, ";", 2)[0])
+	}
+	if given == "" {
+		return "application/octet-stream"
+	}
+	return given
+}
+
+// localsendFileContent is a file's message content, rendered like any chat network's file.
+func (c *Core) localsendFileContent(name, mimeType string, size int64, hash, path string) localsend.Content {
+	mimeType = guessMime(name, mimeType)
+	info := &event.FileInfo{MimeType: mimeType, Size: int(size)}
+	content := &event.MessageEventContent{Body: name, FileName: name, URL: c.blobs.URI(hash), Info: info}
+	switch {
+	case strings.HasPrefix(mimeType, "image/") && mimeType != "image/svg+xml":
+		content.MsgType = event.MsgImage
+		if f, err := os.Open(path); err == nil {
+			if cfg, _, err := image.DecodeConfig(f); err == nil {
+				info.Width, info.Height = cfg.Width, cfg.Height
+			}
+			f.Close()
+		}
+	case strings.HasPrefix(mimeType, "video/"):
+		content.MsgType = event.MsgVideo
+	case strings.HasPrefix(mimeType, "audio/"):
+		content.MsgType = event.MsgAudio
+	default:
+		content.MsgType = event.MsgFile
+	}
+	raw, _ := json.Marshal(content)
+	mapped, _ := localmx.MapEvent("m.room.message", raw, "")
+	return localsend.Content{Payload: raw, Summary: mapped.Summary, BlobRef: hash}
+}
+
+func localsendTextContent(text string) localsend.Content {
+	raw, _ := json.Marshal(textContent{MsgType: "m.text", Body: text})
+	mapped, _ := localmx.MapEvent("m.room.message", raw, "")
+	return localsend.Content{Payload: raw, Summary: mapped.Summary}
+}
+
+type textContent struct {
+	MsgType string `json:"msgtype"`
+	Body    string `json:"body"`
+}
+
+// localsendOutFile is one file the user picked to send.
+type localsendOutFile struct {
+	Path string `json:"path"`
+	Mime string `json:"mime"`
+	Name string `json:"name"`
+}
+
+// localsendSendTo starts a send of files or text to a device, from the user's Send in its thread
+// (convID) or from the share sheet after the user picked the device and confirmed (fingerprint).
+func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localsendOutFile, text string) (*LocalSendTransfer, []*store.Item, error) {
+	peer, in := c.localsendPeer()
+	if peer == nil || in == nil {
+		return nil, nil, errors.New("LocalSend is off; turn it on in Accounts")
+	}
+	if len(files) == 0 && strings.TrimSpace(text) == "" {
+		return nil, nil, errors.New("nothing to send")
+	}
+	if convID != 0 {
+		conv, err := c.Store.GetConversation(c.ctx, convID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !localsendConversation(conv) || conv.AccountID != in.AccountID {
+			return nil, nil, errors.New("this conversation is not a LocalSend device")
+		}
+		fp, ok := in.DeviceOf(conv.NativeID)
+		if !ok {
+			return nil, nil, errors.New("this conversation is not a LocalSend device")
+		}
+		fingerprint = fp
+	}
+	dev, ok := peer.Device(fingerprint)
+	if !ok {
+		name := "The device"
+		if convID != 0 {
+			if conv, err := c.Store.GetConversation(c.ctx, convID); err == nil && conv != nil && conv.Title != "" {
+				name = conv.Title
+			}
+		}
+		return nil, nil, fmt.Errorf("%s is not nearby right now", name)
+	}
+	l := &c.localsend
+	l.mu.Lock()
+	for _, s := range l.sends {
+		if s.info.State == "waiting" || s.info.State == "pin_required" || s.info.State == "sending" {
+			l.mu.Unlock()
+			return nil, nil, fmt.Errorf("a send to %s is still running", s.info.Alias)
+		}
+	}
+	l.mu.Unlock()
+	cid, _, err := in.Conversation(c.ctx, dev)
+	if err != nil {
+		return nil, nil, err
+	}
+	sendID := randomHex(8)
+	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
+		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "waiting"}}
+	now := time.Now()
+	var items []*store.Item
+	for i, f := range files {
+		st, err := os.Stat(f.Path)
+		if err != nil || !st.Mode().IsRegular() {
+			return nil, nil, fmt.Errorf("the file cannot be read: %v", err)
+		}
+		hash, err := c.copyIntoBlobs(f.Path)
+		if err != nil {
+			return nil, nil, err
+		}
+		blob, err := c.blobs.PathFor(c.blobs.URI(hash))
+		if err != nil {
+			return nil, nil, err
+		}
+		name := strings.TrimSpace(f.Name)
+		if name == "" {
+			name = filepath.Base(f.Path)
+		}
+		fileID := strconv.Itoa(i + 1)
+		content := c.localsendFileContent(name, f.Mime, st.Size(), hash, blob)
+		native := in.ItemID(sendID, fileID)
+		it, err := in.Outgoing(c.ctx, cid, native, content, now.Add(time.Duration(i)*time.Millisecond), "pending")
+		if err != nil {
+			return nil, nil, err
+		}
+		items = append(items, it)
+		s.items[fileID] = native
+		s.files = append(s.files, localsend.OutFile{ID: fileID, Name: name, Mime: guessMime(name, f.Mime), Path: blob})
+	}
+	if t := strings.TrimSpace(text); t != "" {
+		fileID := "text"
+		native := in.ItemID(sendID, fileID)
+		it, err := in.Outgoing(c.ctx, cid, native, localsendTextContent(t), now.Add(time.Duration(len(files))*time.Millisecond), "pending")
+		if err != nil {
+			return nil, nil, err
+		}
+		items = append(items, it)
+		s.items[fileID] = native
+		s.files = append(s.files, localsend.OutFile{ID: fileID, Name: "message.txt", Mime: "text/plain", Text: &t})
+	}
+	s.info.Files = len(s.files)
+	ctx, cancel := context.WithCancel(c.ctx)
+	s.cancel = cancel
+	l.mu.Lock()
+	if l.peer != peer {
+		l.mu.Unlock()
+		cancel()
+		for _, native := range s.items {
+			_ = in.SetStatus(c.ctx, native, "failed", "LocalSend is off")
+		}
+		return nil, nil, errors.New("LocalSend is off")
+	}
+	l.sends[sendID] = s
+	info := s.info
+	l.mu.Unlock()
+	c.publishLocalSendTransfer(s)
+	go c.localsendRun(ctx, peer, in, s)
+	return &info, items, nil
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+func (c *Core) publishLocalSendTransfer(s *localsendSend) {
+	c.localsend.mu.Lock()
+	info := s.info
+	c.localsend.mu.Unlock()
+	c.publish(map[string]any{"type": "localsend.transfer", "transfer": info})
+}
+
+func (c *Core) localsendSetState(s *localsendSend, state, errMsg string, wrongPIN bool) {
+	c.localsend.mu.Lock()
+	s.info.State, s.info.Error, s.info.WrongPIN = state, errMsg, wrongPIN
+	c.localsend.mu.Unlock()
+	c.publishLocalSendTransfer(s)
+}
+
+// localsendRun carries one send through the receiver's decision, a PIN when asked, and the uploads.
+func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend) {
+	defer s.cancel()
+	pin := ""
+	sent := map[string]bool{}
+	progress := func(fileID string) {
+		sent[fileID] = true
+		_ = in.SetStatus(c.ctx, s.items[fileID], "sent", "")
+		c.localsend.mu.Lock()
+		s.info.Sent = len(sent)
+		c.localsend.mu.Unlock()
+		c.localsendSetState(s, "sending", "", false)
+	}
+	failRest := func(state, msg string) {
+		for id, native := range s.items {
+			if !sent[id] {
+				_ = in.SetStatus(c.ctx, native, "failed", msg)
+			}
+		}
+		c.localsendSetState(s, state, msg, false)
+	}
+	for {
+		res, err := peer.Send(ctx, s.device, s.files, pin, progress)
+		switch {
+		case err == nil:
+			for _, id := range res.Accepted {
+				if !sent[id] {
+					progress(id)
+				}
+			}
+			if len(res.Skipped) > 0 {
+				failRest("sent", "Not accepted by "+s.device.Alias)
+			} else {
+				c.localsendSetState(s, "sent", "", false)
+			}
+			return
+		case errors.Is(err, localsend.ErrPINRequired):
+			c.localsendSetState(s, "pin_required", "", pin != "")
+			select {
+			case pin = <-s.pin:
+				c.localsendSetState(s, "waiting", "", false)
+				continue
+			case <-ctx.Done():
+				failRest("cancelled", "Cancelled")
+				return
+			case <-time.After(localsendPINWait):
+				failRest("failed", "No PIN was given")
+				return
+			}
+		case errors.Is(err, context.Canceled) || ctx.Err() != nil:
+			failRest("cancelled", "Cancelled")
+			return
+		case errors.Is(err, localsend.ErrDeclined):
+			failRest("failed", "Declined on "+s.device.Alias)
+			return
+		case errors.Is(err, localsend.ErrBusy):
+			failRest("failed", s.device.Alias+" is busy with another transfer")
+			return
+		case errors.Is(err, localsend.ErrTooManyAttempts):
+			failRest("failed", "Too many wrong PINs")
+			return
+		case errors.Is(err, localsend.ErrFingerprint):
+			failRest("failed", "This device's certificate changed; it was not sent")
+			return
+		default:
+			failRest("failed", err.Error())
+			return
+		}
+	}
+}
+
+func (c *Core) localsendTransfer(id string) (*localsendSend, error) {
+	l := &c.localsend
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.sends[id]
+	if s == nil {
+		return nil, errors.New("no such send")
+	}
+	return s, nil
+}
+
+// handleLocalSend answers the localsend.* methods; ok is false for any other.
+func (c *Core) handleLocalSend(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	switch method {
+	case "localsend.status":
+		return c.localsendStatus(), ok, nil
+	case "localsend.configure":
+		p, err := parse[struct {
+			Enabled *bool   `json:"enabled"`
+			Mode    *string `json:"mode"`
+			Alias   *string `json:"alias"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		st, err := c.localsendConfigure(p.Enabled, p.Mode, p.Alias)
+		return st, ok, err
+	case "localsend.devices":
+		peer, _ := c.localsendPeer()
+		out := []LocalSendDevice{}
+		if peer != nil {
+			for _, d := range peer.Devices() {
+				out = append(out, toDevice(d))
+			}
+		}
+		return map[string]any{"devices": out}, ok, nil
+	case "localsend.refresh":
+		peer, _ := c.localsendPeer()
+		if peer == nil {
+			return nil, ok, errors.New("LocalSend is off")
+		}
+		peer.Refresh()
+		return map[string]bool{"ok": true}, ok, nil
+	case "localsend.offers":
+		peer, _ := c.localsendPeer()
+		out := []*LocalSendOffer{}
+		if peer != nil {
+			if o, waiting := peer.Pending(); waiting {
+				out = append(out, toOffer(o))
+			}
+		}
+		return map[string]any{"offers": out}, ok, nil
+	case "localsend.respond":
+		// Only the user's Accept or Decline answers an offer (localsend.md "Receiving").
+		p, err := parse[struct {
+			OfferID string `json:"offer_id"`
+			Accept  bool   `json:"accept"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		peer, _ := c.localsendPeer()
+		if peer == nil {
+			return nil, ok, errors.New("LocalSend is off")
+		}
+		return map[string]bool{"ok": true}, ok, peer.Respond(p.OfferID, p.Accept)
+	case "localsend.send":
+		p, err := parse[struct {
+			ConversationID int64              `json:"conversation_id"`
+			Fingerprint    string             `json:"fingerprint"`
+			Files          []localsendOutFile `json:"files"`
+			Text           string             `json:"text"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.ConversationID == 0 && p.Fingerprint == "" {
+			return nil, ok, errors.New("pick a device")
+		}
+		t, _, err := c.localsendSendTo(p.ConversationID, p.Fingerprint, p.Files, p.Text)
+		return t, ok, err
+	case "localsend.pin":
+		p, err := parse[struct {
+			TransferID string `json:"transfer_id"`
+			PIN        string `json:"pin"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		s, err := c.localsendTransfer(p.TransferID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if strings.TrimSpace(p.PIN) == "" {
+			return nil, ok, errors.New("enter the PIN")
+		}
+		select {
+		case s.pin <- strings.TrimSpace(p.PIN):
+		default:
+		}
+		return map[string]bool{"ok": true}, ok, nil
+	case "localsend.cancel":
+		p, err := parse[struct {
+			TransferID string `json:"transfer_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		s, err := c.localsendTransfer(p.TransferID)
+		if err != nil {
+			return nil, ok, err
+		}
+		s.cancel()
+		return map[string]bool{"ok": true}, ok, nil
+	case "localsend.transfers":
+		l := &c.localsend
+		l.mu.Lock()
+		out := []LocalSendTransfer{}
+		for _, s := range l.sends {
+			out = append(out, s.info)
+		}
+		l.mu.Unlock()
+		return map[string]any{"transfers": out}, ok, nil
+	}
+	return nil, false, nil
+}
+
+// localsendEvents writes what devices send into the store and tells the UI.
+type localsendEvents Core
+
+func (e *localsendEvents) core() *Core { return (*Core)(e) }
+
+func (e *localsendEvents) inbox() *localsend.Inbox {
+	c := e.core()
+	c.localsend.mu.Lock()
+	defer c.localsend.mu.Unlock()
+	return c.localsend.inbox
+}
+
+func (e *localsendEvents) DevicesChanged() {
+	c := e.core()
+	go func() {
+		c.publish(map[string]any{"type": "localsend.devices"})
+		c.publishLocalSendState()
+	}()
+}
+
+func (e *localsendEvents) Offer(o localsend.Offer) {
+	e.core().publish(map[string]any{"type": "localsend.offer", "offer": toOffer(o)})
+}
+
+func (e *localsendEvents) OfferEnded(id, reason string) {
+	e.core().publish(map[string]any{"type": "localsend.offer_ended", "offer_id": id, "reason": reason})
+}
+
+func (e *localsendEvents) FileReceived(o localsend.Offer, f localsend.FileMeta, path string) error {
+	c := e.core()
+	in := e.inbox()
+	if in == nil {
+		return errors.New("LocalSend is off")
+	}
+	hash, err := c.blobs.PutFile(path)
+	if err != nil {
+		return err
+	}
+	blob, err := c.blobs.PathFor(c.blobs.URI(hash))
+	if err != nil {
+		return err
+	}
+	content := c.localsendFileContent(f.FileName, f.FileType, f.Size, hash, blob)
+	_, err = in.Incoming(c.ctx, o.Device, in.ItemID(o.ID, f.ID), content, time.Now())
+	c.markPeopleDirty()
+	return err
+}
+
+func (e *localsendEvents) TextReceived(o localsend.Offer, f localsend.FileMeta, text string) error {
+	c := e.core()
+	in := e.inbox()
+	if in == nil {
+		return errors.New("LocalSend is off")
+	}
+	_, err := in.Incoming(c.ctx, o.Device, in.ItemID(o.ID, f.ID), localsendTextContent(text), time.Now())
+	c.markPeopleDirty()
+	return err
+}

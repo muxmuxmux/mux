@@ -46,6 +46,7 @@ MARKS = {
     "x": "X",
     "github": "GitHub",
     "gmail": "Gmail",
+    "localsend": "LocalSend",
 }
 SVG = "{http://www.w3.org/2000/svg}"
 

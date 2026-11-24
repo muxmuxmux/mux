@@ -433,6 +433,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "localsend.") {
+			if result, ok, err := c.handleLocalSend(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "connect.") {
 			if result, ok, err := c.handleConnect(method, params); ok {
 				return result, err
@@ -478,6 +483,17 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 			c.clearConversationDraft(convID)
 		}
 		return it, err
+	}
+	if localsendConversation(conv) {
+		// LocalSend sends only on the user's Send in the device's thread (localsend.md "Sending").
+		_, items, err := c.localsendSendTo(conv.ID, "", nil, text)
+		if err != nil {
+			return nil, err
+		}
+		if clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return items[len(items)-1], nil
 	}
 	if bitchatConversation(conv) {
 		// Bitchat sends only on the user's Send (bitchat.md).

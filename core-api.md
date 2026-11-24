@@ -104,6 +104,12 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- LocalSend (see [localsend.md](localsend.md)): its state (on or off, mode, alias, fingerprint,
+  port, devices nearby, running), turning it on or off and setting the mode and alias, the devices
+  nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
+  (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
+  PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
+  its end, and each send's progress (waiting, PIN required, sending, sent, failed)
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked

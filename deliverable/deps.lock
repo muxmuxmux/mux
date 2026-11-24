@@ -82,6 +82,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
 #   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
+#         localsend
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
 #   owners' request), bitchat
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by

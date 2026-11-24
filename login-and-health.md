@@ -216,6 +216,9 @@ Each account has a settings screen with:
   **Reconnect now** once. While the account is not connected the section says so instead of a list.
 - **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
   **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
+- **LocalSend** (the LocalSend account only): LocalSend's switch, mode, alias, "Visible to nearby
+  devices as <alias>", devices nearby and fingerprint (see
+  [localsend.md](localsend.md#what-the-user-sees)).
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:

@@ -178,6 +178,7 @@ func (c *Core) startSources() {
 	}
 	c.startGitHubAccounts()
 	c.startBitchat()
+	c.startLocalSend()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
