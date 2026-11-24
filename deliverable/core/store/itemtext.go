@@ -21,7 +21,7 @@ type ItemText struct {
 }
 
 // ItemTextKinds are the kinds an item text can have.
-var ItemTextKinds = map[string]bool{"transcript": true, "translation": true, "original": true}
+var ItemTextKinds = map[string]bool{"transcript": true, "translation": true, "original": true, "transliteration": true}
 
 // ItemTexts returns the stored texts of the given items.
 func (s *Store) ItemTexts(ctx context.Context, itemIDs []int64) ([]*ItemText, error) {

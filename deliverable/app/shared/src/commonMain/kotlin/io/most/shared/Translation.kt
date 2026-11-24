@@ -49,6 +49,10 @@ object TranslatePrefs {
     const val SEND_LAST = "translate.send_last"
     /** Per conversation: the source language the user last picked for translate-and-send. */
     const val SEND_FROM = "translate.send_from"
+    /** Per conversation: the incoming source language; absent means Detect. */
+    const val INCOMING_FROM = "translate.incoming_from"
+    /** Per conversation: the incoming target language; absent means the translation language. */
+    const val INCOMING_TO = "translate.incoming_to"
 }
 
 /** The text of a message that can be translated: its body for text messages, a voice note's transcript. */
@@ -67,6 +71,28 @@ fun ItemTextState.translationTarget(): String {
     return deviceLanguage().takeIf { it in tr.languages } ?: "en"
 }
 
+/** The source text and language an engine gets, and the Cyrillic it was read as, if any. */
+data class PreparedSource(val text: String, val lang: String, val cyrillic: String? = null)
+
+/**
+ * Mongolian (Latin), or Mongolian written mostly in Latin letters, is transliterated to Cyrillic
+ * first (views.md "Mongolian in Latin letters"); everything else passes through.
+ */
+fun prepareSource(text: String, source: String): PreparedSource {
+    val mongolian = source == MongolianLatin.CODE || source == "mn"
+    if (mongolian && MongolianLatin.isMostlyLatin(text)) {
+        val cyr = MongolianLatin.toCyrillic(text)
+        return PreparedSource(cyr, "mn", cyr)
+    }
+    return PreparedSource(text, if (source == MongolianLatin.CODE) "mn" else source)
+}
+
+/** The source languages offered: the translatable ones, plus Mongolian (Latin) when Mongolian is. */
+fun availableSources(): List<String> {
+    val langs = availableTargets()
+    return if ("mn" in langs) langs + MongolianLatin.CODE else langs
+}
+
 /** The models a translation between two languages needs that are not installed yet. */
 suspend fun missingTranslationModels(from: String, to: String): List<String> =
     LanguageTools.translation.missingModels(from, to)
@@ -76,28 +102,42 @@ suspend fun missingTranslationModels(from: String, to: String): List<String> =
  * stores it. When models are missing, it records them in [ItemTextState.needModels] instead; the
  * bubble asks before downloading.
  */
-fun ItemTextState.translateItem(item: Item) {
-    val source = translatableText(this, item) ?: return
+fun ItemTextState.translateItem(item: Item, sourceOverride: String? = null) {
+    val text = translatableText(this, item) ?: return
     if (translating.containsKey(item.id)) return
-    val target = translationTarget()
+    val prefs = conversationPrefs[item.conversationId]
+    val target = prefs?.get(TranslatePrefs.INCOMING_TO)?.takeIf { it in LanguageTools.translation.languages } ?: translationTarget()
+    // A source set for this message or this conversation is used as it is; only a missing one is detected.
+    val explicit = sourceOverride ?: prefs?.get(TranslatePrefs.INCOMING_FROM)
     translating[item.id] = true
     translateErrors.remove(item.id)
     needModels.remove(item.id)
+    undetected.remove(item.id)
     launch {
         try {
             val tr = LanguageTools.translation
-            val from = tr.identify(source)
+            val from = explicit ?: tr.identify(text)
+            if (from == null) {
+                undetected[item.id] = true
+                return@launch
+            }
+            val src = prepareSource(text, from)
             when {
-                from == null -> translateErrors[item.id] = "The language wasn't recognized"
-                from == target -> translateErrors[item.id] = "Already in ${languageName(target)}"
-                from !in tr.languages || !tr.supports(from, target) ->
+                src.lang == target -> translateErrors[item.id] = "Already in ${languageName(target)}"
+                src.lang !in tr.languages || !tr.supports(src.lang, target) ->
                     translateErrors[item.id] = "${languageName(from)} can't be translated on this device"
                 else -> {
-                    val missing = missingTranslationModels(from, target)
+                    val missing = missingTranslationModels(src.lang, target)
                     if (missing.isNotEmpty()) {
                         needModels[item.id] = missing
+                        retryFrom[item.id] = from
                     } else {
-                        val r = tr.translateDetailed(source, from, target)
+                        val r = tr.translateDetailed(src.text, src.lang, target)
+                        src.cyrillic?.let {
+                            val cyr = ItemText(item.id, "transliteration", lang = "mn", sourceLang = MongolianLatin.CODE, text = it, engine = "rules")
+                            api.putItemText(cyr)
+                            remember(cyr)
+                        }
                         val saved = ItemText(item.id, "translation", lang = target, sourceLang = from, text = r.text, engine = r.engine)
                         api.putItemText(saved)
                         remember(saved)
@@ -260,12 +300,13 @@ fun TranslationNote(st: ItemTextState, item: Item, bt: ShownText) {
         }
     }
     st.translateErrors[item.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted) }
+    if (st.undetected[item.id] == true) UndetectedActions(st, item)
     st.needModels[item.id]?.let { langs ->
         Text("Translating needs the ${modelsPhrase(langs)} · Download", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { ask = langs }.padding(top = 2.dp))
     }
     ask?.let { langs ->
-        TranslationModelDialog(st, langs, onDismiss = { ask = null }, onInstalled = { ask = null; st.translateItem(item) })
+        TranslationModelDialog(st, langs, onDismiss = { ask = null }, onInstalled = { ask = null; st.translateItem(item, st.retryFrom[item.id]) })
     }
 }
 
@@ -274,7 +315,11 @@ fun TranslationNote(st: ItemTextState, item: Item, bt: ShownText) {
 /** The outcome of translating a draft for sending. Only [Ready] may be sent. */
 sealed interface TranslatePreview {
     /** The translation of the draft; [from] is the draft's language. */
-    data class Ready(val text: String, val from: String, val to: String, val engine: String = "", val lowQuality: Boolean = false) : TranslatePreview
+    data class Ready(
+        val text: String, val from: String, val to: String, val engine: String = "", val lowQuality: Boolean = false,
+        /** The Cyrillic a Latin-letter Mongolian draft was read as. */
+        val cyrillic: String? = null,
+    ) : TranslatePreview
     /** These languages' models must be downloaded first, after the user's tap. */
     data class NeedsModels(val langs: List<String>, val from: String, val to: String) : TranslatePreview
     /** Translation can't be done; [reason] is shown to the user and nothing is sent. [from] is the source, when known. */
@@ -297,8 +342,10 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
     if (draft.isEmpty()) return TranslatePreview.Failed("Nothing to translate")
     if (!tr.available) return TranslatePreview.Failed("Translation is not available on this device")
     if (target !in tr.languages) return TranslatePreview.Failed("${languageName(target)} can't be translated on this device")
-    val from = source ?: tr.identify(draft)?.takeIf { it in tr.languages } ?: translationTarget()
-    if (from !in tr.languages) return TranslatePreview.Failed("${languageName(from)} can't be translated on this device", from)
+    val picked = source ?: tr.identify(draft)?.takeIf { it in tr.languages } ?: translationTarget()
+    val prepared = prepareSource(draft, picked)
+    val from = prepared.lang
+    if (from !in tr.languages) return TranslatePreview.Failed("${languageName(picked)} can't be translated on this device", picked)
     if (from == target) {
         return TranslatePreview.Failed("The message already looks like ${languageName(target)}. Pick the language you wrote in, or another target.", from)
     }
@@ -309,11 +356,11 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
         e.rethrowCancellation(); return TranslatePreview.Failed(e.message ?: "Translation failed")
     }
     if (missing.isNotEmpty()) return TranslatePreview.NeedsModels(missing, from, target)
-    val out = try { tr.translateDetailed(draft, from, target) } catch (e: Exception) {
+    val out = try { tr.translateDetailed(prepared.text, from, target) } catch (e: Exception) {
         e.rethrowCancellation(); return TranslatePreview.Failed(e.message ?: "Translation failed")
     }
     if (out.text.isBlank()) return TranslatePreview.Failed("The translation came back empty")
-    return TranslatePreview.Ready(out.text.trim(), from, target, out.engine, out.lowQuality || isLowQualityEngine(out.engine))
+    return TranslatePreview.Ready(out.text.trim(), from, target, out.engine, out.lowQuality || isLowQualityEngine(out.engine), prepared.cyrillic)
 }
 
 /**
@@ -581,11 +628,34 @@ private fun LanguagePicker(current: String?, first: List<String>, onPick: (Strin
 fun LanguageInfoLines(api: Api, item: Item) {
     val st = api.itemTextState
     st.text(item.id, "transcript")?.let { Text("Transcribed on this device by ${it.engine.replace("whisper/", "whisper.cpp, ")} (${languageName(it.lang)})") }
+    st.text(item.id, "transliteration")?.let { Text("Read as Cyrillic: ${it.text}") }
     st.text(item.id, "translation")?.let {
         Text("Translated on this device by ${engineLabel(it.engine)}, ${languageName(it.sourceLang)} → ${languageName(it.lang)}")
         if (isLowQualityEngine(it.engine)) Text(LOW_QUALITY_LABEL, color = MaterialTheme.colorScheme.error)
     }
     st.text(item.id, "original")?.let {
         Text("Sent as a translation from ${languageName(it.lang)}" + (if (it.engine.isNotBlank()) " by ${engineLabel(it.engine)}" else ""))
+    }
+}
+
+/** When a message's language isn't recognized: read it as Mongolian (Latin), or pick the language. */
+@Composable
+private fun UndetectedActions(st: ItemTextState, item: Item) {
+    var pick by remember { mutableStateOf(false) }
+    val link = MaterialTheme.colorScheme.primary
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (MongolianLatin.CODE in availableSources()) {
+            Text("Translate as Mongolian (Latin)", style = MaterialTheme.typography.labelSmall, color = link,
+                modifier = Modifier.clickable { st.translateItem(item, MongolianLatin.CODE) }.padding(top = 2.dp, end = 12.dp))
+        }
+        androidx.compose.foundation.layout.Box {
+            Text("Choose language…", style = MaterialTheme.typography.labelSmall, color = link,
+                modifier = Modifier.clickable { pick = true }.padding(top = 2.dp))
+            DropdownMenu(expanded = pick, onDismissRequest = { pick = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                for (l in availableSources().sortedBy { languageName(it) }) {
+                    DropdownMenuItem(text = { Text(languageName(l)) }, onClick = { pick = false; st.translateItem(item, l) })
+                }
+            }
+        }
     }
 }

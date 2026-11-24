@@ -228,6 +228,7 @@ fun ProfileScreen(
                 }
             }
             item { ProfileReachableChannels(api, p, onOpenConversation) }
+            item { TranslationSettingsSection(api, p.channels.map { it.id }) }
             item {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
