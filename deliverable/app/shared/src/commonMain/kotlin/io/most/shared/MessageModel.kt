@@ -46,6 +46,8 @@ data class ChatFeatures(
     val sendTyping: Boolean = true,
     val receiptBanner: Boolean = true,
     val fetchLinkPreviews: Boolean = false,
+    /** The message the chat was marked unread from, while it is unread. */
+    val unreadFrom: String = "",
     val media: MediaFeatures? = null,
 )
 
@@ -92,6 +94,11 @@ suspend fun Api.editMessage(conversationId: Long, nativeId: String, text: String
 suspend fun Api.deleteForEveryone(conversationId: Long, nativeId: String) {
     client.call("channel.delete", buildJsonObject { put("conversation_id", conversationId); put("native_id", nativeId) })
 }
+
+/** Marks the conversation unread from a message; returns the new unread count. */
+suspend fun Api.markUnreadFrom(conversationId: Long, nativeId: String): Int =
+    ((client.call("channel.mark_unread_from", buildJsonObject { put("conversation_id", conversationId); put("native_id", nativeId) })
+        as? JsonObject)?.get("unread_count") as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
 
 suspend fun Api.typing(conversationId: Long, typing: Boolean) {
     client.call("channel.typing", buildJsonObject { put("conversation_id", conversationId); put("typing", typing) })

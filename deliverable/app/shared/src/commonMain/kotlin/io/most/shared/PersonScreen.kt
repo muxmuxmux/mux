@@ -176,7 +176,7 @@ fun PersonScreen(
                 merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
-        for (c in p.channels) if (c.unreadCount > 0) api.markReadOnOpen(c.id)
+        for (c in p.channels) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
     LaunchedEffect(personId, nets) {
@@ -325,6 +325,7 @@ fun PersonScreen(
                                 actions = timeline.actionsFor(item,
                                     onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
                                     onEdit = { draft = it.editableText().orEmpty() },
+                                    onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else if (item.kind == "email") {

@@ -50,7 +50,14 @@ class TimelineActions internal constructor(private val api: Api, private val sco
     }
 
     /** The actions for one message; [onReply] and [onEdit] also point the composer at its chat. */
-    fun actionsFor(item: Item, onReply: (Item) -> Unit, onEdit: (Item) -> Unit, onSender: (Long) -> Unit): MessageActions {
+    /** Conversations the user marked unread while this screen is open; opening must not read them. */
+    val keepUnread = mutableSetOf<Long>()
+
+    fun actionsFor(
+        item: Item, onReply: (Item) -> Unit, onEdit: (Item) -> Unit, onSender: (Long) -> Unit,
+        /** Called after Mark unread with the message and the new unread count, to move the divider. */
+        onMarkedUnread: (Item, Int) -> Unit = { _, _ -> },
+    ): MessageActions {
         val conv = item.conversationId
         fun act(block: suspend () -> Unit) = scope.launch { onError(runAction(block)) }
         return MessageActions(
@@ -63,6 +70,10 @@ class TimelineActions internal constructor(private val api: Api, private val sco
             onSender = onSender,
             onForward = { it, to -> act { api.forward(it.nativeId, to) } },
             onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId) } },
+            onMarkUnread = { msg ->
+                keepUnread += conv
+                scope.launch { onError(runAction { onMarkedUnread(msg, api.markUnreadFrom(conv, msg.nativeId)) }) }
+            },
         )
     }
 

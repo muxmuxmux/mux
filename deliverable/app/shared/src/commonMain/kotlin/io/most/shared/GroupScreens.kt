@@ -119,7 +119,7 @@ fun GroupScreen(
                 merged != null
             },
             rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
-        for (c in g.conversations) if (c.unreadCount > 0) api.markReadOnOpen(c.id)
+        for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
     LaunchedEffect(conversationId, nets) {
@@ -239,6 +239,7 @@ fun GroupScreen(
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
                                     onEdit = { draft = it.editableText().orEmpty() },
+                                    onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else if (item.kind == "event") {

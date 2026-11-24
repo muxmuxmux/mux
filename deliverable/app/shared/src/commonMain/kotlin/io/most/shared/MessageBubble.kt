@@ -117,6 +117,8 @@ class MessageActions(
     val onForward: ((Item, Long) -> Unit)? = null,
     /** Removes a message from this device; null hides Delete for me. */
     val onDeleteForMe: ((Item) -> Unit)? = null,
+    /** Marks the conversation unread from a message; null hides Mark unread. */
+    val onMarkUnread: ((Item) -> Unit)? = null,
 )
 
 /**
@@ -360,6 +362,10 @@ private fun MessageMenu(
         extra(onDismiss)
         if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
             DropdownMenuItem(text = { Text("Delete for me") }, onClick = onDeleteForMe)
+        }
+        if (actions.onMarkUnread != null && item.sendStatus != "pending") {
+            DropdownMenuItem(text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },
+                onClick = { onDismiss(); actions.onMarkUnread.invoke(item) })
         }
         DropdownMenuItem(text = { Text("Info") }, onClick = onInfo)
         DropdownMenuItem(text = { Text("View raw data") }, onClick = onRaw)

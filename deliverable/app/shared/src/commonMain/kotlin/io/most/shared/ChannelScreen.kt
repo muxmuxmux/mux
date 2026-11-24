@@ -73,6 +73,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
+    // After Mark unread the chat stays unread while it is open (views.md "Message actions").
+    var keepUnread by remember { mutableStateOf(false) }
     val unread = opener.mark
     // A GitHub thread's state, CI and reason (github.md "Rendering").
     val githubThread = rememberGitHubThread(api, conv)
@@ -110,7 +112,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 if (!markedRead) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
-                    opener.onLoaded(listState, mapOf(conversationId to (conv?.unreadCount ?: 0)), { items },
+                    val unreadFrom = runCatching { api.features(conversationId).unreadFrom }.getOrNull()
+                    opener.onLoaded(listState, mapOf(conversationId to (conv?.unreadCount ?: 0)), { items }, unreadFrom = unreadFrom,
                         loadOlder = {
                             val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                             if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
@@ -118,7 +121,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         },
                         rowOf = { m -> items.asReversed().indexOfFirst { it.id == m.firstUnreadId } + 2 })
                 }
-                if (!markedRead || (conv?.unreadCount ?: 0) > 0) {
+                if (!keepUnread && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
                     // Opening, not the user's Mark as read: the receipt policy decides (Manual leaves it unread).
                     api.markReadOnOpen(conversationId)
@@ -217,6 +220,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                     onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
                     onDeleteForMe = { it -> scope.launch { error = runAction { api.deleteForMe(conversationId, it.nativeId) } } },
+                    onMarkUnread = { it ->
+                        keepUnread = true
+                        scope.launch { error = runAction { opener.moveTo(it.id, api.markUnreadFrom(conversationId, it.nativeId)) } }
+                    },
                 )
                 val reversed = items.asReversed()
                 reversed.forEachIndexed { i, item ->
