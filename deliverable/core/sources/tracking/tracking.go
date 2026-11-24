@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "5"
+	backfillVersion = "6"
 	scanBatch       = 400
 )
 
@@ -106,6 +106,10 @@ type Settings struct {
 	ShowTrackedSeparately bool `json:"show_tracked_separately"`
 	// RideReminder reminds 15 minutes before a scheduled ride, off by default.
 	RideReminder bool `json:"ride_reminder"`
+	// ReturnWindowReminder reminds three days before an order's return window closes; PriceWatch
+	// keeps price-drop alerts as items (shopping.md). Both off by default.
+	ReturnWindowReminder bool `json:"return_window_reminder"`
+	PriceWatch           bool `json:"price_watch"`
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -125,6 +129,7 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	s.PickupReminder, s.ReturnReminder = p["pickup_reminder"] == "1", p["return_reminder"] == "1"
 	s.ShowTrackedSeparately = p["show_tracked_separately"] == "1"
 	s.RideReminder = p["ride_reminder"] == "1"
+	s.ReturnWindowReminder, s.PriceWatch = p["return_window_reminder"] == "1", p["price_watch"] == "1"
 	s.LookbackDays = LookbackDays
 	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
 		s.LookbackDays = n
@@ -152,6 +157,8 @@ type Change struct {
 	ReturnReminder        *bool          `json:"return_reminder"`
 	ShowTrackedSeparately *bool          `json:"show_tracked_separately"`
 	RideReminder          *bool          `json:"ride_reminder"`
+	ReturnWindowReminder  *bool          `json:"return_window_reminder"`
+	PriceWatch            *bool          `json:"price_watch"`
 }
 
 // Set applies a settings change.
@@ -193,6 +200,12 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.CheckinReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "checkin_reminder", b(*c.CheckinReminder))
+	}
+	if c.ReturnWindowReminder != nil {
+		_ = st.SetPref(ctx, prefScope, "return_window_reminder", b(*c.ReturnWindowReminder))
+	}
+	if c.PriceWatch != nil {
+		_ = st.SetPref(ctx, prefScope, "price_watch", b(*c.PriceWatch))
 	}
 	if c.RideReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "ride_reminder", b(*c.RideReminder))
@@ -992,13 +1005,22 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		}
 		ids = kept
 	}
-	auto := false
+	if f.Kind == trk.KindPriceWatch && !e.Settings(ctx).PriceWatch {
+		return false, nil
+	}
+	if len(ids) == 0 && authed && f.Kind == trk.KindOrder && f.Payment != "" {
+		// A PayPal or Klarna receipt joins the order it pays for, when one fits.
+		if id := e.weakPaymentMatch(ctx, s.ts, &f.Details); id != 0 {
+			ids = []int64{id}
+		}
+	}
+	var autoOrder int64
 	if len(ids) == 0 && authed && f.Kind == trk.KindDelivery {
 		// Weak signals, only together: a carrier's notice that names the shop as shipper, within
 		// five days after the shop's shipping notice, for the same expected day (tracking.md
 		// "Merging"). Grouped automatically, with Split to undo.
-		if id := e.weakMatch(ctx, s.ts, &f.Details); id != 0 {
-			ids, auto = []int64{id}, true
+		if order := e.weakMatch(ctx, s.ts, &f.Details); order != 0 {
+			autoOrder = order
 		}
 	}
 	if len(ids) == 0 {
@@ -1015,6 +1037,9 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 		if err != nil {
 			return false, err
 		}
+		if autoOrder != 0 {
+			e.autoLink(ctx, id, autoOrder)
+		}
 		_, err = e.link(ctx, id, s, f, authed, o, true)
 		return true, err
 	}
@@ -1030,9 +1055,6 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 			}
 		}
 		ids = ids[:1]
-	}
-	if auto {
-		e.markAuto(ctx, keep, s.native)
 	}
 	changed := false
 	for _, id := range ids {
@@ -1311,7 +1333,7 @@ func (e *Engine) archivePass(ctx context.Context) int {
 	now := e.o.Now().UnixMilli()
 	day := int64(24 * time.Hour / time.Millisecond)
 	rows, err := st.DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, t.status, t.start_ts, t.end_ts, t.done_ts, t.service, t.service_ref,
-			(SELECT MAX(ts) FROM most_tracking_source s WHERE s.tracking_id = t.id)
+			(SELECT MAX(ts) FROM most_tracking_source s WHERE s.tracking_id = t.id), COALESCE(json_extract(t.card, '$.food'), 0)
 		FROM most_tracking t WHERE t.archived_ts = 0`)
 	if err != nil {
 		return 0
@@ -1321,12 +1343,13 @@ func (e *Engine) archivePass(ctx context.Context) int {
 		svc, ref            string
 		kind, status        string
 		start, end, done, l int64
+		food                bool
 	}
 	var cs []cand
 	for rows.Next() {
 		var c cand
 		var last sql.NullInt64
-		if rows.Scan(&c.id, &c.conv, &c.kind, &c.status, &c.start, &c.end, &c.done, &c.svc, &c.ref, &last) == nil {
+		if rows.Scan(&c.id, &c.conv, &c.kind, &c.status, &c.start, &c.end, &c.done, &c.svc, &c.ref, &last, &c.food) == nil {
 			c.l = last.Int64
 			cs = append(cs, c)
 		}
@@ -1359,6 +1382,8 @@ func (e *Engine) archivePass(ctx context.Context) int {
 			case c.start > 0:
 				due = c.start + day
 			}
+		case trk.KindOrder, trk.KindPriceWatch, trk.KindListing:
+			due = orderArchiveDue(c.kind, c.status, c.food, c.l, c.done)
 		default:
 			if c.end > 0 {
 				due = c.end + day
@@ -1419,6 +1444,7 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
 	c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
 	c.GroupedAutomatically = len(e.autoSources(ctx, id)) > 0
+	e.decorateOrder(ctx, id, r, c)
 	set := e.Settings(ctx)
 	svc := set.DeliveryService
 	if r.kind == trk.KindFlight {
@@ -1464,9 +1490,10 @@ func (e *Engine) RemoveData(ctx context.Context) {
 	_, _ = e.st().DB.ExecContext(ctx, `DELETE FROM most_tracking`)
 }
 
-// weakMatch finds the one shop delivery a carrier's notice belongs to by weak signals together:
-// the shipper it names is the shop, it comes within five days after the shop's shipping notice, the
-// expected days agree (or one is missing), and no tracking number conflicts. 0 when none or several.
+// weakMatch finds the one order a carrier's notice belongs to by weak signals together: the
+// shipper it names is the shop, it comes within five days after the shop's last notice, the expected
+// days agree (or one is missing), and the order has no parcel yet. 0 when none or several
+// (tracking.md "Merging").
 func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 {
 	if f.Shipper == "" || f.StoreKey != "" || len(f.Parcels) == 0 {
 		return 0
@@ -1475,33 +1502,43 @@ func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, c.native_id, t.card,
 			(SELECT MAX(s.ts) FROM most_tracking_source s WHERE s.tracking_id = t.id AND s.authenticated = 1)
 		FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
-		WHERE t.kind = 'delivery' AND t.archived_ts = 0`)
+		WHERE t.kind = 'order' AND t.archived_ts = 0`)
 	if err != nil {
 		return 0
 	}
-	defer rows.Close()
+	type cand struct {
+		id     int64
+		native string
+		d      trk.Details
+		last   int64
+	}
+	var cs []cand
+	for rows.Next() {
+		var c cand
+		var card string
+		var last sql.NullInt64
+		if rows.Scan(&c.id, &c.native, &card, &last) == nil {
+			_ = json.Unmarshal([]byte(card), &c.d)
+			c.last = last.Int64
+			cs = append(cs, c)
+		}
+	}
+	rows.Close()
 	prefs := mustPrefs(ctx, e.st())
 	var found int64
 	n := 0
-	for rows.Next() {
-		var id int64
-		var native, card string
-		var last sql.NullInt64
-		if rows.Scan(&id, &native, &card, &last) != nil {
+	for _, c := range cs {
+		d := c.d
+		if d.StoreKey == "" || prefs["noauto."+c.native] == "1" || !trk.SameStore(f.Shipper, &d) || len(e.orderParcels(ctx, c.id)) > 0 {
 			continue
 		}
-		var d trk.Details
-		_ = json.Unmarshal([]byte(card), &d)
-		if d.StoreKey == "" || prefs["noauto."+native] == "1" || trk.Conflict(&d, f) || !trk.SameStore(f.Shipper, &d) {
-			continue
-		}
-		if !last.Valid || ts < last.Int64-day || ts > last.Int64+5*day {
+		if c.last == 0 || ts < c.last-day || ts > c.last+5*day {
 			continue
 		}
 		if d.ExpectedTS > 0 && f.ExpectedTS > 0 && time.UnixMilli(d.ExpectedTS).Format("2006-01-02") != time.UnixMilli(f.ExpectedTS).Format("2006-01-02") {
 			continue
 		}
-		found, n = id, n+1
+		found, n = c.id, n+1
 	}
 	if n != 1 {
 		return 0
@@ -1509,95 +1546,92 @@ func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 
 	return found
 }
 
-// markAuto records a source grouped by weak signals, so the card offers Split.
-func (e *Engine) markAuto(ctx context.Context, id int64, native string) {
-	var list []string
-	key := fmt.Sprintf("auto/%d", id)
-	_, _ = e.st().SourceStateJSON(ctx, AccountID, key, &list)
-	for _, n := range list {
-		if n == native {
-			return
+// autoLink makes a delivery one of an order's parcels by weak signals: it takes the order's order
+// keys, remembered so Split can take them back.
+func (e *Engine) autoLink(ctx context.Context, delivery, order int64) {
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT value FROM most_tracking_key WHERE tracking_id = ? AND type = 'order'`, order)
+	if err != nil {
+		return
+	}
+	var keys []trk.Key
+	for rows.Next() {
+		var v string
+		if rows.Scan(&v) == nil {
+			keys = append(keys, trk.Key{Type: "order", Value: v})
 		}
 	}
-	_ = e.st().SetSourceStateJSON(ctx, AccountID, key, append(list, native))
+	rows.Close()
+	_ = e.addKeys(ctx, delivery, keys)
+	_ = e.st().SetSourceStateJSON(ctx, AccountID, fmt.Sprintf("autolink/%d", delivery), map[string]any{"order": order, "keys": keys})
 }
 
-// autoSources are the sources a tracking took in by weak signals.
+type autoLinkState struct {
+	Order int64     `json:"order"`
+	Keys  []trk.Key `json:"keys"`
+}
+
+func (e *Engine) autoLinkOf(ctx context.Context, delivery int64) *autoLinkState {
+	var a autoLinkState
+	if ok, _ := e.st().SourceStateJSON(ctx, AccountID, fmt.Sprintf("autolink/%d", delivery), &a); !ok || a.Order == 0 {
+		return nil
+	}
+	return &a
+}
+
+// autoSources reports whether a tracking was grouped automatically: a delivery linked to its order
+// by weak signals, or an order holding such a delivery.
 func (e *Engine) autoSources(ctx context.Context, id int64) []string {
-	var list []string
-	_, _ = e.st().SourceStateJSON(ctx, AccountID, fmt.Sprintf("auto/%d", id), &list)
-	return list
+	if a := e.autoLinkOf(ctx, id); a != nil {
+		return []string{fmt.Sprint(a.Order)}
+	}
+	var out []string
+	states, _ := e.st().SourceStatesWithPrefix(ctx, AccountID, "autolink/")
+	for k, v := range states {
+		var a autoLinkState
+		if json.Unmarshal([]byte(v), &a) == nil && a.Order == id {
+			out = append(out, strings.TrimPrefix(k, "autolink/"))
+		}
+	}
+	return out
 }
 
-// SplitAuto undoes an automatic grouping: the sources grouped by weak signals leave the chat and are
-// read again on their own, and this chat is never grouped automatically again.
+// SplitAuto undoes an automatic grouping: the carrier's delivery is no longer one of the order's
+// parcels, and the order is never grouped automatically again.
 func (e *Engine) SplitAuto(ctx context.Context, convID int64) error {
 	id := e.RowOfConversation(ctx, convID)
 	if id == 0 {
 		return errors.New("not a tracking chat")
 	}
-	natives := e.autoSources(ctx, id)
-	if len(natives) == 0 {
+	var deliveries []int64
+	if a := e.autoLinkOf(ctx, id); a != nil {
+		deliveries = append(deliveries, id)
+	} else {
+		for _, d := range e.autoSources(ctx, id) {
+			var n int64
+			if _, err := fmt.Sscan(d, &n); err == nil {
+				deliveries = append(deliveries, n)
+			}
+		}
+	}
+	if len(deliveries) == 0 {
 		return errors.New("nothing was grouped automatically")
 	}
 	st := e.st()
-	native, err := e.nativeOf(ctx, convID)
-	if err != nil {
-		return err
-	}
-	_ = st.SetPref(ctx, prefScope, "noauto."+native, "1")
-	// The numbers only those sources brought go with them.
-	gone := map[string]bool{}
-	for _, n := range natives {
-		var fj string
-		if st.DB.QueryRowContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ? AND item_native_id = ?`, id, n).Scan(&fj) == nil {
-			var f trk.Finding
-			_ = json.Unmarshal([]byte(fj), &f)
-			for _, k := range f.Keys() {
-				gone[k.String()] = true
-			}
+	for _, d := range deliveries {
+		a := e.autoLinkOf(ctx, d)
+		if a == nil {
+			continue
 		}
-		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_tracking_source WHERE tracking_id = ? AND item_native_id = ?`, id, n)
-		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_item WHERE native_id = ?`, fmt.Sprintf("trk/%d/%s", id, n))
-	}
-	rows, err := st.DB.QueryContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ?`, id)
-	if err == nil {
-		for rows.Next() {
-			var fj string
-			if rows.Scan(&fj) == nil {
-				var f trk.Finding
-				_ = json.Unmarshal([]byte(fj), &f)
-				for _, k := range f.Keys() {
-					delete(gone, k.String())
-				}
-			}
+		for _, k := range a.Keys {
+			_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_tracking_key WHERE tracking_id = ? AND type = ? AND value = ?`, d, k.Type, k.Value)
 		}
-		rows.Close()
-	}
-	for k := range gone {
-		t, v, _ := strings.Cut(k, ":")
-		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_tracking_key WHERE tracking_id = ? AND type = ? AND value = ?`, id, t, v)
-	}
-	_ = st.SetSourceState(ctx, AccountID, fmt.Sprintf("auto/%d", id), "")
-	if _, _, err = e.recompute(ctx, id); err != nil {
-		return err
-	}
-	// Read the split sources again: they make a chat of their own.
-	for _, n := range natives {
-		srcs, err := e.sourcesByNative(ctx, n)
-		if err != nil {
-			return err
+		var orderConv int64
+		_ = st.DB.QueryRowContext(ctx, `SELECT conversation_id FROM most_tracking WHERE id = ?`, a.Order).Scan(&orderConv)
+		if native, err := e.nativeOf(ctx, orderConv); err == nil {
+			_ = st.SetPref(ctx, prefScope, "noauto."+native, "1")
 		}
-		for i := range srcs {
-			r := e.read(&srcs[i])
-			for _, f := range r.Findings {
-				if _, err = e.apply(ctx, &srcs[i], f, r.Authed, applyOpts{create: true, backfill: true}); err != nil {
-					return err
-				}
-			}
-		}
+		_ = st.SetSourceState(ctx, AccountID, fmt.Sprintf("autolink/%d", d), "")
 	}
-	e.archivePass(ctx)
 	return e.SyncTrips(ctx)
 }
 

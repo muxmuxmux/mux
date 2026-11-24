@@ -11,6 +11,17 @@ import (
 
 var toronto, _ = time.LoadLocation("America/Toronto")
 
+// only keeps the findings of one kind.
+func only(fs []Finding, kind string) []Finding {
+	var out []Finding
+	for _, f := range fs {
+		if f.Kind == kind {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 func msgTime() time.Time { return time.Date(2026, 12, 1, 9, 0, 0, 0, toronto) }
 
 // uspsNumber makes a valid-looking USPS number from 21 digits by adding its check digit.
@@ -51,6 +62,10 @@ func TestJSONLDOrderWithParcel(t *testing.T) {
 </script></head><body>Thanks</body></html>`
 	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "Your order shipped",
 		HTML: html, Text: "Thanks", Domain: "shop.example.com", Zone: toronto})
+	if o := only(fs, KindOrder); len(o) != 1 || o[0].Order != "EX-55012" || len(o[0].Items) != 2 || o[0].Status != StageInTransit {
+		t.Fatalf("the order: %+v", o)
+	}
+	fs = only(fs, KindDelivery)
 	if len(fs) != 1 {
 		t.Fatalf("findings: %+v", fs)
 	}
@@ -142,6 +157,10 @@ func TestAmazonStylePlainText(t *testing.T) {
 	text := "Hello Alice,\nYour package is on the way.\nArriving Tuesday\nOrder # 702-1234567-7654321\nTracking ID: TBA123456789012\n"
 	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "shipment-tracking@amazon.ca", FromName: "Amazon.ca",
 		Subject: `Shipped: "Wool Socks, Grey, Size M..." and 1 more item`, Text: text, Domain: "amazon.ca", Zone: toronto})
+	if o := only(fs, KindOrder); len(o) != 1 || o[0].Status != StageShipped || o[0].Order != "702-1234567-7654321" {
+		t.Fatalf("the order: %+v", o)
+	}
+	fs = only(fs, KindDelivery)
 	if len(fs) != 1 {
 		t.Fatalf("findings: %+v", fs)
 	}
@@ -338,6 +357,7 @@ func TestTrackButtonInALongShopEmail(t *testing.T) {
 		"Your items are on their way\nTrack your package"
 	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "An update on your order",
 		Text: text, HTML: html, Domain: "shop.example.com"})
+	fs = only(fs, KindDelivery)
 	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "ups" || fs[0].Order != "4500123987" || fs[0].Status != StageInTransit {
 		t.Fatalf("track button: %+v", fs)
 	}
@@ -346,6 +366,7 @@ func TestTrackButtonInALongShopEmail(t *testing.T) {
 <a href="https://click.shop.example.com/r?tn=7023210039414605&amp;x=1">Track shipment</a>`
 	fs = Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "Order update",
 		Text: "Order # 4500123988\nShipped with Canada Post\nTrack shipment", HTML: html2, Domain: "shop.example.com"})
+	fs = only(fs, KindDelivery)
 	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "canadapost" {
 		t.Fatalf("named carrier: %+v", fs)
 	}
@@ -363,7 +384,7 @@ func TestAmazonStyleShipmentSection(t *testing.T) {
 <tr><td><a href="https://www.amazon.ca/gp/your-account/ship-track?ie=UTF8&amp;orderId=702-1234567-7654322&amp;shipmentId=AbC12dEf3">Track package</a></td></tr></table></body></html>`
 	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "shipment-tracking@amazon.ca", FromName: "Amazon.ca", Subject: "Your Amazon.ca order",
 		Text: strings.Repeat("Discover our new arrivals.\n", 200) + "Shipment 1 of 2\nWool Socks\nTrack package", HTML: html, Domain: "amazon.ca"})
-	if len(fs) != 1 || fs[0].Order != "702-1234567-7654322" || fs[0].Store != "Amazon" || fs[0].Status != StageShipped {
+	if len(fs) != 1 || fs[0].Kind != KindOrder || fs[0].Order != "702-1234567-7654322" || fs[0].Store != "Amazon" || fs[0].Status != StageShipped {
 		t.Fatalf("amazon shipment: %+v", fs)
 	}
 	if len(fs[0].Parcels) != 0 {

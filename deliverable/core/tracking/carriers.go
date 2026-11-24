@@ -28,6 +28,10 @@ var Carriers = []Carrier{
 	{ID: "dhl", Name: "DHL", Domains: []string{"dhl.com", "dhl.ca", "dhl.de", "dhl.co.uk"},
 		URL: "https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=%s", Words: []string{"dhl"}},
 	{ID: "amazon", Name: "Amazon Logistics", URL: "https://track.amazon.com/tracking/%s", Words: []string{"amazon"}},
+	{ID: "cainiao", Name: "Cainiao", Domains: []string{"cainiao.com"}, URL: "https://global.cainiao.com/newDetail.htm?mailNoList=%s", Words: []string{"cainiao"}},
+	{ID: "yunexpress", Name: "YunExpress", Domains: []string{"yunexpress.com"}, URL: "https://www.yuntrack.com/parcelTracking?id=%s", Words: []string{"yunexpress", "yun express"}},
+	{ID: "4px", Name: "4PX", Domains: []string{"4px.com"}, URL: "https://track.4px.com/#/result/0/%s", Words: []string{"4px"}},
+	{ID: "yanwen", Name: "Yanwen", Domains: []string{"yw56.com.cn"}, URL: "https://track.yw56.com.cn/en/querydel?nums=%s", Words: []string{"yanwen"}},
 }
 
 // CarrierByID returns a carrier, or nil.
@@ -106,6 +110,10 @@ var numberPatterns = []numberPattern{
 	{carrier: "ups", re: regexp.MustCompile(`\b1Z[0-9A-Z]{16}\b`)},
 	{carrier: "amazon", re: regexp.MustCompile(`\bTB[ACM][0-9]{12}\b`)},
 	{carrier: "dhl", re: regexp.MustCompile(`\bJJD[0-9]{18}\b`)},
+	// Long-haul numbers of cross-border shops (shopping.md "Stores").
+	{carrier: "cainiao", re: regexp.MustCompile(`\bLP[0-9]{14}\b`)},
+	{carrier: "yunexpress", re: regexp.MustCompile(`\bYT[0-9]{16}\b`)},
+	{carrier: "4px", re: regexp.MustCompile(`\b4PX[0-9]{11,15}(?:CN)?\b`)},
 	{carrier: "dhl", re: regexp.MustCompile(`\bGM[0-9]{16,18}\b`), needs: true},
 	// UPU S10: two letters, 8 digits and a check digit, the country.
 	{carrier: "s10", re: regexp.MustCompile(`\b[A-Z]{2}[0-9]{9}[A-Z]{2}\b`), check: s10Valid},
@@ -160,6 +168,8 @@ func findParcels(text string, carrierHint string) []Parcel {
 						carrier = "usps"
 					case "CA":
 						carrier = "canadapost"
+					case "YP":
+						carrier = "yanwen"
 					default:
 						carrier = ""
 						for id := range named {
@@ -303,6 +313,18 @@ func RegistrableDomain(host string) string {
 		n = 3
 	}
 	return strings.Join(parts[len(parts)-n:], ".")
+}
+
+// senderStoreKey is the store key of a sender that is no known store: its domain's name part, or,
+// for a platform that sends for many shops (Shopify), the shop's name, so two shops' "#1001" differ.
+func senderStoreKey(fromName, domain string) string {
+	switch RegistrableDomain(strings.ToLower(domain)) {
+	case "shopifyemail.com", "myshopify.com", "shopify.com":
+		if k := foldKey(cleanSender(fromName, domain)); k != "" {
+			return k
+		}
+	}
+	return domainLabel(domain)
 }
 
 // domainLabel is a domain's name part: "example" of "mail.example.co.uk".

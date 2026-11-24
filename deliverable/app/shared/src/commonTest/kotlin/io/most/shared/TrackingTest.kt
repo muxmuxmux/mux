@@ -377,4 +377,29 @@ class TrackingTest {
             (0 until 5).map { stageState(it, 2) })
         assertEquals(10f, MiniStageGraphHeight.value)
     }
+
+    @Test
+    fun anOrderCardDecodesWithItsParcelsAndReturnWindow() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"conversation_id":7,"kind":"order","title":"🛍️ Amazon: Wool Socks",
+            "status":"delivered","status_label":"Delivered","legs":[{"conversation_id":8,"kind":"delivery","what":"UPS",
+            "code":"1Z999AA10123456784","status":"Delivered","tone":"good","when":"Delivered Thu 3 Dec"}],
+            "return_by":1767000000000,"return_estimated":true,"reply_conversation_id":9}""")
+        assertEquals(8L, card.legs.single().conversationId)
+        assertEquals("📦 UPS" to "Delivered Thu 3 Dec · 1Z999AA10123456784", tripLegLines(card.legs.single()))
+        assertEquals("Parcel", orderParcelsHeading(1))
+        assertEquals("2 parcels", orderParcelsHeading(2))
+        assertTrue(card.returnEstimated)
+        assertEquals(9L, card.replyConversationId)
+        assertEquals(3L, MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","order_conversation_id":3}""").orderConversationId)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"return_window_reminder":true}""")
+        assertTrue(st.returnWindowReminder)
+        assertFalse(st.priceWatch)
+    }
+
+    @Test
+    fun ordersAndReturnsAreSearchChips() {
+        assertEquals(listOf("orders", "returns"), searchChips(listOf("orders", "returns")).map { it.first }.filter { it in setOf("orders", "returns") })
+        assertSame(Glyphs.Tag, SearchGlyphs.of("orders"))
+        assertTrue(TrackingSearchTypes.any { it.first == "returns" && it.second == "Returns" })
+    }
 }

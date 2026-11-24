@@ -150,6 +150,10 @@ data class TrackingStatus(
     val rideReminder: Boolean = false,
     /** Lists the emails and texts of tracking chats in the inbox too; off folds them in. */
     val showTrackedSeparately: Boolean = false,
+    /** Reminds three days before an order's return window closes; off by default (shopping.md). */
+    val returnWindowReminder: Boolean = false,
+    /** Keeps price-drop alerts as Price watch items; off by default (shopping.md). */
+    val priceWatch: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -241,6 +245,13 @@ data class TrackingCard(
     val brief: TrackingBrief = TrackingBrief(),
     /** A carrier's notice joined this delivery by weak signals; the card offers Split. */
     val groupedAutomatically: Boolean = false,
+    /** A delivery's order chat, 0 for none (shopping.md "Orders"). */
+    val orderConversationId: Long = 0,
+    /** An order's return-by instant (epoch ms), 0 for none; [returnEstimated] when it is the store's usual window. */
+    val returnBy: Long = 0,
+    val returnEstimated: Boolean = false,
+    /** The email thread of a seller's or listing's latest message, for Reply by email; 0 for none. */
+    val replyConversationId: Long = 0,
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -284,8 +295,12 @@ suspend fun Api.trackingSet(
     returnReminder: Boolean? = null,
     showTrackedSeparately: Boolean? = null,
     rideReminder: Boolean? = null,
+    returnWindowReminder: Boolean? = null,
+    priceWatch: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
     rideReminder?.let { put("ride_reminder", it) }
+    returnWindowReminder?.let { put("return_window_reminder", it) }
+    priceWatch?.let { put("price_watch", it) }
     showTrackedSeparately?.let { put("show_tracked_separately", it) }
     pickupReminder?.let { put("pickup_reminder", it) }
     returnReminder?.let { put("return_reminder", it) }
@@ -483,6 +498,29 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
+                if (card.kind == "order" && card.legs.isNotEmpty()) {
+                    Text(orderParcelsHeading(card.legs.size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    for (leg in card.legs) {
+                        val (top, bottom) = tripLegLines(leg)
+                        Row(Modifier.fillMaxWidth().clickable { onOpenConversation(leg.conversationId) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(top, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (bottom.isNotBlank()) Text(bottom, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (leg.status.isNotBlank()) Text(leg.status, style = MaterialTheme.typography.labelSmall,
+                                color = trackingToneColour(trackingTone(leg.tone)), modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                if (card.orderConversationId != 0L) TextButton(onClick = { onOpenConversation(card.orderConversationId) }) {
+                    Text("Part of an order")
+                }
+                // Read-only: the user answers in the email thread; nothing is sent automatically.
+                if (card.replyConversationId != 0L) TextButton(onClick = { onOpenConversation(card.replyConversationId) }) {
+                    Text("Reply by email")
+                }
                 if (card.links.isNotEmpty()) TrackingLinks(card.links) { Links.tap(it) }
                 card.barcode?.takeIf { it.data.isNotBlank() && barcodeKind(it.format) != null }?.let {
                     BarcodeView(it.format, it.data, Modifier.padding(vertical = 8.dp))
@@ -753,6 +791,14 @@ fun TrackingSettingsSection(api: Api) {
         SwitchLine("Car return", "Two hours before a rental's return.", s.returnReminder, ready) { on ->
             run { api.trackingSet(returnReminder = on) }
         }
+        SwitchLine("Return window closing", "Three days before an order's return window closes.", s.returnWindowReminder, ready) { on ->
+            run { api.trackingSet(returnWindowReminder = on) }
+        }
+
+        SubTitle("Shopping")
+        SwitchLine("Price watch", "Keep Keepa and camelcamelcamel price-drop alerts as items.", s.priceWatch, ready) { on ->
+            run { api.trackingSet(priceWatch = on) }
+        }
 
         SubTitle("Live updates for deliveries")
         ServiceChoice(s, "deliveries", s.deliveryService, ready, api, ::run) { id -> run { api.trackingSet(deliveryService = id) } }
@@ -868,10 +914,14 @@ fun tripLegIcon(kind: String): String = when (kind) {
     "lodging" -> "🏨"
     "car" -> "🚗"
     "ride" -> "🚕"
+    "delivery" -> "📦"
     "train" -> "🚆"
     "bus" -> "🚌"
     else -> "•"
 }
+
+/** The heading over an order's parcels. */
+fun orderParcelsHeading(n: Int): String = if (n == 1) "Parcel" else "$n parcels"
 
 /** One itinerary row's text: "✈️ AC 856 YYZ→LHR", then "Sat 12 Dec 18:30 · QX7K2B". */
 fun tripLegLines(leg: TripLeg): Pair<String, String> =

@@ -170,6 +170,21 @@ class RailGroupsTest {
         val rail = railChannels(listOf(messenger), listOf(Thread("m", kind = "marketplace")))
         assertEquals(listOf("net:messenger", "kind:marketplace"), rail.map { it.key })
         assertEquals(RailGroup.Shopping, railGroupOf(rail[1]))
-        assertEquals(listOf("marketplace"), railGroupEntry(RailGroup.Shopping, listOf(rail[1])).apply(HubFilter()).kinds)
+        assertTrue("marketplace" in railGroupEntry(RailGroup.Shopping, listOf(rail[1])).apply(HubFilter()).trackingTypes)
+        assertTrue(railGroupEntry(RailGroup.Shopping, listOf(rail[1])).matches(Thread("m", kind = "marketplace")))
+    }
+
+    @Test
+    fun shoppingHoldsOrdersReturnsPriceWatchesAndMarketplace() {
+        val threads = listOf(Thread("o", trackingType = "orders"), Thread("r", trackingType = "returns"),
+            Thread("w", trackingType = "pricewatch"), Thread("k", trackingType = "marketplace"), Thread("d", trackingType = "deliveries"))
+        val rail = railChannels(emptyList(), threads)
+        assertEquals(listOf("trk:deliveries", "trk:orders", "trk:returns", "trk:pricewatch", "kind:marketplace"), rail.map { it.key })
+        assertEquals(RailGroup.Deliveries, railGroupOf(rail[0]))
+        assertTrue(rail.drop(1).all { railGroupOf(it) == RailGroup.Shopping })
+        val entry = railGroupEntry(RailGroup.Shopping, rail.drop(1))
+        assertEquals(listOf("o", "r", "w", "k"), threads.filter(entry::matches).map { it.id })
+        assertEquals(listOf("k"), threads.filter(rail[4]::matches).map { it.id })
+        assertTrue("trk:orders" in railRestorable(emptyList()).map { it.key })
     }
 }

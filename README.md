@@ -50,6 +50,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
+- [shopping.md](shopping.md): orders, returns and refunds, store and marketplace messages and
+  price watches, from emails and texts, built on Tracking.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
   chat each with a status card, optional live updates, reminders, past trips and a two-year backfill.
