@@ -534,6 +534,65 @@ object Glyphs {
         }
     }
 
+    /** The rail's Chats group: a speech bubble with a tail. */
+    val Chat: ImageVector = glyph("chat") {
+        stroked(1.8f) {
+            moveTo(5f, 5f); lineTo(19f, 5f)
+            quadTo(20.5f, 5f, 20.5f, 6.5f); lineTo(20.5f, 14.5f)
+            quadTo(20.5f, 16f, 19f, 16f); lineTo(10f, 16f); lineTo(6f, 19.5f); lineTo(6f, 16f); lineTo(5f, 16f)
+            quadTo(3.5f, 16f, 3.5f, 14.5f); lineTo(3.5f, 6.5f)
+            quadTo(3.5f, 5f, 5f, 5f); close()
+        }
+    }
+
+    /** The rail's Nearby group: a dot sending out two pairs of waves. */
+    val Nearby: ImageVector = glyph("nearby") {
+        filled {
+            moveTo(12f, 10.2f)
+            arcTo(1.8f, 1.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 13.8f)
+            arcTo(1.8f, 1.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 10.2f)
+            close()
+        }
+        stroked(1.8f) {
+            moveTo(8.5f, 8.5f); curveTo(6.6f, 10.4f, 6.6f, 13.6f, 8.5f, 15.5f)
+            moveTo(15.5f, 8.5f); curveTo(17.4f, 10.4f, 17.4f, 13.6f, 15.5f, 15.5f)
+            moveTo(5.6f, 5.6f); curveTo(2.1f, 9.1f, 2.1f, 14.9f, 5.6f, 18.4f)
+            moveTo(18.4f, 5.6f); curveTo(21.9f, 9.1f, 21.9f, 14.9f, 18.4f, 18.4f)
+        }
+    }
+
+    /** The rail's Travel group: a plane seen from above, nose up. */
+    val Plane: ImageVector = glyph("plane") {
+        stroked(1.7f) {
+            moveTo(12f, 2.5f); curveTo(13f, 2.5f, 13.3f, 3.6f, 13.3f, 5f); lineTo(13.3f, 9.5f)
+            lineTo(21f, 14f); lineTo(21f, 15.8f); lineTo(13.3f, 13.4f); lineTo(13.3f, 18f)
+            lineTo(15.6f, 19.8f); lineTo(15.6f, 21.3f); lineTo(12f, 20.2f); lineTo(8.4f, 21.3f); lineTo(8.4f, 19.8f)
+            lineTo(10.7f, 18f); lineTo(10.7f, 13.4f); lineTo(3f, 15.8f); lineTo(3f, 14f); lineTo(10.7f, 9.5f)
+            lineTo(10.7f, 5f); curveTo(10.7f, 3.6f, 11f, 2.5f, 12f, 2.5f); close()
+        }
+    }
+
+    /** Shown: an open eye, for the rail's hide and show toggle. */
+    val Eye: ImageVector = glyph("eye") {
+        stroked(1.9f) {
+            moveTo(2.5f, 12f); curveTo(5f, 7.2f, 8.3f, 5.5f, 12f, 5.5f); curveTo(15.7f, 5.5f, 19f, 7.2f, 21.5f, 12f)
+            curveTo(19f, 16.8f, 15.7f, 18.5f, 12f, 18.5f); curveTo(8.3f, 18.5f, 5f, 16.8f, 2.5f, 12f); close()
+            moveTo(12f, 9f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 15f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 9f)
+            close()
+        }
+    }
+
+    /** Hidden: an eye with a slash. */
+    val EyeOff: ImageVector = glyph("eye_off") {
+        stroked(1.9f) {
+            moveTo(2.5f, 12f); curveTo(5f, 7.2f, 8.3f, 5.5f, 12f, 5.5f); curveTo(15.7f, 5.5f, 19f, 7.2f, 21.5f, 12f)
+            curveTo(19f, 16.8f, 15.7f, 18.5f, 12f, 18.5f); curveTo(8.3f, 18.5f, 5f, 16.8f, 2.5f, 12f); close()
+            moveTo(4f, 4f); lineTo(20f, 20f)
+        }
+    }
+
     /** Muted: a bell with a slash. */
     val BellOff: ImageVector = glyph("bell_off") {
         stroked(1.8f) {

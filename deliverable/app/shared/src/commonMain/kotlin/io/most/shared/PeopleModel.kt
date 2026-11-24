@@ -49,6 +49,8 @@ data class Thread(
     val githubReason: String = "",
     /** The Discord guilds of the thread's guild channels (chat-networks.md "Discord"). */
     val spaces: List<ThreadSpace> = emptyList(),
+    /** A tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's Deliveries and Travel groups. */
+    val trackingType: String = "",
 )
 
 /** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
@@ -298,6 +300,8 @@ data class HubFilter(
     val momentsOnly: Boolean = false,
     /** Only conversations their source archived: Tracking's past trips (tracking.md "Past trips"). */
     val pastOnly: Boolean = false,
+    /** Tracking chats of these types, for the rail's Deliveries and Travel groups (views.md "Channel rail"). */
+    val trackingTypes: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -315,6 +319,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.snoozedOnly) put("snoozed_only", true)
         if (filter.pastOnly) put("past_only", true)
+        if (filter.trackingTypes.isNotEmpty()) put("tracking_types", strings(filter.trackingTypes))
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))

@@ -350,8 +350,12 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
   `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
 (see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
-  channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
-  `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
+  channel rail is left open), `hub.channel` (the selected rail channel: `group:<group>`,
+  `net:<network>`, `acct:<account id>`, `trk:<tracking type>`, `kind:<thread kind>`, a top entry's
+  key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
+  order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
+  user's order; `members`, each group's members' keys in order; `hidden`, the hidden keys; see
+  [views.md](views.md#channel-rail)), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),

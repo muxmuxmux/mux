@@ -137,6 +137,11 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     /** The remembered channel's key until the accounts and labels it names are loaded. */
     var pendingChannel: String? = null
         private set
+    /** The rail's order and hidden entries (views.md "Channel rail"), a global preference. */
+    var railLayout by mutableStateOf(RailLayout())
+        private set
+    /** The rail's edit mode; not remembered. */
+    var railEdit by mutableStateOf(RailEdit())
     /** True once the remembered preferences were read (or failed to). */
     var loaded by mutableStateOf(false)
         private set
@@ -150,6 +155,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
             val p = api.prefs()
             rail.snapTo(p[RAIL_OPEN] == "1")
             pendingChannel = p[CHANNEL]?.ifBlank { null }
+            railLayout = RailLayout.decode(p[RAIL_LAYOUT])
         } catch (e: Exception) {
             e.rethrowCancellation()
         } finally {
@@ -161,6 +167,23 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         pendingChannel = null
         channel = c
         save(CHANNEL, c?.key ?: "")
+    }
+
+    /** Saves the rail's new order or hidden entries. */
+    fun saveRailLayout(l: RailLayout) {
+        if (l == railLayout) return
+        railLayout = l
+        save(RAIL_LAYOUT, l.encode())
+    }
+
+    /**
+     * Swaps the selected channel for its current version with the same key (a group whose members
+     * changed), without saving: the key, which is what is remembered, is the same.
+     */
+    fun refreshSelected(current: List<RailChannel>) {
+        val c = channel ?: return
+        val now = current.firstOrNull { it.key == c.key } ?: return
+        if (now != c) channel = now
     }
 
     /** Resolves the remembered channel against the current channels; true when the channel changed. */
@@ -179,6 +202,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     companion object {
         const val RAIL_OPEN = "hub.rail_open"
         const val CHANNEL = "hub.channel"
+        const val RAIL_LAYOUT = "hub.rail_layout"
     }
 }
 

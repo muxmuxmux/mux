@@ -283,93 +283,132 @@ list) is narrowed to the space beside it.
   [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
   opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
   lists scheduled messages, not threads.
-- Below the top section come the channels, in four groups, each under a thin divider:
-  1. **The device's own sources**: Google Messages (SMS and RCS), **Phone** while the phone's call
-     history is in use (see [phone.md](phone.md#in-the-hub)), **Quick Share** while Quick Share
-     arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
-     while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
-     on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
-     Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
-     Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
-     active ones first, then a collapsed **Past (N)** section (see
-     [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
-     gathers as their own bubbles, each under a small "from … email" label; those emails and
-     texts do not also show as hub rows unless **Show tracked emails separately in the inbox** is
-     on (see [tracking.md](tracking.md#folded-in-the-hub)), under a one-line status
-     pill floating at the top that expands to the full card on a tap (see
-     [tracking.md](tracking.md#collapsed-and-expanded)).
-  2. **Email**: one entry per Gmail or Outlook account, Gmail first.
-  3. **GitHub**: one entry per account, with its organizations and repositories (below).
-  4. **Chat networks**: one entry per chat network the user has an account on, the known networks
-     first (WhatsApp, Messenger, Instagram, Telegram, Signal), then any other (Discord, IRC,
-     LinkedIn, LINE, Matrix, Reddit, Slack, X, XMPP, …) in alphabetical order.
+- Below the top section, under a thin divider, come the channels in **groups**, in this default
+  order:
+  1. **Phone**: the phone's call history while it is in use (see [phone.md](phone.md#in-the-hub)).
+  2. **Chats**: the messaging networks, WhatsApp, Messenger, Telegram, Signal, Google Messages (SMS
+     and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE and any other chat network. Google Messages
+     is here, not under Phone: its SMS and RCS threads are conversations with people, read and
+     answered like any chat, while Phone holds only calls.
+  3. **Social**: Reddit, X, Instagram and LinkedIn.
+  4. **Email**: one member per Gmail or Outlook account, Gmail first.
+  5. **GitHub**: one member per account, with its organizations and repositories (below).
+  6. **Nearby**: the local exchanges that need no server: Quick Share (see
+     [nearby-share.md](nearby-share.md#what-the-user-sees)), Bitchat, LocalSend, KDE Connect and
+     Bonjour.
+  7. **Deliveries**: Tracking's parcels (see [tracking.md](tracking.md#what-the-user-sees)).
+  8. **Travel**: Tracking's flights, stays, car rentals, rides, bookings and trips, one member per
+     type the user has.
+  9. **Shopping**: Facebook Marketplace's chats (see [Marketplace threads](#marketplace-threads)),
+     with room for other stores later.
 
-  A group with no entries is left out, with its divider. The entries come from the accounts
-  themselves, so every connected network shows, including ones added later. A network with several
-  accounts gets one entry per account. Marketplace chats have no entry of their own; they are under
-  Messenger.
+  Within Chats and Social, the known networks come first (WhatsApp, Messenger, Telegram, Signal,
+  Google Messages; Instagram), then any other in alphabetical order. A network with several
+  accounts has one member per account. The members come from the accounts themselves (and, for
+  Deliveries, Travel and Shopping, from the chats there are), so every connected network shows,
+  including ones added later, in its default group and position.
+- A group with no members is not shown. A group with exactly one member shows that member directly,
+  with no group around it: with only WhatsApp, Chats is just the WhatsApp tile.
+- A group is one tile with its own glyph (a handset, a speech bubble, two people, an envelope,
+  GitHub's mark, radio waves, a parcel, a plane, a tag) and the summed count of its members.
+  **Tapping a group** filters the hub to everything in it (all email accounts, every chat network)
+  and expands it: its members slide out under it, inside a slightly raised panel, each with its own
+  count. Tapping a member narrows the hub to that member; tapping the group's tile again goes back
+  to the whole group. Only one group is expanded at a time: it is the group of the selected channel,
+  and selecting anything outside it (Inbox, another group, a label) folds it. Expanding and folding
+  animate briefly, and happen at once with reduced motion.
+- Filtered to Deliveries or Travel, the hub lists trips in place of the items they gather and the
+  items in no trip, the active ones first, then a collapsed **Past (N)** section (see
+  [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it gathers as
+  their own bubbles, each under a small "from … email" label; those emails and texts do not also
+  show as hub rows unless **Show tracked emails separately in the inbox** is on (see
+  [tracking.md](tracking.md#folded-in-the-hub)), under a one-line status pill floating at the top
+  that expands to the full card on a tap (see [tracking.md](tracking.md#collapsed-and-expanded)).
 - While a custom profile exists, the rail lists the active profile's channels: those with at least
   one conversation in the profile, plus every account that belongs to it even before it has any
   conversation with messages (a freshly linked Signal account has none until a message arrives).
   An account that is a member of a custom profile belongs to it; an account no custom profile
   claims belongs to Global. Labels are listed when they have at least one thread in the profile.
-- GitHub has one entry per account, like Gmail. The unit under it is the **organization** (the
-  repository owner, such as "initech-inc" or "matusfaro"), not the repository. While the hub is
-  filtered to a GitHub account, or to one of its organizations or repositories, the rail lists that
-  account's organizations right under its entry, most recently active first, each a small tile with
-  the organization glyph, its unread badge and the owner's name (at most 8 characters) as its tag.
-  Tapping an organization filters the hub to all of its repositories, and the top bar shows the
-  owner's name. While an organization is selected, its repositories follow it as a finer filter,
-  each with the repository glyph and its name as its tag; tapping one filters to that repository
-  and the top bar shows "owner/name". Only organizations and repositories with a thread in the
-  active profile are listed, at most 12 organizations and 12 repositories.
+  Groups are made from these, so a group may have fewer members, or be a single member, in one
+  profile than in another.
+- The unit under a GitHub account is the **organization** (the repository owner, such as
+  "initech-inc" or "matusfaro"), not the repository. While the hub is filtered to a GitHub account,
+  or to one of its organizations or repositories, the rail lists that account's organizations right
+  under its member, most recently active first, each a small tile with the organization glyph, its
+  unread badge and the owner's name (at most 8 characters) as its tag. Tapping an organization
+  filters the hub to all of its repositories, and the top bar shows the owner's name. While an
+  organization is selected, its repositories follow it as a finer filter, each with the repository
+  glyph and its name as its tag; tapping one filters to that repository and the top bar shows
+  "owner/name". Only organizations and repositories with a thread in the active profile are listed,
+  at most 12 organizations and 12 repositories. They do not count as the group's members: GitHub
+  with one account stays that account's tile.
 - Discord guilds follow the same pattern: while the hub is filtered to a Discord account (or to
   Discord, with one account), or to one of its guilds, the rail lists that account's bridged guilds
-  that have a conversation right under its entry, most recently active first, at most 12, each a
+  that have a conversation right under its member, most recently active first, at most 12, each a
   small tile with the Discord glyph, its unread badge and the guild's name (at most 8 characters)
   as its tag. Tapping a guild filters the hub to that guild's channels, and the top bar shows the
   guild's name. DMs and group DMs are under the account's own entry only.
 - Hub rows stay one per thread: each GitHub issue, pull request or discussion is its own row titled
   "owner/repo#123 Title", never merged per repository or organization.
-- Under a divider, a **Labels** section has one entry per user label (see [Labels](#labels)): a
-  dot in the label's colour with the same unread badge. Tapping one filters the hub to the threads
-  with that label, and the top bar shows the label's name.
-- The rail is compact: each entry is a small tile with the network's glyph (see
+- After the groups, under a divider, **each label is its own entry** (see [Labels](#labels)): a dot
+  in the label's colour with the same unread badge. Labels are not gathered under a Labels group, so
+  each is one tap away and can be moved and hidden on its own. Tapping one filters the hub to the
+  threads with that label, and the top bar shows the label's name.
+- The rail is compact: each entry is a small tile with its glyph (see
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
   channel within the active profile, packed tightly, with no name under it. The tile's description
   names it for accessibility.
-- The rail's spacing is one even gap of 8 dp: the margin on the left and right of the tiles, at the
-  top and bottom of the rail, between two tiles, and on each side of a divider (which adds no gap
-  of its own).
-- Every count on the rail (unread on a channel or label, and the Drafts, Send later, Snoozed and
-  Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a neutral
-  pill with even padding and a thin ring in the rail's colour, never the accent fill. It reads
-  "99+" above 99. It stays legible in light and dark themes.
+- The rail's width stays 56 dp. Its spacing is one even gap of 8 dp: the margin on the left and
+  right of the tiles, at the top and bottom of the rail, between two tiles, and on each side of a
+  divider (which adds no gap of its own).
+- Every count on the rail (unread on a channel, group or label, and the Drafts, Send later, Snoozed
+  and Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a
+  neutral pill with even padding and a thin ring in the rail's colour, never the accent fill. It
+  reads "99+" above 99. It stays legible in light and dark themes. A group's count is the number of
+  unread threads in all of its members together.
 - Only where a network has several accounts does a short tag (at most 8 characters) sit under the
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
   label entry has its name's first 8 characters as its tag, since a dot alone does not identify it.
-- Tapping an entry filters the hub to that channel: the network for a chat network, the account for
-  a Gmail account, the label for a label. The rail stays open. The top bar then shows the channel's
-  glyph and name in place of the wordmark.
+- Tapping an entry filters the hub to it: a group to all its members, a network to that network,
+  an account to that account, a label to that label. The rail stays open. The top bar then shows
+  the channel's glyph and name in place of the wordmark. Search follows the selection: under a
+  group it covers the whole group, under a member that member (see
+  [Search and filters](#search-and-filters)).
 - Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
   filter.
-- **System Back** on the hub goes, in order: leave search (one Back clears and closes it and
-  hides the keyboard), then, while any rail selection other than Inbox is active (a network, account, label, Phone,
-  Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
-  selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
-  collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
-  channel name) open and close it.
-- Directly after the last channel (or label) entry, a plain **+** icon ("Add account", drawn on the
-  rail's background without a tile) opens the Accounts screen (see
-  [login-and-health.md](login-and-health.md#accounts-page)). It is part of the scrolling list, so on
-  a long list it scrolls with the channels.
+- **System Back** on the hub goes, in order: leave the rail's edit mode (below), leave search (one
+  Back clears and closes it and hides the keyboard), then from a group's member back to that group, then from any
+  rail selection other than Inbox (a group, network, account, label, Drafts, Snoozed, Archived,
+  Muted, Requests and so on) back to **Inbox**. Each step is remembered as the selected channel like
+  a tap. On Inbox, Back leaves the app. Back never opens, closes or collapses the rail: it stays as
+  it was, and only its own controls (the swipe, the wordmark or channel name) open and close it.
+- At the very end of the list, a plain **Edit** button (a pencil, drawn on the rail's background
+  without a tile) puts the rail in **edit mode**. Long-pressing any tile does the same, as on a
+  phone's home screen. In edit mode:
+  - The tiles wiggle gently (they stay still with reduced motion) and taps no longer filter.
+  - **Drag** a tile up or down to reorder: the top section's entries (Inbox, Drafts, Map, Graph,
+    Send later, Snoozed, Archived, Muted, Requests) among themselves, the groups among themselves,
+    the labels among themselves, and a group's members within it. Tapping a group in edit mode
+    expands it, so its members can be dragged.
+  - Each tile has a small **eye** on its corner; tapping it hides the entry. Hidden entries move to
+    a **Hidden** section at the end of the rail, shown only in edit mode, dimmed, where tapping the
+    eye shows them again. **Inbox** cannot be hidden. A hidden group is hidden whole; a hidden member
+    leaves its group (and its filter), and a group left with one visible member shows that member.
+  - A **+** appears after the Hidden section. It offers **Add account**, which opens the Accounts
+    screen (see [login-and-health.md](login-and-health.md#accounts-page)), and **New label**, which
+    opens the Labels screen. Outside edit mode the rail has no +.
+  - The Edit button becomes **Done** (a check mark), which leaves edit mode. Back leaves it too.
+- The order and the hidden entries are a global preference (`hub.rail_layout`, see
+  [data-model.md](data-model.md#preferences)) and survive restarts. An entry added later (a new
+  network, account or label) takes its default place: right after the entry that precedes it in
+  the default order, among the user's own order.
 - Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
   while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after
   the app is closed and reopened, and when coming back to the hub from another screen. The selected
-  channel is remembered the same way; if it no longer exists (account removed, label deleted), the
-  hub opens on Inbox. Both are global preferences (see
+  channel (a group, a member, a label or a top entry) is remembered the same way; if it no longer
+  exists (account removed, label deleted), the hub opens on Inbox. Both are global preferences (see
   [data-model.md](data-model.md#preferences)).
 - On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown and
   the swipe does nothing.
@@ -396,7 +435,7 @@ scrolling page.
   messages, in one ranked list (see [Search](#search)). Networks, accounts, Gmail and user labels
   (see [Labels](#labels)), GitHub repositories, Muted, Drafts, Snoozed and Archived are filtered
   from the channel rail, not from chips. Marketplace chats have no filter of their own; they show
-  under Messenger.
+  under Messenger and under the rail's Shopping group.
 - **One chip row**, the same before and while searching. People and groups are always searched,
   so there is no people or groups chip. Instead, **type chips**, each with its glyph, pick what kind
   of content to find: **Photos & videos**, **Files**, **Audio** (voice notes and audio files,

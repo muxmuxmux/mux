@@ -92,6 +92,8 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
+    /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
+    onLabels: () -> Unit = {},
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
@@ -161,7 +163,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -303,11 +305,26 @@ fun HubScreen(
     }
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
-    // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
-    // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
-    val hubBackAction = hubBack(session.searching, searchClosable, channel)
+    // The rail's entries (views.md "Channel rail"): the profile's channels, in groups, with a selected
+    // GitHub account's organizations and a Discord account's guilds after it; then each label.
+    val railMembers = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
+        channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel)
+    val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
+    val railViewState = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
+        scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
+        requests = railCounts.requestsShown, requestCount = railCounts.requests)
+    val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
+    // A selected group follows its members as they change (an account added, another profile).
+    LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
+    // Back: edit mode, then search (all of it at once), then a member returns to its group and any other
+    // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
+    // closes the rail (views.md "Channel rail").
+    val hubBackAction = hubBack(session.searching, searchClosable, channel,
+        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing)
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
+            HubBack.ExitEdit -> chrome.railEdit = RailEdit()
+            HubBack.ToGroup -> chrome.pick(railParent(channel, railShown.groups))
             // One Back closes search, its keyboard and its area, whether the field has focus or not.
             HubBack.ExitSearch -> { session.back(); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
@@ -318,18 +335,20 @@ fun HubScreen(
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
+            channels = railMembers,
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
             onAddAccount = { leaveSearchFor(onAccounts) },
-            labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
+            labels = railLabels,
             bottomContent = railBottomContent,
-            views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
-                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-                requests = railCounts.requestsShown, requestCount = railCounts.requests,
-                trackingActive = railCounts.trackingActive),
+            views = railViewState,
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
+            layout = chrome.railLayout,
+            onLayout = { chrome.saveRailLayout(it) },
+            edit = chrome.railEdit,
+            onEdit = { chrome.railEdit = it },
+            onNewLabel = { leaveSearchFor(onLabels) },
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {

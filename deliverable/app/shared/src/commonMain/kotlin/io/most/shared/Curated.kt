@@ -237,9 +237,7 @@ fun reminderLabel(r: ReminderInfo?): String? = when {
 /** The number of pending snoozes and of pending scheduled messages, for the rail (views.md "Channel rail"). */
 data class RailCounts(val snoozed: Int = 0, val scheduled: Int = 0,
     /** Pending requests, and whether Requests has anything at all (requests.md "In the hub and the rail"). */
-    val requests: Int = 0, val requestsShown: Boolean = false,
-    /** Active tracking chats, the Tracking entry's badge (tracking.md "What the user sees"). */
-    val trackingActive: Int = 0)
+    val requests: Int = 0, val requestsShown: Boolean = false)
 
 /** Keeps [RailCounts] current: snoozes on hub changes, scheduled messages on their own changes. */
 @Composable
@@ -255,11 +253,8 @@ fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.S
                 .getOrElse { counts.value.snoozed }
             val scheduled = runCatching { api.scheduledList().count { it.status == "pending" } }.getOrElse { counts.value.scheduled }
             val requests = runCatching { api.requests(profileId) }.getOrNull()
-            // A core without Tracking answers an error: no badge then.
-            val tracking = runCatching { api.trackingStatus().active }.getOrElse { counts.value.trackingActive }
             counts.value = RailCounts(snoozed, scheduled, requests = requests?.count ?: counts.value.requests,
-                requestsShown = requests?.let { it.requests.isNotEmpty() || it.notInContacts.isNotEmpty() } ?: counts.value.requestsShown,
-                trackingActive = tracking)
+                requestsShown = requests?.let { it.requests.isNotEmpty() || it.notInContacts.isNotEmpty() } ?: counts.value.requestsShown)
             delay(2000) // at most one count every two seconds while history is syncing
         }
     }
