@@ -178,7 +178,7 @@ type Key struct {
 func (k Key) String() string { return k.Type + ":" + k.Value }
 
 // Strong reports whether the key may create and merge chats; a booking code only links.
-func (k Key) Strong() bool { return k.Type != "pnr" }
+func (k Key) Strong() bool { return k.Type != "pnr" && k.Type != "fnum" }
 
 // Finding is one thing one message says about one tracked thing.
 type Finding struct {
@@ -223,6 +223,9 @@ func KeysOf(d *Details) []Key {
 	case KindFlight:
 		if d.Airline != "" && d.Number != "" && d.Date != "" {
 			add("flight", d.Airline+d.Number+":"+d.Date)
+		} else if d.Airline != "" && d.Number != "" {
+			// A check-in or change notice without its date links to that flight around its time.
+			add("fnum", d.Airline+d.Number)
 		}
 		add("pnr", strings.ToUpper(d.PNR))
 	default:

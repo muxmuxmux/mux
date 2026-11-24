@@ -102,15 +102,20 @@ func Walk(msgs []Msg, contact string, loc *time.Location) []Sent {
 			}
 			in.Lang = majorityOf(langs, i)
 			answered = in.Features()
-			if answered == nil {
-				answered = []string{}
+			if contact != "" {
+				answered = append(answered, ContactFeature(contact))
 			}
 		}
 		lastIn, reacted, lastMine = nil, false, m.TS
+		text := m.Text
 		if m.MsgType != "m.text" {
-			continue
+			// Not a text: it still answered (a turn), but never enters the bank.
+			if answered == nil {
+				continue
+			}
+			text = ""
 		}
-		out = append(out, Sent{NativeID: m.NativeID, Text: m.Text, TS: m.TS, Contact: contact, Answered: answered})
+		out = append(out, Sent{NativeID: m.NativeID, Text: text, TS: m.TS, Contact: contact, Answered: answered})
 	}
 	return out
 }

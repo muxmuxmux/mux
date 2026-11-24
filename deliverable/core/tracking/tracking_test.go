@@ -371,6 +371,114 @@ func TestAmazonStyleShipmentSection(t *testing.T) {
 	}
 }
 
+// An Air Canada-style itinerary: each segment starts with its date, then the cities and codes, the
+// times and terminals, and only then the flight number; the next segment's date follows it.
+const headedItinerary = `Booking confirmation - 12 Oct 2026: Booking reference: QX7K2B
+
+Booked on 12 Oct 2026
+
+Departure • Sat 12 Dec 2026
+
+Toronto
+YYZ
+
+London
+LHR
+
+18:30 06:40 +1 day
+
+Toronto Pearson Terminal 1  London Heathrow Terminal 2
+
+AC 856 • Operated by Air Canada
+
+Aircraft: Boeing 787-9
+Cabin: Economy
+
+Return • Sun 20 Dec 2026
+
+London
+LHR
+
+Toronto
+YYZ
+
+10:05 13:10
+
+London Heathrow Terminal 2  Toronto Pearson Terminal 1
+
+AC 857 • Operated by Air Canada
+
+Aircraft: Boeing 787-9
+
+Fare rules: tickets are valid until Sun 12 Dec 2027.`
+
+func TestItineraryWithDateHeadedSegments(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: time.Date(2026, 10, 12, 9, 0, 0, 0, toronto), From: "confirmation@aircanada.ca", FromName: "Air Canada",
+		Subject: "Air Canada - Booking Confirmation", Text: headedItinerary, Domain: "aircanada.ca", Zone: toronto})
+	if len(fs) != 2 {
+		t.Fatalf("want two segments: %+v", fs)
+	}
+	out, back := fs[0], fs[1]
+	if out.Number != "856" || out.Date != "2026-12-12" || out.From.Code != "YYZ" || out.To.Code != "LHR" || out.Depart.Local != "2026-12-12T18:30" {
+		t.Fatalf("outbound: %+v", out.Details)
+	}
+	if out.Arrive.Local != "2026-12-13T06:40" {
+		t.Fatalf("arrival the next day: %+v", out.Arrive)
+	}
+	if back.Number != "857" || back.Date != "2026-12-20" || back.From.Code != "LHR" || back.Depart.Local != "2026-12-20T10:05" {
+		t.Fatalf("return: %+v", back.Details)
+	}
+}
+
+func TestEuropeanDatesAndAgencies(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@austrian.com", FromName: "Austrian Airlines", Subject: "Your flight details",
+		Text: "Booking code: ABC12D\n\n15.12.2026\nVienna (VIE) 07:10 - Toronto (YYZ) 10:45\nFlight OS 71\n", Domain: "austrian.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Date != "2026-12-15" || fs[0].Airline != "OS" || fs[0].Depart.Local != "2026-12-15T07:10" {
+		t.Fatalf("dd.mm.yyyy: %+v", fs)
+	}
+	if !Candidate("Your trip", "", "travel@expedia.com") {
+		t.Fatal("agencies are read")
+	}
+	ag := Detect(Input{Network: "gmail", TS: msgTime(), From: "travel@expedia.com", FromName: "Expedia", Subject: "Your flight to Calgary is confirmed",
+		Text: "Itinerary # 7312345678901\nWestJet 655\nFri, Dec 18\nToronto (YYZ) 7:00am - Calgary (YYC) 9:25am\nAirline confirmation: XYZ9AB", Domain: "expedia.com", Zone: toronto})
+	if len(ag) != 1 || ag[0].Airline != "WS" || ag[0].Number != "655" || ag[0].Date != "2026-12-18" || ag[0].PNR != "XYZ9AB" || ag[0].To.Code != "YYC" {
+		t.Fatalf("agency: %+v", ag)
+	}
+}
+
+func TestMarkupWithoutTimesTakesTheTextsDate(t *testing.T) {
+	html := `<div itemscope itemtype="http://schema.org/FlightReservation"><meta itemprop="reservationNumber" content="QX7K2B"/>
+<div itemprop="reservationFor" itemscope itemtype="http://schema.org/Flight"><meta itemprop="flightNumber" content="856"/>
+<div itemprop="airline" itemscope itemtype="http://schema.org/Airline"><meta itemprop="iataCode" content="AC"/></div>
+<div itemprop="departureAirport" itemscope itemtype="http://schema.org/Airport"><meta itemprop="iataCode" content="YYZ"/></div>
+<div itemprop="arrivalAirport" itemscope itemtype="http://schema.org/Airport"><meta itemprop="iataCode" content="LHR"/></div>
+<meta itemprop="departureTime" content=""/><meta itemprop="boardingTime" content=""/></div></div>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@book.example.com", FromName: "Example Travel", Subject: "Your trip",
+		Text: "Your flight AC 856 on Sat 12 Dec 2026 departs at 18:30.", HTML: html, Domain: "book.example.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Method != MethodMarkup || fs[0].Date != "2026-12-12" || fs[0].PNR != "QX7K2B" {
+		t.Fatalf("markup with the text's date: %+v", fs)
+	}
+}
+
+func TestCheckInNoticeWithoutDate(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@aircanada.ca", FromName: "Air Canada", Subject: "Check in for your trip to London",
+		Text: "It's time to check in.\nYour flight AC856.\nCheck in now", Domain: "aircanada.ca"})
+	if len(fs) != 1 || fs[0].Date != "" {
+		t.Fatalf("check-in: %+v", fs)
+	}
+	if k := fs[0].Keys(); len(k) != 1 || k[0].String() != "fnum:AC856" || k[0].Strong() {
+		t.Fatalf("a flight number alone only links: %v", k)
+	}
+}
+
+func TestUpcomingDateOnlyFlightIsNotPast(t *testing.T) {
+	d := Details{Kind: KindFlight, Airline: "AC", Number: "856", Date: "2026-12-12"}
+	start, end := Window(&d)
+	if start == 0 || end <= start {
+		t.Fatalf("window of a date-only flight: %d %d", start, end)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")
