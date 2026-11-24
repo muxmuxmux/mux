@@ -29,12 +29,13 @@ An account is one login.
 
 - Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings` or `code`.
 - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-  `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
+  `outlook`, `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
   `imessage` or `github`.
 - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
   [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
 - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-- Gmail accounts log in with app passwords; there is no Google OAuth grant.
+- Gmail accounts log in with app passwords; there is no Google OAuth grant. Outlook accounts log in
+  with OAuth through the user's own Entra app registration (see [email.md](email.md)).
 
 ## Identity
 
@@ -106,7 +107,7 @@ Groups are not persons. A group conversation lists its participant identities in
 A conversation is a container for items, always within one account. It is one of:
 
 - a chat room, 1:1 or group
-- an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
+- an email thread: one Gmail `X-GM-THRID`, or for Outlook and generic IMAP, one `References` chain
 - a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
 - a GitHub issue, pull request or discussion (see [github.md](github.md))
@@ -128,7 +129,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | kind | Source | Key fields |
 |---|---|---|
 | `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |
-| `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
+| `email` | Gmail / Outlook / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
 | `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
 | `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
@@ -405,7 +406,8 @@ The store has at least these indexes:
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
   `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
   are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
-  `github/oauth_client_id`.
+  `github/oauth_client_id`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
+  client ID of the user's own Entra app registration under `outlook/oauth_client_id`.
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start

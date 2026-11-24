@@ -57,7 +57,8 @@ The core consists of these packages:
   the only reader and writer of its own database, `graph.db`. It reads the main store, never the
   other way round: no other component imports `graph` or reads `graph.db` to decide anything, and
   the API asks it for Today only when the UI does.
-- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcal`, `zoom` and `github` (see
+- `sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`
+  holding Outlook's OAuth sign-in), `imap`, `pop3`, `gcal`, `zoom` and `github` (see
   [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
   phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
   mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper

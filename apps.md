@@ -33,7 +33,8 @@ the brand's current official multi-colour mark from its owner's brand resources 
 official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google Messages (2022),
 Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
 from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
-app's own glyph in the one-colour icons. The trademarks belong to their owners; `most` is not
+app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
+official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
 icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
 disclaimer.

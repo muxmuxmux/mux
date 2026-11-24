@@ -108,8 +108,14 @@ those accounts.
   one of them in a vCard. A Bitchat code reveals the device's Bitchat public keys and nickname.
   Share mode shows another person's details, so it is opened only by the user's tap on their
   profile.
-- `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
-  step-by-step instructions, and the user creates them.
+- `most` never creates cloud resources such as GCP projects, OAuth clients, Microsoft Entra app
+  registrations or Zoom apps. It ships step-by-step instructions, and the user creates them.
+- Outlook (see [email.md](email.md#outlook-p1-at-the-users-request)) signs in only through the
+  user's own Entra app registration ([outlook-setup.md](outlook-setup.md)), on Microsoft's own
+  sign-in page in the webview. `most` never uses another app's client ID (such as Thunderbird's),
+  never sees the password, and keeps only the refresh token, in the secret store; the log never holds
+  a token or the authorization code. It never revokes consent or signs out other sessions. Tests use
+  fake IMAP, SMTP and token servers only.
 - GitHub (see [github.md](github.md)) is signed in only with a token the user creates and pastes, or
   through the device flow of an OAuth App the user created. `most` never creates GitHub apps or
   OAuth Apps, never revokes tokens, and keeps the token only in the secret store; the log never
@@ -152,6 +158,7 @@ those accounts.
 | Reddit | Many browser sessions **[unverified]**; each `most` login is one more signed-in browser plus one Matrix device on Reddit's chat server, renewed about daily. Changing the password or Reddit's "log out of all sessions" ends it, and the account turns red |
 | Discord | Many sessions per account; each `most` login is one more signed-in client, listed under Discord's Devices. Removing it there invalidates the token and the account turns red |
 | X | Many browser sessions per account; each `most` login is one more signed-in browser, listed under X's "Sessions" and in X Chat's devices. Logging it out there ends the cookies and the account turns red |
+| Outlook | No session limit; each `most` sign-in is one more consent grant and refresh token for the user's own app registration. A password change, a revoked consent, or about 90 days without use ends it, and the account turns red **[unverified: the 90-day lifetime for personal accounts]** |
 | Slack | Many browser sessions per workspace; each `most` login is one more signed-in browser for one workspace. A workspace's session-duration policy, or the user's "Sign out of all other sessions", ends it, and the account turns red |
 
 Each network's hosting device is decided per network, so logins never kick each other out.
@@ -173,6 +180,8 @@ Beeper keeps running in parallel until the user decides to switch.
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
 | Google app-password policy | Gmail login breaks if Google removes app passwords | Google contacts and calendars come through the phone; Gmail would then need an own OAuth client, deferred |
+| Outlook sign-in changes | Microsoft blocks embedded-webview sign-in, the `nativeclient` redirect, or the scopes for personal accounts | The flow is the documented authorization code flow with PKCE; Microsoft's page runs in the webview as it is. Whether a passkey or the Authenticator app's sign-in works inside the webview is **[unverified]**; a password plus a code does |
+| Outlook work tenants | A work account cannot sign in | The tenant may require admin consent or have IMAP or SMTP AUTH off. The user tries it on accounts whose policy allows it **[unverified]** |
 | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
 | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
 | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |

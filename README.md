@@ -37,7 +37,9 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
-- [email.md](email.md): Gmail, and later generic IMAP and POP3.
+- [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+- [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
+  needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
