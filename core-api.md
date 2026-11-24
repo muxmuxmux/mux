@@ -105,6 +105,11 @@ It also offers the actions the hub, person view and merge screens need:
   radio helper reports links coming up and going down and each frame it received; the core answers
   with frames to write as events, and with a state event whenever the switch, mode or peer count
   changes
+- Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
+  (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
+  (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked
+  to a person (`connect.save`), and starting the 1:1 for a scanned identifier on a network
+  (`connect.message`), the only one of these that goes to a network, on the user's tap
 - spaces (see [chat-networks.md](chat-networks.md#discord-p1)): an account's spaces (Discord's
   guilds) with whether each is bridged, and bridging or unbridging one, which takes effect when the
   account next connects. Conversations and hub rows carry their Discord guild (ID and name), and

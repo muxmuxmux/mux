@@ -61,6 +61,14 @@ those accounts.
 - Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
   their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
   app's manifest or switched off in code.
+- Connect (see [views.md](views.md#connect)) uses the camera only while its screen is open. Frames
+  are decoded on the device with ML Kit's bundled barcode model, which needs no download; they are
+  never stored, logged or sent. A scan starts nothing: no lookup, chat or message goes out until the
+  user taps **Message on <network>**. A shown code reveals exactly what it encodes and nothing more:
+  the phone number, username, email or network ID of the picked network, or with **All** every
+  one of them in a vCard. A Bitchat code reveals the device's Bitchat public keys and nickname.
+  Share mode shows another person's details, so it is opened only by the user's tap on their
+  profile.
 - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
   step-by-step instructions, and the user creates them.
 - GitHub (see [github.md](github.md)) is signed in only with a token the user creates and pastes, or

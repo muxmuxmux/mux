@@ -290,3 +290,26 @@ event joins is decided by its exact set of other attendees as persons, after gro
 [calendar-meetings.md](calendar-meetings.md#events-in-threads)): one person is that person's thread,
 exactly a group's members is that group's thread, anything else stands alone. Events never take part
 in group merging or group suggestions.
+
+## Connect codes
+
+[Connect](views.md#connect) builds QR codes from what the core knows about a person and saves what
+it scans as contact data on the device.
+
+- **The user's identifiers.** `connect.self` lists, per logged-in account, the network, the account,
+  the account's own network ID (its login ID) and, from the connector's remote profile, the phone,
+  email, username and name. Gmail and GitHub accounts give their address and login, and Bitchat its
+  signed verification code. The self person (`is_self`) adds its phones and emails. The UI builds
+  the codes from this list.
+- **A contact's identifiers** are their identities: the phone and email keys, the network ID, and the
+  username the directory learned (the identity's `handle`), shown as `username` on each identity.
+- **Matching a scan** (`connect.match`) looks up, on the device only, the persons with an identity
+  that has a scanned phone or email key, the scanned network ID, the scanned username as its handle,
+  or, for Bitchat, the fingerprint of the scanned Noise key. The user's own person never matches.
+- **Saving a scan** (`connect.save`) writes it as a contact card on the `qrcontacts` network (account
+  `qrcontacts:device`, "Scanned codes"): the name, the phone and email keys, and the URLs and
+  username in the card's extra data. Like any card it glues identities with the same phone or email
+  (see [Merge rules](#merge-rules)). When the user picked a person, the card joins that person by a
+  manual merge op (`Linked by you`); otherwise it becomes a person of its own. Saving makes no network
+  call.
+

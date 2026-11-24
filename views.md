@@ -126,7 +126,7 @@ The hub list is the first screen.
   shows the active profile's icon and name in its colour, Global and Everything included. Tapping
   it opens the profile switcher. Without a custom profile no chip shows.
 - The overflow menu starts with **Search**, which reveals the search area with the field focused
-  (see [Search and filters](#search-and-filters)). Then it holds **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
+  (see [Search and filters](#search-and-filters)). Then it holds **Connect** (see [Connect](#connect)), **People** (see [People directory](#people-directory)), **Merge contacts**, **Suggestions** (with the number of open suggestions,
   see [people.md](people.md)), **Archived** (see [Archive](#archive)), **Labels** (see
   [Labels](#labels)), **Blasts** (see [outbound.md](outbound.md#message-blasts)), **Accounts**,
   **Voice and translation** (see [Voice notes and translation](#voice-notes-and-translation)),
@@ -230,6 +230,8 @@ scrolling page.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused.
+- While the search area is shown, a small QR button floats at the bottom left of the list, across
+  from New conversation. It opens [Connect](#connect).
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
 - The search field searches chats, people (including people with no chat, and live results from
@@ -748,7 +750,8 @@ group chat.
     "Linked automatically (same email)", "Same phone number in your contacts", "Same email in your
     contacts" or "Same name in your contacts" (linked through a contact card). The card itself shows
     "In your contacts".
-- **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; and **Pin** or **Unpin**
+- **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; **Share** opens
+  [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
@@ -1081,3 +1084,74 @@ Each chat account's settings page has a **Contacts sync** section (see
 
 The Accounts page has a **Contacts** card with the global **Search networks while typing** switch,
 on by default, and one status line per account's directory.
+
+## Connect
+
+Connect trades contact details in person by QR code, like LinkedIn's connect: the screen shows one
+of the user's codes and at the same time scans the other person's. It opens from the QR button that
+floats at the bottom left while the hub's search area is shown (pull down, then one tap) and from
+**Connect** in the hub's overflow menu (two taps).
+
+- **Layout.** The top half is the live preview of the back camera, scanning continuously. The bottom
+  half shows one large QR code, with the network and the handle it encodes under it. Below the code
+  a horizontal row of network chips, in the [network icon](#network-branding) style, picks which
+  network's code the other person should scan. The last picked network is remembered.
+- **Camera.** The camera permission is asked when the screen opens. When it is denied or the device
+  has no camera, the screen shows only the code, with a line saying scanning needs the camera.
+  Frames are decoded on the device and never stored or sent (see
+  [safety.md](safety.md#rules)).
+- **The user's codes** come from their logged-in accounts and own identities (see
+  [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
+  - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;
+  - Telegram: `https://t.me/<username>`, or `https://t.me/+<number>` without a username;
+  - Signal: `https://signal.me/#p/<number>` (E.164);
+  - Messenger: `https://www.facebook.com/profile.php?id=<id>`;
+  - LinkedIn: `https://www.linkedin.com/in/<id>`;
+  - Instagram and X: `https://www.instagram.com/<username>`, `https://x.com/<username>`;
+  - Discord: `https://discord.com/users/<id>`;
+  - Reddit: `https://www.reddit.com/user/<username>`;
+  - GitHub: `https://github.com/<login>`;
+  - email: `mailto:<address>`, one chip per address;
+  - phone: `tel:<number>`;
+  - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
+    key, so a Bitchat app can verify the peer (see [bitchat.md](bitchat.md)). It shows only while
+    Bitchat has an identity;
+  - **All**: a vCard 3.0 with the name, every phone, every email and every profile URL above. It is
+    the first chip.
+  Slack has no profile link that works outside a workspace, so it has no code.
+- **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
+  title is the person's name, and the chips and codes are built the same way from that person's
+  identities (phones, emails, usernames and network IDs). Share mode does not scan: the screen is
+  held out for someone else to scan a friend's details, so the code gets the whole screen, and a
+  scan there would leave it unclear whose details it belongs to.
+- **Scanning.** Any QR code is read. A recognised code opens a card at the bottom over the code:
+  - `wa.me/<number>` and `api.whatsapp.com/send?phone=`: WhatsApp, the number;
+  - `t.me/<username>`, `t.me/+<number>`, `tg://resolve?domain=` and `tg://resolve?phone=`:
+    Telegram;
+  - `signal.me/#p/<number>` and `signal.me/#eu/…` usernames: Signal;
+  - `linkedin.com/in/<id>`: LinkedIn; `instagram.com/<username>`: Instagram;
+    `x.com/<username>` and `twitter.com/<username>`: X; `discord.com/users/<id>`: Discord, and
+    `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
+    `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
+    `reddit.com/user/<name>`: Reddit;
+  - `mailto:`, `tel:`, `sms:` and `smsto:`: an email address or a phone number;
+  - vCard (2.1, 3.0, 4.0) and MECARD: a contact with a name, phones, emails and URLs;
+  - `bitchat://verify?…`: a Bitchat peer, with its fingerprint; the core checks the signature and
+    the card says whether it is valid;
+  - any other `http` or `https` URL: a link; anything else: plain text.
+- **The card** shows the network glyph, the name or handle, and the existing person it matches by
+  phone, email, network ID, username or Bitchat fingerprint, looked up on the device. Its actions:
+  - **Add to contact…** saves the code as a card on the device, linked to a person the user picks
+    from a search, or as a new contact when they pick none (see [people.md](people.md#connect-codes));
+  - **Message on <network>** starts the 1:1 on that network (see
+    [New conversation](#new-conversation)), only when the user taps it, and opens the chat. For a
+    phone number (a `tel:` or `sms:` code, or a contact card) it is offered on each logged-in
+    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. A profile link
+    that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
+    no **Message on**;
+  - **Open link** opens a URL in the browser;
+  - **Close** dismisses the card, and scanning resumes. The same code is not shown again right
+    after it was closed.
+- Nothing is sent and no chat is started on a scan; the only network call is the tapped **Message
+  on <network>**.
+

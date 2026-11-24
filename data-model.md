@@ -70,7 +70,9 @@ A contact card is an identity on a contacts network: `gcontacts` (P1), `androidc
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
 - File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
-  `linkedinexport` and `fbexport`.
+  `linkedinexport` and `fbexport`. Codes saved from
+  [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+  [people.md](people.md#connect-codes)).
 
 ### Identity sources
 
