@@ -107,6 +107,15 @@
       "url": "https://simpleicons.org",
       "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). most is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with most's own glyphs.",
       "texts": ["licenses/texts/CC0-1.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Bonjour network mark",
+      "version": "supplied",
+      "license": "Not licensed (trademark of Apple Inc.)",
+      "url": "https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff",
+      "note": "Apple's Bonjour mark, a bitmap supplied by the project owner and bundled unaltered for the colour network icon only. Wikipedia lists the file as non-free (fair use). Bonjour and the Bonjour logo are trademarks of Apple Inc.; used to identify the network.",
+      "texts": ["licenses/texts/Bonjour-mark.txt"]
     }
   ],
   "go_overrides": {

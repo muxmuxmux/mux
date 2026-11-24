@@ -417,6 +417,8 @@ Network identity is shown by each network's icon:
   and Bitchat, KDE Connect, IRC and Bonjour chat, which have none there, keep the app's own simple glyph (KDE
   Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
   chat's is a speech bubble with two radio arcs, not Apple's logo).
+  With colour icons on, Bonjour chat shows Apple's Bonjour mark, a bitmap the project owner supplied,
+  unaltered on white (its source and checksum are in `deliverable/deps.lock` and NOTICE).
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
   envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
@@ -428,7 +430,7 @@ Network identity is shown by each network's icon:
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
   #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
-  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat purple #8E24AA, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat amber #F57C00 (distinct from Reddit #FF4500), generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
   brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
