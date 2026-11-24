@@ -264,11 +264,13 @@ scrolling page.
 Network identity is shown quietly:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the app's own simple glyph for WhatsApp, Messenger,
-  Telegram, Google Messages, LinkedIn, Slack, Signal (its own broadcast mark, not Signal's logo),
-  Discord (headphones, not Discord's logo), X (an at sign "@" for its handles, not X's logo), Gmail and GitHub (a neutral generic glyph for other
-  sources), drawn in
-  the main text colour of the theme, as in the channel rail. It never uses a brand colour, so it
+- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
+  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
+  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
+  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
+  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
+  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
+  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
   reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
   dropdown, profile and edit rows, new conversation, filters and search results all use it.
 - Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
