@@ -85,7 +85,7 @@ class TranslationTest {
         st.translateItem(textMessage(2, "Hello there")); advanceUntilIdle()
         assertEquals("Already in English", st.translateErrors[2])
         st.translateItem(textMessage(3, "ok")); advanceUntilIdle()
-        assertEquals("The language wasn't recognized", st.translateErrors[3])
+        assertEquals(true, st.undetected[3], "an unrecognized language offers a choice instead of an error")
         assertTrue(tr.translations.isEmpty())
         assertTrue(core.texts.isEmpty())
     }
