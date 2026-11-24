@@ -136,6 +136,14 @@ func (c *Core) features(convID int64) (*Features, error) {
 		c.bitchatFeatures(conv, f)
 		return f, nil
 	}
+	if localsendConversation(conv) {
+		c.localsendFeatures(conv, f)
+		return f, nil
+	}
+	if kdeconnectConversation(conv) {
+		c.kdeconnectFeatures(conv, f)
+		return f, nil
+	}
 	r, err := c.chatRoom(convID)
 	if err != nil {
 		f.UnavailableReason = err.Error()

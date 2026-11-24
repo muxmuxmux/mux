@@ -243,7 +243,7 @@ fun LabelsScreen(api: Api, onBack: () -> Unit, onOpenLabel: (Label) -> Unit = {}
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Labels") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Labels") }, navigationIcon = { BackIconButton(onBack) })
     }, floatingActionButton = {
         FloatingActionButton(onClick = { creating = true }) { Icon(Glyphs.Add, contentDescription = "New label", modifier = Modifier.size(24.dp)) }
     }) { padding ->
