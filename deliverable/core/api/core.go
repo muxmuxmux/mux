@@ -443,6 +443,9 @@ func (c *Core) startAll() {
 	c.ready = true
 	c.mu.Unlock()
 	c.publish(map[string]any{"type": "core.ready"})
+	// The reply bank's first build, or a rebuild after a model update, in the background
+	// (suggested-replies.md "Backfill and Rebuild").
+	c.maybeBackfillReplies()
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()

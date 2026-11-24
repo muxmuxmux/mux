@@ -38,6 +38,9 @@ const (
 	FFile     = "file"
 	FLocation = "loc"
 	FReaction = "react"
+	FShort    = "short"
+	FLong     = "long"
+	FLink     = "link"
 )
 
 func keyed(words ...string) []string {
@@ -120,6 +123,15 @@ func (in Incoming) Features() []string {
 			}
 		} else {
 			f = append(f, FNoQ)
+		}
+		switch n := len(strings.Fields(text)); {
+		case n > 12 || len([]rune(text)) > 80:
+			f = append(f, FLong)
+		case n <= 3:
+			f = append(f, FShort)
+		}
+		if urlRE.MatchString(text) {
+			f = append(f, FLink)
 		}
 		if containsPhrase(key, greetWords) {
 			f = append(f, FGreet)

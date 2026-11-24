@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 16
+const schemaVersion = 17
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -489,6 +489,15 @@ CREATE TABLE IF NOT EXISTS most_sender_logo (
 CREATE TABLE IF NOT EXISTS most_scheduled_original (
 	scheduled_id INTEGER PRIMARY KEY REFERENCES most_scheduled_send(id) ON DELETE CASCADE,
 	original     TEXT NOT NULL
+);
+`,
+	// v17: the reply bank's baseline (suggested-replies.md "Confidence", data-model.md "Reply
+	// bank"): how many messages the user answered, with any reply, per feature. A new table only,
+	// IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_reply_context (
+	key  TEXT PRIMARY KEY,
+	uses INTEGER NOT NULL DEFAULT 0
 );
 `,
 }

@@ -52,12 +52,15 @@ import kotlinx.serialization.json.put
 @Serializable
 data class ReplySettings(
     val system: Boolean = true,
-    val learned: Boolean = false,
+    // On by default (suggested-replies.md).
+    val learned: Boolean = true,
     val chats: Boolean = true,
     val notifications: Boolean = true,
     val candidates: Int = 20,
     val show: Int = 3,
     val halfLifeDays: Int = 60,
+    /** The threshold in percent: a suggestion shows only when at least this sure. */
+    val minConfidence: Int = 40,
     val builtTs: Long = 0,
 )
 
@@ -93,7 +96,16 @@ data class ReplyStatus(
 )
 
 @Serializable
-data class ReplySuggestion(val text: String = "", val groupId: Long = 0, val intent: String = "", val why: List<String> = emptyList())
+data class ReplySuggestion(
+    val text: String = "",
+    val groupId: Long = 0,
+    val intent: String = "",
+    val why: List<String> = emptyList(),
+    /** The estimated chance, 0 to 1, that the user would answer with it. */
+    val confidence: Double = 0.0,
+    /** Under the threshold: listed only by Try a message. */
+    val hidden: Boolean = false,
+)
 
 @Serializable
 data class ReplySuggestions(val suggestions: List<ReplySuggestion> = emptyList(), val lang: String = "")
@@ -102,7 +114,7 @@ suspend fun Api.replySettings(): ReplySettings = client.request("replies.setting
 
 suspend fun Api.setReplySettings(
     system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-    candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null,
+    candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null,
 ): ReplySettings = client.request("replies.set", buildJsonObject {
     system?.let { put("system", it) }
     learned?.let { put("learned", it) }
@@ -111,6 +123,7 @@ suspend fun Api.setReplySettings(
     candidates?.let { put("candidates", it) }
     show?.let { put("show", it) }
     halfLifeDays?.let { put("half_life_days", it) }
+    minConfidence?.let { put("min_confidence", it) }
 })
 
 suspend fun Api.replyStatus(): ReplyStatus = client.request("replies.status")
@@ -177,7 +190,7 @@ fun TargetReplyChips(api: Api, target: ReplyTarget?, items: List<Item>, draft: S
     val conv = replyChipsTarget(settings, target, items, draft, replying, editing)
     val lastId = items.lastOrNull { it.conversationId == conv }?.id
     val list = rememberReplySuggestions(api, conv ?: 0L, lastId, conv != null)
-    if (conv != null) SuggestedReplyChips(list, onPick) { onSend(conv, it) }
+    if (conv != null) SuggestedReplyChips(list.filter { !it.hidden }, onPick) { onSend(conv, it) }
 }
 
 /** A state as the Settings page names it. */
@@ -257,7 +270,7 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
 fun rememberReplySuggestions(api: Api, conversationId: Long, lastItemId: Long?, shown: Boolean): List<ReplySuggestion> {
     var list by remember(conversationId) { mutableStateOf<List<ReplySuggestion>>(emptyList()) }
     LaunchedEffect(conversationId, lastItemId, shown) {
-        list = if (!shown) emptyList() else try { api.suggestReplies(conversationId).suggestions } catch (e: Exception) {
+        list = if (!shown) emptyList() else try { api.suggestReplies(conversationId).suggestions.filter { !it.hidden } } catch (e: Exception) {
             e.rethrowCancellation(); emptyList()
         }
     }
@@ -275,6 +288,44 @@ fun rememberReplySettings(api: Api): ReplySettings? {
         }
     }
     return s
+}
+
+/** The confidence threshold's range, in percent: Fewer is the strict end, More the loose one. */
+const val ReplyConfidenceFewer = 80
+const val ReplyConfidenceMore = 5
+
+/** A confidence as the page shows it: "42%". */
+fun confidenceLabel(c: Double): String = "${kotlin.math.round(c * 100).toInt()}%"
+
+/** The slider's position (0 = Fewer, 1 = More) of a threshold, and back (in steps of 5 %). */
+fun confidenceSliderPosition(minConfidence: Int): Float =
+    (ReplyConfidenceFewer - minConfidence).toFloat() / (ReplyConfidenceFewer - ReplyConfidenceMore)
+
+fun confidenceAtSlider(position: Float): Int {
+    val raw = ReplyConfidenceFewer - position.coerceIn(0f, 1f) * (ReplyConfidenceFewer - ReplyConfidenceMore)
+    return ((kotlin.math.round(raw / 5f) * 5).toInt()).coerceIn(ReplyConfidenceMore, ReplyConfidenceFewer)
+}
+
+/** The threshold's line: "Only when at least 40% sure". */
+fun thresholdLabel(minConfidence: Int): String = "Only when at least $minConfidence% sure"
+
+/** A Try a message row: "Yes · 62%", or "No · 12% · hidden" under the threshold. */
+fun trialLine(x: ReplySuggestion): String = x.text + " · " + confidenceLabel(x.confidence) + if (x.hidden) " · hidden" else ""
+
+/** "Only show confident suggestions": a slider from Fewer to More, with its value. */
+@Composable
+private fun ConfidenceSlider(minConfidence: Int, onChange: (Int) -> Unit) {
+    var pos by remember(minConfidence) { mutableStateOf(confidenceSliderPosition(minConfidence)) }
+    Column {
+        Text("Only show confident suggestions", fontWeight = FontWeight.Medium)
+        Small(thresholdLabel(confidenceAtSlider(pos)))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Small("Fewer")
+            androidx.compose.material3.Slider(value = pos, onValueChange = { pos = it }, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                onValueChangeFinished = { val v = confidenceAtSlider(pos); if (v != minConfidence) onChange(v) })
+            Small("More")
+        }
+    }
 }
 
 /** The half-life choices, in days. */
@@ -319,8 +370,8 @@ fun SuggestedRepliesPage(api: Api) {
         }
     }
     fun set(system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-            candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null) = act {
-        api.setReplySettings(system, learned, chats, notifications, candidates, show, halfLifeDays)
+            candidates: Int? = null, show: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null) = act {
+        api.setReplySettings(system, learned, chats, notifications, candidates, show, halfLifeDays, minConfidence)
     }
 
     val st = status
@@ -336,6 +387,7 @@ fun SuggestedRepliesPage(api: Api) {
             SwitchRow("Show in chats", "Chips above the composer. Tap to edit, long-press to send.", s.chats) { set(chats = it) }
             SwitchRow("Show in notifications", "As choices on the Reply action. Tapping one sends it.", s.notifications) { set(notifications = it) }
             ChoiceRow("Candidates to consider", listOf(10, 20, 30), s.candidates, { "$it" }) { set(candidates = it) }
+            ConfidenceSlider(s.minConfidence) { set(minConfidence = it) }
             ChoiceRow("Suggestions to show", (1..5).toList(), s.show, { "$it" }) { set(show = it) }
             ChoiceRow("Fading half-life", ReplyHalfLives, s.halfLifeDays, { "$it d" }) { set(halfLifeDays = it) }
             Small("A phrase you stop using fades out after a few half-lives; using it again brings it back.")
@@ -357,16 +409,19 @@ fun SuggestedRepliesPage(api: Api) {
             var trial by remember { mutableStateOf("") }
             var trialResult by remember { mutableStateOf<ReplySuggestions?>(null) }
             OutlinedTextField(trial, { trial = it }, Modifier.fillMaxWidth(), placeholder = { Text("A message someone might send you") }, singleLine = true)
-            LaunchedEffect(trial, revision) {
+            LaunchedEffect(trial, s.minConfidence, s.show, s.candidates) {
                 if (trial.isBlank()) { trialResult = null; return@LaunchedEffect }
                 kotlinx.coroutines.delay(250)
                 trialResult = try { api.tryReplies(trial) } catch (e: Exception) { e.rethrowCancellation(); null }
             }
             trialResult?.let { r ->
                 if (r.suggestions.isEmpty()) Small("No suggestion fits yet.")
+                else if (r.suggestions.none { !it.hidden }) Small("Nothing would show: no reply is confident enough.")
                 for (x in r.suggestions) {
+                    // Under the threshold: greyed out and marked hidden, so the slider can be tuned.
+                    val dim = if (x.hidden) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface
                     Column {
-                        Text(x.text, fontWeight = FontWeight.Medium)
+                        Text(trialLine(x), fontWeight = if (x.hidden) FontWeight.Normal else FontWeight.Medium, color = dim)
                         if (x.why.isNotEmpty()) Small(x.why.joinToString(" · "))
                     }
                 }
