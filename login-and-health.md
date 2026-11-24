@@ -134,7 +134,7 @@ Telegram accounts.
 
 ## Accounts page
 
-The Accounts page (reached from the hub menu and from the channel rail's **+**) is grouped by
+The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
 network.
 
 - Each network that has an account is a card: its glyph and name, then each account with its

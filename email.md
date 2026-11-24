@@ -145,7 +145,17 @@ with an app password, the only method. The credential goes to the secret store (
   - the page's measurements are coalesced: the bubble changes size once, animated, after the page
     and its images have settled (about a second), and afterwards it only grows;
   - an email whose remembered height still fits does not change size at all, so a reopened thread
-    lays out exactly, including where it opens at "New messages".
+    lays out exactly, including where it opens at "New messages";
+  - remembered heights carry a measurement version; heights measured by an older version are
+    ignored and measured again.
+- **Measuring:** the height is the content's own, measured only after the fit to width, while the
+  web view is no taller than what it measured, so the view's size never feeds back into the page.
+  Styles that tie a page's height to the view are neutralized first: `vh` and percentage heights and
+  minimum heights (`100vh` wrappers, `height="100%"` tables) become automatic, so a newsletter is
+  as tall as its content, not as tall as the screen.
+- **Maximum height:** an inline HTML email is at most 60% of the screen height, and never more than
+  480 dp. A longer one fades out at the bottom with **Show more**, which opens the full-screen viewer
+  (pinch zoom, pan, selectable text). An email that fits shows in full, with no button.
 - **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
   quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
   Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
