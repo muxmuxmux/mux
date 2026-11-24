@@ -43,11 +43,11 @@ import kotlinx.coroutines.launch
 enum class SettingsSection(val title: String, val summary: String, val screen: Screen? = null) {
     Accounts("Accounts", "Networks and their accounts, and anything that needs fixing", Screen.Accounts),
     Profiles("Profiles", "Work, Personal and other slices of the hub", Screen.Profiles),
-    People("People", "Everyone you know, merge suggestions and merging", Screen.People),
+    People("People", "Merge suggestions, and search everyone you know", Screen.People),
     Contacts("Contacts", "Phone contacts, each account's contact list and live search"),
     Labels("Labels", "Create, rename and recolour labels", Screen.Labels),
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
-    Messaging("Messaging", "Scheduled messages, blasts and drafts"),
+    Messaging("Messaging", "Scheduled messages, broadcasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
     Appearance("Appearance", "Colour network icons"),
     Privacy("Privacy", "Incognito and remote images"),
@@ -77,7 +77,7 @@ fun SettingsScreen(
 ) {
     var suggestions by remember { mutableStateOf(0) }
     LaunchedEffect(api) {
-        suggestions = try { api.suggestions().size + api.groupSuggestions().size } catch (e: Exception) { e.rethrowCancellation(); 0 }
+        suggestions = try { api.suggestionCardCount() } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -200,7 +200,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         drafts = try { api.threads(HubFilter(hasDraft = true)).size } catch (e: Exception) { e.rethrowCancellation(); null }
                     }
                     PageRow("Scheduled", "Messages waiting to be sent later", onClick = { nav.open(Screen.Scheduled) })
-                    PageRow("Blasts", "One message to many people, each sent separately", onClick = { nav.open(Screen.Blasts) })
+                    PageRow("Broadcasts", "One message to many people, each sent separately", onClick = { nav.open(Screen.Broadcasts) })
                     PageRow("Drafts", when (drafts) {
                         null -> "Unsent text is kept as a draft until it is sent"
                         0 -> "No drafts. Unsent text is kept as a draft until it is sent"
@@ -244,29 +244,5 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 }
             }
         }
-    }
-}
-
-/**
- * The People directory's top line while merge suggestions are open (views.md "People directory"):
- * how many, opening the Suggestions list.
- */
-@Composable
-fun SuggestionsLine(api: Api, onOpen: () -> Unit) {
-    var count by remember { mutableStateOf(0) }
-    LaunchedEffect(api) {
-        suspend fun load() { count = try { api.suggestions().size + api.groupSuggestions().size } catch (e: Exception) { e.rethrowCancellation(); count } }
-        load()
-        api.client.events.collect { if (it.isPeopleEvent()) load() }
-    }
-    if (count == 0) return
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (count == 1) "1 suggested merge" else "$count suggested merges", fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-        Text("Review", color = MaterialTheme.colorScheme.primary)
     }
 }

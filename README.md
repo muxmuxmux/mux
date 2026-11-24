@@ -22,7 +22,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 
 - No hosted backend and no relay in v1.
 - `most` never becomes Android's default SMS app.
-- No automated or bulk sending outside the throttled, user-initiated blast feature.
+- No automated or bulk sending outside the throttled, user-initiated broadcast feature.
 
 ## Documents
 
@@ -52,7 +52,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.
-- [outbound.md](outbound.md): message blasts, incognito mode and send later.
+- [outbound.md](outbound.md): broadcasts, incognito mode and send later.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.

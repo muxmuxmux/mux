@@ -180,8 +180,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 }
             },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            navigationIcon = { BackIconButton(onBack) },
             actions = {
+                // A 1:1's Call button, next to the "…" menu (views.md "Call").
+                val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
+                val callee by produceState<PersonDetail?>(null, dmPerson) {
+                    value = dmPerson?.let { id -> runCatching { api.person(id) }.getOrNull() }
+                }
+                callee?.let { pd ->
+                    CallButton(pd.displayName, remember(pd.identities, conv?.network) { callOptions(pd.identities, conv?.network.orEmpty()) })
+                }
                 // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
                 // button, as their menu is the email actions.
                 if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)

@@ -254,7 +254,8 @@ fun PersonScreen(
         TopAppBar(
             title = {
                 Row(Modifier.clickable { if (p != null) onOpenProfile(p.id) }, verticalAlignment = Alignment.CenterVertically) {
-                    if (p != null) Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: "", p.avatar, api, size = 34)
+                    // No network badge: the icons under the name list every channel (views.md "Header").
+                    if (p != null) Avatar(p.displayName, "", p.avatar, api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -265,13 +266,13 @@ fun PersonScreen(
                     }
                 }
             },
-            navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            navigationIcon = { BackIconButton(onBack) },
             actions = {
-                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search in this contact", modifier = Modifier.size(22.dp))
-                }
                 if (p != null) {
+                    // Call where search used to be; search moves into the "…" menu (views.md "Header").
+                    CallButton(p.displayName, remember(p.identities) { callOptions(p.identities) })
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
+                        DropdownMenuItem(text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
                         DropdownMenuItem(text = { Text(if (p.pinned) "Unpin" else "Pin to top") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
                         })
@@ -283,7 +284,7 @@ fun PersonScreen(
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
-                    (network?.let { " on ${chipLabel(it)}" } ?: ""))
+                    (network?.let { " on ${chipLabel(it)}" } ?: ""), onClose = { searchOpen = false; searchQuery = "" })
                 if (searchQuery.isNotBlank()) {
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {

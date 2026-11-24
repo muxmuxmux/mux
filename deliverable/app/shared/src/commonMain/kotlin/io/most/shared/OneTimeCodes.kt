@@ -182,7 +182,7 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
                             OneTimeCodeState.handled(c.itemId)
                         }) { Text("Copy") }
                     }
-                    TextButton(onClick = { OneTimeCodeState.handled(c.itemId) }) { Text("✕") }
+                    CloseIconButton({ OneTimeCodeState.handled(c.itemId) }, description = "Dismiss")
                 }
             }
         }
