@@ -54,6 +54,18 @@ type Config struct {
 	// SecretsKey is the base64 32-byte key of the encrypted secret store; on Android the app unwraps
 	// it with its Keystore key (data-model.md, "Secrets"). Empty means the plaintext file store.
 	SecretsKey string `json:"secrets_key,omitempty"`
+	// Now and Location stand in for the wall clock and the device's time zone in tests; nil means
+	// time.Now and time.Local.
+	Now      func() time.Time `json:"-"`
+	Location *time.Location   `json:"-"`
+}
+
+// now is the core's clock (Config.Now in tests).
+func (c *Core) now() time.Time {
+	if c.cfg.Now != nil {
+		return c.cfg.Now()
+	}
+	return time.Now()
 }
 
 func (cfg Config) secretsKey() ([]byte, error) {

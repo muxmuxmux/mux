@@ -26,10 +26,13 @@ const quietPref = "notify.quiet"
 func (c *Core) location() *time.Location {
 	c.profiles.mu.Lock()
 	defer c.profiles.mu.Unlock()
-	if c.profiles.loc == nil {
-		return time.Local
+	if c.profiles.loc != nil {
+		return c.profiles.loc
 	}
-	return c.profiles.loc
+	if c.cfg.Location != nil {
+		return c.cfg.Location
+	}
+	return time.Local
 }
 
 func (c *Core) quiet(ctx context.Context) (*store.Quiet, error) {
