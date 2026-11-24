@@ -129,6 +129,9 @@ fun ConnectScreen(
     val share = sharePersonId != null
     var codes by remember { mutableStateOf<List<QrCode>?>(null) }
     var title by remember { mutableStateOf(if (share) "Share" else "Connect") }
+    // Whose codes these are: the person's name and picture, their chosen photo included.
+    var ownerName by remember { mutableStateOf("") }
+    var ownerAvatar by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf<String?>(null) }
     var cameraNote by remember { mutableStateOf<String?>(null) }
     var scan by remember { mutableStateOf<Scanned?>(null) }
@@ -150,10 +153,15 @@ fun ConnectScreen(
                 if (sharePersonId != null) {
                     val p = api.person(sharePersonId)
                     title = "Share ${p.displayName.ifBlank { "contact" }}"
+                    ownerName = p.displayName
+                    ownerAvatar = p.avatar
                     codes = personQrCodes(p)
                     break
                 }
-                codes = selfQrCodes(api.connectSelf())
+                val self = api.connectSelf()
+                ownerName = self.name
+                ownerAvatar = self.avatar
+                codes = selfQrCodes(self)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 notice = e.message
@@ -218,6 +226,15 @@ fun ConnectScreen(
                             textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
                         else -> {
                             val code = list.firstOrNull { it.key == picked } ?: list.first()
+                            if (ownerName.isNotBlank() || ownerAvatar.isNotBlank()) {
+                                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                    Avatar(ownerName, "", ownerAvatar, api, size = 40)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(ownerName.ifBlank { "You" }, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center) {
                                 val side = minOf(maxWidth, maxHeight)

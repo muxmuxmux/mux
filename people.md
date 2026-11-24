@@ -326,8 +326,8 @@ it scans as contact data on the device.
 - **The user's identifiers.** `connect.self` lists, per logged-in account, the network, the account,
   the account's own network ID (its login ID) and, from the connector's remote profile, the phone,
   email, username and name. Gmail and GitHub accounts give their address and login, and Bitchat its
-  signed verification code. The self person (`is_self`) adds its phones and emails. The UI builds
-  the codes from this list.
+  signed verification code. The self person (`is_self`) adds its phones and emails, and gives its
+  ID, name and picture, the chosen photo included. The UI builds the codes from this list.
 - **A contact's identifiers** are their identities: the phone and email keys, the network ID, and the
   username the directory learned (the identity's `handle`), shown as `username` on each identity.
 - **Matching a scan** (`connect.match`) looks up, on the device only, the persons with an identity

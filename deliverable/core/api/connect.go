@@ -44,7 +44,10 @@ type SelfAccount struct {
 
 // SelfCodes is what the user's own codes are built from.
 type SelfCodes struct {
-	Name     string         `json:"name"`
+	Name string `json:"name"`
+	// PersonID and Avatar are the self person's, its chosen photo included (people.md).
+	PersonID int64          `json:"person_id,omitempty"`
+	Avatar   string         `json:"avatar,omitempty"`
 	Phones   []string       `json:"phones"`
 	Emails   []string       `json:"emails"`
 	Accounts []*SelfAccount `json:"accounts"`
@@ -163,6 +166,12 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 			}
 			if p.DisplayName != "" {
 				res.Name = p.DisplayName
+			}
+			if res.PersonID == 0 {
+				res.PersonID = p.ID
+			}
+			if res.Avatar == "" {
+				res.Avatar = p.Avatar
 			}
 			for _, ii := range p.Identities {
 				for _, ph := range ii.Phones {
