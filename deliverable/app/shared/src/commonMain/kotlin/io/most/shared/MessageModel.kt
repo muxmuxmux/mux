@@ -1,6 +1,7 @@
 package io.most.shared
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -52,9 +53,16 @@ data class ChatFeatures(
     /** The message the chat was marked unread from, while it is unread. */
     val unreadFrom: String = "",
     val media: MediaFeatures? = null,
+    /** False for a stand-in while the core has not answered (loading, or the request failed). */
+    @Transient val known: Boolean = true,
 ) {
     /** Whether the composer offers attachments: a chat, or a thread that takes files (LocalSend). */
     val attachable: Boolean get() = chat || media != null
+
+    companion object {
+        /** The features of a conversation the core has not answered for yet. */
+        val Unknown = ChatFeatures(known = false)
+    }
 }
 
 /** One kind of file the network takes (chat-networks.md "Sending media"). */
@@ -73,7 +81,10 @@ data class MediaKind(
 }
 
 @Serializable
-data class MediaFeatures(val kinds: Map<String, MediaKind> = emptyMap(), val location: Boolean = false)
+data class MediaFeatures(val kinds: Map<String, MediaKind> = emptyMap(), val location: Boolean = false) {
+    /** Whether the list has anything the composer can offer. */
+    val offersAny: Boolean get() = kinds.isNotEmpty() || location
+}
 
 suspend fun Api.features(conversationId: Long): ChatFeatures =
     client.request("channel.features", buildJsonObject { put("conversation_id", conversationId) })

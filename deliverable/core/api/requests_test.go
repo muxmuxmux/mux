@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/localmx"
 	"most/core/store"
 )
 
@@ -82,7 +85,10 @@ func TestRequestsListAndActions(t *testing.T) {
 	st := c.Store
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "messenger:1", Kind: "chat", Network: "messenger"})
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:matus", Kind: "code", Network: "github"})
-	conv, _, _ := st.EnsureConversation(ctx, "!fb:most.local", "messenger:1", "dm")
+	room := localmx.RoomIDFor("messenger", networkid.PortalKey{ID: "100000000000001", Receiver: "100000000000009"})
+	conv, _, _ := st.EnsureConversation(ctx, string(room), "messenger:1", "dm")
+	peer, _, _ := st.EnsureIdentity(ctx, "messenger", "100000000000001", "")
+	_ = st.AddConversationIdentity(ctx, conv, peer)
 	_, _ = st.InsertItem(ctx, &store.Item{AccountID: "messenger:1", ConversationID: conv, Kind: "message", NativeID: "$fb", TS: 5000, Summary: "hi, we met at the fair"}, true)
 	_, _ = st.SetConversationRequest(ctx, conv, true)
 	if _, _, err := st.ReplaceRequests(ctx, "github:matus", []string{store.RequestRepoInvite},
@@ -95,18 +101,19 @@ func TestRequestsListAndActions(t *testing.T) {
 	}
 	rows := res["requests"].([]any)
 	fb, gh := rows[0].(map[string]any), rows[1].(map[string]any)
-	if fb["network"] != "messenger" || fb["accept"] != nil || fb["open_url"] == nil || fb["open_chat"] != true || fb["preview"] != "hi, we met at the fair" {
+	if fb["network"] != "messenger" || fb["accept"] != "Accept" || fb["decline"] != "Delete" || fb["open_url"] != "https://www.messenger.com/t/100000000000001" ||
+		fb["open_chat"] != true || fb["preview"] != "hi, we met at the fair" {
 		t.Fatalf("messenger row = %v", fb)
 	}
 	if gh["network"] != "github" || gh["accept"] != "Accept" || gh["decline"] != "Decline" || !strings.HasPrefix(gh["id"].(string), "req:") {
 		t.Fatalf("github row = %v", gh)
 	}
-	// Messenger requests are list-only: accepting answers with Open in app and changes nothing.
-	if out := reqCall(t, c, "requests.accept", map[string]any{"id": "conv:" + strconv.FormatInt(conv, 10)}); !strings.Contains(out["error"].(string), "app") {
-		t.Fatalf("accepting a Messenger request = %v", out)
+	// Messenger is not running in this core: the tap reports it and the request stays.
+	if out := reqCall(t, c, "requests.accept", map[string]any{"id": "conv:" + strconv.FormatInt(conv, 10)}); out["error"] == nil {
+		t.Fatalf("accepting without Messenger running = %v", out)
 	}
 	if again, _ := st.GetConversation(ctx, conv); !again.Request {
-		t.Fatal("a refused accept cleared the request")
+		t.Fatal("a failed accept cleared the request")
 	}
 	// GitHub is not running in this core: the tap reports it and keeps the request.
 	if out := reqCall(t, c, "requests.accept", map[string]any{"id": gh["id"]}); out["error"] == nil {

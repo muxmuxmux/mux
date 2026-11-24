@@ -5,9 +5,11 @@ package networks
 import (
 	"context"
 	"errors"
+	"net/url"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/networks/reddit"
 )
@@ -26,8 +28,9 @@ func init() {
 		Recommended:     reddit.LoginFlowIDBrowser,
 		RecommendReason: "The only method; sign in on Reddit's own page",
 		AccountName:     redditAccountName,
-		// Chat requests, listed only (requests.md, safety.md).
-		Requests: redditRequests,
+		// Chat requests (requests.md, safety.md).
+		Requests:      redditRequests,
+		AnswerRequest: redditAnswerRequest,
 	})
 }
 
@@ -64,7 +67,22 @@ func redditRequests(ctx context.Context, login *bridgev2.UserLogin) ([]PolledReq
 			context = "Chat request: " + r.RoomName
 		}
 		out = append(out, PolledRequest{Kind: "chat", NativeID: string(roomID), Name: name, Handle: handle,
-			Context: context, URL: "https://chat.reddit.com/", TS: r.TS})
+			Context: context, URL: "https://chat.reddit.com/room/" + url.PathEscape(string(roomID)), TS: r.TS})
 	}
 	return out, nil
+}
+
+// redditAnswerRequest joins or leaves one invited room, on the user's tap.
+func redditAnswerRequest(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error {
+	if kind != "chat" || nativeID == "" {
+		return errors.New("not a Reddit chat request")
+	}
+	if login == nil {
+		return errors.New("Reddit is not connected")
+	}
+	rc, ok := login.Client.(*reddit.RedditClient)
+	if !ok {
+		return errors.New("Reddit is not connected")
+	}
+	return rc.AnswerChatRequest(ctx, id.RoomID(nativeID), accept)
 }

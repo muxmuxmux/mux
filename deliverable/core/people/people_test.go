@@ -278,12 +278,12 @@ func TestRenameWinsAndClears(t *testing.T) {
 
 func TestSuggestionsApproveDismissEdit(t *testing.T) {
 	f := newFixture(t)
-	msgr := f.ident("messenger", "100", "Nadia Nadja")
-	wa := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
-	tg := f.ident("telegram", "200", "Nadja")
-	f.ident("whatsapp", "16135550134", "Adam", "phone:+16135550134")
-	f.ident("messenger", "101", "Al") // too short to suggest
-	f.ident("whatsapp", "16135550135", "Al")
+	msgr := f.chatIdent("messenger:me", "messenger", "100", "Nadia Nadja")
+	wa := f.chatIdent("whatsapp:me", "whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	tg := f.chatIdent("telegram:me", "telegram", "200", "Nadja")
+	f.chatIdent("whatsapp:me", "whatsapp", "16135550134", "Adam", "phone:+16135550134")
+	f.chatIdent("messenger:me", "messenger", "101", "Al") // too short to suggest
+	f.chatIdent("whatsapp:me", "whatsapp", "16135550135", "Al")
 	f.recompute()
 
 	sugg := f.e.Suggestions()
@@ -351,8 +351,8 @@ func TestSuggestionsApproveDismissEdit(t *testing.T) {
 
 func TestAcceptEditedSuggestion(t *testing.T) {
 	f := newFixture(t)
-	a := f.ident("messenger", "100", "Nadia Nadja")
-	b := f.ident("whatsapp", "16135550133", "Nadja", "phone:+16135550133")
+	a := f.chatIdent("messenger:me", "messenger", "100", "Nadia Nadja")
+	b := f.chatIdent("whatsapp:me", "whatsapp", "16135550133", "Nadja", "phone:+16135550133")
 	extra := f.ident("telegram", "500", "N. F.")
 	f.recompute()
 	s := f.e.Suggestions()

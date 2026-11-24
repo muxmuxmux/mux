@@ -108,6 +108,9 @@ type Network struct {
 	Requests func(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error)
 	// AnswerRequest, when set, accepts or declines one of them, only on the user's tap.
 	AnswerRequest func(ctx context.Context, login *bridgev2.UserLogin, kind, nativeID string, accept bool) error
+	// AcceptMessageRequest, when set, accepts a pending message request whose connector has no
+	// accept call of its own (requests.md), only on the user's tap.
+	AcceptMessageRequest func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) error
 	// OwnHandle, when set, reads the account's own public handle that the connector's remote
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.
