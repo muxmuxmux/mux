@@ -1,7 +1,6 @@
 package replies
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"time"
@@ -63,11 +62,18 @@ type Model struct {
 	// Pairs and Features total every group's pairs and feature counts.
 	Pairs    int
 	Features map[string]int
+	// Turns counts every message the user answered, with any reply (short or not), and Context
+	// its features: the baseline the ranker compares each group against.
+	Turns   int
+	Context map[string]int
 }
 
-// NewModel computes the totals of a bank.
-func NewModel(groups []*Group, halfLife time.Duration) *Model {
-	m := &Model{Groups: groups, HalfLife: halfLife, Features: map[string]int{}}
+// NewModel computes the totals of a bank. turns and context are the answered messages' counts.
+func NewModel(groups []*Group, halfLife time.Duration, turns int, context map[string]int) *Model {
+	if context == nil {
+		context = map[string]int{}
+	}
+	m := &Model{Groups: groups, HalfLife: halfLife, Features: map[string]int{}, Turns: turns, Context: context}
 	for _, g := range groups {
 		m.Pairs += g.Pairs
 		for f, n := range g.Features {
@@ -159,6 +165,7 @@ var featureLabel = map[string]string{
 	FThanks: "thanks", FSorry: "apologies", FTime: "plans and times", FOnMyWay: "on-my-way messages", FLate: "running late",
 	FPhoto: "photos", FFile: "files", FLocation: "locations", FReaction: "reactions",
 	"tod:morning": "mornings", "tod:day": "daytime", "tod:evening": "evenings", "tod:night": "nights",
+	FShort: "short messages", FLong: "long messages", FLink: "links",
 	"gap:recent": "quick exchanges", "gap:today": "same-day replies", "gap:long": "first messages in a while",
 }
 
@@ -170,125 +177,4 @@ func labelOf(f string) string {
 		return f[5:] + " messages"
 	}
 	return f
-}
-
-// Weights of the score (suggested-replies.md "The decision model").
-const (
-	wContact = 0.6
-	wLearned = 0.8
-	clampLog = 1.5
-	mEst     = 2.0
-	wPinned  = 0.3
-)
-
-// Suggestion is one picked reply with why it was picked.
-type Suggestion struct {
-	Text    string   `json:"text"`
-	GroupID int64    `json:"group_id"`
-	Intent  string   `json:"intent"`
-	Score   float64  `json:"score"`
-	Why     []string `json:"why"`
-}
-
-// Context is what the ranker knows about the conversation besides the message.
-type Context struct {
-	// Contact is the conversation's stable key.
-	Contact string
-	// LastMine is the key of the user's own last message there, or "".
-	LastMine string
-}
-
-type reason struct {
-	text string
-	w    float64
-}
-
-// Rank picks up to show suggestions for an incoming message from the top n candidates.
-func (m *Model) Rank(in Incoming, ctx Context, now time.Time, n, show int) []Suggestion {
-	if show <= 0 {
-		return nil
-	}
-	feats := in.Features()
-	lastMine := ""
-	if ctx.LastMine != "" {
-		lastMine = Canonical(ctx.LastMine)
-	}
-	type cand struct {
-		g   *Group
-		s   float64
-		why []reason
-	}
-	var cands []cand
-	for _, g := range m.Candidates(now, n) {
-		if !SameLang(g.Lang, in.Lang) {
-			continue
-		}
-		if lastMine != "" && (g.Norm == lastMine || Close(g.Norm, lastMine)) {
-			continue
-		}
-		eff := Decay(g.Score, g.ScoreTS, now, m.HalfLife)
-		s := math.Log1p(eff)
-		var why []reason
-		if g.Uses > 0 {
-			why = append(why, reason{fmt.Sprintf("used %d times", g.Uses), s})
-		}
-		if g.Pinned {
-			s += wPinned
-			why = append(why, reason{"pinned", wPinned})
-		}
-		if c := g.Contacts[ctx.Contact]; c > 0 && ctx.Contact != "" {
-			v := wContact * math.Log1p(float64(c))
-			s += v
-			why = append(why, reason{fmt.Sprintf("used %d times in this chat", c), v})
-		}
-		for _, f := range feats {
-			if fit := intentFit[f][g.Intent]; fit != 0 {
-				s += fit
-				if fit > 0 {
-					why = append(why, reason{"fits " + labelOf(f), fit})
-				}
-			}
-			if g.Pairs == 0 || m.Pairs == 0 {
-				continue
-			}
-			pf := (float64(m.Features[f]) + 1) / (float64(m.Pairs) + 2)
-			pcf := (float64(g.Features[f]) + mEst*pf) / (float64(g.Pairs) + mEst)
-			v := wLearned * math.Max(-clampLog, math.Min(clampLog, math.Log(pcf/pf)))
-			s += v
-			if v > 0.25 {
-				why = append(why, reason{"often answers " + labelOf(f), v})
-			}
-		}
-		cands = append(cands, cand{g, s, why})
-	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		if cands[i].s != cands[j].s {
-			return cands[i].s > cands[j].s
-		}
-		return cands[i].g.ID < cands[j].g.ID
-	})
-	// Diverse: one per intent; "other" replies only need to differ by group.
-	var out []Suggestion
-	seen := map[string]bool{}
-	for _, c := range cands {
-		if len(out) >= show {
-			break
-		}
-		if c.g.Intent != IntentOther && c.g.Intent != "" {
-			if seen[c.g.Intent] {
-				continue
-			}
-			seen[c.g.Intent] = true
-		}
-		sort.SliceStable(c.why, func(i, j int) bool { return c.why[i].w > c.why[j].w })
-		why := make([]string, 0, 3)
-		for _, r := range c.why {
-			if len(why) == 3 {
-				break
-			}
-			why = append(why, r.text)
-		}
-		out = append(out, Suggestion{Text: c.g.Text, GroupID: c.g.ID, Intent: c.g.Intent, Score: math.Round(c.s*100) / 100, Why: why})
-	}
-	return out
 }

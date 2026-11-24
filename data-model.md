@@ -340,16 +340,17 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
 - The `replies` scope holds the suggested-reply settings (see
-  [suggested-replies.md](suggested-replies.md)): `system` and `learned` (`1` or `0`; absent means
-  on and off), `chats` and `notifications` (`0` when off), `candidates` (10, 20 or 30), `show` (1
-  to 5), `half_life_days` (7 to 365), and `built_ts` (when the backfill or the last Rebuild
-  finished).
+  [suggested-replies.md](suggested-replies.md)): `system`, `learned`, `chats` and `notifications`
+  (`0` when off; absent means on), `candidates` (10, 20 or 30), `show` (1 to 5), `half_life_days`
+  (7 to 365), `min_confidence` (the threshold in percent, 5 to 80; absent means 40), `built_ts`
+  (when the backfill or the last Rebuild finished) and `model_version` (the bank's layout at that
+  build; an older one is rebuilt at start).
 - Removing a setting deletes its row.
 
 ## Reply bank
 
 The learned suggested replies (see [suggested-replies.md](suggested-replies.md)) are user-curated
-state in four tables. They hold raw text only for eligible short replies, never whole messages,
+state in five tables. They hold raw text only for eligible short replies, never whole messages,
 and no foreign key to conversations or accounts, so deleting a chat or account leaves them intact.
 
 - `reply_group(id, norm, intent, lang, uses, score, score_ts, last_ts, pinned, pin_text,
@@ -363,7 +364,10 @@ and no foreign key to conversations or accounts, so deleting a chat or account l
   message it answered) and `pair` (key empty: how often it answered someone's message).
 - `reply_use(item_native_id, group_id, ts)`: each counted sent message, by native ID and time
   only, so a message counts once and a half-life change can recompute the scores.
-- Clear all learned data deletes every row of the four tables. The settings stay in `pref`.
+- `reply_context(key, uses)`: the baseline over every message the user answered, whatever the
+  reply: key `""` is how many, and each other key a feature with its count (the contact features
+  name a conversation key). No text.
+- Clear all learned data deletes every row of the five tables. The settings stay in `pref`.
 
 ## Profiles
 
