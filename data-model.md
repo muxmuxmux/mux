@@ -88,7 +88,9 @@ records how each account knows an identity (see [directory.md](directory.md#prov
   messages that kept a `search` row alive.
 - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
   display and search. A contact card's `extra.raw_phones` lists its numbers that are not E.164, as
-  written; they are shown with the card's phones but are not keys.
+  written; they are shown with the card's phones but are not keys. Its `extra.phone_country_hint`
+  maps each phone key read in a hinted country to the hint (`address` or `identity`, see
+  [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 
 ## Person
 
