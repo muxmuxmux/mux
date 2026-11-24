@@ -58,6 +58,8 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
 
     // Network chips and search, as in the person view (views.md "Network filter and search").
     var networks by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -139,12 +141,12 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {
                             try {
+                                val since = rowKeys.version
                                 entries = jumpPage(hit, { q -> api.activity(personId, q) }, nets)
                                 hasOlder = true
                                 highlight = hit.id
                                 searchOpen = false; searchQuery = ""
-                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
-                                if (idx >= 0) listState.scrollToItem(idx)
+                                rowKeys.awaitIndex("a${hit.id}", since)?.let { listState.scrollToItem(it) }
                             } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                         }
                     }
@@ -156,7 +158,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 state = listState, reverseLayout = true,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 items(reversed.size, key = { "a${reversed[it].item?.id}" }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
@@ -180,7 +182,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 if (entries.isEmpty() && error == null) {
                     item { Text("Nothing yet.", modifier = Modifier.padding(16.dp)) }
                 }
-            }
+            } }
         }
     }
     }

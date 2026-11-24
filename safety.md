@@ -227,7 +227,9 @@ those accounts.
   for its From domain (by the topmost `Authentication-Results` header) or a text from a short code
   or business sender can create a tracking chat or change its card, so a phishing email cannot
   plant a parcel or a flight; its card links are built by `most` or come from the authenticated
-  sender's own domain. Live updates are off by default; with them on, only tracking numbers and
+  sender's own domain. Its server lookback for older bookings opens the mailbox read-only
+  (`EXAMINE`, `BODY.PEEK`), so it never marks, moves or labels anything, and fetches at most 300
+  messages per account, once. Live updates are off by default; with them on, only tracking numbers and
   carriers, or flight numbers and dates, are sent, to the service the user picked, with the user's
   own key. `most` never creates an account or a key there. Logs carry counts only, never numbers,
   codes, names or text.

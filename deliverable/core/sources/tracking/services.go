@@ -386,7 +386,12 @@ func (e *Engine) Poll(ctx context.Context, id int64) (bool, error) {
 	}
 	// Plan the next poll from the card as it is now.
 	if r2, _ := e.loadRow(ctx, id); r2 != nil {
-		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, e.nextPoll(ctx, &r2.card, r2), id)
+		next := e.nextPoll(ctx, &r2.card, r2)
+		if err != nil && next > 0 {
+			// A failed poll waits at least 15 minutes, whatever the plan says.
+			next = max(next, e.o.Now().Add(15*time.Minute).UnixMilli())
+		}
+		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, next, id)
 	}
 	return changed, err
 }

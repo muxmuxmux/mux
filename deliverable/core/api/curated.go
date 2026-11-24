@@ -395,6 +395,7 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"logos", c.nextLogosDue(), false},
 		// Tracking's live-update polls (tracking.md "Polling").
 		{"tracking", c.nextTrackingPoll(), false},
+		{"tracking_lookback", c.nextTrackingLookback(), false},
 	}, nil
 }
 
@@ -545,6 +546,7 @@ func (c *Core) runDue(reason string) []string {
 		c.pollRequests()
 		c.runLogos()
 		c.pollTracking()
+		c.runTrackingLookback()
 	}
 	c.fireProfileSummaries()
 	c.fireTracking()

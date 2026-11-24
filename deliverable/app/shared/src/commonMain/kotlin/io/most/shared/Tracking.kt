@@ -93,6 +93,9 @@ data class TrackingBackfill(
     val created: Int = 0,
     val linked: Int = 0,
     val finishedTs: Long = 0,
+    /** What the server lookback matched and stored (tracking.md "Lookback"). */
+    val lookbackMatched: Int = 0,
+    val lookbackStored: Int = 0,
 )
 
 /** One live-update service: whether its key is set (never the key), the month's usage and budget. */
@@ -294,7 +297,8 @@ fun trackingBackfillLine(b: TrackingBackfill): String = when (b.state) {
     "done" -> {
         val read = "Read ${plural(b.emails, "email")} and ${plural(b.texts, "text")}"
         val linked = if (b.linked > 0) ", ${b.linked} linked" else ""
-        "$read: ${b.created} created$linked"
+        val lookback = if (b.lookbackMatched > 0) " · found ${b.lookbackMatched} older on the server, ${b.lookbackStored} new" else ""
+        "$read: ${b.created} created$linked$lookback"
     }
     else -> "Not read yet"
 }
@@ -590,7 +594,7 @@ fun TrackingSettingsSection(api: Api) {
         if (s.active > 0) Text("${s.active} active: ${s.deliveries} deliveries, ${s.flights} flights, ${s.other} other",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        SubTitle("Read emails and texts from the last 60 days")
+        SubTitle("Read emails and texts from the last 180 days")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(trackingBackfillLine(s.backfill), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(enabled = ready && s.enabled && s.backfill.state != "running", onClick = { run { api.trackingRescan() } }) { Text("Scan again") }

@@ -146,6 +146,8 @@ fun PersonScreen(
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // The rows' keys, so jumps find a row by key, never by counting positions.
+    val rowKeys = remember { RowKeys() }
     // Message bubbles, actions and media (views.md "Message bubbles"), shared with the channel view.
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
@@ -175,7 +177,7 @@ fun PersonScreen(
                 merged?.let { entries = it }
                 merged != null
             },
-            rowOf = { m -> entries.asReversed().indexOfFirst { it.item?.id == m.firstUnreadId } })
+            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         for (c in p.channels) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
     }
 
@@ -296,12 +298,13 @@ fun PersonScreen(
                     TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
                         scope.launch {
                             try {
+                                val since = rowKeys.version
                                 entries = jumpPage(hit, { q -> api.timeline(personId, q) }, nets)
                                 hasOlder = true
                                 highlight = hit.id
                                 searchOpen = false; searchQuery = ""
-                                val idx = entries.asReversed().indexOfFirst { it.item?.id == hit.id }
-                                if (idx >= 0) listState.scrollToItem(idx)
+                                // By the row's key, so pending bubbles or moments never shift it.
+                                rowKeys.awaitIndex(personRowKey(hit.id), since)?.let { listState.scrollToItem(it) }
                             } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                         }
                     }
@@ -317,7 +320,7 @@ fun PersonScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
@@ -331,7 +334,7 @@ fun PersonScreen(
                     }
                 }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
-                items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
+                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
@@ -370,7 +373,7 @@ fun PersonScreen(
                 if (entries.isEmpty() && p != null) {
                     item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                 }
-            }
+            } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = reply
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
