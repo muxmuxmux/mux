@@ -1232,6 +1232,8 @@ all people** opens the People directory.
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
   - the people hidden from Graph, each with **Show again**;
+  - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
+    **Remove**;
   - **Notify me of birthdays**, off by default (see [graph.md](graph.md#birthday-notifications));
   - **Delete Graph's data**, which asks for confirmation.
 - While Graph is on, hub rows can be **lifted** by a moment and the filter chips gain **Moments**,

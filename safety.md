@@ -123,7 +123,9 @@ those accounts.
   would contact a host lists it in the source registry first, and risky networks (Instagram,
   Facebook, LinkedIn, X) get pointers only: that something exists and a link to the network's own
   app, never fetched or re-rendered content. Graph never views a story, reacts, follows or marks
-  anything seen. Its map loads OpenStreetMap tiles like location messages do, and Nearby reads the
+  anything seen. Calendar feeds are fetched only from the hosts of the ICS links the user
+  added. Network emails and WhatsApp statuses are read only from what is already stored, and a
+  status is never opened in `most`, so no view receipt is sent. Its map loads OpenStreetMap tiles like location messages do, and Nearby reads the
   phone's location only once per tap on Use my location, keeping just the city.
 
 ## Session limits

@@ -159,15 +159,20 @@ any host.
 | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
 | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
 | **Your city** (`nearby`) | Location | The city you set for Nearby, typed or from one on-demand coarse location read | Who is here, in town, trips | Nothing, or location once when you tap Use my location | On |
+| **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | **Off** |
+| **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | **Off** |
+| **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | **Off** |
+| **WhatsApp statuses** (`wa.status`) | Stories and statuses | That a person posted a WhatsApp status, from the status chat the WhatsApp connection already receives; never its content | Status pointers | Nothing | **Off** |
+| **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | **Off** |
+| **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
   its cards do not show; what it already gave is kept until the user forgets it.
 - **Forget what was learned from…** a source deletes its observations, the claims they supported,
   and the card states of its signals.
-- Reading message **text** for facts ("I started at Stripe", "I'll be in Lisbon") is a later
-  source with its own switch (see [plan/graph.md](plan/graph.md#6-reading-text-on-the-device)).
-  Nothing in Graph reads message text today.
+- Reading message and email **text** for facts is opt-in, off by default, with one switch per
+  source (see [Facts from text](#facts-from-text)).
 - A source that would contact a host (ICS feeds, a geocoder) must list it in the registry before it
   is built, and it is shown under the source in the settings screen.
 
@@ -185,6 +190,86 @@ any host.
 - A card's **company** gives a `works_at` claim with an `org` entity and the job title.
 - Every card claim is `stated`, with confidence 1.
 
+## Facts from text
+
+On-device rules read what people tell the user. They are opt-in: **Facts from your messages** and
+**Facts from your emails** are off until the user turns them on, each on its own. No cloud model
+is used; the rules are English and Slovak pattern tables in the core.
+
+- **What is read.** Messages a person sends the user in a 1:1 chat or a group of at most 10
+  people, and emails a person sends the user. The user's own messages are read only for birthday
+  wishes. Each item is read once, as it arrives, and history is read back once (the last 3 years,
+  a few thousand items at a time in the background).
+- **What is found.**
+  - **Moved**: "I moved to Lisbon", "I live in Lisbon now", "I'm based in Lisbon", "presťahoval(a)
+    som sa do …", "bývam v …". The place must match the gazetteer. Gives `lives_in`.
+  - **New job**: "I started at Stripe", "I joined Stripe", "my first day at Stripe", "I got a job at
+    Stripe", "nastúpil(a) som do …", "začal(a) som robiť v …". Gives `works_at`.
+  - **Engaged, married**: "we got engaged", "I got engaged", "we got married", "I got married",
+    "zasnúbili sme sa", "zobrali sme sa". Gives `life_event`.
+  - **Birthday**: the person writes "it's my birthday" or "mám narodeniny" on a day, or the user
+    wished them "happy birthday" (or "všetko najlepšie") on the same day in two or more years.
+    Gives `born_on` without a year.
+- **How it is kept.** Every fact found is an `inferred` claim with the message or email as its
+  evidence ("She wrote it on WhatsApp · 2 Dec"), confidence 0.6. It shows as a moment in the
+  person's thread at the message's time, and for 14 days in Today's **Recently** section and as a
+  line on the person's hub row (never a lift). A card-stated fact always wins over an inferred one.
+- **Confirm or Not right.** Each such moment and card offers **Confirm** (the claim becomes
+  certain) and **Not right** (it is rejected, and the same item never gives it again). Both are the
+  user's ops.
+- Sensitive life events (job loss, illness, bereavement) are not looked for.
+
+## Network emails, statuses and events
+
+These sources are **pointers**: Graph records that something happened, about whom, when and where
+it learned it, and a link that opens the network's own app. It never fetches the post, story or
+page.
+
+### Network emails
+
+- **Network emails** reads the emails already in Gmail from LinkedIn
+  (`*@linkedin.com`), Facebook (`*@facebookmail.com`) and Instagram (`*@mail.instagram.com`), by
+  their subjects:
+  - LinkedIn: "<Name> started a new position", "Congratulate <Name> on starting a new position (as
+    <title>) (at <company>)", "Congratulate <Name> on <N> years at <company>", "Wish <Name> a happy
+    birthday", "<Name> posted", "<Name> shared a post";
+  - Facebook: "<Name>'s birthday is today", "Today is <Name>'s birthday", "<Name> posted",
+    "<Name> added to their story", "<Name> is going to <event>";
+  - Instagram: "<Name> shared a post", "<Name> posted", "<Name> added to their story", "<Name>
+    posted for the first time in a while".
+- A name is attached to a person only on an exact, unique full-name match among the user's people
+  (case and diacritics ignored); otherwise the email is skipped.
+- Each gives a pointer: a new position (`job_change`, with title and company when the subject
+  says), a work anniversary, a birthday today (`born_on`, stated by the network, trusted below the
+  phone card), a post or a story (`posted`), or going to an event (`attends`). The card's **Open
+  in LinkedIn** (or Facebook, Instagram) opens the network's notifications in its app or site, and
+  **Open email** opens the email in `most`.
+
+### WhatsApp statuses
+
+- WhatsApp's own connection already receives statuses into its status chat. **WhatsApp statuses**
+  reads only who posted and when from that chat; never the content.
+- A status gives a `posted` pointer: a ring-style line "Posted a status" in Today's Recently and on
+  the person's row for the day. **Open in WhatsApp** opens WhatsApp; `most` does not open the status
+  itself, so it never sends a view receipt.
+
+### Events from email and calendar feeds
+
+- **Event emails** reads registration and ticket emails (Luma `*@lu.ma` and `*@luma-mail.com`,
+  Eventbrite `*@eventbrite.com`, Meetup `*@meetup.com`, Partiful `*@partiful.com`) by their
+  subjects ("You're registered for <event>", "Your tickets for <event>", "Registration confirmed:
+  <event>", "You're going to <event>", "Order confirmation for <event>"): the user `attends` that
+  event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
+- **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
+  core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
+  coming 30 days: title, time, place, link and attendees (matched to people by email). Removing a
+  feed deletes what it gave.
+- **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
+  day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
+  and attendees of a feed's event. Today shows each upcoming event (the coming 7 days) that the
+  user or at least one shown person attends: "Web Summit · Adam is going", with its source; a
+  feed's event that nobody the user knows attends is not shown.
+
 ## Today
 
 **Today** is the feed: one screen of what is coming up with the user's people that is not a
@@ -196,8 +281,9 @@ infinite scroll.
   channels, it is a destination, not a filter: tapping it opens the Today screen. With Graph off or
   paused the entry is absent, so the rail is exactly as without Graph.
 - **Sections.** *Today*, *Tomorrow*, then one section per day of the coming week (named by its
-  weekday and date), each with that day's birthdays, anniversaries and events with people; then
-  *Reconnect*. An empty day is left out. When nothing is coming up, Today says so and how Graph
+  weekday and date), each with that day's birthdays, anniversaries, events with people, in-town
+  people and trips; then *Reconnect*; then *Recently*: the last 14 days' facts from text, network
+  pointers and statuses, newest first. An empty section is left out. When nothing is coming up, Today says so and how Graph
   learns things.
 - **Card.** Each card shows the person's merged picture and name, what is happening in one line
   ("Birthday · turns 38", "Anniversary", "Lunch with Sofia and Dave · 12:30"), the source in small
@@ -398,7 +484,7 @@ is sent anywhere.
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same phone calendar event | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
-| `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 2 |
+| `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
 - Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
   group chats the user archived. A pair's weight is the sum over its kinds.
@@ -415,7 +501,7 @@ the person's own row opens their profile.
 ### Circles
 
 - **Circles** opens from the row of views at the top of Today. Circles are clusters of people who
-  are linked to each other, found by weighted label propagation over the edges, run in a fixed
+  are linked to each other, found by greedy modularity merging over the weighted edges, run in a fixed
   order so the result is the same every time for the same data. Circles of fewer than 3 people
   are not shown.
 - A circle is named after what most of its links share: the group chat that links the most of its
