@@ -264,7 +264,7 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
 | **P1** | IRC | `most`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
-| P3 | LINE | beeper/line | Single session |
+| **P1** | LINE | Beeper's `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user's request. One desktop-class session, unofficial-client risk. See below |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
 | P3 | Google Chat | — (not built) | No maintained connector; the account risk is too high. See below |
 | P3 | Teams | beeper/teams | Personal accounts only |
@@ -299,7 +299,8 @@ people, Telegram groups need a name, Signal groups need a name of at most 32 cha
 groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
 people. `most` never creates Slack channels. Reddit starts no chats or groups in `most` (see
 [Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
-groups (see [Discord](#discord-p1)).
+groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
+other person (see [LINE](#line-p1)).
 
 ## WhatsApp LIDs
 
@@ -1020,6 +1021,119 @@ conversations, pointer-only:
 Before any code depends on it, the user forwards or exports one such notification email (with the
 content removed) so its sender, headers, link format and body structure can be checked; the parser
 is then tested with fakes built from that structure, never with real messages.
+
+## LINE (P1)
+
+LINE runs through Beeper's LINE connector (`github.com/beeper/line`), a pure Go bridgev2 connector
+under the MIT licence, pulled forward from P3 at the user's request. `most`'s network ID is `line`
+and its label is "LINE". The connector talks to LINE's own servers the way LINE's Chrome extension
+does: it presents itself as that extension (application type `CHROMEOS`), speaks LINE's
+Thrift-over-HTTPS API, and handles Letter Sealing, LINE's end-to-end encryption, with LINE's own
+extension crypto module translated to Go (`pkg/ltsm`), so no WebAssembly runtime or browser runs.
+LINE has no official API for personal accounts (its Messaging API is for bot and business
+accounts), so there is no sanctioned path. Using a personal account through an unofficial client
+is outside LINE's terms (see [safety.md](safety.md)).
+
+### Why Beeper's connector
+
+- **Beeper's connector is the only maintained one.** matrix.org lists it as the recommended, stable
+  LINE bridge, and Beeper offers LINE to its users through it (cloud-only, since June 2026). Its
+  `main` had commits on 2026-11-23. The older `matrix-puppeteer-line` (Python and Node, a fork of
+  mautrix-amp that drove the real Chrome extension in Puppeteer) is listed as obsolete; it needs
+  Node and Chrome, which the phone cannot run. No other Go LINE library is maintained: the old
+  community Thrift clients (linepy and its forks) are Python, unmaintained, and were used mostly
+  for self-bots.
+- **It fits `localmx` unchanged.** The connector starts only when the Matrix side implements
+  `MatrixConnectorWithServer`; it uses neither of its methods, so `localmx` implements the
+  interface with no public address and a router nothing serves. The connector is used unmodified.
+- **The fallback** is the NotificationListener (see
+  [NotificationListener fallback](#notificationlistener-fallback-p3-android)): receive-only, no
+  history, no media, no session taken from LINE. It stays P3 and is the path to take if LINE
+  starts suspending accounts that use the connector.
+
+### The pin
+
+The connector's releases (`1.2.0`, 2026-05-17) are not Go module tags and lag six months of fixes,
+so `deps.lock` pins one commit of `main` as a branch-commit pin beside the monthly release set, like
+X's (see [architecture.md](architecture.md)). The pinned commit (`1941271`, 2026-11-19) is the last
+one that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer
+mautrix-go pseudo-version, which would move every connector off the release set. The pinned commit
+lacks three later fixes, which arrive when the release set moves past v0.33.0:
+
+- when a token refresh fails, it signs in again with the stored email and password, which makes
+  LINE ask for a PIN on the phone (fixed in `d94e2b4`). A QR login stores no password, so this
+  applies only to the email-and-password flow;
+- when its Letter Sealing keys are not loaded yet, it can send a message without Letter Sealing,
+  readable by LINE's servers, instead of waiting for them (fixed in `a037325`);
+- removing the login disconnects without logging out of LINE (fixed in `332d8cb`), so the session
+  stays listed in LINE until LINE expires it or the user logs it out in the LINE app.
+
+### Login and the one desktop-class session
+
+- LINE allows one primary phone and a few secondary logins, at most one of each kind. The
+  connector takes the **Chrome extension** slot. Logging in to `most` signs out LINE's Chrome
+  extension, and logging in to the extension signs `most` out (Beeper's README says so). Whether it
+  also signs out LINE for Windows or Mac is **[unverified]**: one Japanese guide counts the Chrome
+  extension, Windows and Mac apps as one "PC" kind with a single slot, while Beeper names only the
+  extension. The iPad and a second Android phone use other slots and are not affected.
+- Because each device logs in to each account on its own (see
+  [login-and-health.md](login-and-health.md#login-flows)), the Android and macOS apps would each
+  take that one slot: **only one `most` install can hold a LINE account at a time.** LINE on the Mac
+  later needs the user to choose which device keeps it.
+- In LINE on the phone, **Settings → Account → Allow login** must be on, or LINE refuses every
+  secondary login.
+- **Flows**, in this order:
+  - **QR code** (recommended): the core shows LINE's QR code; the user scans it with LINE on the
+    phone, then types the PIN `most` shows into the LINE app. No password passes through `most`. The
+    code is a `line.me` link, so the step also offers **Open in LINE on this device**, since LINE is
+    usually on the same phone as `most`; whether LINE accepts its own login link opened that way
+    is **[unverified]**. The connector's QR login needs the account to have a Letter Sealing key
+    chain, which LINE accounts have by default; if LINE signs the new QR session out at once, the
+    connector asks for the email login instead.
+  - **Email and password**: the email set in LINE (Settings → Account → Email address) and the
+    password, then a PIN shown here to type into the LINE app. **The connector keeps the email and
+    password in the login's record on the device** (the core's database), to sign in again when
+    LINE asks; `most`'s note on the step says so. Accounts created with a phone number or Google
+    have no email until the user sets one.
+- `most` adds its own hint to the QR step (turn on Allow login; signing in here signs out the Chrome
+  extension) and to the email step (the password is kept on this device).
+- **Several accounts** are several logins, one per LINE account, named by the LINE display name.
+  Each one takes that account's Chrome slot.
+
+### Conversations, identities and capabilities
+
+- **Conversations:** a 1:1 chat is a `dm` conversation, keyed by the other person's LINE MID; a group
+  is a group. A pending group invitation arrives as a message request, which the user can accept.
+  Official and business accounts arrive as `dm`s too.
+- **Identities** are LINE users, keyed by their MID and named by their LINE display name. LINE
+  exposes no phones or emails of other users, so LINE identities carry no keys and join persons only
+  by a name suggestion or a manual merge (see [people.md](people.md#merge-rules)).
+- **Directory and search:** there is no directory sync (no LINE policy, so the default of none) and
+  people search never calls the connector's search, because it looks every query up as a LINE ID
+  and reloads the whole friends list; LINE limits ID searches. Friends appear as their chats sync.
+  At this pin the connector resolves only MIDs, so new 1:1 chats start only with identities `most`
+  already has.
+- **Capabilities** come from the connector's room features: text up to 10,000 characters, replies,
+  one reaction per person from LINE's set of about 120 emoji, deletes within 24 hours, read
+  receipts, deleting the chat on this side, locations (received; sending lands in a later commit),
+  images, stickers, files, videos, audio and voice notes. Captions are dropped. Groups can be
+  created with a name of 1 to 50 characters and at least one other person, renamed and given a
+  picture.
+- **Media without ffmpeg:** on the phone, sending a video uses a blank thumbnail (the connector's
+  thumbnail needs the `ffmpeg` binary), audio that is not in a LINE format is sent unconverted, and
+  HEIC photos cannot be sent (they need `heif-dec`). Received media needs neither.
+- **Blasts never send on LINE** (see [outbound.md](outbound.md#ban-safety)).
+- **Health:** the connector polls LINE's event stream, refreshes its token itself and reports a
+  logout with LINE's reason (another Chrome login, a password change, LINE ending the session), so it
+  has no wake check. When LINE ends the session, the account turns red with "log in again".
+- **Cost on the phone:** the translated crypto module allocates 16 MB of linear memory per runtime
+  and embeds a 4 MB memory image, so each LINE account likely uses tens of MB of memory
+  **[unverified]**. The connector grows the arm64 `libmost.so` by about 16 MB (116 MB to 133 MB in
+  the first build with it). The connector also links the AWS S3 client through
+  `ffmpeg-go`; it is never called.
+- Whether the connector keeps its session through Android's Doze and network changes without a
+  wake check, and whether LINE accepts the login from a phone's IP, is **[unverified]** until the
+  first login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

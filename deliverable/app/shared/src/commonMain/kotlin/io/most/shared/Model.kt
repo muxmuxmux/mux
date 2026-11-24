@@ -197,6 +197,7 @@ fun networkLabel(network: String): String = when (network) {
     "signal" -> "Signal"
     "discord" -> "Discord"
     "x" -> "X"
+    "line" -> "LINE"
     "bitchat" -> "Bitchat"
     "kdeconnect" -> "KDE Connect"
     "irc" -> "IRC"

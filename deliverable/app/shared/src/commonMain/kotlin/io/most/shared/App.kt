@@ -257,6 +257,7 @@ fun networkColor(network: String): Color = when (network) {
     "signal" -> Color(0xFF3A76F0)
     "discord" -> Color(0xFF5865F2)
     "x" -> Color(0xFF14171A)
+    "line" -> Color(0xFF00C300)
     "bitchat" -> Color(0xFF2FB872)
     "kdeconnect" -> Color(0xFF1D99F3)
     "irc" -> Color(0xFF00897B)

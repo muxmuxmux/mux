@@ -45,6 +45,17 @@ github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-202611121555
 # branch_pin: go.mau.fi/mautrix-twitter main
 go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370cf77186e495270085bec61523fa5f  https://github.com/mautrix/twitter
 
+# Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
+# connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.
+# The pinned commit (1941271, 2026-11-19) is the last one of main that builds on mautrix-go v0.33.0:
+# the next ("Revert ... cut off long messages", 33625fa) requires a mautrix-go pseudo-version past
+# v0.33.0, which would move every other connector off the release set. Fixes after it that most
+# lacks until the release set moves: no password re-login when a token refresh fails (d94e2b4),
+# Letter Sealing readiness before plain-text sends (a037325), logging out of LINE when a login is
+# removed (332d8cb). bump-release.sh keeps it unless LINE_COMMIT names another.
+# branch_pin: github.com/beeper/line main
+github.com/beeper/line  v0.0.0-20261119170508-1941271aac93  1941271aac93ecf4215e5d8fb9f83a09b7c08395  https://github.com/beeper/line
+
 # Toolchain used for this build: go1.27.3, Android NDK 27.1.12297006, build tags goolm,sqlite_fts5.
 
 # ---- native (kept by bump-release.sh) ----
@@ -81,7 +92,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
-#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
+#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
 #   owners' request), bitchat, kdeconnect
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by
