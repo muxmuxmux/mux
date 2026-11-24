@@ -103,6 +103,37 @@ func TestReadReceiptReachesConnector(t *testing.T) {
 	}
 }
 
+// TestSendReadReceiptReachesConnector covers the explicit "Send read receipt": it reaches the
+// connector before returning, for the exact message, and goes again when the chat is already read.
+func TestSendReadReceiptReachesConnector(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	room := fb.dm(t, "m1", "hello")
+	key := networkid.PortalKey{ID: "alice", Receiver: fb.login.ID}
+	target := DeterministicEventID(room, key, "m1", "")
+	portal, err := fb.br.GetExistingPortalByKey(ctx, key)
+	if err != nil || portal == nil {
+		t.Fatal(portal, err)
+	}
+	for i := 0; i < 2; i++ {
+		if err = SendReadReceipt(ctx, portal, target, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-fb.net.events:
+			rr, ok := e.(*bridgev2.MatrixReadReceipt)
+			if !ok || rr.EventID != target || rr.ExactMessage == nil || rr.ExactMessage.ID != "m1" {
+				t.Fatalf("receipt %d: %+v", i, e)
+			}
+			if !rr.ReadUpTo.After(rr.LastRead) {
+				t.Fatalf("receipt %d: read up to %v, last read %v: a connector would skip it", i, rr.ReadUpTo, rr.LastRead)
+			}
+		default:
+			t.Fatalf("receipt %d did not reach the connector before SendReadReceipt returned", i)
+		}
+	}
+}
+
 func TestMessageActionsReachConnector(t *testing.T) {
 	ctx := context.Background()
 	fb := startFakeBridge(t)

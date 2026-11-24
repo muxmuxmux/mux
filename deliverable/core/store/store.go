@@ -719,14 +719,14 @@ func (s *Store) MarkOwnMessagesRead(ctx context.Context, convID, upToTS int64) (
 	return newest, rows.Err()
 }
 
-// LatestItemNativeID returns the newest timeline item of a conversation, used for read receipts.
-func (s *Store) LatestItemNativeID(ctx context.Context, convID int64) (string, error) {
-	var nativeID string
-	err := s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND relation_type = '' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID)
+// LatestIncomingItem returns the newest message of a conversation that someone else sent, and its
+// time in milliseconds: what a read receipt points at. nativeID is "" when there is none.
+func (s *Store) LatestIncomingItem(ctx context.Context, convID int64) (nativeID string, ts int64, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT native_id, ts FROM most_item WHERE conversation_id = ? AND relation_type = '' AND from_me = 0 ORDER BY ts DESC, id DESC LIMIT 1`, convID).Scan(&nativeID, &ts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", 0, nil
 	}
-	return nativeID, err
+	return nativeID, ts, err
 }
 
 // RefreshCardSummaries recomputes the summary of every stored message whose payload holds a Meta
