@@ -219,7 +219,7 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF303030)) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("✕", color = Color.White) }
+                    CloseIconButton(onClose, tint = Color.White)
                     Text(name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = { actions.share(path, "application/pdf", fileName) }) { Text("Share", color = Color.White) }
                     TextButton(onClick = { scope.launch { actions.saveToDownloads(path, "application/pdf", fileName) } }) { Text("Save", color = Color.White) }

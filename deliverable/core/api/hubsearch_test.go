@@ -67,7 +67,7 @@ func describe(rs []*RankedResult) string {
 func TestHubSearchRanked(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
-	blastPerson(t, c, "Nadja Bell", "nadja", true)
+	broadcastPerson(t, c, "Nadja Bell", "nadja", true)
 	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_nadja:most.local"); id != nil {
 		_ = c.Store.SetIdentityName(ctx, id.ID, "Nadja Bell")
 	}
@@ -79,7 +79,7 @@ func TestHubSearchRanked(t *testing.T) {
 	if _, err := c.people.Recompute(ctx); err != nil {
 		t.Fatal(err)
 	}
-	blastPerson(t, c, "Bartholomew Quill", "bart", false)
+	broadcastPerson(t, c, "Bartholomew Quill", "bart", false)
 	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_bart:most.local"); id != nil {
 		_ = c.Store.SetIdentityName(ctx, id.ID, "Bartholomew Quill")
 	}

@@ -320,10 +320,12 @@ they can later sync between devices (see [sync.md](sync.md)).
   position, thread_key, person_id, conversation_id, network, name, text, status, error,
   item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
   text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
-  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item.
+  `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item. These
+  are the [broadcasts](outbound.md#broadcasts)' tables; they keep the feature's earlier name,
+  "blast", so existing databases need no migration.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
-  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A blast's
+  `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item. A broadcast's
   scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation

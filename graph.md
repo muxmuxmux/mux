@@ -415,11 +415,10 @@ main store.
 
 ## In the channel rail
 
-While Graph is on, the channel rail (see [views.md](views.md#channel-rail)) has a small **Graph**
-section of its own, under a divider after the channels and labels and before **+**: **Map**. It is
-a destination, not a filter: tapping it opens the map. With Graph off or paused the section is
-absent. Circles and Who do I know at… have no screen of their own: they are part of hub search (see
-[In search](#in-search)).
+While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
+**Map** entry right below Drafts. It is a destination, not a filter: tapping it opens the map. With
+Graph off or paused the entry is absent. Circles and Who do I know at… have no screen of their own:
+they are part of hub search (see [In search](#in-search)).
 
 ## Map
 
@@ -434,11 +433,16 @@ A world map of where people live.
 - **Clusters by zoom.** People are grouped by the map's zoom: zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 each person is their own picture at
-  their city (spread in a small circle when several share it). A cluster is a bubble at its
-  members' mean position, sized by its count, with the count on it. The core builds the four
+  their city (spread in a small circle when several share it). The core builds the four
   groupings once per change, so moving the map only picks a grouping and draws it.
-- **Tapping.** A country, region or city bubble opens a sheet listing its people (name, city, the
-  address's source), with **Zoom in**; a person opens their profile.
+- **Clusters are pictures.** A cluster is drawn at its members' mean position as its people's own
+  pictures in a ring around that point: every picture for up to 8 people, else the first 7 by
+  name and a "+N" circle for the rest. A
+  cluster of one is that person's picture alone. A person with no photo shows the usual initials
+  picture. The place's name sits under the ring while few clusters are on screen. Only clusters on
+  screen are drawn, and pictures are loaded once and kept while the map is open.
+- **Tapping.** Tapping a country, region or city ring opens a sheet listing its people (name, city,
+  the address's source), with **Zoom in**; a person opens their profile.
 - **Search.** A search field finds a city, region or country ("Portugal") and moves the map there.
 - **Your city.** When the user has set their city (Settings → Graph → Your city), **Near me**
   centres the map on it, and its sheet lists who lives there and within 100 km.

@@ -119,7 +119,10 @@ private val originChips = listOf(
     "workspace" to "Workspace", "email" to "Email", "search" to "Search results",
 )
 
-/** Everyone `most` knows across networks, chat or no chat (views.md "People directory"). */
+/**
+ * Search everyone: everyone `most` knows across networks, chat or no chat, on its own page
+ * (views.md "People directory").
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeopleDirectoryScreen(
@@ -130,8 +133,6 @@ fun PeopleDirectoryScreen(
     onAccounts: () -> Unit,
     onAddTo: (Long) -> Unit,
     onMerged: (Long) -> Unit,
-    /** Above the search field: the merge suggestions line (views.md "People directory"). */
-    header: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var everyone by remember { mutableStateOf(false) }
@@ -173,7 +174,7 @@ fun PeopleDirectoryScreen(
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(if (selected.isEmpty()) "People" else "${selected.size} selected") },
+            title = { Text(if (selected.isEmpty()) "Search everyone" else "${selected.size} selected") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
                 if (selected.size >= 2) TextButton(onClick = {
@@ -187,7 +188,6 @@ fun PeopleDirectoryScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            header()
             OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
                 placeholder = { Text("Search everyone") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))

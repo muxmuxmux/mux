@@ -30,14 +30,14 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Chat snooze: hide a chat until a time, then notify | feature |
 | **P1** | Archive and the Archived view (local only) | feature |
 | **P1** | User labels on chats and people, with label filters | feature |
-| **P1** | Message blasts, throttled, with review and confirm | feature |
+| **P1** | Broadcasts, throttled, with review and confirm | feature |
 | **P1** | Incognito: no read receipts or typing sent, on every network | feature |
 | **P1** | Contact directories per account, people search with live network results, and the People directory ([directory.md](directory.md)) | feature |
 | **P1** | Profiles (Work, Personal): switcher, ambiguity resolution and per-profile notifications, pulled forward at the user's request | feature |
 | **P1** | GitHub, several accounts: notifications, issues, pull requests and discussions as threads, and repositories as profile members, at the user's request ([github.md](github.md)) | code |
 | **P1** | Bitchat nearby mesh, opt-in: public mesh chat and private messages over Bluetooth LE, at the user's request ([bitchat.md](bitchat.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
-| **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; the Connections view; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
+| **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; circles and Who do I know at… in hub search; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
 | P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
 | **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
@@ -130,7 +130,8 @@ test phone before that mode is recommended. Couriers, the Nostr fallback, files 
 
 The user also asked for Graph (see [graph.md](graph.md)), and for all of its green steps. They are
 built now and shown where the person already is (the profile, the thread, the hub row, a
-notification), with a world map and a connections view in the rail. Graph and every source are on
+notification), with a world map in the rail and people found by city, employer, group and
+circle in hub search. Graph and every source are on
 by default, at the user's request; each has a switch. The only requests Graph adds are Telegram's
 story and birthday calls on the existing Telegram connection, within Telegram's limits, map tiles
 (as location messages already load them) and the calendar feeds the user adds. The steps that need the user's own developer app, an amber request or an
