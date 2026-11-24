@@ -37,9 +37,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -251,7 +248,6 @@ fun HubScreen(
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
     fun openSearch() { search.animateTo(scope, true); session.open() }
@@ -299,11 +295,11 @@ fun HubScreen(
     val railCounts by rememberRailCounts(api, profileId)
     // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
     // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
-    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
+    val hubBackAction = hubBack(session.searching, searchClosable, channel)
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
-            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
-            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            // One Back closes search, its keyboard and its area, whether the field has focus or not.
+            HubBack.ExitSearch -> { session.back(); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
             HubBack.Exit -> {}
         }

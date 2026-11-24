@@ -88,7 +88,7 @@ class SearchStateTest {
     fun openCloseAndBack() {
         val s = SearchSession()
         assertFalse(s.searching)
-        assertEquals(SearchBack.None, s.back(keyboardShown = false)) // Back is the app's then
+        assertEquals(SearchBack.None, s.back()) // Back is the hub's then
         s.open()
         assertTrue(s.searching)
         assertEquals(1, s.focusRequests)
@@ -96,13 +96,23 @@ class SearchStateTest {
         assertEquals(2, s.focusRequests)
         s.edit("nadja")
         assertTrue(s.showsResults)
-        // Back hides the keyboard first, then exits search.
-        assertEquals(SearchBack.HideKeyboard, s.back(keyboardShown = true))
-        assertTrue(s.searching)
-        assertEquals("nadja", s.query)
-        assertEquals(SearchBack.Exit, s.back(keyboardShown = false))
+        // Back with the field focused and the keyboard up closes search in one step.
+        assertEquals(SearchBack.Exit, s.back())
         assertFalse(s.searching)
         assertEquals("", s.query)
+        // Back without focus (the system closed the keyboard) closes search too.
+        s.edit("lake")
+        s.pick("media")
+        assertEquals(SearchBack.Exit, s.back())
+        assertFalse(s.searching)
+        assertNull(s.type)
+        // After search is closed, Back goes to Inbox, then leaves the app.
+        assertEquals(SearchBack.None, s.back())
+        val telegram = RailChannel("telegram", "Telegram", "telegram")
+        assertEquals(HubBack.ToInbox, hubBack(s.searching, searchClosable = false, channel = telegram))
+        assertEquals(HubBack.Exit, hubBack(s.searching, searchClosable = false, channel = null))
+        // An open but unfocused, empty search area is closed by Back as well.
+        assertEquals(HubBack.ExitSearch, hubBack(searching = false, searchClosable = true, channel = telegram))
     }
 
     @Test

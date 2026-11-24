@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 // Plain state and functions, so they are tested without a UI.
 
 /** What a system Back did in search. */
-enum class SearchBack { None, HideKeyboard, Exit }
+enum class SearchBack { None, Exit }
 
 /** What a rail tap is while searching: a filter that re-scopes search, or a screen to go to. */
 enum class RailTap { Filter, Destination }
@@ -74,12 +74,11 @@ class SearchSession {
         if (query.isNotEmpty()) query = "" else exit()
     }
 
-    /** System Back: the keyboard first, then search mode. None leaves Back to the next handler. */
-    fun back(keyboardShown: Boolean): SearchBack = when {
-        !searching -> SearchBack.None
-        keyboardShown -> SearchBack.HideKeyboard
-        else -> { exit(); SearchBack.Exit }
-    }
+    /**
+     * System Back: dismisses search in one step, focused or not, keyboard shown or not. None
+     * leaves Back to the hub's next step.
+     */
+    fun back(): SearchBack = if (!searching) SearchBack.None else { exit(); SearchBack.Exit }
 
     /** A rail tap while searching: a filter keeps search on (re-scoped), a destination leaves it. */
     fun rail(tap: RailTap) {

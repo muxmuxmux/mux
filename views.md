@@ -341,8 +341,8 @@ list) is narrowed to the space beside it.
   glyph and name in place of the wordmark.
 - Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
   filter.
-- **System Back** on the hub goes, in order: hide the keyboard while searching, then leave search,
-  then, while any rail selection other than Inbox is active (a network, account, label, Phone,
+- **System Back** on the hub goes, in order: leave search (one Back clears and closes it and
+  hides the keyboard), then, while any rail selection other than Inbox is active (a network, account, label, Phone,
   Drafts, Snoozed, Archived, Muted, Requests and so on), go back to **Inbox**, remembered as the
   selected channel like a tap on Inbox. On Inbox, Back leaves the app. Back never opens, closes or
   collapses the rail: it stays as it was, and only its own controls (the swipe, the wordmark or
@@ -432,16 +432,17 @@ scrolling page.
     messages") instead of the hub list; a search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
-- **System Back** (gesture or button) in search mode first hides the keyboard when it is shown;
-  the next Back exits search. Back never closes the app while search mode is on.
+- **System Back** (gesture or button) in search mode dismisses search in one step, whether the
+  field has focus or not: it clears the query and the type, hides the keyboard and closes the area.
+  When the system closes the keyboard by itself, search stays open, unfocused, and the next Back
+  closes it. Back never closes the app while search mode is on.
 - The hub keeps its state while the user is in another screen: after opening a thread (or any other
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
   closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
   the list.
-- Back first leaves search (hiding the keyboard, then exiting search mode), then returns a rail
-  selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
+- Back first leaves search (in one step), then returns a rail selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
 
