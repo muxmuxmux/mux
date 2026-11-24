@@ -40,9 +40,9 @@ suspend fun Api.emailLabels(conversationId: Long): EmailLabels =
 
 /** The header menu of an email thread; nothing for other conversations. */
 @Composable
-fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit) {
+fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
     if (conv == null || conv.kind != "email_thread") return
-    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave)
+    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, extra = extra)
 }
 
 /**
@@ -88,6 +88,8 @@ fun EmailActionsMenu(
     onReply: ((Boolean) -> Unit)? = null,
     /** Lets the caller open the menu, for example on long-press. */
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
+    /** More items at the end, such as Open in Gmail on a thread (views.md "Open in app"). */
+    extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val ownOpen = remember { mutableStateOf(false) }
     var open by (openState ?: ownOpen)
@@ -123,25 +125,26 @@ fun EmailActionsMenu(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
             if (onReply != null) {
-                DropdownMenuItem(text = { Text("Reply") }, onClick = { open = false; onReply(false) })
-                DropdownMenuItem(text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { open = false; onReply(false) })
+                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ReplyAll), text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
             }
             val hasUserLabels = labelsOfTarget.any { !it.startsWith("\\") }
             for (entry in emailMenuEntries(offered, thread, starred, archived, hasUserLabels)) {
                 when (entry) {
-                    "inbox" -> DropdownMenuItem(text = { Text("Move to Inbox") }, onClick = { run("inbox") })
-                    "archive" -> DropdownMenuItem(text = { Text("Archive") }, onClick = { run("archive") })
-                    "delete" -> DropdownMenuItem(text = { Text("Delete $what") }, onClick = { run("delete") })
-                    "read" -> DropdownMenuItem(text = { Text("Mark read") }, onClick = { run("read") })
-                    "unread" -> DropdownMenuItem(text = { Text("Mark unread") }, onClick = { run("unread") })
-                    "star" -> DropdownMenuItem(text = { Text("Star") }, onClick = { run("star") })
-                    "unstar" -> DropdownMenuItem(text = { Text("Unstar") }, onClick = { run("unstar") })
-                    "label" -> DropdownMenuItem(text = { Text("Label…") }, onClick = { open = false; picking = "label" })
-                    "move" -> DropdownMenuItem(text = { Text("Move to…") }, onClick = { open = false; picking = "move" })
-                    "unlabel" -> DropdownMenuItem(text = { Text("Remove label…") }, onClick = { open = false; picking = "unlabel" })
-                    "spam" -> DropdownMenuItem(text = { Text("Report spam") }, onClick = { run("spam") })
+                    "inbox" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Inbox), text = { Text("Move to Inbox") }, onClick = { run("inbox") })
+                    "archive" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Archive") }, onClick = { run("archive") })
+                    "delete" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete $what") }, onClick = { run("delete") })
+                    "read" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkRead), text = { Text("Mark read") }, onClick = { run("read") })
+                    "unread" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { run("unread") })
+                    "star" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Star), text = { Text("Star") }, onClick = { run("star") })
+                    "unstar" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Star), text = { Text("Unstar") }, onClick = { run("unstar") })
+                    "label" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Label…") }, onClick = { open = false; picking = "label" })
+                    "move" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Folder), text = { Text("Move to…") }, onClick = { open = false; picking = "move" })
+                    "unlabel" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Remove label…") }, onClick = { open = false; picking = "unlabel" })
+                    "spam" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report spam") }, onClick = { run("spam") })
                 }
             }
+            extra?.invoke { open = false }
         }
     }
     picking?.let { mode ->

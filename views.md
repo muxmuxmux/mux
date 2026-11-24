@@ -92,7 +92,17 @@ own keep their words.
   composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
   moment lines (described as "More actions").
 - Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
-  so do labelled actions such as Share, Save, Copy, Change or Clear, and menu items.
+  so do labelled actions such as Share, Save, Copy, Change or Clear.
+- **Menus have icons.** Every item of a dropdown menu starts with an icon for what it does, the same
+  icon for the same action in every menu: the hub's "…", a row's long-press menu, the multi-select
+  overflow, a message's long-press menu, the person, channel and group "…", the email "⋯", the
+  Requests row menu and the settings menus. For example Pin, Mute (a struck bell) and Unmute (a bell),
+  Snooze, Archive, Labels (a tag), Profile, Search in conversation, Open in app (a box with an arrow
+  leaving it), Reply, Edit (a pencil), Copy, Forward, Share, Info and Delete (a bin).
+- In a menu of choices (a language, an account, a receipt setting) the current choice has a check
+  mark in the icon's place.
+- Destructive items (Delete, Delete for me, Exclude, a request's Delete or Decline) have their text
+  and icon in the error colour.
 
 ## Hub list
 
@@ -866,6 +876,30 @@ the name or picture opens the [contact profile](#contact-profile).
 
 - The picture carries no network badge: the network icons under the name already list every
   channel the person thread has. A Graph story ring stays where Graph draws one.
+- The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
+
+### Open in app
+
+**Open in <Network>** in a conversation header's "…" menu opens that exact chat or person in the
+network's own app (or its site when the app is not installed). It shows an "open in another app"
+icon.
+
+- The links are the ones Requests uses, built by the core from the IDs it holds (see
+  [requests.md](requests.md#open-in-app)), so `most` has a single place that knows each network's
+  link form.
+- The person view offers one entry per network the person has a 1:1 chat on ("Open in WhatsApp",
+  "Open in Telegram", …), each for that network's most recently active chat. With several accounts
+  on one network, each entry names its account ("Open in WhatsApp · +1 613…").
+- A channel view offers the entry for its own conversation. A merged group offers one per member
+  conversation with a link.
+- A group chat has a link only where the network's thread ID is its link: Messenger, Instagram,
+  LinkedIn and X. WhatsApp, Telegram and Discord servers have no public link to a group by its ID.
+- An email thread's entry is in its "⋯" menu: **Open in Gmail** opens the thread on the Gmail site,
+  which the Gmail app also claims, at `https://mail.google.com/mail/u/<address>/#all/<thread>`, the
+  thread's Gmail ID (`X-GM-THRID`) in hexadecimal. This form is **[unverified]**: Gmail does not
+  document it. Outlook threads have no link, because Outlook's mail server gives no thread ID.
+- A network without a link for this conversation shows no entry: Signal without a phone number,
+  Outlook, and so on. When no app opens a link, a note says so.
 
 ### Call
 
@@ -942,7 +976,7 @@ that places it. `most` never places a call itself and never dials on its own.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
 - All activity and a merged group's view offer the same channel rail and search, with Search in
-  conversation in the merged group's "…" menu.
+  conversation and [Open in app](#open-in-app) in the merged group's "…" menu.
 
 ### Reply channel
 
@@ -1133,6 +1167,8 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The header shows the conversation's title and its network as a glyph and plain label.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
+  a link (see [Open in app](#open-in-app)).
 - In a group chat, every incoming message shows its sender's name. Tapping the name opens that
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"

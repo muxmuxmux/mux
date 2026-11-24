@@ -143,12 +143,12 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
             Box {
                 TextButton(onClick = { more = true }) { Text("⋯", color = Color.White) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    DropdownMenuItem(text = { Text("Save to gallery") }, enabled = p != null, onClick = {
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to gallery") }, enabled = p != null, onClick = {
                         more = false
                         p?.let { scope.launch { note = save(it, media.mime, fileName) ?: "Saved to Pictures" } }
                     })
-                    DropdownMenuItem(text = { Text("Open with") }, enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
-                    if (media.item != null) DropdownMenuItem(text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
+                    if (media.item != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
                 }
             }
         }

@@ -38,7 +38,8 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 ## Open in app
 
 **Open in app** opens the exact thread or person in the network's app (or its site when the app is
-not installed), from the IDs `most` already holds. Each link form was checked on an Android phone
+not installed), from the IDs `most` already holds. The same links back **Open in <Network>** in a
+conversation header's "…" menu (see [views.md](views.md#open-in-app)). Each link form was checked on an Android phone
 for which app claims it; "docs" means the network documents the form.
 
 | Network | Link | Built from | Status |
