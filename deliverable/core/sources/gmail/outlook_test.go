@@ -150,9 +150,15 @@ func TestOutlookThreadsFromHeadersAndSentItems(t *testing.T) {
 	f.Add(&gmailtest.Msg{Raw: mkReply("alice@example.com", outlookMe, "Re: Picnic", "p4@example.com", []string{"p1@example.com"}, "Great")})
 	waitFor(t, "pushed reply", func() bool { return len(h.items(conv.ID)) == 4 })
 	it, _ := h.st.ItemByNativeID(ctx, h.acc.itemNativeID("p4@example.com", ""))
-	h.sink.mu.Lock()
-	notified := h.sink.notified[it.NativeID]
-	h.sink.mu.Unlock()
+	// The item is in the store before the source tells the sink about it: wait for the sink's
+	// record, then check what it was told.
+	var notified, told bool
+	waitFor(t, "the sink told of the reply", func() bool {
+		h.sink.mu.Lock()
+		defer h.sink.mu.Unlock()
+		notified, told = h.sink.notified[it.NativeID]
+		return told
+	})
 	if !notified {
 		t.Fatal("a new Inbox email notifies")
 	}
