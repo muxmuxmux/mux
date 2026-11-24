@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -254,6 +255,46 @@ func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value
 func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) error {
 	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.handle', ?)
 		WHERE id = ? AND COALESCE(json_extract(extra, '$.handle'), '') <> ?`, handle, id, handle)
+}
+
+// IdentityRawPhones returns the phone numbers kept as written in an identity's extras: a contact
+// card's numbers that could not be read as E.164 (contacts.md), shown but never used as keys.
+func (s *Store) IdentityRawPhones(ctx context.Context, id int64) ([]string, error) {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.raw_phones') END, '')
+		FROM most_identity WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || raw == "" {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var out []string
+	if err = json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, nil // not a list: treated as none, and the next write replaces it
+	}
+	return out, nil
+}
+
+// SetIdentityRawPhones replaces the numbers kept as written in an identity's extras, removing the
+// field when phones is empty. It reports whether anything changed.
+func (s *Store) SetIdentityRawPhones(ctx context.Context, id int64, phones []string) (bool, error) {
+	cur, err := s.IdentityRawPhones(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if slices.Equal(cur, phones) {
+		return false, nil
+	}
+	if len(phones) == 0 {
+		return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_remove(extra, '$.raw_phones')
+			WHERE id = ? AND json_valid(extra)`, id)
+	}
+	b, err := json.Marshal(phones)
+	if err != nil {
+		return false, err
+	}
+	return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.raw_phones', json(?))
+		WHERE id = ?`, string(b), id)
 }
 
 // RemoveIdentityKey deletes one key of an identity.

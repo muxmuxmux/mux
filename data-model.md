@@ -87,7 +87,8 @@ records how each account knows an identity (see [directory.md](directory.md#prov
 - `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
   messages that kept a `search` row alive.
 - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
-  display and search.
+  display and search. A contact card's `extra.raw_phones` lists its numbers that are not E.164, as
+  written; they are shown with the card's phones but are not keys.
 
 ## Person
 

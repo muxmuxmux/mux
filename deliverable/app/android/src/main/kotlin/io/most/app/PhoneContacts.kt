@@ -34,6 +34,9 @@ object PhoneContacts {
     private const val FINGERPRINT = "fingerprint"
     private const val LAST_SYNC = "last_sync"
     private const val STARTUP_SKIP_MS = 10 * 60_000L
+    // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
+    // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written).
+    private const val SYNC_FORMAT = 2
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -86,7 +89,7 @@ object PhoneContacts {
         // One small column, newest first: the row count and the first row's time make the fingerprint.
         val col = ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP
         cr.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(col), null, null, "$col DESC")?.use { c ->
-            return "${c.count}/" + (if (c.moveToFirst()) c.getLong(0) else 0L)
+            return "$SYNC_FORMAT/${c.count}/" + (if (c.moveToFirst()) c.getLong(0) else 0L)
         }
         return ""
     }
