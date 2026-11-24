@@ -96,6 +96,7 @@ sealed interface SearchRow {
         override val key get() = when {
             result.person != null -> "person-${result.person.id}"
             result.chat != null -> "chat-${result.chat.id}"
+            result.tracking != null -> "trk-${result.tracking.kind}-${result.tracking.conversationId}"
             else -> "msg-${result.message?.ref}"
         }
         override val score get() = result.score
