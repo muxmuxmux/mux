@@ -475,7 +475,8 @@ A world map of where people live.
   (name, city, the address's source), and a person there opens their profile.
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
-  - **Search**: shows the place search field at the top of the map; it finds a city, region or
+  - **Search**: shows the place search field at the top of the map, focused with the keyboard
+    open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
     back arrow or the system Back;
   - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
@@ -538,9 +539,11 @@ picture, for fun and for seeing one's circles at a glance.
   them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
   so separate circles stay in view. Everyone **starts at a random place**, a tangle, and the page
   shows the picture **untangling** into its circles on its own (no tug needed). The motion is
-  liquid: speed is mostly kept from step to step and the simulation cools slowly, so the settle is
-  visible for several seconds (about 500 steps, some 8 seconds at 60 frames a second); there is no
-  hidden warm-up, except a short one (20 steps) for more than 1,500 people. It always cools to a
+  liquid: speed is mostly kept from step to step and the simulation cools slowly (about 500
+  steps). The first untangle is shown slowly so it can be enjoyed: one step every 2.5 frames, with
+  the picture drawn smoothly between steps, so it lasts about 20 seconds at 60 frames a second; a
+  settle after a drag runs a step a frame. There is no hidden warm-up, except a short one (20
+  steps) for more than 1,500 people. It always cools to a
   stop and then draws nothing new, so a settled picture costs no battery. While it settles the
   view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
   again). Dragging a person pulls
@@ -555,7 +558,8 @@ picture, for fun and for seeing one's circles at a glance.
   their picture, name, how many connections they have on the page, and **Open profile**; Back
   from the profile returns to the page. Tapping the background clears the selection.
 - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
-  - **Search**: a field that finds people on the page by name. **As the user types**, the picture
+  - **Search**: a field that finds people on the page by name; it opens focused, with the
+    keyboard up. **As the user types**, the picture
     highlights exactly the people whose name contains the text (case and accents ignored) and dims
     everyone else, their links included; the matches' connections are not highlighted. Picking a
     result from the list selects that one person, moves the picture to them and zooms in, and
@@ -580,6 +584,13 @@ picture, for fun and for seeing one's circles at a glance.
   - **Reset** returns every filter to everyone.
 - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
+- **Opening quickly.** The first computation after the app starts is the slow one (on a copy of a
+  real phone's data, about 0.8 s on a Mac, most of it loading the gazetteer for people's cities;
+  the edges and circles take under 0.1 s). So the core computes the network in the background 20
+  seconds after it starts, once, when the [wake policy](battery.md) allows background work; and
+  while the rail offers Graph, the app fetches the network 25 seconds after the hub shows and
+  decodes the 60 most connected people's pictures. The page then opens from the app's copy, which,
+  like the core's, is kept for 10 minutes.
 - The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
   the same in-memory edges as the profile's connections: each person with their circle, how
   connected they are, the networks they can be reached on, whether the user chats with them, star
@@ -590,14 +601,15 @@ picture, for fun and for seeing one's circles at a glance.
 The Graph page and the Map each have **Share**. It opens a **framing mode** over the live view:
 
 - **The frame.** A frame over the view marks what will be shared. It starts square, as wide as
-  the view allows (with a margin) and centred in the space above the controls; dragging the handle
-  on its top or bottom edge changes its height (from a third of its width up to the space
-  available). Under the frame the view stays live: the user pans and pinch-zooms the graph or the
+  the view allows (with a margin) and centred in the space above the controls. Dragging the handle
+  on its top or bottom edge moves **both** edges together, so the frame always stays centred; its
+  height goes from a third of its width up to the space available. Under the frame the view stays live: the user pans and pinch-zooms the graph or the
   map to choose what is inside. Outside the frame is slightly dimmed, and a camera badge on the
-  frame's top left corner shows that this area is the picture. A line at the top says the picture
-  shows people's pictures and, unless hidden, their names.
-- **Floating controls** at the bottom: **Hide names** (a toggle that hides people's names on the
-  Graph page and place names on the Map, applied live while framing), **Cancel** (also the system
+  frame's top left corner shows that this area is the picture.
+- There is no text over the framing mode.
+- **Floating controls** at the bottom: **Names**, a chip with a check mark while names show and
+  none when they are hidden (people's names on the Graph page, place names on the Map, applied live
+  while framing; names show by default, and the choice is kept while the page is open), **Cancel** (also the system
   Back) and **Share**. The page's usual floating controls hide while framing.
 - **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
   (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten

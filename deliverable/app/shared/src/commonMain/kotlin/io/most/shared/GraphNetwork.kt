@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,30 @@ data class GraphNetwork(val state: String = "off", val nodes: List<GraphNetworkN
 
 suspend fun Api.graphNetwork(limit: Int = 0): GraphNetwork = client.request("graph.network", buildJsonObject { put("limit", limit) })
 
+/**
+ * The Graph page's data fetched ahead (graph.md "Graph page"): while the rail shows Graph, the
+ * network is fetched in the background and the most connected people's pictures decoded, so the
+ * page opens at once. Kept for 10 minutes, like the core's own copy.
+ */
+object GraphNetworkPrefetch {
+    const val Pictures = 60
+    private var net: GraphNetwork? = null
+    private var at: kotlin.time.TimeMark? = null
+
+    fun fresh(): GraphNetwork? = net?.takeIf { at?.elapsedNow()?.let { it < kotlin.time.Duration.parse("10m") } == true }
+
+    fun put(n: GraphNetwork) { net = n; at = kotlin.time.TimeSource.Monotonic.markNow() }
+
+    /** Fetches the network unless a fresh one is held, then decodes the first pictures. */
+    suspend fun warm(api: Api) {
+        val n = fresh() ?: api.graphNetwork().also { if (it.state == "on") put(it) }
+        if (n.state != "on") return
+        for (node in n.nodes.sortedByDescending { it.strength }.take(Pictures)) {
+            if (node.person.avatar.isNotBlank()) avatarBitmap(api, node.person.avatar, 96)
+        }
+    }
+}
+
 /** The force graph's people and links for the network, sizes by how connected each person is. */
 fun forceDataOf(net: GraphNetwork): Pair<List<ForceNode>, List<ForceLink>> {
     val maxS = net.nodes.maxOfOrNull { it.strength }?.coerceAtLeast(0.1) ?: 1.0
@@ -100,7 +125,7 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
-    var net by remember { mutableStateOf<GraphNetwork?>(null) }
+    var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
     var picked by remember { mutableStateOf<ForceNode?>(null) }
     var failed by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(NetworkFilters()) }
@@ -111,7 +136,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val controller = remember { ForceGraphController() }
     val shareState = remember { ShareState() }
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    LaunchedEffect(Unit) { net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull() }
+    LaunchedEffect(Unit) {
+        if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
+    }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchText = "" }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Graph") },
@@ -142,7 +169,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { searchOpen = false; searchText = "" }) { Icon(Glyphs.Back, contentDescription = "Close search", modifier = Modifier.size(22.dp)) }
                                 androidx.compose.material3.OutlinedTextField(value = searchText, onValueChange = { searchText = it }, singleLine = true,
-                                    modifier = Modifier.weight(1f), placeholder = { Text("Find a person") })
+                                    modifier = Modifier.weight(1f).focusRequester(rememberFocusOnShow()), placeholder = { Text("Find a person") })
                             }
                             for (hit in searchNetwork(shown.nodes, searchText)) {
                                 Row(Modifier.fillMaxWidth().clickable {
@@ -294,6 +321,20 @@ fun ChipRow(content: @Composable androidx.compose.foundation.layout.RowScope.() 
             }
         }
         .horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+}
+
+/** A field's focus that is taken, with the keyboard, as soon as the field shows (graph.md: search opens ready to type). */
+@Composable
+fun rememberFocusOnShow(): androidx.compose.ui.focus.FocusRequester {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        // After the field is placed, so the request finds it.
+        androidx.compose.runtime.withFrameNanos { }
+        try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() }
+        keyboard?.show()
+    }
+    return focus
 }
 
 /** Filters: three sliders. */

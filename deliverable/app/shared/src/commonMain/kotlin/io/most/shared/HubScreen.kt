@@ -242,6 +242,14 @@ fun HubScreen(
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val focus = remember { FocusRequester() }
+    // While the rail offers Graph, its page's data and first pictures are fetched in the
+    // background, a while after the hub shows, so the first open is quick (graph.md "Graph page").
+    val graphOn = LocalGraph.current?.state == "on"
+    LaunchedEffect(graphOn) {
+        if (!graphOn) return@LaunchedEffect
+        kotlinx.coroutines.delay(25_000)
+        try { GraphNetworkPrefetch.warm(api) } catch (e: Exception) { e.rethrowCancellation() }
+    }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
