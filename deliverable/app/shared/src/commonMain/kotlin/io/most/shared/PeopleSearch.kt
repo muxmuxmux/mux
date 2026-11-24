@@ -193,6 +193,7 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.mutedOnly) put("muted_only", true)
     if (f.archivedOnly) put("archived_only", true)
     if (f.snoozedOnly) put("snoozed_only", true)
+    if (f.trackingTypes.isNotEmpty()) put("tracking_types", strs(f.trackingTypes))
 }
 
 suspend fun Api.searchCancel(searchId: String) {
@@ -283,7 +284,7 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
     Column {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40)
+            Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

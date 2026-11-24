@@ -1208,7 +1208,7 @@ mostly idle; on mobile data each wake-up and each reconnect keeps the radio in i
 for some seconds, so the per-minute ping costs about as many radio wake-ups as the old reconnects
 did, but each is far smaller. Whether the net effect is a saving is **[unverified]** and is measured
 on the test phone: battery use of `most` per night with the screen off, before and after, from
-Settings → Battery.
+Settings → Battery & background.
 
 Doze limits how often an app may use allow-while-idle alarms. Whether a battery-exempt app's alarm
 still fires every minute in deep Doze is **[unverified]**; if not, connections may again drop in

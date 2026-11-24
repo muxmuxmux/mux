@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -37,9 +38,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -63,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +94,8 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
+    /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
+    onLabels: () -> Unit = {},
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
@@ -132,12 +133,14 @@ fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
-    var searchEverywhere by remember { mutableStateOf(false) }
+    // The hub stays alive under other screens; this also survives Android stopping the app
+    // (views.md "Opening screens").
+    val listState = rememberLazyListState()
     // The muted block starts collapsed (views.md "Hub list").
-    var mutedOpen by remember { mutableStateOf(false) }
+    var mutedOpen by rememberSaveable { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
     var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    var pastOpen by remember { mutableStateOf(false) }
+    var pastOpen by rememberSaveable { mutableStateOf(false) }
     var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
     var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
@@ -165,7 +168,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -254,7 +257,6 @@ fun HubScreen(
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
     fun openSearch() { search.animateTo(scope, true); session.open() }
@@ -308,13 +310,28 @@ fun HubScreen(
     }
     // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
-    // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
-    // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
-    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
+    // The rail's entries (views.md "Channel rail"): the profile's channels, in groups, with a selected
+    // GitHub account's organizations and a Discord account's guilds after it; then each label.
+    val railMembers = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
+        channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel)
+    val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
+    val railViewState = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
+        scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
+        requests = railCounts.requestsShown, requestCount = railCounts.requests)
+    val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
+    // A selected group follows its members as they change (an account added, another profile).
+    LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
+    // Back: edit mode, then search (all of it at once), then a member returns to its group and any other
+    // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
+    // closes the rail (views.md "Channel rail").
+    val hubBackAction = hubBack(session.searching, searchClosable, channel,
+        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing)
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
-            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
-            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            HubBack.ExitEdit -> chrome.railEdit = RailEdit()
+            HubBack.ToGroup -> chrome.pick(railParent(channel, railShown.groups))
+            // One Back closes search, its keyboard and its area, whether the field has focus or not.
+            HubBack.ExitSearch -> { session.back(); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
             HubBack.Exit -> {}
         }
@@ -323,18 +340,20 @@ fun HubScreen(
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
+            channels = railMembers,
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
             onAddAccount = { leaveSearchFor(onAccounts) },
-            labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
+            labels = railLabels,
             bottomContent = railBottomContent,
-            views = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
-                scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-                requests = railCounts.requestsShown, requestCount = railCounts.requests,
-                trackingActive = railCounts.trackingActive),
+            views = railViewState,
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
+            layout = chrome.railLayout,
+            onLayout = { chrome.saveRailLayout(it) },
+            edit = chrome.railEdit,
+            onEdit = { chrome.railEdit = it },
+            onNewLabel = { leaveSearchFor(onLabels) },
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -416,8 +435,11 @@ fun HubScreen(
                     // One chip row, the same before and while searching: the types, then the hub
                     // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    SearchTypeChips(session.type, trackingChips, onPick = { session.pick(it) }) {
-                        HubListChips(filter) { filter = it }
+                    SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
+                        momentsOn = LocalGraph.current?.state == "on") { row ->
+                        filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
+                        // Unread and Moments narrow the hub list, so with nothing typed they show it.
+                        if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.chooseType(row.type)
                     }
                 }
             }) {
@@ -435,13 +457,12 @@ fun HubScreen(
             val pullable = Modifier.fillMaxSize()
             when {
                 // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
-                // the active profile unless Search everywhere is on, and in the rail's channel
+                // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults, label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                        UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, type = session.type,
+                        UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = railSearchFilter(channel),
                             onOpenThread = { onOpenThread(it, emptyList()) },
                             onOpenPerson = onOpenPerson,
@@ -485,7 +506,7 @@ fun HubScreen(
                             act { api.reorderPins(order) }
                         }
                     }
-                    LazyColumn(pullable, state = chrome.listState) {
+                    LazyColumn(pullable, state = listState) {
                         if (pins.isNotEmpty()) item(key = "pin-strip") {
                             // Laid out for the hub's width with the rail open, so the rail never reflows it.
                             PinStrip(pins, api, pinStripWidth(screenWidth),
@@ -619,15 +640,6 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun HubListChips(filter: HubFilter, onChange: (HubFilter) -> Unit) {
-    // Each turns off with a second tap; there is no Clear chip.
-    FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) },
-        leadingIcon = { Icon(Glyphs.MarkUnread, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        label = { Text("Unread") }, shape = RoundedCornerShape(16.dp))
-    MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
-}
-
-@Composable
 private fun EmptyHub(onAccounts: () -> Unit) {
     // No account yet: the hub offers to add one (views.md "Hub list").
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -718,12 +730,12 @@ private fun ThreadRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // One network's badge, or the several-channels badge (views.md "Hub list").
-            val badge = avatarBadgeOf(thread)
+            // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
+            val networks = badgeNetworks(thread)
             // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
             // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
             Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
+                Avatar(title, networks.firstOrNull().orEmpty(), thread.avatar, api, networks = networks)
                 if (selected) SelectedMark()
             }
             Spacer(Modifier.width(12.dp))
@@ -761,10 +773,20 @@ private fun ThreadRow(
                         Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
-                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f))
+                    // A call shows its mark and its direction, state and length (views.md "Hub list").
+                    val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
+                    if (call != null) {
+                        CallMark(call.arrow, call.video, call.missed)
+                        Spacer(Modifier.width(4.dp))
+                        Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    } else {
+                        Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    }
                     if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
@@ -802,7 +824,8 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(person.displayName, person.networks.firstOrNull { !it.endsWith("contacts") } ?: person.networks.firstOrNull() ?: "", person.avatar, api, size = 40)
+        val networks = personBadgeNetworks(person.networks)
+        Avatar(person.displayName, networks.firstOrNull().orEmpty(), person.avatar, api, size = 40, networks = networks)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -197,7 +197,7 @@ fun PeoplePage(
     val s = rememberSuggestions(api)
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("People") },
+            title = { Text("Merge suggestions") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
                 IconButton(onClick = onSearchEveryone) { Icon(Glyphs.Search, contentDescription = "Search everyone", modifier = Modifier.size(22.dp)) }

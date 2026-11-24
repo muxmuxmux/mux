@@ -33,7 +33,7 @@ object PhoneContactsHook {
 }
 
 /**
- * The phone contacts card for Settings → Contacts and the Suggestions screen: an explicit "Use phone contacts"
+ * The phone contacts card for Settings → People & contacts and the Suggestions screen: an explicit "Use phone contacts"
  * button while access is not granted, and that Google contacts come through the phone's contacts.
  */
 @Composable

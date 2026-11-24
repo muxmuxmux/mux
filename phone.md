@@ -51,7 +51,8 @@ The call history is a network like the others, named **Phone**, with the phone g
 - On Accounts, its account sits in its own **Phone** card, under the network's header with the
   phone icon, like any network's (see [login-and-health.md](login-and-health.md#accounts-page)).
   Before the history is used, **Use phone call history** sits in that card.
-- The channel rail has a **Phone** entry once the account exists (see
+- The channel rail has a **Phone** group, with the call history as its one member, once the
+  account exists (see
   [views.md](views.md#channel-rail)), and the filter panel a **Phone** network filter. Both filter
   the hub to the threads with phone calls: a number's own thread, and the people and merged threads
   whose calls are among their conversations. A person opened from there shows only their calls,
@@ -66,8 +67,10 @@ The call history is a network like the others, named **Phone**, with the phone g
 
 ## In the timelines
 
-- A call shows as a compact row instead of a bubble: an icon for its direction, and "Missed call ·
-  2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35" (see [views.md](views.md#bubbles)).
+- A call shows as a compact row instead of a bubble: its call mark (a direction arrow and a phone
+  or video glyph) and "Missed call · 2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35"
+  (see [views.md](views.md#bubbles)). The hub row's preview shows the same mark when the call is
+  the latest item.
 - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
   filled in (`ACTION_DIAL`). The user places the call in the dialer.
 

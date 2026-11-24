@@ -463,7 +463,7 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
 fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
     /** Undoes an automatic grouping (tracking.md "Merging"); null hides Split. */
     onSplit: (() -> Unit)? = null) {
-    var expanded by remember(card.conversationId) { mutableStateOf(true) }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
         shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {

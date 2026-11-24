@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -121,14 +120,15 @@ class SnapReveal(initiallyOpen: Boolean = false) {
 }
 
 /**
- * The hub's state that outlives the hub screen (views.md "Search and filters"): opening a thread and
- * coming back keeps the query, filters, channel, search area, rail and scroll position. The rail's
- * open state and the channel are also global preferences (data-model.md "Preferences").
+ * The hub's state that the app itself acts on (views.md "Search and filters"): the query, filters,
+ * channel, search area and rail, which a notification or Settings can change while another screen
+ * is on top. The rail's open state and the channel are also global preferences (data-model.md
+ * "Preferences"). The scroll position and everything else stay with the hub screen, which stays
+ * alive under the other screens (views.md "Opening screens").
  */
 class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val rail = SnapReveal()
     val search = SnapReveal()
-    val listState = LazyListState()
     var filter by mutableStateOf(HubFilter())
     /** Search mode, the query and the type chip (views.md "Search and filters"). */
     val searchSession = SearchSession()
@@ -137,6 +137,11 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     /** The remembered channel's key until the accounts and labels it names are loaded. */
     var pendingChannel: String? = null
         private set
+    /** The rail's order and hidden entries (views.md "Channel rail"), a global preference. */
+    var railLayout by mutableStateOf(RailLayout())
+        private set
+    /** The rail's edit mode; not remembered. */
+    var railEdit by mutableStateOf(RailEdit())
     /** True once the remembered preferences were read (or failed to). */
     var loaded by mutableStateOf(false)
         private set
@@ -150,6 +155,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
             val p = api.prefs()
             rail.snapTo(p[RAIL_OPEN] == "1")
             pendingChannel = p[CHANNEL]?.ifBlank { null }
+            railLayout = RailLayout.decode(p[RAIL_LAYOUT])
         } catch (e: Exception) {
             e.rethrowCancellation()
         } finally {
@@ -161,6 +167,23 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         pendingChannel = null
         channel = c
         save(CHANNEL, c?.key ?: "")
+    }
+
+    /** Saves the rail's new order or hidden entries. */
+    fun saveRailLayout(l: RailLayout) {
+        if (l == railLayout) return
+        railLayout = l
+        save(RAIL_LAYOUT, l.encode())
+    }
+
+    /**
+     * Swaps the selected channel for its current version with the same key (a group whose members
+     * changed), without saving: the key, which is what is remembered, is the same.
+     */
+    fun refreshSelected(current: List<RailChannel>) {
+        val c = channel ?: return
+        val now = current.firstOrNull { it.key == c.key } ?: return
+        if (now != c) channel = now
     }
 
     /** Resolves the remembered channel against the current channels; true when the channel changed. */
@@ -179,6 +202,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     companion object {
         const val RAIL_OPEN = "hub.rail_open"
         const val CHANNEL = "hub.channel"
+        const val RAIL_LAYOUT = "hub.rail_layout"
     }
 }
 

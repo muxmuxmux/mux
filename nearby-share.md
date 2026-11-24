@@ -20,8 +20,8 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
 - Once a folder is granted, the source is one account, `quickshare:device`, named "Quick Share", on
   network `quickshare`. Like Phone, it has its own icon (a tray with an arrow coming down into it)
   and colour (blue, #1E88E5), and can be added to or left out of profiles like any other account.
-  The channel rail has a **Quick Share** entry once the account exists, after Phone, which filters
-  the hub to the device threads and the people they are linked to.
+  The channel rail has a **Quick Share** entry in its **Nearby** group once the account exists,
+  which filters the hub to the device threads and the people they are linked to.
 - Each sending device is one conversation, `quickshare/<device>`, titled "Quick Share · <device
   name>", for example "Quick Share · Galaxy Tab S9". The device is an identity on network
   `quickshare` (its key is the device name, lower-cased), so it can be linked to the person who owns

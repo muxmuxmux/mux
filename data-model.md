@@ -316,7 +316,7 @@ results, the services' monthly usage and backoff) is in `most_source_state` unde
   `Re:`/`Fwd:`, cut before the first `:`, `@`, `-` separator or digit) or `chat` (a conversation's
   native ID). `label` is what the settings list shows (the chat's title).
 - `otp_detection(id, item_id, conversation_id, network, sender, sender_name, subject, masked, why,
-  score, ts)`: the last 20 codes offered, for Settings → One-time codes. `masked` is the code with
+  score, ts)`: the last 20 codes offered, for Settings → Notifications → One-time codes. `masked` is the code with
   all but its last two characters hidden; the code itself is never stored here. Older rows are
   deleted as new ones arrive.
 
@@ -350,8 +350,12 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
   `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
 (see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
-  channel rail is left open) and `hub.channel` (the selected rail channel: `net:<network>`,
-  `acct:<account id>` or `label:<label id>`; absent for Inbox), `profile.active` (the active
+  channel rail is left open), `hub.channel` (the selected rail channel: `group:<group>`,
+  `net:<network>`, `acct:<account id>`, `trk:<tracking type>`, `kind:<thread kind>`, a top entry's
+  key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
+  order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
+  user's order; `members`, each group's members' keys in order; `hidden`, the hidden keys; see
+  [views.md](views.md#channel-rail)), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),

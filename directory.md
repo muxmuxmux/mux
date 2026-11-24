@@ -106,7 +106,7 @@ Rules for every network:
 - **One at a time.** At most one directory request is in flight per network.
 - **Budgets** count per account per local day.
 - Each account's settings show its directory: its mode, count, last full pass, the next step,
-  today's budget use and the last error. Settings → Contacts shows one status line per account.
+  today's budget use and the last error. Settings → People & contacts shows one status line per account.
 
 ## Triggers
 
@@ -144,8 +144,8 @@ everyone, chat or no chat.
 
 While the user types in a search field, `most` also asks the networks, for every logged-in account
 whose network can search and that is in the search's profile scope (a custom profile's member
-accounts; for Global, the accounts no custom profile claims; every account for Everything or
-**Search everywhere**, see [views.md](views.md#search-and-filters)):
+accounts; for Global, the accounts no custom profile claims; every account for Everything, see
+[views.md](views.md#search-and-filters)):
 
 - `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
   LinkedIn and Slack;

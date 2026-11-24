@@ -139,7 +139,7 @@ fun IncognitoMenuItem(api: Api, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val p = IncognitoState.privacy
     DropdownMenuItem(
-        // The icon and the word alone; Settings → Privacy explains the mode (views.md "Top bar").
+        // The icon and the word alone; Settings → Privacy & security explains the mode (views.md "Top bar").
         leadingIcon = menuIcon(MenuGlyphs.Incognito),
         text = { Text("Incognito") },
         trailingIcon = menuCheck(p.incognito),

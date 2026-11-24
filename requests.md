@@ -123,7 +123,8 @@ are grouped by network, newest first within a network, in the networks' usual or
   conversation (or on the same account) would (see [views.md](views.md#profile-notifications)): it
   is posted only when they would deliver that message now, loud or silent, and not while they
   are off, muted, or holding messages for a summary. It never depends on the active profile.
-- The switch **Notify about new requests** (on by default) turns these off. Not in contacts chats
+- The switch **Notify about new requests** (on by default), at the top of the Requests view and as
+  **Requests** in Settings → Notifications, turns these off. Not in contacts chats
   notify as ordinary messages and are not announced again.
 - Requests that are already there when an account first syncs do not notify.
 

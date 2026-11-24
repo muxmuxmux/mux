@@ -7,59 +7,98 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import kotlinx.serialization.Serializable
 
+@Serializable
 sealed interface Screen {
+    @Serializable
     data object Hub : Screen
+    @Serializable
     data class Channel(val conversationId: Long, val title: String) : Screen
+    @Serializable
     data object Accounts : Screen
+    @Serializable
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
+    @Serializable
     data object TelegramSetup : Screen
+    @Serializable
     data class Person(val personId: Long, val networks: List<String> = emptyList()) : Screen
+    @Serializable
     data class Profile(val personId: Long) : Screen
+    @Serializable
     data class Activity(val personId: Long) : Screen
+    @Serializable
     data object NewConversation : Screen
+    @Serializable
     data class Group(val conversationId: Long, val networks: List<String> = emptyList()) : Screen
+    @Serializable
     data class GroupProfile(val conversationId: Long) : Screen
+    @Serializable
     data class EditGroup(val conversationId: Long) : Screen
+    @Serializable
     data class EditPerson(val personId: Long) : Screen
+    @Serializable
     data class Merge(val preselect: List<Long> = emptyList()) : Screen
+    @Serializable
     data object Suggestions : Screen
+    @Serializable
     data object Logs : Screen
+    @Serializable
     data class LogsFor(val network: String) : Screen
+    @Serializable
     data class AccountSettings(val accountId: String) : Screen
+    @Serializable
     data class NetworkSettings(val network: String) : Screen
+    @Serializable
     data object Scheduled : Screen
+    @Serializable
     data object Labels : Screen
+    @Serializable
     data object Broadcasts : Screen
+    @Serializable
     data object NewBroadcast : Screen
+    @Serializable
     data class Broadcast(val broadcastId: Long) : Screen
+    @Serializable
     data object VoiceSettings : Screen
+    @Serializable
     data object People : Screen
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
+    @Serializable
     data object PeopleDirectory : Screen
+    @Serializable
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
+    @Serializable
     data class GraphMap(val query: String? = null) : Screen
+    @Serializable
     data object GraphNetwork : Screen
+    @Serializable
     data object Profiles : Screen
+    @Serializable
     data class ProfileEdit(val profileId: String) : Screen
+    @Serializable
     data object Settings : Screen
+    /** A page of Settings by itself; route keys map to it through settingsRoute (SettingsRoutes.kt). */
+    @Serializable
     data class SettingsPage(val section: SettingsSection) : Screen
     /** Open-source licences (views.md "About"). */
+    @Serializable
     data object Licences : Screen
     /** One component's licence by its index in the list, or -1 for most's own GNU AGPL-3.0. */
+    @Serializable
     data class LicenceText(val component: Int) : Screen
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
+    @Serializable
     data class Connect(val sharePersonId: Long? = null) : Screen
     /** A one-time code's source view (views.md "One-time codes", Why?), with Not a code open when asked. */
+    @Serializable
     data class CodeSource(val itemId: Long, val notACode: Boolean = false) : Screen
 }
 
-/** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
+/** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
 @Composable
 fun App(client: CoreClient, startScreen: Screen? = null) {
     val api = remember(client) { Api(client) }
@@ -68,11 +107,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
     KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
-    val stack = remember { mutableStateListOf<Screen>(Screen.Hub).also { if (startScreen != null && startScreen != Screen.Hub) it.add(startScreen) } }
-    val current by remember { androidx.compose.runtime.derivedStateOf { stack.last() } }
-    fun push(s: Screen) { stack.add(s) }
-    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun replace(s: Screen) { stack.removeAt(stack.lastIndex); stack.add(s) }
+    // Nothing here reads the stack while composing, so a push or pop does not recompose the app.
+    val stack = rememberBackStack(*listOfNotNull(Screen.Hub, startScreen?.takeIf { it != Screen.Hub }).toTypedArray())
+    fun push(s: Screen) { stack.push(s) }
+    fun pop() { stack.pop() }
+    fun replace(s: Screen) { stack.replace(s) }
 
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
@@ -98,14 +137,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
-            PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
             lateinit var render: @Composable (Screen) -> Unit
             val settingsNav = SettingsNav(open = { push(it) }, openDrafts = {
                 // Back to the hub, on the rail's Drafts entry (views.md "Drafts").
                 hubChrome.pick(DraftsChannel)
-                while (stack.size > 1) pop()
+                stack.popToRoot()
             })
             render = { screen -> when (val s = screen) {
                 Screen.Hub -> HubScreen(api,
@@ -113,6 +151,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { push(Screen.Person(it)) },
                     onAccounts = { push(Screen.Accounts) },
+                    onLabels = { push(Screen.Labels) },
                     onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
@@ -149,7 +188,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onMessage = { id ->
                         // Back to the person view when the profile was opened from it.
-                        if (stack.getOrNull(stack.lastIndex - 1) == Screen.Person(id)) pop() else replace(Screen.Person(id))
+                        if (stack.screens.getOrNull(stack.size - 2) == Screen.Person(id)) pop() else replace(Screen.Person(id))
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
@@ -183,7 +222,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onNetworkSettings = { push(Screen.NetworkSettings(it)) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onLogs = { push(Screen.LogsFor(it)) })
+                    onLogs = { push(Screen.LogsFor(it)) },
+                    onTrackingSettings = { push(settingsRouteScreen("tracking")) })
                 is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
@@ -210,8 +250,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onMerged = { push(Screen.Person(it)) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
-                Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() })
-                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
+                    onNotifications = { push(settingsRouteScreen("notifications")) })
+                Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },
+                    onQuietHours = { push(settingsRouteScreen("quiet-hours")) })
                 is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
@@ -225,7 +267,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenChat = { id, title -> push(Screen.Channel(id, title)) })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                androidx.compose.runtime.key(stack.size, current) { render(current) }
+                // Back pops; the screens slide, and the hub stays alive under the others.
+                NavHost(stack) { render(it) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) },
                     onWhy = { push(Screen.CodeSource(it)) })
