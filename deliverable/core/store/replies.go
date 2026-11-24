@@ -108,6 +108,23 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration) (*rep
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	crows, err := s.DB.QueryContext(ctx, `SELECT key, uses FROM most_reply_context`)
+	if err != nil {
+		return nil, err
+	}
+	defer crows.Close()
+	for crows.Next() {
+		var k string
+		var n int
+		if err = crows.Scan(&k, &n); err != nil {
+			return nil, err
+		}
+		if k == "" {
+			b.Turns = n
+		} else {
+			b.Context[k] = n
+		}
+	}
 	for _, g := range b.Groups {
 		b.Refresh(g)
 		g.Dirty = false
@@ -147,11 +164,36 @@ func (s *Store) SaveReplyGroups(ctx context.Context, b *replies.Bank, useIDs []s
 			return err
 		}
 	}
+	if err = saveReplyContext(ctx, tx, b, false); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
 	for _, g := range b.Groups {
 		g.Dirty = false
+	}
+	b.ContextDirty = map[string]bool{}
+	return nil
+}
+
+// saveReplyContext writes the baseline counts: the changed ones, or all.
+func saveReplyContext(ctx context.Context, tx *sql.Tx, b *replies.Bank, all bool) error {
+	write := func(k string, n int) error {
+		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO most_reply_context (key, uses) VALUES (?, ?)`, k, n)
+		return err
+	}
+	if all || b.ContextDirty[""] {
+		if err := write("", b.Turns); err != nil {
+			return err
+		}
+	}
+	for k, n := range b.Context {
+		if all || b.ContextDirty[k] {
+			if err := write(k, n); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -237,17 +279,21 @@ func (s *Store) ReplaceReplyBank(ctx context.Context, b *replies.Bank) error {
 			}
 		}
 	}
+	if err = saveReplyContext(ctx, tx, b, true); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
 	for _, g := range b.Groups {
 		g.Dirty = false
 	}
+	b.ContextDirty = map[string]bool{}
 	return nil
 }
 
 func clearReplyTables(ctx context.Context, tx *sql.Tx) error {
-	for _, t := range []string{"most_reply_use", "most_reply_stat", "most_reply_variant", "most_reply_group"} {
+	for _, t := range []string{"most_reply_use", "most_reply_stat", "most_reply_variant", "most_reply_group", "most_reply_context"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t); err != nil {
 			return err
 		}

@@ -15,6 +15,20 @@ var (
 		return m
 	}()
 	flightWordNumRe = regexp.MustCompile(`(?i)\bflight\s*#?\s*(\d{1,4})\b`)
+	// airlineNameNumRes find "WestJet 655" and "Air Canada flight 856".
+	airlineNameNumRes = func() map[string]*regexp.Regexp {
+		m := map[string]*regexp.Regexp{}
+		for _, a := range Airlines {
+			names := []string{regexp.QuoteMeta(a.Name)}
+			for _, al := range a.Aliases {
+				if len(al) > 4 {
+					names = append(names, regexp.QuoteMeta(al))
+				}
+			}
+			m[a.Code] = regexp.MustCompile(`(?i)\b(?:` + strings.Join(names, "|") + `)\s+(?:flight\s+)?#?(\d{1,4})\b`)
+		}
+		return m
+	}()
 )
 
 // Detect finds the deliveries, flights and bookings one message speaks of. Markup and rules
@@ -28,6 +42,7 @@ func Detect(in Input) []Finding {
 		fl = pnrOnly(&in)
 	}
 	rules = append(rules, fl...)
+	rules = append(rules, rentalRules(&in)...)
 	out := markup
 	for _, r := range rules {
 		merged := false
@@ -71,6 +86,9 @@ func sameThing(a, b *Finding) bool {
 	if a.Kind != b.Kind {
 		return false
 	}
+	if a.Kind == KindFlight && a.Airline != "" && a.Airline == b.Airline && a.Number == b.Number && a.Number != "" && (a.Date == "" || b.Date == "") {
+		return true
+	}
 	ka := a.Keys()
 	strongA, strongB := len(ka) > 0 && ka[0].Strong(), len(b.Keys()) > 0 && b.Keys()[0].Strong()
 	for _, x := range b.Keys() {
@@ -98,6 +116,8 @@ func fillFrom(d, o *Details) {
 	set(&d.StoreKey, o.StoreKey)
 	set(&d.Item, o.Item)
 	set(&d.Order, o.Order)
+	set(&d.Date, o.Date)
+	set(&d.Number, o.Number)
 	set(&d.PNR, o.PNR)
 	set(&d.Baggage, o.Baggage)
 	set(&d.From.Terminal, o.From.Terminal)
@@ -129,14 +149,14 @@ var candidateWords = []string{
 	"order", "ship", "deliver", "track", "parcel", "package", "colis", "livraison", "commande",
 	"flight", "boarding", "itinerary", "booking", "reservation", "confirmation", "e-ticket", "eticket",
 	"check-in", "check in", "pnr", "record locator", "hotel", "rental", "pick-up", "pickup", "ticket",
-	"schema.org", "arriving", "out for", "in transit", "dispatched", "gate", "departure",
+	"schema.org", "arriving", "out for", "in transit", "dispatched", "gate", "departure", "rental", "pick-up",
 }
 
 // Candidate is a quick check on a message's subject, sender and text: whether it may speak of a
 // delivery or a booking, so the rest are never parsed in full (tracking.md "Backfill").
 func Candidate(subject, text, from string) bool {
 	_, domain, _ := strings.Cut(strings.ToLower(from), "@")
-	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil) {
+	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil || IsTravelAgency(domain) || rentalOfDomain(domain) != nil) {
 		return true
 	}
 	l := strings.ToLower(subject + "\n" + firstChars(text, 4000))
@@ -223,6 +243,8 @@ func StatusLabel(kind, status string) string {
 		return "Landed"
 	case StatusConfirmed:
 		return "Confirmed"
+	case StatusCompleted:
+		return "Completed"
 	}
 	return ""
 }

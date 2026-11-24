@@ -271,14 +271,14 @@ func has(s []Suggestion, text string) bool {
 
 func TestRankQuestionGetsYesNo(t *testing.T) {
 	m := rankBank().Model()
-	got := m.Rank(Incoming{Text: "Are you coming tonight?", Lang: "en", TS: t0}, Context{Contact: "conv:bob"}, t0, 20, 3)
+	got := m.Rank(Incoming{Text: "Are you coming tonight?", Lang: "en", TS: t0}, Context{Contact: "conv:bob"}, t0, Options{N: 20, Show: 3})
 	if !has(got, "Yes") || !has(got, "No") {
 		t.Fatalf("yes/no question: %v", texts(got))
 	}
 	if len(got[0].Why) == 0 {
 		t.Fatal("no reasons")
 	}
-	sk := m.Rank(Incoming{Text: "Prídeš večer?", Lang: "sk", TS: t0}, Context{}, t0, 20, 3)
+	sk := m.Rank(Incoming{Text: "Prídeš večer?", Lang: "sk", TS: t0}, Context{}, t0, Options{N: 20, Show: 3})
 	if !has(sk, "Áno") || !has(sk, "Nie") || has(sk, "Yes") {
 		t.Fatalf("Slovak yes/no question: %v", texts(sk))
 	}
@@ -286,14 +286,14 @@ func TestRankQuestionGetsYesNo(t *testing.T) {
 
 func TestRankThanksGetsWelcome(t *testing.T) {
 	m := rankBank().Model()
-	got := m.Rank(Incoming{Text: "Thanks a lot!", Lang: "en", TS: t0}, Context{}, t0, 20, 3)
+	got := m.Rank(Incoming{Text: "Thanks a lot!", Lang: "en", TS: t0}, Context{}, t0, Options{N: 20, Show: 3})
 	if len(got) == 0 || got[0].Text != "You're welcome" {
 		t.Fatalf("thanks: %v", texts(got))
 	}
 	if has(got, "Thanks!") {
 		t.Fatalf("thanks answered with thanks: %v", texts(got))
 	}
-	sk := m.Rank(Incoming{Text: "Ďakujem veľmi pekne", Lang: "sk", TS: t0}, Context{}, t0, 20, 3)
+	sk := m.Rank(Incoming{Text: "Ďakujem veľmi pekne", Lang: "sk", TS: t0}, Context{}, t0, Options{N: 20, Show: 3})
 	if len(sk) == 0 || sk[0].Text != "Nemáš za čo" {
 		t.Fatalf("Slovak thanks: %v", texts(sk))
 	}
@@ -301,12 +301,12 @@ func TestRankThanksGetsWelcome(t *testing.T) {
 
 func TestRankLanguageMatches(t *testing.T) {
 	m := rankBank().Model()
-	for _, s := range m.Rank(Incoming{Text: "Ahoj, ako sa máš?", Lang: "sk", TS: t0}, Context{}, t0, 30, 5) {
+	for _, s := range m.Rank(Incoming{Text: "Ahoj, ako sa máš?", Lang: "sk", TS: t0}, Context{}, t0, Options{N: 30, Show: 5}) {
 		if g := groupOf(m, s.GroupID, s.Text); g.Lang == "en" {
 			t.Fatalf("English %q in a Slovak chat", s.Text)
 		}
 	}
-	for _, s := range m.Rank(Incoming{Text: "how was it", Lang: "en", TS: t0}, Context{}, t0, 30, 5) {
+	for _, s := range m.Rank(Incoming{Text: "how was it", Lang: "en", TS: t0}, Context{}, t0, Options{N: 30, Show: 5}) {
 		if g := groupOf(m, s.GroupID, s.Text); g.Lang == "sk" {
 			t.Fatalf("Slovak %q in an English chat", s.Text)
 		}
@@ -324,7 +324,7 @@ func groupOf(m *Model, id int64, text string) *Group {
 
 func TestRankIsDiverseAndSkipsLastSent(t *testing.T) {
 	m := rankBank().Model()
-	got := m.Rank(Incoming{Text: "I'll be there", Lang: "en", TS: t0}, Context{}, t0, 30, 3)
+	got := m.Rank(Incoming{Text: "I'll be there", Lang: "en", TS: t0}, Context{}, t0, Options{N: 30, Show: 3})
 	intents := map[string]bool{}
 	for _, s := range got {
 		if intents[s.Intent] {
@@ -336,11 +336,11 @@ func TestRankIsDiverseAndSkipsLastSent(t *testing.T) {
 		t.Fatalf("statement: %v", texts(got))
 	}
 	// Never what the user just sent: "ok" was his last message, so no "Ok" again.
-	again := m.Rank(Incoming{Text: "I'll be there", Lang: "en", TS: t0}, Context{LastMine: Key("OK!")}, t0, 30, 3)
+	again := m.Rank(Incoming{Text: "I'll be there", Lang: "en", TS: t0}, Context{LastMine: Key("OK!")}, t0, Options{N: 30, Show: 3})
 	if has(again, "Ok") {
 		t.Fatalf("repeated the last reply: %v", texts(again))
 	}
-	photo := m.Rank(Incoming{MsgType: "m.image", Lang: "en", TS: t0}, Context{}, t0, 30, 2)
+	photo := m.Rank(Incoming{MsgType: "m.image", Lang: "en", TS: t0}, Context{}, t0, Options{N: 30, Show: 2})
 	if !has(photo, "haha") && !has(photo, "Super") {
 		t.Fatalf("photo: %v", texts(photo))
 	}
@@ -406,7 +406,7 @@ func BenchmarkRank(b *testing.B) {
 	in := Incoming{Text: "Are you coming tonight?", Lang: "en", TS: t0, SinceMyLast: 3 * time.Hour}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = m.Rank(in, Context{Contact: "conv:bob", LastMine: "ok"}, t0, 30, 3)
+		_ = m.Rank(in, Context{Contact: "conv:bob", LastMine: "ok"}, t0, Options{N: 30, Show: 3})
 	}
 }
 

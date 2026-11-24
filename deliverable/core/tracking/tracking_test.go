@@ -326,6 +326,222 @@ func TestNumbersFromCarrierLinks(t *testing.T) {
 	}
 }
 
+// longFiller is a shop email's long header of offers and links, pushing the shipment far down.
+var longFiller = strings.Repeat("<p>Discover our new arrivals and member offers this season, with free returns on every item.</p>\n", 60)
+
+func TestTrackButtonInALongShopEmail(t *testing.T) {
+	// A shop's own tracking page with the number in a query parameter, far below the header; the
+	// order number is near the top, no tracking number is in the text.
+	html := "<html><body><p>Order # 4500123987</p>" + longFiller + `<h2>Your items are on their way</h2>
+<a class="button" href="https://shop.example.com/apps/track?tracking_number=` + upsTest + `&amp;utm_source=email"><span>Track your package</span></a></body></html>`
+	text := "Order # 4500123987\n" + strings.Repeat("Discover our new arrivals and member offers this season, with free returns on every item.\n", 60) +
+		"Your items are on their way\nTrack your package"
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "An update on your order",
+		Text: text, HTML: html, Domain: "shop.example.com"})
+	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "ups" || fs[0].Order != "4500123987" || fs[0].Status != StageInTransit {
+		t.Fatalf("track button: %+v", fs)
+	}
+	// A numeric number in a redirect link is taken only when the email names its carrier.
+	html2 := "<p>Order # 4500123988</p>" + longFiller + `<p>Shipped with Canada Post</p>
+<a href="https://click.shop.example.com/r?tn=7023210039414605&amp;x=1">Track shipment</a>`
+	fs = Detect(Input{Network: "gmail", TS: msgTime(), From: "orders@shop.example.com", FromName: "Example Shop", Subject: "Order update",
+		Text: "Order # 4500123988\nShipped with Canada Post\nTrack shipment", HTML: html2, Domain: "shop.example.com"})
+	if len(fs) != 1 || len(fs[0].Parcels) != 1 || fs[0].Parcels[0].Carrier != "canadapost" {
+		t.Fatalf("named carrier: %+v", fs)
+	}
+	fs = Detect(Input{Network: "gmail", TS: msgTime(), From: "news@shop.example.com", FromName: "Example Shop", Subject: "Weekly picks",
+		Text: "New this week", HTML: `<a href="https://click.shop.example.com/r?tn=7023210039414605">Track your favourites</a>`, Domain: "shop.example.com"})
+	if len(fs) != 0 {
+		t.Fatalf("a newsletter with an unnamed number: %+v", fs)
+	}
+}
+
+func TestAmazonStyleShipmentSection(t *testing.T) {
+	// Amazon-style: no tracking number at all, the order number only in the "Track package" link,
+	// and the shipment section well below the header.
+	html := "<html><body>" + longFiller + `<table><tr><td>Shipment 1 of 2</td></tr><tr><td>Wool Socks</td></tr>
+<tr><td><a href="https://www.amazon.ca/gp/your-account/ship-track?ie=UTF8&amp;orderId=702-1234567-7654322&amp;shipmentId=AbC12dEf3">Track package</a></td></tr></table></body></html>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "shipment-tracking@amazon.ca", FromName: "Amazon.ca", Subject: "Your Amazon.ca order",
+		Text: strings.Repeat("Discover our new arrivals.\n", 200) + "Shipment 1 of 2\nWool Socks\nTrack package", HTML: html, Domain: "amazon.ca"})
+	if len(fs) != 1 || fs[0].Order != "702-1234567-7654322" || fs[0].Store != "Amazon" || fs[0].Status != StageShipped {
+		t.Fatalf("amazon shipment: %+v", fs)
+	}
+	if len(fs[0].Parcels) != 0 {
+		t.Fatalf("the shipment ID is not a tracking number: %+v", fs[0].Parcels)
+	}
+}
+
+// An Air Canada-style itinerary: each segment starts with its date, then the cities and codes, the
+// times and terminals, and only then the flight number; the next segment's date follows it.
+const headedItinerary = `Booking confirmation - 12 Oct 2026: Booking reference: QX7K2B
+
+Booked on 12 Oct 2026
+
+Departure • Sat 12 Dec 2026
+
+Toronto
+YYZ
+
+London
+LHR
+
+18:30 06:40 +1 day
+
+Toronto Pearson Terminal 1  London Heathrow Terminal 2
+
+AC 856 • Operated by Air Canada
+
+Aircraft: Boeing 787-9
+Cabin: Economy
+
+Return • Sun 20 Dec 2026
+
+London
+LHR
+
+Toronto
+YYZ
+
+10:05 13:10
+
+London Heathrow Terminal 2  Toronto Pearson Terminal 1
+
+AC 857 • Operated by Air Canada
+
+Aircraft: Boeing 787-9
+
+Fare rules: tickets are valid until Sun 12 Dec 2027.`
+
+func TestItineraryWithDateHeadedSegments(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: time.Date(2026, 10, 12, 9, 0, 0, 0, toronto), From: "confirmation@aircanada.ca", FromName: "Air Canada",
+		Subject: "Air Canada - Booking Confirmation", Text: headedItinerary, Domain: "aircanada.ca", Zone: toronto})
+	if len(fs) != 2 {
+		t.Fatalf("want two segments: %+v", fs)
+	}
+	out, back := fs[0], fs[1]
+	if out.Number != "856" || out.Date != "2026-12-12" || out.From.Code != "YYZ" || out.To.Code != "LHR" || out.Depart.Local != "2026-12-12T18:30" {
+		t.Fatalf("outbound: %+v", out.Details)
+	}
+	if out.Arrive.Local != "2026-12-13T06:40" {
+		t.Fatalf("arrival the next day: %+v", out.Arrive)
+	}
+	if back.Number != "857" || back.Date != "2026-12-20" || back.From.Code != "LHR" || back.Depart.Local != "2026-12-20T10:05" {
+		t.Fatalf("return: %+v", back.Details)
+	}
+}
+
+func TestEuropeanDatesAndAgencies(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@austrian.com", FromName: "Austrian Airlines", Subject: "Your flight details",
+		Text: "Booking code: ABC12D\n\n15.12.2026\nVienna (VIE) 07:10 - Toronto (YYZ) 10:45\nFlight OS 71\n", Domain: "austrian.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Date != "2026-12-15" || fs[0].Airline != "OS" || fs[0].Depart.Local != "2026-12-15T07:10" {
+		t.Fatalf("dd.mm.yyyy: %+v", fs)
+	}
+	if !Candidate("Your trip", "", "travel@expedia.com") {
+		t.Fatal("agencies are read")
+	}
+	ag := Detect(Input{Network: "gmail", TS: msgTime(), From: "travel@expedia.com", FromName: "Expedia", Subject: "Your flight to Calgary is confirmed",
+		Text: "Itinerary # 7312345678901\nWestJet 655\nFri, Dec 18\nToronto (YYZ) 7:00am - Calgary (YYC) 9:25am\nAirline confirmation: XYZ9AB", Domain: "expedia.com", Zone: toronto})
+	if len(ag) != 1 || ag[0].Airline != "WS" || ag[0].Number != "655" || ag[0].Date != "2026-12-18" || ag[0].PNR != "XYZ9AB" || ag[0].To.Code != "YYC" {
+		t.Fatalf("agency: %+v", ag)
+	}
+}
+
+func TestMarkupWithoutTimesTakesTheTextsDate(t *testing.T) {
+	html := `<div itemscope itemtype="http://schema.org/FlightReservation"><meta itemprop="reservationNumber" content="QX7K2B"/>
+<div itemprop="reservationFor" itemscope itemtype="http://schema.org/Flight"><meta itemprop="flightNumber" content="856"/>
+<div itemprop="airline" itemscope itemtype="http://schema.org/Airline"><meta itemprop="iataCode" content="AC"/></div>
+<div itemprop="departureAirport" itemscope itemtype="http://schema.org/Airport"><meta itemprop="iataCode" content="YYZ"/></div>
+<div itemprop="arrivalAirport" itemscope itemtype="http://schema.org/Airport"><meta itemprop="iataCode" content="LHR"/></div>
+<meta itemprop="departureTime" content=""/><meta itemprop="boardingTime" content=""/></div></div>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@book.example.com", FromName: "Example Travel", Subject: "Your trip",
+		Text: "Your flight AC 856 on Sat 12 Dec 2026 departs at 18:30.", HTML: html, Domain: "book.example.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Method != MethodMarkup || fs[0].Date != "2026-12-12" || fs[0].PNR != "QX7K2B" {
+		t.Fatalf("markup with the text's date: %+v", fs)
+	}
+}
+
+func TestCheckInNoticeWithoutDate(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@aircanada.ca", FromName: "Air Canada", Subject: "Check in for your trip to London",
+		Text: "It's time to check in.\nYour flight AC856.\nCheck in now", Domain: "aircanada.ca"})
+	if len(fs) != 1 || fs[0].Date != "" {
+		t.Fatalf("check-in: %+v", fs)
+	}
+	if k := fs[0].Keys(); len(k) != 1 || k[0].String() != "fnum:AC856" || k[0].Strong() {
+		t.Fatalf("a flight number alone only links: %v", k)
+	}
+}
+
+func TestUpcomingDateOnlyFlightIsNotPast(t *testing.T) {
+	d := Details{Kind: KindFlight, Airline: "AC", Number: "856", Date: "2026-12-12"}
+	start, end := Window(&d)
+	if start == 0 || end <= start {
+		t.Fatalf("window of a date-only flight: %d %d", start, end)
+	}
+}
+
+func TestCarRentalFromARentalCompany(t *testing.T) {
+	vienna, _ := time.LoadLocation("Europe/Vienna")
+	text := `Thanks for renting with Hertz, Alice.
+Confirmation number: K12345678
+
+Pick-up
+Vienna Airport (VIE)
+Sat 1 Aug 2026 at 10:00
+
+Return
+Vienna Airport (VIE)
+Sat 15 Aug 2026 at 08:00
+
+Car class: Compact (VW Golf or similar)`
+	html := `<p>Your reservation</p><a href="https://www.hertz.com/rentacar/reservation/manage?conf=K12345678">Manage booking</a>`
+	fs := Detect(Input{Network: "gmail", TS: time.Date(2026, 7, 2, 9, 0, 0, 0, toronto), From: "reservations@hertz.com", FromName: "Hertz",
+		Subject: "Your Hertz reservation", Text: text, HTML: html, Domain: "hertz.com", Zone: toronto})
+	var car *Finding
+	for i := range fs {
+		if fs[i].Kind == KindCar {
+			car = &fs[i]
+		}
+	}
+	if car == nil {
+		t.Fatalf("no rental: %+v", fs)
+	}
+	if car.Company != "Hertz" || car.Confirmation != "K12345678" || car.From.Code != "VIE" || car.To.Code != "VIE" ||
+		car.Start.Local != "2026-08-01T10:00" || car.End.Local != "2026-08-15T08:00" || !car.Start.ZoneKnown {
+		t.Fatalf("rental: %+v", car.Details)
+	}
+	if got := time.UnixMilli(car.Start.TS).In(vienna).Format("15:04"); got != "10:00" {
+		t.Fatalf("local at the airport: %s", got)
+	}
+	if car.Name != "Compact (VW Golf or similar)" || car.ManageURL == "" {
+		t.Fatalf("class and link: %+v", car.Details)
+	}
+	c := BuildCard(1, &car.Details, toronto)
+	want := map[string]string{"Confirmation": "K12345678", "Company": "Hertz", "Car class": "Compact (VW Golf or similar)",
+		"Pick-up": "Sat 1 Aug 10:00 · Vienna Airport (VIE)", "Return": "Sat 15 Aug 08:00 · Vienna Airport (VIE)"}
+	for _, r := range c.Rows {
+		if w, ok := want[r.Label]; ok && r.Value != w {
+			t.Errorf("%s: %q, want %q", r.Label, r.Value, w)
+		}
+		if r.Label == "Confirmation" && !r.Copy {
+			t.Error("the confirmation number copies")
+		}
+	}
+	if len(c.Links) != 1 || c.Links[0].Kind != "manage" {
+		t.Fatalf("manage link: %+v", c.Links)
+	}
+}
+
+func TestCarRentalMarkup(t *testing.T) {
+	html := `<script type="application/ld+json">{"@context":"http://schema.org","@type":"RentalCarReservation","reservationNumber":"R-998877",
+ "reservationFor":{"@type":"Car","name":"Economy","brand":{"@type":"Brand","name":"Example"},"rentalCompany":{"@type":"Organization","name":"Sixt"}},
+ "pickupLocation":{"@type":"Place","name":"Toronto Pearson","iataCode":"YYZ"},"pickupTime":"2026-12-12T09:00:00",
+ "dropoffLocation":{"@type":"Place","name":"Toronto Pearson","iataCode":"YYZ"},"dropoffTime":"2026-12-14T17:00:00"}</script>`
+	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@book.example.com", HTML: html, Domain: "book.example.com", Zone: toronto})
+	if len(fs) != 1 || fs[0].Kind != KindCar || fs[0].Company != "Sixt" || fs[0].Start.Local != "2026-12-12T09:00" || fs[0].From.Code != "YYZ" {
+		t.Fatalf("markup rental: %+v", fs)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")

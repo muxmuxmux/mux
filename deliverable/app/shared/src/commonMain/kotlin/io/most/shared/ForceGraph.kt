@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -51,12 +52,16 @@ data class ForceLink(val a: Long, val b: Long, val weight: Float = 1f)
 
 /**
  * The simulation: positions and speeds in world units, around (0, 0). [pinnedId] stays fixed at
- * the centre (a profile's person). Plain arrays, so a frame for a few hundred people stays cheap.
+ * the centre (a profile's person). Plain arrays; the push between people uses a Barnes–Hut quadtree,
+ * so a step costs about n·log n and a few thousand people stay smooth (graph.md "Graph page").
  */
-class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Long? = null) {
+class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Long? = null, from: ForceSim? = null) {
     val n = nodes.size
     val x = FloatArray(n)
     val y = FloatArray(n)
+    /** Where everyone was before the last step, for drawing between steps. */
+    val px = FloatArray(n)
+    val py = FloatArray(n)
     private val vx = FloatArray(n)
     private val vy = FloatArray(n)
     private val index = HashMap<Long, Int>(n * 2).also { m -> nodes.forEachIndexed { i, node -> m[node.id] = i } }
@@ -70,6 +75,15 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     var heldY = 0f
     /** How lively the picture is; it cools towards 0 and stops below [AlphaMin]. */
     var alpha = 1f
+    /** Link length and push, 1 by default (the Spacing slider). */
+    var spacing = 1f
+    /** Barnes–Hut's opening angle: a cell further than its size / theta pushes as one. */
+    var theta = 0.9f
+    private val fx = FloatArray(n)
+    private val fy = FloatArray(n)
+    /** Whether this picture continues an earlier one (a filter change) rather than starting a tangle. */
+    var warm = false
+        private set
 
     init {
         val ls = links.mapNotNull { l -> val a = index[l.a]; val b = index[l.b]; if (a == null || b == null || a == b) null else Triple(a, b, l.weight) }
@@ -78,17 +92,57 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         val maxW = ls.maxOfOrNull { it.third }?.coerceAtLeast(0.01f) ?: 1f
         linkW = FloatArray(ls.size) { (ls[it].third / maxW).coerceIn(0.05f, 1f) }
         for (i in ls.indices) { degree[linkA[i]]++; degree[linkB[i]]++ }
-        // Start on a spiral, so the first frames unfold instead of exploding from one point.
+        // Everyone starts at a random place in a disc, a tangle the picture visibly untangles into
+        // its circles (graph.md "Graph page"). The same people always start the same way.
+        val rnd = kotlin.random.Random(nodes.fold(n.toLong()) { h, node -> h * 31 + node.id }.toInt())
+        val disc = StartSpread * sqrt(n.toFloat()) + 20f
         for (i in 0 until n) {
-            val r = 12f * sqrt(i + 0.5f)
-            val a = i * 2.39996f
+            val r = disc * sqrt(rnd.nextFloat())
+            val a = rnd.nextFloat() * 2f * PI.toFloat()
             x[i] = r * cos(a)
             y[i] = r * sin(a)
         }
+        // A changed set of people (a filter) starts from the last picture: people who stay keep
+        // their places, newcomers start next to someone they are linked to, and the picture settles
+        // gently instead of tangling again (graph.md "Filters apply live").
+        if (from != null) {
+            val known = BooleanArray(n)
+            for (i in 0 until n) {
+                val j = from.indexOf(nodes[i].id)
+                if (j >= 0) { x[i] = from.x[j]; y[i] = from.y[j]; known[i] = true }
+            }
+            if (known.any { it }) {
+                for (k in linkA.indices) for ((a, b) in listOf(linkA[k] to linkB[k], linkB[k] to linkA[k])) {
+                    if (!known[a] && known[b]) {
+                        x[a] = x[b] + (rnd.nextFloat() - 0.5f) * LinkLength; y[a] = y[b] + (rnd.nextFloat() - 0.5f) * LinkLength
+                        known[a] = true
+                    }
+                }
+                spacing = from.spacing
+                alpha = WarmAlpha
+                warm = true
+            }
+        }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
+        x.copyInto(px); y.copyInto(py)
+    }
+
+    /**
+     * Sets the Spacing slider's value: link length and push are read from it on every step, and a
+     * change wakes the picture gently so it visibly spreads or tightens. Reports whether it changed.
+     */
+    fun applySpacing(value: Float, reheatTo: Float = SpacingReheat): Boolean {
+        if (value == spacing) return false
+        spacing = value
+        reheat(reheatTo)
+        return true
     }
 
     fun indexOf(id: Long): Int = index[id] ?: -1
+
+    /** A person's position a fraction [t] (0..1) of the way through the last step. */
+    fun drawX(i: Int, t: Float): Float = px[i] + (x[i] - px[i]) * t
+    fun drawY(i: Int, t: Float): Float = py[i] + (y[i] - py[i]) * t
 
     val active: Boolean get() = alpha > AlphaMin || held >= 0
 
@@ -97,6 +151,7 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
 
     /** One step of the simulation. */
     fun tick() {
+        x.copyInto(px); y.copyInto(py)
         // Links pull towards their rest length; a stronger link is shorter and stiffer.
         for (k in linkA.indices) {
             val a = linkA[k]
@@ -104,24 +159,16 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             val dx = x[b] + vx[b] - x[a] - vx[a]
             val dy = y[b] + vy[b] - y[a] - vy[a]
             val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
-            val rest = LinkLength * (1.4f - 0.7f * linkW[k])
+            val rest = LinkLength * spacing * (1.4f - 0.7f * linkW[k])
             val strength = (0.08f + 0.5f * linkW[k]) / min(degree[a], degree[b]).coerceAtLeast(1)
             val f = (d - rest) / d * alpha * strength
             val bias = degree[a].toFloat() / (degree[a] + degree[b])
             vx[b] -= dx * f * bias; vy[b] -= dy * f * bias
             vx[a] += dx * f * (1 - bias); vy[a] += dy * f * (1 - bias)
         }
-        // Everyone pushes everyone apart, gently with distance.
-        for (i in 0 until n) for (j in i + 1 until n) {
-            var dx = x[j] - x[i]
-            var dy = y[j] - y[i]
-            var d2 = dx * dx + dy * dy
-            if (d2 < 1f) { dx = (i - j) * 0.01f + 0.5f; dy = 0.5f; d2 = dx * dx + dy * dy }
-            if (d2 > MaxReach * MaxReach) continue
-            val f = Charge * alpha / d2
-            vx[i] -= dx * f; vy[i] -= dy * f
-            vx[j] += dx * f; vy[j] += dy * f
-        }
+        // Everyone pushes everyone apart, gently with distance; distant groups push as one.
+        repulsion(x, y, Charge * spacing * spacing * alpha, theta, fx, fy)
+        for (i in 0 until n) { vx[i] += fx[i]; vy[i] += fy[i] }
         // A soft pull to the middle keeps separate circles on screen.
         for (i in 0 until n) {
             vx[i] -= x[i] * Gravity * alpha
@@ -133,6 +180,9 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
                 pinnedId != null && nodes[i].id == pinnedId -> { x[i] = 0f; y[i] = 0f; vx[i] = 0f; vy[i] = 0f }
                 else -> {
                     vx[i] *= Friction; vy[i] *= Friction
+                    // A speed limit keeps the first steps of a tangle from flinging people away.
+                    val sp2 = vx[i] * vx[i] + vy[i] * vy[i]
+                    if (sp2 > MaxSpeed * MaxSpeed) { val k = MaxSpeed / sqrt(sp2); vx[i] *= k; vy[i] *= k }
                     x[i] += vx[i]; y[i] += vy[i]
                 }
             }
@@ -140,17 +190,226 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         alpha += (if (held >= 0) 0.3f - alpha else -alpha) * Cooling
     }
 
-    /** Runs the picture until it settles, for tests and a quick first layout. */
-    fun settle(maxTicks: Int = 400) { var t = 0; while (alpha > AlphaMin && t++ < maxTicks) tick() }
+    /** Runs the picture until it settles, for tests and reduced motion. */
+    fun settle(maxTicks: Int = SettleTicks + 20) { var t = 0; while (alpha > AlphaMin && t++ < maxTicks) tick() }
+
+    /** Warm-up before the picture is shown: none for most pictures, a few steps for very big ones. */
+    fun warmUp(ticks: Int = warmUpTicks(n)) { repeat(ticks) { if (alpha > WarmUpStop) tick() } }
+
+    /** The bounds of everyone: min x, min y, max x, max y. */
+    fun bounds(): FloatArray {
+        if (n == 0) return floatArrayOf(-1f, -1f, 1f, 1f)
+        var a = Float.MAX_VALUE; var b = Float.MAX_VALUE; var c = -Float.MAX_VALUE; var d = -Float.MAX_VALUE
+        for (i in 0 until n) { a = min(a, x[i]); b = min(b, y[i]); c = max(c, x[i]); d = max(d, y[i]) }
+        return floatArrayOf(a, b, c, d)
+    }
 
     companion object {
-        const val LinkLength = 70f
-        const val Charge = 900f
-        const val MaxReach = 600f
+        /** Link rest length and push, sized so the bigger faces (radius 32 to 42) don't overlap at rest. */
+        const val LinkLength = 90f
+        const val Charge = 1500f
+        /** How lively a picture continuing an earlier one starts. */
+        const val WarmAlpha = 0.35f
+        /** How lively a Spacing change makes the picture. */
+        const val SpacingReheat = 0.3f
         const val Gravity = 0.03f
-        const val Friction = 0.6f
-        const val Cooling = 0.0228f
+        /** The share of speed kept from one step to the next: high, so the picture moves like a liquid. */
+        const val Friction = 0.82f
+        /** How fast the picture cools: slowly, so the untangling is visible for several seconds. */
+        const val Cooling = 0.011f
         const val AlphaMin = 0.004f
+        /** The most a person moves in one step, in world units. */
+        const val MaxSpeed = 40f
+        /** The random start's disc radius per square root of the number of people. */
+        const val StartSpread = 34f
+        /** Steps from a fresh start until the picture stops (about 500, some 8 seconds at 60 fps). */
+        val SettleTicks: Int = kotlin.math.ceil(kotlin.math.ln(AlphaMin.toDouble()) / kotlin.math.ln(1.0 - Cooling)).toInt()
+        /** Warm-up stops here at the latest. */
+        const val WarmUpStop = 0.8f
+        /**
+         * Frames per step while the picture first untangles: each step is spread over 2.5 frames,
+         * drawn in between, so the untangle takes about 20 seconds at 60 fps without stutter. Later
+         * settles (after a drag) take one step a frame.
+         */
+        const val FramesPerTick = 2.5f
+        /** How long the first untangle shows, in seconds at 60 frames a second. */
+        val SettleSeconds: Float get() = SettleTicks * FramesPerTick / 60f
+
+        /** No hidden warm-up, so the tangle is seen untangling; very big pictures get a few steps. */
+        fun warmUpTicks(n: Int): Int = if (n <= 1500) 0 else 20
+    }
+}
+
+/**
+ * The push between people: each pair pushes apart along the line between them, weaker with distance
+ * (strength / d² times the offset), however far apart; the pull to the middle keeps the picture together.
+ * Barnes–Hut: people are put in a quadtree, and a cell whose size over its distance is under
+ * [theta] pushes as its mass at its centre. Results go to [outX], [outY]; theta 0 is exact.
+ */
+fun repulsion(x: FloatArray, y: FloatArray, strength: Float, theta: Float, outX: FloatArray, outY: FloatArray) {
+    val n = x.size
+    outX.fill(0f); outY.fill(0f)
+    if (n < 2) return
+    val tree = QuadTree(x, y)
+    val theta2 = theta * theta
+    val stack = IntArray(1024)
+    for (i in 0 until n) {
+        val xi = x[i]; val yi = y[i]
+        var top = 0
+        stack[top++] = 0
+        var ax = 0f; var ay = 0f
+        while (top > 0) {
+            val c = stack[--top]
+            val m = tree.mass[c]
+            if (m == 0) continue
+            val body = tree.body[c]
+            var dx = tree.cx[c] - xi
+            var dy = tree.cy[c] - yi
+            var d2 = dx * dx + dy * dy
+            val size = tree.size[c]
+            if (body >= 0 && m == 1) {
+                if (body == i) continue
+                if (d2 < 1f) { dx = (i - body) * 0.01f + 0.5f; dy = 0.5f; d2 = dx * dx + dy * dy }
+                val f = strength / d2
+                ax -= dx * f; ay -= dy * f
+                continue
+            }
+            if (size * size < theta2 * d2 && !tree.contains(c, xi, yi)) {
+                // Far enough: the cell pushes as one.
+                val f = strength * m / d2
+                ax -= dx * f; ay -= dy * f
+                continue
+            }
+            for (q in 0 until 4) {
+                val ch = tree.child[c * 4 + q]
+                if (ch >= 0) {
+                    if (top >= stack.size) continue
+                    stack[top++] = ch
+                }
+            }
+            // People at one point (a leaf with several) push each other gently apart.
+            if (body >= 0 && m > 1) {
+                for (j in tree.leafBodies(c)) {
+                    if (j == i) continue
+                    var ddx = x[j] - xi; var ddy = y[j] - yi
+                    var dd2 = ddx * ddx + ddy * ddy
+                    if (dd2 < 1f) { ddx = (i - j) * 0.01f + 0.5f; ddy = 0.5f; dd2 = ddx * ddx + ddy * ddy }
+                    val f = strength / dd2
+                    ax -= ddx * f; ay -= ddy * f
+                }
+            }
+        }
+        outX[i] = ax; outY[i] = ay
+    }
+}
+
+/** The exact all-pairs push, for tests (same law as [repulsion]). */
+fun repulsionBrute(x: FloatArray, y: FloatArray, strength: Float, outX: FloatArray, outY: FloatArray) {
+    val n = x.size
+    outX.fill(0f); outY.fill(0f)
+    for (i in 0 until n) for (j in 0 until n) {
+        if (i == j) continue
+        var dx = x[j] - x[i]
+        var dy = y[j] - y[i]
+        var d2 = dx * dx + dy * dy
+        if (d2 < 1f) { dx = (i - j) * 0.01f + 0.5f; dy = 0.5f; d2 = dx * dx + dy * dy }
+        val f = strength / d2
+        outX[i] -= dx * f; outY[i] -= dy * f
+    }
+}
+
+/**
+ * A quadtree over points, in flat arrays: each cell has its centre of mass, mass (people), size,
+ * four children (-1 for none) and, for a leaf, its first person (body) with the rest chained.
+ */
+class QuadTree(private val px: FloatArray, private val py: FloatArray) {
+    private var cap = max(8, px.size * 2 + 8)
+    var cx = FloatArray(cap); var cy = FloatArray(cap); var mass = IntArray(cap); var size = FloatArray(cap)
+    var child = IntArray(cap * 4) { -1 }; var body = IntArray(cap) { -1 }
+    private var x0 = FloatArray(cap); private var y0 = FloatArray(cap)
+    private val next = IntArray(px.size) { -1 }
+    private var count = 0
+
+    init {
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (i in px.indices) { minX = min(minX, px[i]); minY = min(minY, py[i]); maxX = max(maxX, px[i]); maxY = max(maxY, py[i]) }
+        val s = max(max(maxX - minX, maxY - minY), 1f) * 1.0001f
+        newCell(minX, minY, s)
+        for (i in px.indices) insert(i)
+        finish(0)
+    }
+
+    private fun newCell(x: Float, y: Float, s: Float): Int {
+        if (count == cap) grow()
+        val c = count++
+        x0[c] = x; y0[c] = y; size[c] = s; mass[c] = 0; body[c] = -1; cx[c] = 0f; cy[c] = 0f
+        for (q in 0 until 4) child[c * 4 + q] = -1
+        return c
+    }
+
+    private fun grow() {
+        cap *= 2
+        cx = cx.copyOf(cap); cy = cy.copyOf(cap); mass = mass.copyOf(cap); size = size.copyOf(cap)
+        x0 = x0.copyOf(cap); y0 = y0.copyOf(cap)
+        body = body.copyOf(cap).also { for (k in count until cap) it[k] = -1 }
+        child = child.copyOf(cap * 4).also { for (k in count * 4 until cap * 4) it[k] = -1 }
+    }
+
+    private fun quadrant(c: Int, x: Float, y: Float): Int {
+        val h = size[c] / 2
+        return (if (x >= x0[c] + h) 1 else 0) + (if (y >= y0[c] + h) 2 else 0)
+    }
+
+    private fun insert(i: Int) {
+        var c = 0
+        var depth = 0
+        while (true) {
+            mass[c]++
+            cx[c] += px[i]; cy[c] += py[i]
+            val leaf = child[c * 4] < 0 && child[c * 4 + 1] < 0 && child[c * 4 + 2] < 0 && child[c * 4 + 3] < 0
+            if (leaf) {
+                if (body[c] < 0) { body[c] = i; return }
+                // Too deep (people at one point): chain them in this leaf.
+                if (depth > 40 || size[c] < 1e-3f) { next[i] = next[body[c]]; next[body[c]] = i; return }
+                // Split: push the leaf's people down one level.
+                var b = body[c]
+                body[c] = -1
+                while (b >= 0) {
+                    val nb = next[b]; next[b] = -1
+                    val q = quadrant(c, px[b], py[b])
+                    val h = size[c] / 2
+                    var ch = child[c * 4 + q]
+                    if (ch < 0) { ch = newCell(x0[c] + (q and 1) * h, y0[c] + (q shr 1) * h, h); child[c * 4 + q] = ch }
+                    // The pushed-down person: a fresh leaf, or chained if two land together.
+                    mass[ch]++; cx[ch] += px[b]; cy[ch] += py[b]
+                    if (body[ch] < 0) body[ch] = b else { next[b] = next[body[ch]]; next[body[ch]] = b }
+                    b = nb
+                }
+            }
+            val q = quadrant(c, px[i], py[i])
+            val h = size[c] / 2
+            var ch = child[c * 4 + q]
+            if (ch < 0) { ch = newCell(x0[c] + (q and 1) * h, y0[c] + (q shr 1) * h, h); child[c * 4 + q] = ch }
+            c = ch
+            depth++
+        }
+    }
+
+    /** Turns sums into centres of mass; a child that holds several chained people keeps them as a leaf. */
+    private fun finish(c: Int) {
+        if (mass[c] > 0) { cx[c] /= mass[c]; cy[c] /= mass[c] }
+        for (q in 0 until 4) { val ch = child[c * 4 + q]; if (ch >= 0) finish(ch) }
+    }
+
+    /** Whether a cell's square holds a point (a cell holding the person itself never pushes as one). */
+    fun contains(c: Int, x: Float, y: Float): Boolean = x >= x0[c] && y >= y0[c] && x <= x0[c] + size[c] && y <= y0[c] + size[c]
+
+    /** The people chained in a leaf. */
+    fun leafBodies(c: Int): List<Int> {
+        val out = ArrayList<Int>()
+        var b = body[c]
+        while (b >= 0) { out.add(b); b = next[b] }
+        return out
     }
 }
 
@@ -163,23 +422,114 @@ private val GroupColours = listOf(
 fun forceGroupColour(group: Long): Color = GroupColours[(((group % GroupColours.size) + GroupColours.size) % GroupColours.size).toInt()]
 
 /**
+ * The force graph's camera and its requests, hoisted so the page's controls can fit everything,
+ * focus a person, or change spacing.
+ */
+class ForceGraphController {
+    var scale by mutableStateOf(1f)
+    var pan by mutableStateOf(Offset.Zero)
+    internal var sim: ForceSim? = null
+    internal var viewSize: Size = Size.Zero
+    /** The space the filter panel takes at the bottom and at the end, which fitting keeps clear of. */
+    var insetBottom = 0f
+    var insetEnd = 0f
+
+    /**
+     * Whether the camera keeps the whole picture in view while it settles; the user's own pan or
+     * zoom turns it off, Fit all turns it back on.
+     */
+    var follow = true
+
+    /** Shows everyone: the picture's bounds fit the view, with a margin. */
+    fun fitAll() {
+        follow = true
+        easeToFit(1f)
+    }
+
+    /** Moves the camera [t] of the way to showing everyone. */
+    internal fun easeToFit(t: Float) {
+        val s = sim ?: return
+        if (viewSize.width <= 0f) return
+        val b = s.bounds()
+        val w = (b[2] - b[0]).coerceAtLeast(1f) + 80f
+        val h = (b[3] - b[1]).coerceAtLeast(1f) + 80f
+        val freeW = (viewSize.width - insetEnd).coerceAtLeast(viewSize.width * 0.2f)
+        val freeH = (viewSize.height - insetBottom).coerceAtLeast(viewSize.height * 0.2f)
+        val ts = min(freeW / w, freeH / h).coerceIn(0.05f, 4f)
+        // Centred in the free part: the view's centre plus pan lands on the middle of the free area.
+        val tp = Offset(-(b[0] + b[2]) / 2f * ts - (viewSize.width - freeW) / 2f, -(b[1] + b[3]) / 2f * ts - (viewSize.height - freeH) / 2f)
+        scale += (ts - scale) * t
+        pan += (tp - pan) * t
+    }
+
+    /** Moves the picture to a person and zooms in on them. */
+    fun focus(id: Long, zoom: Float = 1.6f) {
+        val s = sim ?: return
+        val i = s.indexOf(id)
+        if (i < 0) return
+        follow = false
+        scale = max(scale, zoom)
+        pan = Offset(-s.x[i] * scale, -s.y[i] * scale)
+    }
+}
+
+/** The people a selection keeps prominent: the person and everyone linked to them (first level). */
+fun neighbourhood(links: List<ForceLink>, id: Long?): Set<Long> {
+    if (id == null) return emptySet()
+    val out = HashSet<Long>()
+    out.add(id)
+    for (l in links) {
+        if (l.a == id) out.add(l.b)
+        if (l.b == id) out.add(l.a)
+    }
+    return out
+}
+
+/** A person's drawn radius in world units: 26 by default, up to 34 the more connected; 40 when picked. */
+fun forceRadius(weight: Float, picked: Boolean): Float = if (picked) 48f else 32f + 10f * weight.coerceIn(0f, 1f)
+
+/**
+ * The zoom from which a person's name shows (graph.md "Graph page"): the most connected from 0.45,
+ * the least from 0.8, so names fill in as the user zooms closer.
+ */
+fun nameScaleFor(weight: Float): Float = 0.8f - 0.35f * weight.coerceIn(0f, 1f)
+
+fun nameShown(weight: Float, scale: Float): Boolean = scale >= nameScaleFor(weight)
+
+/**
  * A live force graph. Drag a person to pull them and their links around; drag the background to
- * pan, pinch to zoom; tap a person for [onTap]. Pictures load as they come; names show once people
- * are big enough on screen, and always for [highlightId].
+ * pan, pinch to zoom; tap a person for [onTap], the background for [onBackground]. With [selectedId]
+ * set, that person and their first-level links stay prominent and the rest fades. Names show once
+ * people are big enough on screen, always for the selection, never with [hideNames].
  */
 @Composable
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
-    highlightId: Long? = null, onTap: (ForceNode) -> Unit) {
-    val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId) }
+    highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
+    hideNames: Boolean = false, matchIds: Set<Long>? = null, onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    // A new set of people (a filter change) continues from the last picture.
+    val last = remember { arrayOfNulls<ForceSim>(1) }
+    val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId, from = last[0]).also { last[0] = it } }
     var frame by remember { mutableIntStateOf(0) }
-    var scale by remember(sim) { mutableStateOf(1f) }
-    var pan by remember(sim) { mutableStateOf(Offset.Zero) }
+    var ready by remember(sim) { mutableStateOf(false) }
+    // Where drawing is within the current step (see ForceSim.FramesPerTick), and whether the first
+    // untangle's slow pace still applies.
+    var phase by remember(sim) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var slow by remember(sim) { mutableStateOf(true) }
     val pictures = remember(nodes) { mutableStateMapOf<Long, ImageBitmap>() }
     val reducedMotion = rememberReducedMotion()
     val measurer = rememberTextMeasurer()
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val labelColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
+    // While searching, only the matches stay prominent (not their links); otherwise the selection
+    // and its first-level neighbours.
+    // Measured names, kept while the people and the theme stay the same.
+    val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
+    val prominent = remember(links, highlightId, matchIds) { matchIds ?: neighbourhood(links, highlightId) }
+    val searching = matchIds != null
+    controller.sim = sim
+    // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
+    LaunchedEffect(sim, spacing) { if (ready) sim.applySpacing(spacing) else sim.spacing = spacing }
     LaunchedEffect(nodes) {
         // The most connected first, so the pictures people look at load first.
         for (node in nodes.sortedByDescending { it.weight }) {
@@ -188,19 +538,43 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         }
     }
     LaunchedEffect(sim) {
-        // With reduced motion the picture is laid out at once and only moves when dragged.
-        if (reducedMotion) { sim.settle(); frame++ }
+        slow = !reducedMotion && !sim.warm
+        phase = 1f
+        sim.spacing = spacing
+        // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
+        // stays in view until the user moves it. With reduced motion it is laid out at once and
+        // only moves when dragged. Once settled, nothing is drawn until something changes.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { if (reducedMotion) sim.settle() else sim.warmUp() }
+        ready = true
+        withFrameNanos { }
+        // A fresh picture is fitted at once; a continued one is followed as it settles.
+        if (sim.warm) controller.follow = true else controller.fitAll()
+        frame++
         while (true) {
             withFrameNanos { }
-            if (sim.active) { sim.tick(); frame++ }
+            if (sim.active) {
+                // The first untangle runs slowly, a step every FramesPerTick frames, drawn in
+                // between; a grab or a later settle runs a step a frame.
+                if (slow && sim.held >= 0) slow = false
+                if (slow) {
+                    phase += 1f / ForceSim.FramesPerTick
+                    while (phase >= 1f) { sim.tick(); phase -= 1f }
+                } else {
+                    sim.tick(); phase = 1f
+                }
+                if (controller.follow && sim.held < 0) controller.easeToFit(0.08f)
+                frame++
+            } else if (phase < 1f) {
+                // Finish drawing the last step, then stop drawing.
+                phase = 1f; slow = false; frame++
+            }
         }
     }
-    fun radius(node: ForceNode, big: Boolean): Float = (if (big) 26f else 12f + 10f * node.weight.coerceIn(0f, 1f))
     Canvas(modifier.pointerInput(sim) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val centre = Offset(size.width / 2f, size.height / 2f)
-            fun toWorld(p: Offset) = (p - centre - pan) / scale
+            fun toWorld(p: Offset) = (p - centre - controller.pan) / controller.scale
             val w = toWorld(down.position)
             var hit = -1
             var best = Float.MAX_VALUE
@@ -208,7 +582,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 val dx = sim.x[i] - w.x
                 val dy = sim.y[i] - w.y
                 val d = sqrt(dx * dx + dy * dy)
-                val r = radius(sim.nodes[i], sim.nodes[i].id == pinnedId) + 10f / scale
+                val node = sim.nodes[i]
+                val r = forceRadius(node.weight, node.id == pinnedId || node.id == highlightId) + 10f / controller.scale
                 if (d <= r && d < best) { best = d; hit = i }
             }
             var moved = 0f
@@ -234,54 +609,76 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                     val c = ev.calculateCentroid(useCurrent = true)
                     val p = ev.calculatePan()
                     moved += p.getDistance()
-                    val ns = (scale * z).coerceIn(0.2f, 4f)
+                    if (moved >= 12f || z != 1f) controller.follow = false
+                    val ns = (controller.scale * z).coerceIn(0.05f, 4f)
                     // Zoom around the fingers, then follow the pan.
-                    if (c != Offset.Unspecified) pan = (pan + centre - c) * (ns / scale) - centre + c
-                    scale = ns
-                    pan += p
+                    if (c != Offset.Unspecified) controller.pan = (controller.pan + centre - c) * (ns / controller.scale) - centre + c
+                    controller.scale = ns
+                    controller.pan += p
                     ev.changes.forEach { it.consume() }
                 }
+                if (moved < 12f) onBackground()
             }
         }
     }) {
         @Suppress("UNUSED_EXPRESSION") frame
-        val centre = Offset(size.width / 2f, size.height / 2f) + pan
-        fun at(i: Int) = Offset(centre.x + sim.x[i] * scale, centre.y + sim.y[i] * scale)
+        controller.viewSize = size
+        if (!ready) return@Canvas
+        val scale = controller.scale
+        val centre = Offset(size.width / 2f, size.height / 2f) + controller.pan
+        val t = phase.coerceIn(0f, 1f)
+        fun at(i: Int) = Offset(centre.x + sim.drawX(i, t) * scale, centre.y + sim.drawY(i, t) * scale)
+        val selecting = searching || prominent.isNotEmpty()
         for (k in sim.linkA.indices) {
             val a = sim.linkA[k]
             val b = sim.linkB[k]
-            val same = sim.nodes[a].group == sim.nodes[b].group
-            val c = if (same) forceGroupColour(sim.nodes[a].group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
-            drawLine(c, at(a), at(b), strokeWidth = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f))
+            val na = sim.nodes[a]; val nb = sim.nodes[b]
+            val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
+            val same = na.group == nb.group
+            var c = if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
+            var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
+            if (mine) { c = forceGroupColour(sim.nodes[sim.indexOf(highlightId!!)].group).copy(alpha = 0.95f); width *= 2.2f }
+            else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)
+            drawLine(c, at(a), at(b), strokeWidth = width)
         }
-        val showNames = scale >= 0.9f && sim.n <= 400
+        // Names fill in with zoom, the most connected first, on a soft halo so they read over links.
+        val halo = surface.copy(alpha = 0.78f)
         for (i in 0 until sim.n) {
             val node = sim.nodes[i]
-            val big = node.id == pinnedId || node.id == highlightId
-            val r = radius(node, big) * scale
+            val big = node.id == pinnedId || (!searching && node.id == highlightId)
+            val r = forceRadius(node.weight, big) * scale
             val p = at(i)
             if (p.x < -r || p.y < -r || p.x > size.width + r || p.y > size.height + r) continue
+            val dim = if (selecting && node.id !in prominent) 0.2f else 1f
             val ring = forceGroupColour(node.group)
-            drawCircle(surface, r + 2.5f, p)
-            drawCircle(ring, r + 1.5f, p)
+            drawCircle(surface.copy(alpha = dim), r + 2.5f, p)
+            drawCircle(ring.copy(alpha = dim), r + 1.5f, p)
             val pic = pictures[node.id]
             if (pic != null) {
                 val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(p, r)) }
                 clipPath(clip) {
                     drawImage(pic, srcOffset = IntOffset.Zero, srcSize = IntSize(pic.width, pic.height),
-                        dstOffset = IntOffset((p.x - r).roundToInt(), (p.y - r).roundToInt()), dstSize = IntSize((2 * r).roundToInt(), (2 * r).roundToInt()))
+                        dstOffset = IntOffset((p.x - r).roundToInt(), (p.y - r).roundToInt()), dstSize = IntSize((2 * r).roundToInt(), (2 * r).roundToInt()),
+                        alpha = dim)
                 }
             } else {
-                drawCircle(ring.copy(alpha = 0.85f), r, p)
+                drawCircle(ring.copy(alpha = 0.85f * dim), r, p)
                 if (r >= 7f) {
-                    val t = measurer.measure(node.name.take(1).uppercase(), TextStyle(color = Color.White, fontSize = (r * 0.9f / density).sp))
+                    val t = measurer.measure(node.name.take(1).uppercase(), TextStyle(color = Color.White.copy(alpha = dim), fontSize = (r * 0.9f / density).sp))
                     drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f))
                 }
             }
             if (big) drawCircle(ring, r + 4f, p, style = Stroke(width = 2.5f))
-            if (big || (showNames && r >= 14f)) {
-                val label = measurer.measure(node.name.substringBefore(' ').take(14), TextStyle(color = labelColour, fontSize = 10.sp))
-                drawText(label, topLeft = Offset(p.x - label.size.width / 2f, p.y + r + 3f))
+            val named = !hideNames && (big || (selecting && node.id in prominent) || (!selecting && nameShown(node.weight, scale)))
+            if (named) {
+                val label = labels.getOrPut(node.id) {
+                    measurer.measure(node.name.substringBefore(' ').take(14), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                }
+                val tl = Offset(p.x - label.size.width / 2f, p.y + r + 3f)
+                val pad = 3f * density
+                drawRoundRect(halo.copy(alpha = halo.alpha * dim), Offset(tl.x - pad, tl.y - pad / 2), Size(label.size.width + 2 * pad, label.size.height + pad),
+                    androidx.compose.ui.geometry.CornerRadius(label.size.height / 2f))
+                drawText(label, topLeft = tl, alpha = dim)
             }
         }
     }

@@ -34,7 +34,8 @@ class SuggestedRepliesTest {
         assertFalse(replyChipsShown(on, dm, theirs, draft = "Sure", replying = false, editing = false), "typing")
         assertFalse(replyChipsShown(on, dm, theirs, "", replying = true, editing = false), "replying to a message")
         assertFalse(replyChipsShown(on, dm, theirs, "", replying = false, editing = true), "editing")
-        assertFalse(replyChipsShown(ReplySettings(), dm, theirs, "", false, false), "learned suggestions off by default")
+        assertTrue(replyChipsShown(ReplySettings(), dm, theirs, "", false, false), "learned suggestions on by default")
+        assertFalse(replyChipsShown(ReplySettings(learned = false), dm, theirs, "", false, false), "learned suggestions off")
         assertFalse(replyChipsShown(on.copy(chats = false), dm, theirs, "", false, false), "Show in chats off")
         assertFalse(replyChipsShown(null, dm, theirs, "", false, false), "settings not read yet")
         assertFalse(replyChipsShown(on, dm.copy(kind = "email_thread", network = "gmail"), theirs, "", false, false), "email")
@@ -56,7 +57,7 @@ class SuggestedRepliesTest {
         // Typing, a reply in progress, or learned suggestions off hide them.
         assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(wa), timeline, "Sure", false, false))
         assertEquals(null, replyChipsTarget(on, ReplyTarget.Existing(wa), timeline, "", replying = true, editing = false))
-        assertEquals(null, replyChipsTarget(ReplySettings(), ReplyTarget.Existing(wa), timeline, "", false, false))
+        assertEquals(null, replyChipsTarget(ReplySettings(learned = false), ReplyTarget.Existing(wa), timeline, "", false, false))
         // No chips for a target that is not an existing chat, or an email thread.
         assertEquals(null, replyChipsTarget(on, null, timeline, "", false, false))
         val mail = PersonChannel(id = 30, network = "gmail", kind = "email_thread")
@@ -67,11 +68,12 @@ class SuggestedRepliesTest {
     fun settingsDecodeWithTheDocumentedDefaults() {
         val defaults = MostJson.decodeFromString(ReplySettings.serializer(), "{}")
         assertTrue(defaults.system, "system suggestions on by default")
-        assertFalse(defaults.learned, "learned suggestions off by default")
-        assertEquals(listOf(true, true, 20, 3, 60), listOf(defaults.chats, defaults.notifications, defaults.candidates, defaults.show, defaults.halfLifeDays))
+        assertTrue(defaults.learned, "learned suggestions on by default")
+        assertEquals(40, defaults.minConfidence, "a strict default threshold")
+        assertEquals(listOf(true, true, 20, 60), listOf(defaults.chats, defaults.notifications, defaults.candidates, defaults.halfLifeDays))
         val s = MostJson.decodeFromString(ReplySettings.serializer(),
-            """{"system":false,"learned":true,"chats":true,"notifications":false,"candidates":30,"show":2,"half_life_days":90,"built_ts":5}""")
-        assertEquals(ReplySettings(false, true, true, false, 30, 2, 90, 5), s)
+            """{"system":false,"learned":true,"chats":true,"notifications":false,"candidates":30,"show":2,"half_life_days":90,"min_confidence":25,"built_ts":5}""")
+        assertEquals(ReplySettings(false, true, true, false, 30, 90, 25, 5), s)
     }
 
     private class Recorder : CoreClient {
@@ -109,6 +111,47 @@ class SuggestedRepliesTest {
         assertEquals("Deleted", replyStateLabel("deleted"))
         assertEquals("Reading your messages… 2000 of 8000", replyProgressLabel(ReplyStatus(running = true, scanned = 2000, total = 8000)))
         assertEquals("Reads your short sent messages of the last 2 years", replyProgressLabel(ReplyStatus()))
+    }
+
+    @Test
+    fun confidenceSliderAndTrial() {
+        // Fewer is strict, More is loose, in steps of 5 %, and the value round-trips.
+        assertEquals(80, confidenceAtSlider(0f))
+        assertEquals(5, confidenceAtSlider(1f))
+        for (v in listOf(5, 25, 40, 60, 80)) assertEquals(v, confidenceAtSlider(confidenceSliderPosition(v)))
+        assertTrue(confidenceSliderPosition(40) < confidenceSliderPosition(25), "a lower threshold sits towards More")
+        assertEquals("Only when at least 40% sure", thresholdLabel(40))
+        assertEquals("Yes · 62%", trialLine(ReplySuggestion("Yes", confidence = 0.62)))
+        assertEquals("No · 12% · hidden", trialLine(ReplySuggestion("No", confidence = 0.123, hidden = true)))
+        // The core answers hidden candidates only for Try a message; they decode as such.
+        val r = MostJson.decodeFromString(ReplySuggestions.serializer(),
+            """{"suggestions":[{"text":"Yes","confidence":0.62},{"text":"No","confidence":0.12,"hidden":true}],"lang":"en"}""")
+        assertEquals(listOf(false, true), r.suggestions.map { it.hidden })
+    }
+
+    @Test
+    fun liveExamplesFollowTheSlider() {
+        val ex = MostJson.decodeFromString(ReplyExample.serializer(), """{"conversation_id":4,"network":"telegram","title":"Bob",
+            "text":"Are you coming?","candidates":[{"text":"Yes","confidence":0.62,"supported":true},
+            {"text":"ok","confidence":0.3,"supported":false},{"text":"No","confidence":0.21,"supported":true}]}""")
+        fun shown(pct: Int) = exampleChips(ex.candidates, pct).filter { it.second }.map { it.first.text }
+        assertEquals(listOf("Yes"), shown(40))
+        assertEquals(listOf("Yes", "No"), shown(20), "a lower threshold shows more")
+        assertEquals(emptyList(), shown(80))
+        // A reply the message does not support never shows, however low the threshold.
+        assertFalse("ok" in shown(5))
+        // Hidden candidates stay listed, so the page can grey them out with their confidence.
+        assertEquals(3, exampleChips(ex.candidates, 80).size)
+        // Never more than five chips.
+        val many = (1..8).map { ReplySuggestion("r$it", confidence = 0.5, supported = true) }
+        assertEquals(MaxReplyChips, exampleChips(many, 10).count { it.second })
+    }
+
+    @Test
+    fun thresholdIsSentAsSet() = runTest {
+        val core = Recorder()
+        Api(core).setReplySettings(minConfidence = 25)
+        assertEquals("replies.set" to buildJsonObject { put("min_confidence", 25) }, core.calls.last())
     }
 
     @Test

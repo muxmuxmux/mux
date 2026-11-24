@@ -102,6 +102,12 @@ func Fold(ev []Evidence) Details {
 		if lastStatus != "" {
 			d.Status = lastStatus
 		}
+		if d.Status == "" {
+			d.Status = StatusConfirmed
+			if d.Kind == KindFlight || d.Kind == KindTrain || d.Kind == KindBus {
+				d.Status = FlightScheduled
+			}
+		}
 	}
 	if d.Date == "" && d.Depart.Local != "" {
 		d.Date = datePart(d.Depart.Local)
@@ -265,6 +271,12 @@ func Window(d *Details) (start, end int64) {
 			end = start + int64(3*time.Hour/time.Millisecond)
 		}
 	}
+	if start == 0 && d.Date != "" && (d.Kind == KindFlight || d.Kind == KindTrain || d.Kind == KindBus) {
+		// Only the day is known: the whole day counts, so an upcoming flight is never "past".
+		if t, err := time.Parse("2006-01-02", d.Date); err == nil {
+			start, end = t.UnixMilli(), t.Add(36*time.Hour).UnixMilli()
+		}
+	}
 	if end == 0 && start > 0 {
 		end = start
 		if d.Kind == KindFlight || d.Kind == KindEvent {
@@ -283,4 +295,91 @@ func DelayText(min int) string {
 		return fmt.Sprintf("%d min", min)
 	}
 	return ""
+}
+
+// Settle gives a trip that is over its final status (tracking.md "Past trips"): a flight that has
+// not reported landing is Landed after its arrival, or Departed when only its departure is known;
+// a stay, rental, event or booking is Completed. Cancelled stays cancelled; deliveries are left.
+func Settle(d *Details, now time.Time) {
+	if d.Kind == KindDelivery || d.Status == StatusCancelled {
+		return
+	}
+	start, end := Window(d)
+	n := now.UnixMilli()
+	switch d.Kind {
+	case KindFlight, KindTrain, KindBus:
+		switch {
+		case d.Status == FlightLanded:
+		case d.Arrive.TS > 0 && d.Arrive.TS < n:
+			d.Status = FlightLanded
+		case d.Arrive.TS == 0 && start > 0 && end < n:
+			d.Status = FlightDeparted
+		}
+	default:
+		if end > 0 && end < n {
+			d.Status = StatusCompleted
+		}
+	}
+}
+
+// TripTitle names a trip by where it went and when: "Trip to Vienna, Aug 2026". The destination is
+// where the longest stop was made (a round trip's turning point), or the last arrival of a one-way
+// trip, or the stay's name; the month is the trip's first departure.
+func TripTitle(legs []Details, loc *time.Location) string {
+	if loc == nil {
+		loc = time.Local
+	}
+	var flights []Details
+	var stay string
+	var first int64
+	for _, d := range legs {
+		s, _ := Window(&d)
+		if s > 0 && (first == 0 || s < first) {
+			first = s
+		}
+		switch d.Kind {
+		case KindFlight, KindTrain, KindBus:
+			flights = append(flights, d)
+		case KindLodging:
+			if stay == "" {
+				stay = d.Name
+			}
+		}
+	}
+	for i := 1; i < len(flights); i++ {
+		for j := i; j > 0; j-- {
+			a, _ := Window(&flights[j-1])
+			b, _ := Window(&flights[j])
+			if b < a {
+				flights[j-1], flights[j] = flights[j], flights[j-1]
+			}
+		}
+	}
+	dest := ""
+	if len(flights) > 0 {
+		best, bestGap := len(flights)-1, int64(-1)
+		for i := 0; i+1 < len(flights); i++ {
+			_, end := Window(&flights[i])
+			next, _ := Window(&flights[i+1])
+			if gap := next - end; gap > bestGap {
+				best, bestGap = i, gap
+			}
+		}
+		if bestGap < int64(24*time.Hour/time.Millisecond) {
+			best = len(flights) - 1
+		}
+		to := flights[best].To
+		dest = firstNonEmpty(AirportCity(to.Code), to.Name, to.Code)
+	}
+	if dest == "" {
+		dest = stay
+	}
+	t := "Trip"
+	if dest != "" {
+		t += " to " + dest
+	}
+	if first > 0 {
+		t += ", " + time.UnixMilli(first).In(loc).Format("Jan 2006")
+	}
+	return t
 }

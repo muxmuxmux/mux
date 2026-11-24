@@ -666,9 +666,10 @@ object Notifications {
         val openPi = PendingIntent.getActivity(context, requestCode, openIntent(context, conv),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed or the
-        // choice the user tapped, never by itself. The choices are the learned suggestions; the system
-        // may add its own smart replies and actions unless the user turned them off
-        // (suggested-replies.md).
+        // choice the user tapped, never by itself. The choices are the learned suggestions that cleared
+        // the threshold. Android's System UI shows an app's choices instead of the assistant's
+        // generated replies, never both, so a message with none of ours carries no choices and the
+        // system's own smart replies may appear (suggested-replies.md "System suggestions").
         val replyPi = PendingIntent.getBroadcast(
             context, requestCode,
             Intent(context, ReplyReceiver::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_CONVERSATION, conversationId),

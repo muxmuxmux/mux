@@ -154,3 +154,89 @@ func TestCardsAreNotNetworks(t *testing.T) {
 		t.Errorf("a contact saved twice should be suggested: %+v", sugg)
 	}
 }
+
+// A number that is not E.164 in the SIM's region (a foreign number saved without its country code,
+// a short code) is kept on the card as written and shown, but is never a key; an existing card
+// without it gains it on the next sync, and syncing again changes nothing (contacts.md).
+func TestNumbersThatAreNotE164(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	people.SetDefaultRegion("")
+	o := Options{Network: "androidcontacts", Store: s}
+
+	// A card as an earlier sync left it: the contact's only number was dropped, so it has no keys.
+	old, _, _ := s.EnsureIdentity(ctx, "androidcontacts", "device/k1", "")
+	_ = s.SetIdentityName(ctx, old, "Alice Example")
+	other, _, _ := s.EnsureIdentity(ctx, "gmessages", "1.70", "")
+	_ = s.AddIdentityKey(ctx, other, "phone", "+97688001234")
+
+	contacts := []Contact{
+		// Eight digits with no country code: not a possible number in Canada.
+		{Key: "k1", Name: "Alice Example", Phones: []string{"  88  001234 "}},
+		// A number with its country code is a key; the short code and a duplicate are kept once.
+		{Key: "k2", Name: "Bob Example", Phones: []string{"+976 8800 5678", "*99", "*99", "PAGER"}},
+	}
+	res, err := Sync(ctx, o, "CA", contacts)
+	if err != nil || res.Cards != 2 || res.Changed != 2 {
+		t.Fatalf("first sync: %+v, %v", res, err)
+	}
+	if keys, _ := s.IdentityKeys(ctx, old); len(keys) != 0 {
+		t.Errorf("a number that is not E.164 must not become a key: %v", keys)
+	}
+	if raw, _ := s.IdentityRawPhones(ctx, old); len(raw) != 1 || raw[0] != "88 001234" {
+		t.Errorf("the existing card should gain the number as written: %q", raw)
+	}
+	bob, _, _ := s.EnsureIdentity(ctx, "androidcontacts", "device/k2", "")
+	if keys, _ := s.IdentityKeys(ctx, bob); len(keys) != 1 || keys[0] != [2]string{"phone", "+97688005678"} {
+		t.Errorf("keys: %v", keys)
+	}
+	if raw, _ := s.IdentityRawPhones(ctx, bob); len(raw) != 1 || raw[0] != "*99" {
+		t.Errorf("raw phones: %q", raw)
+	}
+
+	// Idempotent: the same address book changes nothing.
+	if res, err = Sync(ctx, o, "CA", contacts); err != nil || res.Changed != 0 {
+		t.Fatalf("resync: %+v, %v", res, err)
+	}
+
+	// The profile shows the number; the card does not merge with the +976 identity by guessing.
+	e := people.NewEngine(s)
+	if _, err = e.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if personOf(t, s, old) == personOf(t, s, other) {
+		t.Error("a number without a country code must not merge by a guessed country")
+	}
+	phonesOf := func(identity int64) []string {
+		sums, err := e.Summaries(ctx, []int64{personOf(t, s, identity)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range sums {
+			for _, ii := range p.Identities {
+				if ii.ID == identity {
+					return ii.Phones
+				}
+			}
+		}
+		return nil
+	}
+	if phones := phonesOf(old); len(phones) != 1 || phones[0] != "88 001234" {
+		t.Errorf("profile phones: %q", phones)
+	}
+	if phones := phonesOf(bob); len(phones) != 2 || phones[0] != "+97688005678" || phones[1] != "*99" {
+		t.Errorf("keys first, then numbers as written: %q", phones)
+	}
+
+	// The number fixed on the phone (country code added) becomes a key and the raw copy goes.
+	contacts[0].Phones = []string{"+976 88 001234"}
+	if res, err = Sync(ctx, o, "CA", contacts); err != nil || res.Changed != 1 {
+		t.Fatalf("fixed: %+v, %v", res, err)
+	}
+	if raw, _ := s.IdentityRawPhones(ctx, old); len(raw) != 0 {
+		t.Errorf("raw phones after fix: %q", raw)
+	}
+	if keys, _ := s.IdentityKeys(ctx, old); len(keys) != 1 || keys[0][1] != "+97688001234" {
+		t.Errorf("keys after fix: %v", keys)
+	}
+}

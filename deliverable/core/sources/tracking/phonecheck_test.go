@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/sources/gmail"
 	"most/core/store"
 	trk "most/core/tracking"
 )
@@ -60,6 +61,84 @@ func TestPhoneCopy(t *testing.T) {
 	fmt.Printf("findings: %d from markup, %d from rules, %d from unauthenticated sources\n", res.Markup, res.Rules, res.FailedAuth)
 	fmt.Printf("created: %d deliveries, %d flights, %d other bookings; groups not created: %v\n", res.Deliveries, res.Flights, res.Others, res.SkippedByWhy)
 	fmt.Printf("deliveries by carrier: %s\nflights by airline: %s\n", counts(res.ByCarrier), counts(res.ByAirline))
+	fmt.Printf("past (archived) by kind and year: %s\npast flights by airline: %s\ntrips: %d past, %d upcoming\n",
+		counts(res.PastByYear), counts(res.PastByAirline), res.PastTrips, res.UpcomingTrips)
+	// Which kind of sender the past items came from: an airline, a booking site, or another sender.
+	if rows, err := db.Query(`SELECT t.kind, it.payload FROM most_tracking t JOIN most_tracking_source s ON s.tracking_id = t.id
+		JOIN most_item it ON it.native_id = s.item_native_id WHERE t.archived_ts > 0 AND t.kind <> 'delivery'`); err == nil {
+		by := map[string]int{}
+		for rows.Next() {
+			var kind, payload string
+			if rows.Scan(&kind, &payload) != nil {
+				continue
+			}
+			var p struct {
+				From struct {
+					Addr string `json:"addr"`
+				} `json:"from"`
+			}
+			_ = json.Unmarshal([]byte(payload), &p)
+			_, dom, _ := strings.Cut(strings.ToLower(p.From.Addr), "@")
+			cat := "other"
+			for _, a := range trk.Airlines {
+				for _, d := range a.Domains {
+					if dom == d || strings.HasSuffix(dom, "."+d) {
+						cat = "airline:" + a.Code
+					}
+				}
+			}
+			if cat == "other" && trk.IsTravelAgency(dom) {
+				cat = "booking site"
+			}
+			by[kind+" from "+cat]++
+		}
+		rows.Close()
+		fmt.Printf("past item sources by sender: %s\n", counts(by))
+	}
+	// A rough estimate of the lookback's matches: the stored emails the search phrases match, per
+	// account, scaled from the stored span to the lookback's days.
+	if rows, err := db.Query(`SELECT it.account_id, it.ts, it.payload FROM most_item it WHERE it.kind = 'email' AND it.from_me = 0`); err == nil {
+		type acc struct {
+			n, hit    int
+			min, maxT int64
+		}
+		per := map[string]*acc{}
+		for rows.Next() {
+			var id, payload string
+			var ts int64
+			if rows.Scan(&id, &ts, &payload) != nil {
+				continue
+			}
+			a := per[id]
+			if a == nil {
+				a = &acc{min: ts, maxT: ts}
+				per[id] = a
+			}
+			a.n++
+			a.min, a.maxT = min(a.min, ts), max(a.maxT, ts)
+			var p struct {
+				Subject string `json:"subject"`
+				Text    string `json:"text"`
+			}
+			_ = json.Unmarshal([]byte(payload), &p)
+			l := strings.ToLower(p.Subject + "\n" + p.Text)
+			for _, ph := range gmail.LookbackPhrases {
+				if strings.Contains(l, ph) {
+					a.hit++
+					break
+				}
+			}
+		}
+		rows.Close()
+		i := 0
+		for _, a := range per {
+			i++
+			days := max(1, float64(a.maxT-a.min)/float64(24*time.Hour/time.Millisecond))
+			est := float64(a.hit) * float64(LookbackDays) / days
+			fmt.Printf("account %d: %d stored emails over %.0f days, %d match the lookback phrases; about %.0f in %d days (cap %d)\n",
+				i, a.n, days, a.hit, est, LookbackDays, LookbackLimit)
+		}
+	}
 	// Per chat: kind, status, how many sources and how they were found; no data.
 	rows, err := db.Query(`SELECT t.kind, t.status, c.archived,
 		(SELECT COUNT(*) FROM most_tracking_source s WHERE s.tracking_id = t.id),

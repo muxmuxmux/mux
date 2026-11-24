@@ -52,7 +52,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
-  chat each with a status card, optional live updates, reminders and a 60-day backfill.
+  chat each with a status card, optional live updates, reminders, past trips and a two-year backfill.
 - [requests.md](requests.md): message requests, friend requests and invitations per network, and
   the Requests view.
 - [imessage.md](imessage.md): iMessage on macOS.
@@ -73,9 +73,11 @@ fetches from every source itself, the way Beeper's on-device mode does.
   birthday notifications, and on a world map.
 - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
 - [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
-  opt-in replies learned on the device from the user's own short messages, in chats and
-  notifications.
+  replies learned on the device from the user's own short messages (on by default), shown in chats
+  and notifications only when the model is confident.
 - [sync.md](sync.md): syncing user-curated state between devices.
+- [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
+  suspicious links and the optional Google Safe Browsing check.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 

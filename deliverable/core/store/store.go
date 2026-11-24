@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -256,6 +257,46 @@ func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) 
 		WHERE id = ? AND COALESCE(json_extract(extra, '$.handle'), '') <> ?`, handle, id, handle)
 }
 
+// IdentityRawPhones returns the phone numbers kept as written in an identity's extras: a contact
+// card's numbers that could not be read as E.164 (contacts.md), shown but never used as keys.
+func (s *Store) IdentityRawPhones(ctx context.Context, id int64) ([]string, error) {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.raw_phones') END, '')
+		FROM most_identity WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || raw == "" {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var out []string
+	if err = json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, nil // not a list: treated as none, and the next write replaces it
+	}
+	return out, nil
+}
+
+// SetIdentityRawPhones replaces the numbers kept as written in an identity's extras, removing the
+// field when phones is empty. It reports whether anything changed.
+func (s *Store) SetIdentityRawPhones(ctx context.Context, id int64, phones []string) (bool, error) {
+	cur, err := s.IdentityRawPhones(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if slices.Equal(cur, phones) {
+		return false, nil
+	}
+	if len(phones) == 0 {
+		return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_remove(extra, '$.raw_phones')
+			WHERE id = ? AND json_valid(extra)`, id)
+	}
+	b, err := json.Marshal(phones)
+	if err != nil {
+		return false, err
+	}
+	return true, s.execIdentityChange(ctx, id, `UPDATE most_identity SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.raw_phones', json(?))
+		WHERE id = ?`, string(b), id)
+}
+
 // RemoveIdentityKey deletes one key of an identity.
 func (s *Store) RemoveIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
 	return s.execIdentityChange(ctx, identityID, `DELETE FROM most_identity_key WHERE identity_id = ? AND type = ? AND value = ?`, identityID, typ, value)
@@ -481,8 +522,10 @@ const conversationSelect = `
 		EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
-	LEFT JOIN most_item p ON p.id = (
-		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1)
+	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
+		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)
+			AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1) ELSE (
+		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1) END
 	LEFT JOIN most_identity pi ON pi.id = p.sender_identity_id`
 
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
@@ -516,7 +559,8 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	if limit <= 0 {
 		limit = 200
 	}
-	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`
+	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`
 	if !includeArchived {
 		where += ` AND c.archived = 0`
 	}
@@ -584,6 +628,49 @@ type Item struct {
 	Reactions []Reaction `json:"reactions,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
 	Reply *ReplyPreview `json:"reply,omitempty"`
+	// Via marks an item shown in a view that gathers it from its own conversation, such as a
+	// tracking chat or a trip (tracking.md "What is in a chat").
+	Via *ItemVia `json:"via,omitempty"`
+}
+
+// ItemVia says where a gathered item comes from.
+type ItemVia struct {
+	// Label is "from Amazon email", "from UPS text".
+	Label string `json:"label"`
+	// Authenticated is false for a source that did not pass the authentication gate.
+	Authenticated bool `json:"authenticated"`
+	// ConversationID is the item's own conversation.
+	ConversationID int64 `json:"conversation_id"`
+}
+
+// ItemsByNativeIDs returns the stored items with these native IDs, with their relations folded,
+// in no particular order.
+func (s *Store) ItemsByNativeIDs(ctx context.Context, ids []string) ([]*Item, error) {
+	var out []*Item
+	for start := 0; start < len(ids); start += 400 {
+		batch := ids[start:min(start+400, len(ids))]
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.native_id IN (`+placeholders(len(batch))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			it, err := scanItem(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, it)
+		}
+		rows.Close()
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	return out, s.foldRelations(ctx, out)
 }
 
 // KindPending is the item kind of a WhatsApp message that could not be decrypted yet: a silent

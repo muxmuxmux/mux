@@ -27,6 +27,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/graph"
+	"most/core/links"
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/outbound"
@@ -179,9 +180,14 @@ type Core struct {
 	graphFetching atomic.Bool
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
 	graphTG graphTelegram
+	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
+	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 
 	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
 	replies replyEngine
+
+	// linkSB is the optional Safe Browsing check of links (links.go, links.md "Safe Browsing").
+	linkSB links.SafeBrowsing
 
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
@@ -441,6 +447,9 @@ func (c *Core) startAll() {
 	c.ready = true
 	c.mu.Unlock()
 	c.publish(map[string]any{"type": "core.ready"})
+	// The reply bank's first build, or a rebuild after a model update, in the background
+	// (suggested-replies.md "Backfill and Rebuild").
+	c.maybeBackfillReplies()
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
@@ -455,6 +464,8 @@ func (c *Core) startAll() {
 	}()
 	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
 	c.pollGraphTelegram()
+	// The Graph page's network is computed in the background shortly after start.
+	c.warmGraph()
 	// Requests are read once at start, then on the timer (requests.md "Polling").
 	c.pollRequests()
 }
@@ -588,6 +599,10 @@ func (c *Core) Shutdown() {
 		br.StopWithTimeout(5 * time.Second)
 	}
 	c.peopleWG.Wait()
+	// A pending Tracking kick must not start a scan while the sources are being waited for.
+	if t := c.trk.kickTimer.Swap(nil); t != nil {
+		t.Stop()
+	}
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

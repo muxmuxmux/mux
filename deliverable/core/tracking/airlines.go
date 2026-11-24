@@ -185,3 +185,29 @@ func AirportName(code string) string { return airports[strings.ToUpper(code)].na
 
 // knownAirport reports whether a code is in the table.
 func knownAirport(code string) bool { _, ok := airports[code]; return ok }
+
+// TravelAgencies are booking sites and apps whose emails carry other airlines' flights.
+var TravelAgencies = []string{"expedia.com", "expedia.ca", "booking.com", "kayak.com", "kayak.ca", "hopper.com", "flighthub.com",
+	"priceline.com", "trip.com", "skyscanner.net", "skyscanner.ca", "orbitz.com", "travelocity.com", "edreams.com", "kiwi.com",
+	"cheapoair.com", "justfly.com", "aeroplan.com", "tripit.com", "airbnb.com", "airbnb.ca", "hotels.com", "agoda.com", "google.com"}
+
+// IsTravelAgency reports a booking site's domain.
+func IsTravelAgency(domain string) bool {
+	for _, d := range TravelAgencies {
+		if domainIs(domain, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// AirportCity is an airport's city: its short name without the airport's own name ("London" for
+// "London Heathrow"), or "".
+func AirportCity(code string) string {
+	n := AirportName(code)
+	for _, suffix := range []string{" Heathrow", " Gatwick", " Stansted", " Luton", " Pearson", " Billy Bishop", " JFK", " LaGuardia",
+		" O'Hare", " Midway", " Charles de Gaulle", " Orly", " Malpensa", " Haneda", " Narita", " Incheon", " Pudong", " Sabiha Gökçen", " Dulles", " National"} {
+		n = strings.TrimSuffix(n, suffix)
+	}
+	return n
+}

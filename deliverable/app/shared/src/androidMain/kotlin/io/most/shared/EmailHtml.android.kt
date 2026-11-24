@@ -3,6 +3,8 @@ package io.most.shared
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -38,6 +40,7 @@ private class EmailViewState {
     var inline = true
     var onHeight: (Int) -> Unit = {}
     var onLink: (String) -> Unit = {}
+    var onLinkLongPress: (String) -> Unit = {}
     var onZoom: (Float) -> Unit = {}
 }
 
@@ -79,9 +82,11 @@ actual fun EmailWebView(
     zoom: Float,
     onZoom: (Float) -> Unit,
     onPinch: () -> Unit,
+    onLinkLongPress: (String) -> Unit,
 ) {
     val heightCb = rememberUpdatedState(onHeight)
     val linkCb = rememberUpdatedState(onLink)
+    val longLinkCb = rememberUpdatedState(onLinkLongPress)
     val zoomCb = rememberUpdatedState(onZoom)
     val pinchCb = rememberUpdatedState(onPinch)
     var view by remember { mutableStateOf<FitWebView?>(null) }
@@ -125,6 +130,8 @@ actual fun EmailWebView(
                         }
                     }
                     state.scale = resources.displayMetrics.density
+                    // The full-screen view takes touches itself: a long-press on a link shows the link sheet.
+                    if (!inline) setOnLongClickListener { v -> linkUnderTouch(v as WebView) { state.onLinkLongPress(it) } }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             state.onLink(request.url.toString())
@@ -174,6 +181,7 @@ actual fun EmailWebView(
                 val state = v.tag as EmailViewState
                 state.onHeight = { heightCb.value(it) }
                 state.onLink = { linkCb.value(it) }
+                state.onLinkLongPress = { longLinkCb.value(it) }
                 state.onZoom = { zoomCb.value(it) }
                 if (state.document != document || state.allowRemote != allowRemote || (inline && state.zoom != zoom)) {
                     state.document = document
@@ -191,7 +199,10 @@ actual fun EmailWebView(
             Box(
                 Modifier.matchParentSize()
                     .pointerInput(Unit) {
-                        detectTapGestures(onTap = { at -> view?.let { tap(it, at.x, at.y) } })
+                        detectTapGestures(
+                            onTap = { at -> view?.let { tap(it, at.x, at.y) } },
+                            onLongPress = { at -> view?.let { v -> longPress(v, at.x, at.y) { longLinkCb.value(it) } } },
+                        )
                     }
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -225,6 +236,45 @@ private fun tap(v: WebView, x: Float, y: Float) {
     v.dispatchTouchEvent(up)
     down.recycle()
     up.recycle()
+}
+
+/**
+ * A long-press on the inline view: a touch is put down where the finger is, so the page reports the
+ * link under it, then cancelled, so nothing opens.
+ */
+private fun longPress(v: WebView, x: Float, y: Float, onLink: (String) -> Unit) {
+    val t = SystemClock.uptimeMillis()
+    val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+    v.dispatchTouchEvent(down)
+    down.recycle()
+    v.postDelayed({
+        linkUnderTouch(v, onLink)
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(t, now, MotionEvent.ACTION_CANCEL, x, y, 0)
+        v.dispatchTouchEvent(cancel)
+        cancel.recycle()
+    }, 120)
+}
+
+/** Reports the link under the last touch, if any; true when there was one. */
+private fun linkUnderTouch(v: WebView, onLink: (String) -> Unit): Boolean {
+    val hit = v.hitTestResult
+    return when (hit.type) {
+        WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+            hit.extra?.takeIf { it.isNotBlank() }?.let(onLink)
+            hit.extra != null
+        }
+        WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+            // The extra is the image; the link's address comes from the focused node.
+            val msg = Handler(Looper.getMainLooper()) { m ->
+                m.data.getString("url")?.takeIf { it.isNotBlank() }?.let(onLink)
+                true
+            }.obtainMessage()
+            v.requestFocusNodeHref(msg)
+            true
+        }
+        else -> false
+    }
 }
 
 /**

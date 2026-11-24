@@ -41,8 +41,13 @@ type replySettings struct {
 	Chats         bool `json:"chats"`
 	Notifications bool `json:"notifications"`
 	Candidates    int  `json:"candidates"`
-	Show          int  `json:"show"`
-	HalfLifeDays  int  `json:"half_life_days"`
+	// Show is the most chips at once: fixed (replies.MaxShow), not a setting.
+	Show         int `json:"-"`
+	HalfLifeDays int `json:"half_life_days"`
+	// MinConfidence is the threshold in percent: a suggestion shows only when at least this sure.
+	MinConfidence int `json:"min_confidence"`
+	// ModelVersion is the version the bank was last built with; an older one is rebuilt at start.
+	ModelVersion int `json:"-"`
 	// BuiltTS is when the backfill or the last Rebuild finished (ms), 0 for never.
 	BuiltTS int64 `json:"built_ts"`
 }
@@ -51,27 +56,52 @@ func (s replySettings) halfLife() time.Duration {
 	return time.Duration(s.HalfLifeDays) * 24 * time.Hour
 }
 
+// replyModelVersion is the bank's layout; a bank built by an older one is rebuilt at start
+// (version 2 added the baseline of answered messages, most_reply_context).
+const replyModelVersion = 2
+
+// options are the ranker's options from the settings; all also answers hidden candidates.
+func (s replySettings) options(all bool) replies.Options {
+	return replies.Options{N: s.Candidates, Show: s.Show, MinConfidence: float64(s.MinConfidence) / 100,
+		MinSupport: replies.DefaultMinSupport, All: all}
+}
+
+// replyBankStale reports whether the bank needs a backfill: never built, or built by an older model.
+func (c *Core) replyBankStale(s replySettings) bool {
+	return s.BuiltTS == 0 || s.ModelVersion < replyModelVersion
+}
+
+// maybeBackfillReplies runs the backfill at start when learned suggestions are on and the bank is
+// missing or old (suggested-replies.md "Backfill and Rebuild"). The scan runs on its own goroutine.
+func (c *Core) maybeBackfillReplies() {
+	if s := c.replySettings(c.ctx); s.Learned && c.replyBankStale(s) {
+		c.startReplyRebuild()
+	}
+}
+
 func (c *Core) replySettings(ctx context.Context) replySettings {
 	s := replySettings{System: true, Chats: true, Notifications: true, Candidates: replies.DefaultCandidates,
-		Show: replies.DefaultShow, HalfLifeDays: replies.DefaultHalfLifeDays}
+		Show: replies.MaxShow, HalfLifeDays: replies.DefaultHalfLifeDays, MinConfidence: replies.DefaultMinConfidence}
 	prefs, err := c.Store.Prefs(ctx, repliesScope)
 	if err != nil {
 		return s
 	}
 	s.System = prefs["system"] != "0"
-	s.Learned = prefs["learned"] == "1"
+	// On by default, on a new install and wherever the user never turned it off.
+	s.Learned = prefs["learned"] != "0"
 	s.Chats = prefs["chats"] != "0"
 	s.Notifications = prefs["notifications"] != "0"
 	if n, err := strconv.Atoi(prefs["candidates"]); err == nil && (n == 10 || n == 20 || n == 30) {
 		s.Candidates = n
 	}
-	if n, err := strconv.Atoi(prefs["show"]); err == nil && n >= 1 && n <= 5 {
-		s.Show = n
-	}
 	if n, err := strconv.Atoi(prefs["half_life_days"]); err == nil && n >= 7 && n <= 365 {
 		s.HalfLifeDays = n
 	}
+	if n, err := strconv.Atoi(prefs["min_confidence"]); err == nil && n >= 5 && n <= 80 {
+		s.MinConfidence = n
+	}
 	s.BuiltTS, _ = strconv.ParseInt(prefs["built_ts"], 10, 64)
+	s.ModelVersion, _ = strconv.Atoi(prefs["model_version"])
 	return s
 }
 
@@ -81,8 +111,8 @@ type replySetParams struct {
 	Chats         *bool `json:"chats"`
 	Notifications *bool `json:"notifications"`
 	Candidates    *int  `json:"candidates"`
-	Show          *int  `json:"show"`
 	HalfLifeDays  *int  `json:"half_life_days"`
+	MinConfidence *int  `json:"min_confidence"`
 }
 
 func onOff(b bool) string {
@@ -113,17 +143,17 @@ func (c *Core) setReplySettings(ctx context.Context, p replySetParams) (replySet
 		}
 		set["candidates"] = strconv.Itoa(*p.Candidates)
 	}
-	if p.Show != nil {
-		if n := *p.Show; n < 1 || n > 5 {
-			return before, errors.New("show must be from 1 to 5")
-		}
-		set["show"] = strconv.Itoa(*p.Show)
-	}
 	if p.HalfLifeDays != nil {
 		if n := *p.HalfLifeDays; n < 7 || n > 365 {
 			return before, errors.New("the half-life must be from 7 to 365 days")
 		}
 		set["half_life_days"] = strconv.Itoa(*p.HalfLifeDays)
+	}
+	if p.MinConfidence != nil {
+		if n := *p.MinConfidence; n < 5 || n > 80 {
+			return before, errors.New("the confidence threshold must be from 5 to 80 %")
+		}
+		set["min_confidence"] = strconv.Itoa(*p.MinConfidence)
 	}
 	for k, v := range set {
 		if err := c.Store.SetPref(ctx, repliesScope, k, v); err != nil {
@@ -145,7 +175,7 @@ func (c *Core) setReplySettings(ctx context.Context, p replySetParams) (replySet
 	// Open chats follow the switches (the chip row).
 	c.publish(map[string]any{"type": "replies.changed"})
 	// The first time learned suggestions are on, the backfill reads the stored sent messages.
-	if after.Learned && !before.Learned && after.BuiltTS == 0 {
+	if after.Learned && !before.Learned && c.replyBankStale(after) {
 		c.startReplyRebuild()
 	}
 	return after, nil
@@ -255,7 +285,10 @@ func (c *Core) startReplyRebuild() bool {
 	}
 	c.replies.running, c.replies.scanned, c.replies.total = true, 0, 0
 	c.replies.mu.Unlock()
+	// Shutdown waits for it, so it never writes to a closed store.
+	c.peopleWG.Add(1)
 	go func() {
+		defer c.peopleWG.Done()
 		start := time.Now()
 		n, groups, err := c.rebuildReplies(c.ctx)
 		if err != nil {
@@ -367,6 +400,9 @@ func (c *Core) rebuildReplies(ctx context.Context) (int, int, error) {
 	}
 	c.replies.bank, c.replies.model = fresh, nil
 	c.replies.scanned = n
+	if err = c.Store.SetPref(ctx, repliesScope, "model_version", strconv.Itoa(replyModelVersion)); err != nil {
+		return n, len(fresh.Groups), err
+	}
 	if err = c.Store.SetPref(ctx, repliesScope, "built_ts", strconv.FormatInt(c.now().UnixMilli(), 10)); err != nil {
 		return n, len(fresh.Groups), err
 	}
@@ -394,7 +430,7 @@ func (c *Core) suggestForConversation(ctx context.Context, s replySettings, conv
 	if err != nil {
 		return nil, "", err
 	}
-	out := m.Rank(in, rctx, c.now(), s.Candidates, s.Show)
+	out := m.Rank(in, rctx, c.now(), s.options(false))
 	if out == nil {
 		out = []replies.Suggestion{}
 	}
@@ -583,6 +619,15 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 		}
 		s, err := c.setReplySettings(ctx, p)
 		return s, ok, err
+	case "replies.examples":
+		p, err := parse[struct {
+			Limit int `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ex, err := c.replyExamples(ctx, p.Limit)
+		return ex, ok, err
 	case "replies.status":
 		return c.replyStatus(ctx), ok, nil
 	case "replies.list":
@@ -614,7 +659,7 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 		m, err := c.modelLocked(ctx, s)
 		var sugg []replies.Suggestion
 		if err == nil {
-			sugg = m.Rank(in, replies.Context{}, c.now(), s.Candidates, s.Show)
+			sugg = m.Rank(in, replies.Context{}, c.now(), s.options(true))
 		}
 		c.replies.mu.Unlock()
 		if err != nil {

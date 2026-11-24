@@ -5,8 +5,8 @@
 - **System suggestions:** Android's own smart replies and actions on message notifications. The
   phone generates them, not `most`. On by default.
 - **Learned suggestions:** replies `most` learns on the device from the user's own short sent
-  messages, ranked for each incoming message by a small, explainable model. Off until the user
-  turns them on.
+  messages, ranked for each incoming message by a small, explainable model, and shown only when
+  the model is confident. On by default; the user can turn them off.
 
 Nothing is ever sent automatically. A suggestion is sent only by the user's tap on it in a
 notification or a long-press on a chip in a chat (see [safety.md](safety.md)). Everything learned
@@ -23,9 +23,25 @@ Each message notification lets the system add its own suggestions:
 - The notification is a MessagingStyle notification with the conversation's recent messages, so the
   system has context (see [apps.md](apps.md#android-notifications)).
 
-Whether suggestions appear depends on the phone. Google's Android System Intelligence (Pixel and
-other phones with it) and Samsung's One UI are known to supply smart replies for messaging
-notifications **[unverified]**. On other phones the switch changes nothing visible.
+Whether suggestions appear depends on the phone. The system's suggestions come from the
+notification assistant: Google's Android System Intelligence on Pixel phones **[unverified]**, and
+on the user's Galaxy S23 Ultra (Android 17, One UI) Android's own `ExtServices` assistant
+(`android.ext.services.notification.Assistant`), with reply and action generation on
+(`nas_generate_replies`, `nas_generate_actions`, at most 3) and System UI's smart suggestions on
+(`ssin_enabled`), as `dumpsys notification` and `device_config` show. Whether One UI's notification
+shade draws them is **[unverified]**. On other phones the switch changes nothing visible.
+
+**Ours and the system's do not combine.** In AOSP System UI an app's own choices
+(`RemoteInput.setChoices`) replace the assistant's generated replies: when a notification has
+choices, the generated ones are not shown, whatever `setAllowGeneratedReplies` says; contextual
+actions are separate and still show. This is from the AOSP source (`SmartReplyStateInflater`),
+not observed on a device **[unverified on One UI and Pixel]**. So, with ours given priority:
+
+- when learned suggestions clear the threshold for a message, the Reply action carries them as its
+  choices (at most 5), and only they show;
+- when none clears it (or learned suggestions or **Show in notifications** are off), the action
+  carries no choices, so the system's generated replies may appear;
+- generated replies and contextual actions are allowed either way, unless the user turned them off.
 
 **System suggestions in notifications** (Settings → Suggested replies, on by default) turns both
 flags off when off. A system suggestion is sent only when the user taps it, through the same Reply
@@ -49,7 +65,7 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
   "hehe") is one form.
 - **Grouping:** close variants form one group:
   - a short synonym list shipped with `most`, in English and Slovak, kept small and generic: ok,
-    okay, k; yes, yeah, yep; áno, hej, jj; thanks, thx, thank you; ďakujem, dík, diky, vďaka;
+    okay, k; yes, yeah, yep; no (counted as English, since a Slovak "no" means "yeah"); áno, hej, jj; thanks, thx, thank you; ďakujem, dík, diky, vďaka;
     you're welcome, np, no problem; hi, hey, hello; ahoj, čau; good night, gn; dobrú noc; haha,
     lol; sorry, sry; prepáč; on my way, omw; neviem; idk; and a few more;
   - otherwise a small edit distance between the normalised forms: one edit for forms of 5 or more
@@ -83,20 +99,27 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
 
 ### What is learned
 
-For every eligible reply, the bank also notes what it answered: the latest message before it in
-the conversation, when that came from someone else within 6 hours. It keeps only counts of that
-message's features per reply group (below), never its text.
+The bank notes what each of the user's messages answered: the latest message before it in the
+conversation, when that came from someone else within 6 hours (only his first message after it
+answers it). It keeps only counts of that message's features (below), never its text:
+
+- per reply group, for each eligible short reply;
+- in a **baseline** over every answered message, whatever the reply: short, long, a photo or a
+  voice note. The baseline is what lets the model tell that a long message or a link usually gets a
+  long reply, so no short suggestion fits.
 
 ### The decision model
 
-For an incoming message the model picks the best few suggestions (default 3, from 1 to 5) out of
-the top N candidates by score (N is 10, 20 or 30; default 20), plus every pinned reply. It runs in
-the core, on the device, with no model file.
+For an incoming message the model considers the top N candidates by score (N is 10, 20 or 30;
+default 20) plus every pinned reply, gives each a **confidence**, and shows the best ones whose
+confidence clears the threshold, at most 5 (a fixed limit, not a setting). Most messages show none, one or
+two. It runs in the core, on the device, with no model file.
 
 **Features of the incoming message**, from its text and kind, in memory only:
 
 | Feature | How |
 |---|---|
+| length, link | short (3 words or fewer), long (over 12 words or 80 characters); a link in it |
 | question, yes/no question, open question | a `?`, or a question word; a yes/no question starts with a verb ("are", "can", "do", "ideš", "máš", …) rather than "what", "when", "kedy", "čo", … |
 | greeting, thanks, apology | word lists in English and Slovak |
 | time or scheduling | today, tomorrow, tonight, at, dnes, zajtra, večer, weekdays, a clock time |
@@ -105,33 +128,60 @@ the core, on the device, with no model file.
 | reaction | their latest message is a reaction |
 | language | the conversation's language: the most common detected language of its last 20 messages |
 | time of day | morning (5–11), day (11–17), evening (17–22), night, in the phone's time zone |
-| contact | the conversation's stable key |
+| contact | the conversation's stable key (learned like any other feature) |
 | time since the user's last reply | under an hour, under a day, longer |
 
-**Features of each candidate:** its intent, language, uses (global, and with this contact), and its
-decayed score, which carries recency.
+**Features of each candidate:** its intent, language, how often it answered a message, and the
+features of the messages it answered.
 
-**Score** of a candidate for a message, the sum of:
+### Confidence
 
-- frequency and recency: ln(1 + decayed score);
-- this contact: 0.6 × ln(1 + uses in this conversation);
-- what was learned: for each feature of the message, 0.8 × ln of how much likelier that feature is
-  before this group than before any reply (an m-estimate, so a group with little history scores
-  neutral), each term clamped to ±1.5;
-- a small hand-made table of intent fits, such as a yes/no question favouring affirmative and
-  negative replies, thanks favouring "you're welcome", a greeting favouring a greeting, an apology
-  favouring acknowledgements, a photo favouring praise, love and laughter, the night favouring
-  "good night";
-- 0.3 for a pinned reply.
+The confidence of a candidate is the model's estimate of the chance that the user would answer
+this message with this reply group. It is a tempered naive-Bayes posterior over the candidates
+plus **something else**, the class of every answered message that no candidate answered (long
+replies, media, one-off phrases):
 
-**Shown suggestions:**
+- each class starts from how many messages it answered (a pinned reply counts one more);
+- each feature of the message multiplies in how often that feature came before the class, as an
+  m-estimate pulled towards the baseline rate (m = 2), so a class with little history stays neutral;
+  each feature counts at the power 0.7, which keeps naive Bayes from being overconfident. A feature
+  the baseline never saw (a new contact) says nothing;
+- the small hand-made table of intent fits adds its weight (×0.5, in log odds): a yes/no question
+  favours affirmative and negative replies, thanks favours "you're welcome", a greeting a greeting,
+  an apology acknowledgements, a photo praise, love and laughter, the night "good night";
+- the posteriors are normalised over the candidates and something else, so the confidences of one
+  message add up to at most 1.
 
-- only candidates in the conversation's language, or with no language; with no known language,
-  any;
-- never the group of the user's own last message in the conversation;
-- diverse: at most one per intent (other replies compare by group), so never three kinds of "ok";
-- ranked by score, best first. Each suggestion carries its top reasons ("used 14 times", "often
-  answers questions", "fits a yes/no question"), which Settings shows.
+A suggestion shows only when:
+
+- its confidence is at least the threshold (**Only show confident suggestions**, default **40 %**);
+- the message supports it: its features and intent fit favour it over an average answered
+  message. A frequent reply such as "ok" therefore never shows on frequency alone;
+- it is in the conversation's language, or has no language (with no known language, any);
+- it is not the group of the user's own last message in the conversation;
+- it is the best of its intent (other replies compare by group), so never three kinds of "ok".
+
+When something else is likely, as after a long message, a link or media without a question that
+the user usually answers at length, nothing shows. Each suggestion carries its top reasons
+("answered 14 messages", "often answers questions", "fits yes/no questions").
+
+**Calibration.** The default threshold comes from replaying the user's own history in time order:
+for each message he answered, the model ranks with only what it had learned before it, and a shown
+suggestion is a hit when its group is the one he replied with. On the first calibration (353
+answered messages, 160 of them with a short reply; the first 50 only learned):
+
+| Threshold | Messages with a suggestion | Hit (same group) | Same intent |
+|---|---|---|---|
+| none | 79 % | 7 % | 10 % |
+| 10 % | 24 % | 8 % | 12 % |
+| 20 % | 11 % | 6 % | 13 % |
+| 30 % | 7 % | 9 % | 14 % |
+| 40 % | 5 % | 14 % | 21 % |
+| 50 % | 4 % | 17 % | 25 % |
+
+Only 30 of the 303 replayed messages were answered with a phrase the bank already held as a
+candidate, so no threshold reaches a 30 % hit rate on this history; the default of 40 % keeps the
+chips rare. `replies.Calibrate` runs the replay.
 
 The model takes well under 5 ms per message on a phone: it scores at most 30 candidates against
 about ten features, from an in-memory copy of the bank that is re-read after each change.
@@ -161,9 +211,12 @@ stored. There is no timer and no background loop (see [battery.md](battery.md)).
 
 ### Backfill and Rebuild
 
-- Turning learned suggestions on for the first time scans the stored sent messages of the last 2
-  years, off the main thread, with progress on the Settings page. **Rebuild from my messages** runs
-  the same scan.
+- **Backfill:** at the first start with learned suggestions on (new installs, and existing ones
+  where the user never turned them off), and at the first start after the model's layout changes
+  (the `model_version` preference), the core scans the stored messages of the last 2 years in the
+  background, never on the main thread, with progress on the Settings page. It takes about a tenth
+  of a second on a typical history. Turning learned suggestions on again later starts it when the
+  bank was never built. **Rebuild from my messages** runs the same scan.
 - A rebuild is idempotent: it recounts every group from the stored messages, so two rebuilds give
   the same bank. Pinned replies and deleted groups are kept, with their flags.
 - **Clear all learned data** deletes every tracked group, count, deletion and pinned reply. The
@@ -176,15 +229,26 @@ stored. There is no timer and no background loop (see [battery.md](battery.md)).
 The page says at the top: "Everything here is learned and kept on this device. It never leaves it."
 
 - **System suggestions in notifications:** on by default.
-- **Learned suggestions:** off by default. Under it, shown while it is on:
+- **Learned suggestions:** on by default. Under it, shown while it is on:
   - **Show in chats** (on);
-  - **Show in notifications** (on);
+  - **Show in notifications** (on), with the same threshold as chats;
   - **Candidates to consider:** 10, 20 or 30 (20);
-  - **Suggestions to show:** 1 to 5 (3);
+  - **Only show confident suggestions:** a slider from **Fewer** to **More**, with its value ("Only
+    when at least 40% sure"): the threshold from 80 % down to 5 %, in steps of 5 (40 %). At most
+    5 suggestions show at once; that limit is not a setting.
+  - **Live examples**, under the slider: the user's last 10 chats whose latest message is someone
+    else's, the newest chat of each network first and then the newest of the rest, so several
+    networks show. Each has the network icon, the contact's (or chat's) name, the last incoming
+    message on one line, and the chips that would show at the slider's current value; the other
+    candidates are greyed out with their confidence. They follow the slider as it moves. The core
+    reads them once while the page is open (and again when the bank changes), off the main thread,
+    with every candidate's confidence, and the page applies the slider itself. They are the
+    user's own messages, shown only on his device, and never logged.
   - **Fading half-life:** 7, 14, 30, 60, 90, 180 or 365 days (60).
 - **Rebuild from my messages**, with progress, and **Clear all learned data**, which asks first.
-- **Try a message:** a field for an incoming message; it shows the suggestions the model would pick,
-  each with its reasons. Nothing is sent.
+- **Try a message:** a field for an incoming message; it lists the candidates the model would
+  consider, each with its confidence and reasons ("Yes · 62%"). The ones that would not show are
+  greyed out and marked "hidden", so the slider can be tuned. Nothing is sent.
 - **Current suggestions:** the learned candidates, ranked by score, each with its display form,
   uses, last used, score, language and variants, and **Pin** and **Delete**.
 - **Pinned replies:** add, edit and remove phrases. They never expire.
@@ -195,16 +259,21 @@ The page says at the top: "Everything here is learned and kept on this device. I
 ## Core API
 
 - `replies.settings` answers the settings; `replies.set` changes any of `system`, `learned`,
-  `chats`, `notifications`, `candidates`, `show` and `half_life_days`, and answers the settings.
-  Turning `learned` on for the first time starts the backfill.
+  `chats`, `notifications`, `candidates`, `half_life_days` and `min_confidence` (5 to 80),
+  and answers the settings. Turning `learned` on when the bank was never built starts the backfill.
 - `replies.status` answers the settings, the rebuild's progress (`running`, `scanned`, `total`,
   `built_ts`) and the counts (`groups`, `candidates`, `pinned`, `deleted`).
 - `replies.list` answers the groups, the candidates only or (`all`) every group, each with `id`,
   `text`, `intent`, `lang`, `uses`, `last_ts`, `score`, `pinned`, `deleted`, `state` and
   `variants` (`text`, `uses`).
-- `replies.suggest` answers the suggestions (`text`, `group_id`, `intent`, `why`) and the detected
-  `lang` for a conversation's latest incoming message (`conversation_id`), or for a typed `text`.
-  It answers none while learned suggestions are off.
+- `replies.suggest` answers the suggestions (`text`, `group_id`, `intent`, `confidence`, `why`) and
+  the detected `lang` for a conversation's latest incoming message (`conversation_id`), only those
+  that show; or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
+  those under the threshold. It answers none while learned suggestions are off.
+- `replies.examples` (`limit`, default 10) answers the live examples: each with
+  `conversation_id`, `network`, `title`, the last incoming `text`, and every candidate considered,
+  best first, with its `confidence` and `supported` (the message supports it), with no threshold
+  applied. Nothing of it is logged.
 - `replies.pin` (`text`, or `group_id`), `replies.unpin`, `replies.edit_pin` (`group_id`, `text`),
   `replies.delete`, `replies.restore` (`group_id`), `replies.rebuild` and `replies.clear`.
 - The `replies.progress` event carries the rebuild's progress, and `replies.changed` follows any

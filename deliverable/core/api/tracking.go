@@ -19,10 +19,13 @@ import (
 // only, never numbers, codes, names or text.
 
 type trackingState struct {
-	scanning  atomic.Bool
-	again     atomic.Bool
-	polling   atomic.Bool
-	kickTimer atomic.Pointer[time.Timer]
+	scanning atomic.Bool
+	again    atomic.Bool
+	polling  atomic.Bool
+	looking  atomic.Bool
+	// lookbackAfter holds the lookback back after a failure (unix ms).
+	lookbackAfter atomic.Int64
+	kickTimer     atomic.Pointer[time.Timer]
 }
 
 func (c *Core) startTracking() {
@@ -40,6 +43,8 @@ func (c *Core) startTracking() {
 		c.log.Warn().Err(err).Msg("Tracking failed to start")
 		return
 	}
+	// Trips are gathered from what is stored, also on the update that adds them.
+	_ = c.tracking.SyncTrips(c.ctx)
 	c.runTrackingScan()
 }
 
@@ -66,7 +71,6 @@ func (c *Core) runTrackingScan() {
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
-		defer c.trk.scanning.Store(false)
 		for {
 			c.trk.again.Store(false)
 			changed := false
@@ -92,7 +96,17 @@ func (c *Core) runTrackingScan() {
 				c.tracking.UpdateAccountMessage(c.ctx)
 				c.trackingChanged()
 			}
-			if !c.trk.again.Load() || c.ctx.Err() != nil {
+			if c.ctx.Err() != nil {
+				c.trk.scanning.Store(false)
+				return
+			}
+			if c.trk.again.Load() {
+				continue
+			}
+			c.trk.scanning.Store(false)
+			// A kick between the check and the release found the scan still running and only set
+			// again: take the scan back for it, unless another run already has.
+			if !c.trk.again.Load() || !c.trk.scanning.CompareAndSwap(false, true) {
 				return
 			}
 		}
@@ -100,6 +114,9 @@ func (c *Core) runTrackingScan() {
 }
 
 func (c *Core) trackingChanged() {
+	if c.tracking != nil {
+		_ = c.tracking.SyncTrips(c.ctx)
+	}
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})
 	c.publish(map[string]any{"type": "tracking.changed"})
@@ -139,8 +156,96 @@ func (c *Core) pollTracking() {
 	}()
 }
 
+// emailAccountsRunning lists the email accounts whose sessions run, for the lookback.
+func (c *Core) emailAccountsRunning() map[string]*gmailHandle {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]*gmailHandle{}
+	for id, h := range c.gmail {
+		out[id] = h
+	}
+	return out
+}
+
+func (c *Core) lookbackPending() ([]string, map[string]*gmailHandle) {
+	running := c.emailAccountsRunning()
+	ids := make([]string, 0, len(running))
+	for id := range running {
+		ids = append(ids, id)
+	}
+	return c.tracking.LookbackPending(c.ctx, ids), running
+}
+
+// nextTrackingLookback is when the targeted lookback may run (tracking.md "Lookback"): now while an
+// email account has not had it, else 0. It is a poll: it never wakes the phone.
+func (c *Core) nextTrackingLookback() int64 {
+	if c.tracking == nil || c.trk.looking.Load() {
+		return 0
+	}
+	// Never in Doze or offline; leaving Doze or a network change runs a pass anyway.
+	if d := c.lastDeviceState(); d != nil && (d.Idle || d.Network == "none") {
+		return 0
+	}
+	if pending, _ := c.lookbackPending(); len(pending) == 0 {
+		return 0
+	}
+	return max(time.Now().UnixMilli(), c.trk.lookbackAfter.Load())
+}
+
+// runTrackingLookback searches each pending email account once, off the timer's goroutine, never
+// in Doze. Then Tracking reads the stored window again.
+func (c *Core) runTrackingLookback() {
+	due := c.nextTrackingLookback()
+	if due == 0 || due > time.Now().UnixMilli() {
+		return
+	}
+	if d := c.lastDeviceState(); d != nil && (d.Idle || d.Network == "none") {
+		return
+	}
+	if !c.trk.looking.CompareAndSwap(false, true) {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.trk.looking.Store(false)
+		pending, running := c.lookbackPending()
+		stored, failed := 0, false
+		for _, id := range pending {
+			if c.ctx.Err() != nil {
+				return
+			}
+			h := running[id]
+			if h == nil || h.acc == nil {
+				continue
+			}
+			started := time.Now()
+			res, err := h.acc.Lookback(c.ctx, c.tracking.Settings(c.ctx).LookbackDays, srctracking.LookbackLimit)
+			if err != nil {
+				failed = true
+				c.log.Warn().Err(err).Str("account", id).Msg("Tracking lookback failed; trying again later")
+				continue
+			}
+			// Counts only (safety.md).
+			c.log.Info().Str("account", id).Int("matched", res.Matched).Int("stored", res.Stored).Int("known", res.Known).
+				Dur("took", time.Since(started)).Msg("Tracking lookback done")
+			c.tracking.LookbackDone(c.ctx, id, res.Matched, res.Stored)
+			stored += res.Stored
+		}
+		if failed {
+			c.trk.lookbackAfter.Store(time.Now().Add(15 * time.Minute).UnixMilli())
+		}
+		if stored > 0 {
+			_ = c.tracking.RescanStored(c.ctx)
+			c.publish(map[string]any{"type": "hub.changed"})
+		}
+		c.runTrackingScan()
+		c.publishNextTimer()
+	}()
+}
+
 func (c *Core) nextTrackingPoll() int64 {
-	if c.tracking == nil {
+	if c.tracking == nil || c.trk.polling.Load() {
 		return 0
 	}
 	return c.tracking.NextPollDue(c.ctx)
@@ -193,7 +298,11 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		if err = c.tracking.Set(c.ctx, p); err != nil {
 			return nil, ok, err
 		}
-		if p.Enabled != nil && *p.Enabled {
+		if p.LookbackDays != nil {
+			// A new window searches the servers and reads the mail again.
+			_ = c.tracking.Rescan(c.ctx)
+		}
+		if p.Enabled != nil && *p.Enabled || p.LookbackDays != nil {
 			c.runTrackingScan()
 		}
 		c.trackingChanged()
@@ -230,6 +339,29 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		}
 		card, err := c.tracking.Card(c.ctx, p.ConversationID)
 		return card, ok, err
+	case "tracking.trip_split", "tracking.trip_join", "tracking.trip_candidates":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			// Into is the trip, or an item chat of the trip, to add the item to.
+			Into int64 `json:"into_conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		switch method {
+		case "tracking.trip_candidates":
+			list, err := c.tracking.TripCandidates(c.ctx, p.ConversationID)
+			return list, ok, err
+		case "tracking.trip_split":
+			err = c.tracking.SplitFromTrip(c.ctx, p.ConversationID)
+		default:
+			err = c.tracking.JoinTrip(c.ctx, p.ConversationID, p.Into)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.trackingChanged()
+		return nil, ok, nil
 	case "tracking.refresh":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`

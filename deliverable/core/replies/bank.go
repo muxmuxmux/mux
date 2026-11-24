@@ -48,11 +48,19 @@ type Bank struct {
 	// Uses holds each counted message by native ID, so a message counts once.
 	Uses    map[string]Use
 	grouper *Grouper
+	// Turns counts every message the user answered, whatever the reply, and Context their features
+	// (Model.Turns, Model.Context). ContextDirty holds the keys changed since the last save ("" is
+	// Turns).
+	Turns        int
+	Context      map[string]int
+	ContextDirty map[string]bool
+	turnsSeen    map[string]bool
 }
 
 // NewBank starts an empty bank, or one holding the given groups.
 func NewBank(halfLife time.Duration, groups []*BankGroup) *Bank {
-	b := &Bank{HalfLife: halfLife, Groups: map[string]*BankGroup{}, Uses: map[string]Use{}, grouper: NewGrouper(nil)}
+	b := &Bank{HalfLife: halfLife, Groups: map[string]*BankGroup{}, Uses: map[string]Use{}, grouper: NewGrouper(nil),
+		Context: map[string]int{}, ContextDirty: map[string]bool{}, turnsSeen: map[string]bool{}}
 	for _, g := range groups {
 		b.put(g)
 	}
@@ -99,7 +107,20 @@ func (b *Bank) Curated() *Bank {
 // counted.
 func (b *Bank) Add(s Sent) *BankGroup {
 	text := strings.TrimSpace(s.Text)
-	if s.NativeID == "" || !Eligible(text) {
+	if s.NativeID == "" {
+		return nil
+	}
+	// Every answered message is a turn, whatever the reply: the baseline of the ranker.
+	if _, counted := b.Uses[s.NativeID]; s.Answered != nil && !counted && !b.turnsSeen[s.NativeID] {
+		b.turnsSeen[s.NativeID] = true
+		b.Turns++
+		b.ContextDirty[""] = true
+		for _, f := range s.Answered {
+			b.Context[f]++
+			b.ContextDirty[f] = true
+		}
+	}
+	if !Eligible(text) {
 		return nil
 	}
 	if _, done := b.Uses[s.NativeID]; done {
@@ -262,5 +283,5 @@ func (b *Bank) Model() *Model {
 		groups = append(groups, &g.Group)
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].Norm < groups[j].Norm })
-	return NewModel(groups, b.HalfLife)
+	return NewModel(groups, b.HalfLife, b.Turns, b.Context)
 }
