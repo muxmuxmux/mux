@@ -229,8 +229,8 @@ list) is narrowed to the space beside it.
   1. **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel filter.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
-  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)): opens the world
-     map. It is absent while Graph is off or paused.
+  3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
+     map: opens the world map. It is absent while Graph is off or paused.
   4. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
   5. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
