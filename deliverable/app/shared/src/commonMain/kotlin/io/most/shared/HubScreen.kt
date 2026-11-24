@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.AssistChip
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -70,6 +71,7 @@ import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The hub list: one row per thread (views.md). Person rows merge all of a person's 1:1 channels;
@@ -100,8 +102,12 @@ fun HubScreen(
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
-    var threads by remember { mutableStateOf<List<Thread>?>(null) }
-    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
+    // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
+    val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
+    var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
+    var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
+    var answered by remember { mutableStateOf(false) }
     var suggestionCount by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
@@ -117,14 +123,29 @@ fun HubScreen(
     var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
-    var allThreads by remember { mutableStateOf<List<Thread>>(emptyList()) }
-    var labels by remember { mutableStateOf<List<Label>>(emptyList()) }
+    var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
+    var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
+    // A snapshot read from the file after the first frame still fills the hub, until the core answers.
+    if (snapshot == null) LaunchedEffect(Unit) {
+        val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
+        if (!answered && threads == null) {
+            threads = late.threads
+            allThreads = late.allThreads
+            accounts = late.accounts
+            labels = late.labels
+        }
+    }
+    LaunchedEffect(threads, answered) {
+        threads?.takeIf { it.isNotEmpty() }?.let { HubTiming.shown(it.size, fromSnapshot = !answered) }
+    }
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
     LaunchedEffect(api, filter, channel, profileId) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
+        // The remembered profile scopes the first answer too, so an unscoped list never flashes.
+        if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
         if (chrome.pendingChannel != null) {
             try {
                 val accts = api.accounts()
@@ -141,9 +162,12 @@ fun HubScreen(
                 val effective = channel?.apply(filter) ?: filter
                 val t = api.threads(effective.copy(profileId = profileId))
                 threads = t
+                answered = true
                 allThreads = if (effective == HubFilter()) t else api.threads(HubFilter(profileId = profileId))
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
+                // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
+                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry(t, allThreads, accounts, labels))
                 suggestionCount = api.suggestionCardCount()
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();

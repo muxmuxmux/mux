@@ -47,22 +47,24 @@ type profileList struct {
 	Quiet            *store.Quiet     `json:"quiet"`
 }
 
+// listProfiles answers profiles.list from the read pool (architecture.md "The UI's reads").
 func (c *Core) listProfiles(ctx context.Context) (*profileList, error) {
-	ps, err := c.Store.ListProfiles(ctx)
+	ps, err := c.reads.ListProfiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	unread, err := c.Store.ProfileUnread(ctx)
+	unread, err := c.reads.ProfileUnread(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range ps {
 		p.UnreadThreads = unread[p.ID]
 	}
-	q, err := c.quiet(ctx)
+	prefs, err := c.reads.Prefs(ctx, "")
 	if err != nil {
 		return nil, err
 	}
+	q := store.ParseQuiet(prefs[quietPref])
 	return &profileList{Profiles: ps, EverythingUnread: unread[store.EverythingProfile], Quiet: q}, nil
 }
 

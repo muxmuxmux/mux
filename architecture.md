@@ -70,6 +70,15 @@ The core consists of these packages:
   discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
   multicast lock while it runs.
 
+### The UI's reads
+
+- The store and every bridge share one SQLite connection pool. After a start, bridges catching up
+  fill it with writers waiting for SQLite's single write lock.
+- The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+  prefs. They use their own small read-only pool on the same file instead. In WAL mode these
+  readers never wait for a writer, so the hub is answered as soon as the store is open, while
+  networks start and catch up (see [views.md](views.md#opening-the-app)).
+
 ## Two ingestion paths into one store
 
 The store is the unification layer. Items reach it along exactly two paths:
