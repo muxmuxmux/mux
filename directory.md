@@ -59,6 +59,9 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
   conversation with; everyone else is found through live search.
 - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
   is the same address book.
+- LINE has no directory sync and is never searched live: its connector looks every search query up
+  as a LINE ID and reloads the whole friends list, and LINE limits ID searches (see
+  [chat-networks.md](chat-networks.md#line-p1)). LINE friends become identities as their chats sync.
 
 ## Sync modes
 

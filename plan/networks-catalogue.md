@@ -285,6 +285,10 @@ Rule of thumb:
 
 ### LINE (P3)
 
+- **Now intended behaviour:** pulled forward to P1 and moved into
+  [chat-networks.md](../chat-networks.md#line-p1), which holds the research (pin, slot, ban risk,
+  fallback). The notes below are the original survey.
+
 - **Path:** bv2 beeper/line (MIT, active), pure Go except that it runs `ffmpeg` for media conversion.
   So Android needs a bundled ffmpeg, or media conversion is skipped.
 - **Login:** QR, or email and password, as the Chrome extension does. Supports Letter Sealing (E2EE).

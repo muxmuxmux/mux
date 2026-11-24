@@ -42,7 +42,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   x.com followed by the X Chat passcode, and hides its username-and-password flow (see
   [chat-networks.md](chat-networks.md#x-p1)). Instagram offers one flow, "Browser", a cookie
   step on instagram.com, and hides its two username-and-password flows (see
-  [chat-networks.md](chat-networks.md#instagram-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#instagram-p1)). LINE offers "QR code" first, then "Email and
+  password", each followed by a PIN typed into the LINE app (see
+  [chat-networks.md](chat-networks.md#line-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
@@ -67,7 +69,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   that match it: not mobile, the user agent's platform, and its Chrome version.
 - A QR step whose code is a link the network's app on this same device can open offers a button
   to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
-  link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
+  link, **Open in Discord on this device** for Discord's `https://discord.com/ra/` link and **Open
+  in LINE on this device** for LINE's `https://line.me/` login link.
 - The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
@@ -171,6 +174,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
+| LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |
 | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |

@@ -87,6 +87,28 @@ those accounts.
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
+- LINE is logged in only by the user: with the QR code scanned in LINE on the phone, or with the
+  email and password, each confirmed by a PIN the user types into the LINE app (see
+  [chat-networks.md](chat-networks.md#line-p1)). `most` is an unofficial client, presented to LINE
+  as its Chrome extension. LY Corporation's terms forbid "wrongfully operating the Services by using
+  BOT, cheat tools or other technical means" and using the software "by a method or in a manner
+  that we deem inappropriate", and let LINE delete data or accounts without notice; LINE does not
+  say why it suspends an account. No suspension of a user of Beeper's connector, which Beeper runs
+  for its own users, was found in its issue tracker or elsewhere, so the risk is judged medium,
+  not low **[unverified]**. So `most` keeps LINE human-paced and quiet:
+  - no automation: every send, reaction, edit and delete is a tap or a send later the user
+    scheduled, and blasts never send on LINE (see [outbound.md](outbound.md#ban-safety));
+  - no searching: people search never calls the connector's search, which looks every query up as
+    a LINE ID, and there is no directory sync;
+  - no account actions: `most` never adds friends, blocks or reports anyone, never joins groups by
+    itself, never changes LINE settings, and never logs out or touches the account's other sessions;
+  - QR code is offered first, so no password passes through `most`. With email and password, the
+    connector keeps the password in the login's record on the device; the step says so, and the
+    user can log in with the QR code instead;
+  - logging in takes the Chrome extension's slot, which the QR and email steps say before the user
+    continues. `most` never retries a refused login on its own; at the pinned commit the connector
+    itself signs in again with a stored password after a failed token refresh, which only the
+    email-and-password flow stores (see [chat-networks.md](chat-networks.md#the-pin)).
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never

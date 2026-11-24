@@ -70,6 +70,9 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A blast never sends on X either, whose automation rules forbid bulk or automated DMs (see
   [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
   get blasts".
+- A blast never sends on LINE, whose terms forbid operating the service with bots or other
+  technical means (see [safety.md](safety.md)). A recipient reachable only on LINE is shown as not
+  eligible: "LINE chats never get blasts".
 
 ## Incognito mode
 
