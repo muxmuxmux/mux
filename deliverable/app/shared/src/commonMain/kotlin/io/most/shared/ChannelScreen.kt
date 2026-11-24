@@ -68,8 +68,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
     var accountRevision by remember { mutableStateOf(0) }
-    val features by produceState(ChatFeatures(), conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
-        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures() }
+    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
+        value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
@@ -294,7 +294,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 },
                 leading = {
                     if (editing == null) {
-                        ComposerMediaButtons(api, conversationId.takeIf { features.attachable }, features,
+                        val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
+                        ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
                             onError = { error = it })

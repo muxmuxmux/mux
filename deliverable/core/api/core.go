@@ -135,6 +135,8 @@ type Core struct {
 	profiles  profileState
 	// handles caches the accounts' own handles for Connect (connect.go).
 	handles ownHandles
+	// dmMedia caches, per bridge login, what the network takes in a 1:1 (media.go).
+	dmMedia sync.Map
 
 	people      *people.Engine
 	peopleDirty chan struct{}

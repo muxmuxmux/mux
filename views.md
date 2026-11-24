@@ -971,7 +971,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
   rule and shows that channel. Group merges get the same later; for now it is per person.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
-  The tap on Send is the explicit action; nothing is started earlier.
+  The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
+  file, location or voice note: the 1:1 starts when the user taps Send in its preview or dialog.
 - After a send, the channel used is the default for the next message.
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
@@ -991,7 +992,11 @@ The same composer serves the channel view, the person view and the merged group 
 - **Toolbar.** A slim row above the text field holds the attachment actions as consistent outline
   icons: camera, gallery, file, location, contact and event, then emoji (a smiley outline) and the
   microphone. The icons are plain, on the screen's background, with no container or tint behind
-  them; each touch target is at least 40 dp. Only what the chat's network supports shows. "+" appears only when not every action fits
+  them; each touch target is at least 40 dp. Only what the chat's network supports shows, and the
+  toolbar follows the channel chosen in the Send dropdown. A "new chat" channel shows what the
+  network takes in a 1:1. While a chat's list is still loading, or when the core knows none,
+  the toolbar shows camera, gallery and file rather than emoji alone; an email or GitHub thread
+  shows no attachment actions. "+" appears only when not every action fits
   (narrow screens), and its sheet then lists just the actions that aren't inline; nothing shows twice.
   Stickers and GIFs are in the emoji picker. The text field gets the full width below the toolbar.
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
