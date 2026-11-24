@@ -37,8 +37,9 @@ The API answers at least these queries:
 It also offers the actions the hub, person view and merge screens need:
 
 - merge management (see [people.md](people.md)): search persons and identities, get a person, list
-  suggestions, accept a suggestion (optionally with an edited member set), dismiss a suggestion,
-  merge, split and rename
+  suggestions and their clusters, accept or dismiss a suggestion, merge chosen members of a
+  cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
+  split and rename
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it

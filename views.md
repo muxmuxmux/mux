@@ -970,9 +970,9 @@ conversations. It replaces separate merge and split flows.
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
   was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
   conversation goes back to being a group of its own.
-- Suggestions keep their one-tap **Merge**. Several candidates for one person (or group) show as
-  one matching card with the candidates to pick from (see [people.md](people.md#suggestions-1)).
-  Each candidate shows its picture, networks, how it is known and the reason.
+- Suggestions are not edited here. Everything that looks like the same person (or group) shows as
+  one suggestion card on the [People page](#people-page), where the user ticks the members to merge
+  (see [people.md](people.md#suggestions-1)).
 
 ## Channel view
 
@@ -1386,9 +1386,10 @@ action. It is organised into sections.
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
   among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
-- **People:** the [People directory](#people-directory), with the merge suggestions (see
-  [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
-  splitting people.
+- **People:** the [People page](#people-page): the merge suggestions (see
+  [people.md](people.md#suggestions)), with **Search everyone** opening the
+  [People directory](#people-directory). This is the one place for finding, merging and splitting
+  people.
 - **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
   networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
@@ -1448,8 +1449,8 @@ A search field filters the list by name or licence.
 | Archived | Overflow menu |
 | Scheduled | Overflow menu while non-empty, and Settings → Messaging |
 | People | Settings → People |
-| Suggestions | Settings → People, at the top of the People directory |
-| Merge contacts | Settings → People: select people in the directory and tap **Merge**, or start from a suggestion's **Edit** or a person's Edit screen |
+| Suggestions | Settings → People (the People page) |
+| Merge contacts | Settings → People → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
 | Labels | Settings → Labels |
 | Blasts | Settings → Messaging |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
@@ -1482,16 +1483,25 @@ all people** opens the People directory.
   chips gain **Moments**, and the person view shows moments in its timeline and a story ring on its
   header picture (see [graph.md](graph.md#moments)).
 
+## People page
+
+Settings → **People** opens the **People** page, which is about merging, not finding:
+
+- At the top, a **Search everyone** row ("Find anyone across your networks and contacts") opens the
+  [People directory](#people-directory) on its own page. A search icon in the top bar does the same.
+- Below it, the open merge suggestions as suggestion cards (see
+  [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
+  under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
+  directory list or search field under them.
+- With no open suggestions, the page says "No suggested merges right now." under the Search everyone
+  row.
+- The standalone Suggestions route (the same cards on their own) still opens from links.
+
 ## People directory
 
-The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
-from Settings → People and from New conversation's **Browse all people**.
-
-- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
-  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
-  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
-  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
-  still opens from links.
+The **Search everyone** page (the People directory) lists everyone `most` knows, across every
+network, chat or no chat. It opens from the People page's **Search everyone** and from New
+conversation's **Browse all people**. It shows no suggestion cards.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.
