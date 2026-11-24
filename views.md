@@ -903,7 +903,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
   the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
   and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
-  receipt for this chat now; **Mark as read** also clears the chat's unread count.
+  receipt for this chat now; **Mark as read** also clears the chat's unread count. While the receipt
+  goes out the button reads "Sending…"; then the banner says "Read receipt sent" and the button
+  reads "Sent" for a few seconds, or it shows "Read receipt not sent: <reason>" in the error color.
 
 ### Message actions
 

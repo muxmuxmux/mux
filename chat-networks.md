@@ -207,7 +207,10 @@ and kept in the core's settings.
   here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
   re-created portal.
 - **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
-  mode. It is always an explicit tap.
+  mode. It is always an explicit tap. The receipt is for the newest message someone else sent, and
+  the core hands it to the connector directly rather than through bridgev2's queue, so the tap
+  learns whether it went out: no such message, a disconnected account, a network without read
+  receipts or the connector's own error is reported back.
 - **Typing** has its own switch, on by default. It is always off in Incognito mode.
 - Email is still marked `\Seen` whenever a thread is marked read, as before.
 - The core never uses bridgev2's `ChatViewing`, whatever the mode.

@@ -318,7 +318,8 @@ func (c *Core) typing(convID int64, typing bool) error {
 }
 
 // sendReadReceipt tells the network the conversation was read up to its newest message. Callers have
-// applied the receipt policy, or the user asked.
+// applied the receipt policy. It is queued: a failure is only logged (the explicit tap uses
+// sendReceiptNow, which reports it).
 func (c *Core) sendReadReceipt(convID int64) error {
 	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
 		return nil
@@ -326,7 +327,7 @@ func (c *Core) sendReadReceipt(convID int64) error {
 	if c.receiptHook != nil {
 		c.receiptHook(convID)
 	}
-	latest, err := c.Store.LatestItemNativeID(c.ctx, convID)
+	latest, _, err := c.Store.LatestIncomingItem(c.ctx, convID)
 	if err != nil || latest == "" {
 		return err
 	}
