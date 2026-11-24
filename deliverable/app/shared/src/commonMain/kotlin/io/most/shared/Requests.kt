@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -176,17 +179,49 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
     }
 }
 
-/** What a request row's buttons and long-press menu do. */
+/** What a request row's buttons and menu do. */
 class RequestActions(val onAccept: () -> Unit, val onDecline: () -> Unit, val onOpenApp: () -> Unit,
     val onOpenChat: () -> Unit, val onDismiss: () -> Unit)
 
-/** The actions a row offers, in order, as (label, action key): the same on the row and in its menu. */
-fun requestActionLabels(row: RequestRow): List<Pair<String, String>> = buildList {
-    if (row.accept.isNotBlank()) add(row.accept to "accept")
-    if (row.decline.isNotBlank()) add(row.decline to "decline")
-    if (row.openUrl.isNotBlank()) add("Open in app" to "open_app")
-    if (row.openChat) add("Open chat" to "open_chat")
-    if (row.dismiss) add("Dismiss" to "dismiss")
+/** One action of a request row: its key and its label. */
+data class RequestAction(val key: String, val label: String)
+
+/**
+ * The actions of a request row (requests.md "Requests view"): one [primary] (Accept where most can
+ * accept, otherwise Open in app, otherwise Open chat), at most one [secondary] (Decline, Delete or
+ * Ignore, else Dismiss), and everything else in the row's menu, never twice.
+ */
+data class RequestRowActions(val primary: RequestAction?, val secondary: RequestAction?, val menu: List<RequestAction>)
+
+fun requestRowActions(row: RequestRow): RequestRowActions {
+    val all = buildList {
+        if (row.accept.isNotBlank()) add(RequestAction("accept", row.accept))
+        if (row.decline.isNotBlank()) add(RequestAction("decline", row.decline))
+        if (row.openUrl.isNotBlank()) add(RequestAction("open_app", "Open in app"))
+        if (row.openChat) add(RequestAction("open_chat", "Open chat"))
+        if (row.dismiss) add(RequestAction("dismiss", "Dismiss"))
+    }
+    fun pick(vararg keys: String) = keys.firstNotNullOfOrNull { k -> all.firstOrNull { it.key == k } }
+    val primary = pick("accept", "open_app", "open_chat")
+    val secondary = pick("decline", "dismiss")?.takeIf { it != primary }
+    return RequestRowActions(primary, secondary, all.filter { it != primary && it != secondary })
+}
+
+/**
+ * Below this content width a request row puts its actions on a line under the text, so nothing is
+ * squeezed: a 360 dp phone with the rail open leaves the list about 296 dp.
+ */
+val RequestActionsInlineMinWidth = 400.dp
+
+/** Whether a request row of this width keeps its actions beside the text. */
+fun requestActionsInline(width: androidx.compose.ui.unit.Dp): Boolean = width >= RequestActionsInlineMinWidth
+
+/** The glyph of a request action, for its menu item and its icon button. */
+fun requestActionIcon(key: String): androidx.compose.ui.graphics.vector.ImageVector = when (key) {
+    "accept" -> Glyphs.Check
+    "decline", "dismiss" -> Glyphs.Close
+    "open_app" -> Glyphs.OpenExternal
+    else -> Glyphs.Compose
 }
 
 @Composable
@@ -212,51 +247,81 @@ private fun RequestItem(api: Api, row: RequestRow, busy: Boolean, error: String?
         "open_chat" -> actions.onOpenChat()
         else -> actions.onDismiss()
     }
-    val labels = requestActionLabels(row)
-    androidx.compose.foundation.layout.Box {
-    Column(Modifier.fillMaxWidth()
-        .combinedClickable(onClick = { if (row.openChat) actions.onOpenChat() else menu = true }, onLongClick = { menu = true })
-        .padding(horizontal = 12.dp, vertical = 10.dp)) {
+    val acts = requestRowActions(row)
+    val writes = setOf("accept", "decline", "dismiss")
+    @Composable
+    fun ActionButtons() {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Only pictures most already holds; a web address would be a request to the network.
-            Avatar(title, row.network, if (row.avatar.startsWith("mxc://")) row.avatar else "", api)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            acts.primary?.let { a ->
+                val enabled = !busy || a.key !in writes
+                if (a.key == "accept") Button(onClick = { run(a.key) }, enabled = enabled,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text(a.label, maxLines = 1) }
+                else OutlinedButton(onClick = { run(a.key) }, enabled = enabled,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text(a.label, maxLines = 1) }
+            }
+            acts.secondary?.let { a ->
+                IconButton(onClick = { run(a.key) }, enabled = !busy) {
+                    Icon(requestActionIcon(a.key), contentDescription = a.label, modifier = Modifier.size(20.dp))
+                }
+            }
+            if (acts.menu.isNotEmpty()) {
+                IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(20.dp)) }
+            }
+        }
+    }
+    androidx.compose.foundation.layout.Box {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // The list's own width, which the rail narrows, not the screen's (views.md "Channel rail").
+            val inline = requestActionsInline(maxWidth)
+            Column(Modifier.fillMaxWidth()
+                .combinedClickable(onClick = { if (row.openChat) actions.onOpenChat() else menu = true }, onLongClick = { menu = true })
+                .padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (row.handle.isNotBlank() && row.handle != row.name) {
-                        Text("  @" + row.handle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                    // Only pictures most already holds; a web address would be a request to the network.
+                    Avatar(title, row.network, if (row.avatar.startsWith("mxc://")) row.avatar else "", api, size = 40)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NetworkIcon(row.network, 14)
+                            Spacer(Modifier.width(6.dp))
+                            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (row.ts > 0) FriendlyTime(row.ts, style = MaterialTheme.typography.labelSmall)
+                        }
+                        val second = row.preview.ifBlank { row.context }
+                        if (second.isNotBlank()) {
+                            Text(second.replace('\n', ' '), maxLines = if (row.preview.isNotBlank()) 2 else 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (row.preview.isNotBlank() && row.context.isNotBlank()) {
+                            Text(row.context, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (row.ts > 0) FriendlyTime(row.ts, style = MaterialTheme.typography.labelSmall)
+                    if (inline) {
+                        Spacer(Modifier.width(8.dp))
+                        ActionButtons()
+                    }
                 }
-                if (row.context.isNotBlank()) {
-                    Text(row.context, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (row.preview.isNotBlank()) {
-                    Text(row.preview.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                if (!inline) Row(Modifier.padding(start = 52.dp, top = 2.dp)) { ActionButtons() }
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 52.dp, top = 2.dp))
                 }
             }
         }
-        Row(Modifier.padding(start = 56.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, key) in labels) when (key) {
-                "accept" -> Button(onClick = { run(key) }, enabled = !busy) { Text(label) }
-                "decline" -> OutlinedButton(onClick = { run(key) }, enabled = !busy) { Text(label) }
-                "open_app" -> OutlinedButton(onClick = { run(key) }) { Text(label) }
-                "open_chat" -> {} // the row's own tap
-                else -> TextButton(onClick = { run(key) }, enabled = !busy) { Text(label) }
+        // The menu holds everything not on the row (a long-press shows it too).
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (a in acts.menu) DropdownMenuItem(
+                leadingIcon = { Icon(requestActionIcon(a.key), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                text = { Text(a.label) }, enabled = !busy || a.key !in writes,
+                onClick = { menu = false; run(a.key) })
+            if (acts.menu.isEmpty()) {
+                // Nothing else to offer: the long-press repeats the row's own actions.
+                for (a in listOfNotNull(acts.primary, acts.secondary)) DropdownMenuItem(
+                    leadingIcon = { Icon(requestActionIcon(a.key), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    text = { Text(a.label) }, enabled = !busy || a.key !in writes,
+                    onClick = { menu = false; run(a.key) })
             }
         }
-        if (error != null) {
-            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 56.dp, top = 4.dp))
-        }
-    }
-    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-        for ((label, key) in labels) DropdownMenuItem(text = { Text(label) }, enabled = !busy || key == "open_app" || key == "open_chat",
-            onClick = { menu = false; run(key) })
-    }
     }
 }
