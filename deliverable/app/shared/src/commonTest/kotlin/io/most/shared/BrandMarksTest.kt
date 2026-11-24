@@ -1,0 +1,33 @@
+package io.most.shared
+
+import androidx.compose.ui.graphics.vector.VectorPath
+import kotlin.test.Test
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** The real network marks (apps.md "Network marks") parse, and the networks use them. */
+class BrandMarksTest {
+    private val brands = mapOf(
+        "whatsapp" to BrandMarks.WhatsApp, "telegram" to BrandMarks.Telegram, "messenger" to BrandMarks.Messenger,
+        "instagram" to BrandMarks.Instagram, "gmessages" to BrandMarks.GoogleMessages, "signal" to BrandMarks.Signal,
+        "discord" to BrandMarks.Discord, "reddit" to BrandMarks.Reddit, "x" to BrandMarks.X,
+        "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail,
+    )
+
+    @Test
+    fun everyMarkParses() {
+        for ((network, mark) in brands) {
+            val path = mark.root.firstOrNull() as? VectorPath
+            assertTrue(path != null && path.pathData.size > 3, "$network has no path")
+            assertSame(mark, networkGlyph(network), "$network does not use its real mark")
+        }
+    }
+
+    @Test
+    fun brandsWithoutAMarkKeepOurGlyph() {
+        assertSame(Glyphs.LinkedIn, networkGlyph("linkedin"))
+        assertSame(Glyphs.Slack, networkGlyph("slack"))
+        assertSame(Glyphs.Bitchat, networkGlyph("bitchat"))
+        assertSame(Glyphs.Mail, networkGlyph("imap"))
+    }
+}
