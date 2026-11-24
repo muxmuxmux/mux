@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -449,7 +450,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                                     Icon(Glyphs.Back, contentDescription = "Close search", modifier = Modifier.size(22.dp))
                                 }
                                 OutlinedTextField(value = searchText, onValueChange = { searchText = it }, singleLine = true,
-                                    modifier = Modifier.weight(1f), placeholder = { Text("City, region or country") })
+                                    modifier = Modifier.weight(1f).focusRequester(rememberFocusOnShow()), placeholder = { Text("City, region or country") })
                                 TextButton(enabled = searchText.isNotBlank(), onClick = {
                                     scope.launch {
                                         try {
