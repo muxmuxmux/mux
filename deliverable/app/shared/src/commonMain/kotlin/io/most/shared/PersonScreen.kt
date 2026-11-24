@@ -310,9 +310,11 @@ fun PersonScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val reversed = entries.asReversed()
+                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
+                    if (albums.hides(item)) return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
                     val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
                     // The unread divider sits above the first unread message (views.md).
@@ -321,7 +323,7 @@ fun PersonScreen(
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal,
+                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
                                     onEdit = { draft = it.editableText().orEmpty() },

@@ -224,9 +224,11 @@ fun GroupScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val reversed = entries.asReversed()
+                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 items(reversed.size, key = { i -> "i${reversed[i].item?.id}" }) { i ->
                     val e = reversed[i]
                     val item = e.item ?: return@items
+                    if (albums.hides(item)) return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
@@ -235,7 +237,7 @@ fun GroupScreen(
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal,
+                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
                                     onEdit = { draft = it.editableText().orEmpty() },

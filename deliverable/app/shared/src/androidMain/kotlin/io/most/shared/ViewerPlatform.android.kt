@@ -74,6 +74,17 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
     })
 }
 
+@Composable
+actual fun VideoPlayer(path: String, modifier: Modifier) {
+    AndroidView(modifier = modifier, factory = { ctx ->
+        VideoView(ctx).apply {
+            setMediaController(android.widget.MediaController(ctx).also { it.setAnchorView(this) })
+            setVideoURI(Uri.fromFile(File(path)))
+            setOnPreparedListener { start() }
+        }
+    })
+}
+
 actual fun pdfPageCount(path: String): Int = runCatching {
     ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { it.pageCount } }
 }.getOrDefault(0)

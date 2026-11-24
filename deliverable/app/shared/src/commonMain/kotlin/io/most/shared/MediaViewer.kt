@@ -59,7 +59,9 @@ data class ViewerMedia(
     val item: Item? = null,
 ) {
     val isVideo get() = mime.startsWith("video/")
-    val animated get() = isVideo || mime == "image/gif" || mime == "image/webp" && item?.eventType == "m.sticker"
+    /** A GIF sent as a looping video plays silently on repeat; other videos get playback controls. */
+    val isGif get() = item?.isGif() == true
+    val animated get() = isGif || mime == "image/gif" || mime == "image/webp" && item?.eventType == "m.sticker"
 }
 
 /** Whether a message opens in the viewer: pictures, stickers and GIFs stored here. */
@@ -74,12 +76,17 @@ fun Item.toViewerMedia(): ViewerMedia = ViewerMedia(
 object MediaViewerState {
     var start by mutableStateOf<ViewerMedia?>(null)
         private set
+    /** A given list to swipe through (an album), instead of the conversation's pictures. */
+    var list by mutableStateOf<List<ViewerMedia>?>(null)
+        private set
 
-    fun open(item: Item) { start = item.toViewerMedia() }
+    fun open(item: Item) { list = null; start = item.toViewerMedia() }
+    fun openList(items: List<ViewerMedia>, index: Int) { if (items.isNotEmpty()) { list = items; start = items[index.coerceIn(0, items.lastIndex)] } }
     fun openFile(path: String, mime: String, name: String, sender: String = "", ts: Long = 0) {
+        list = null
         start = ViewerMedia(key = "f$path", path = path, mime = mime, name = name, sender = sender, ts = ts)
     }
-    fun close() { start = null }
+    fun close() { start = null; list = null }
 }
 
 /** The viewer, placed once at the app's root. */
@@ -87,7 +94,9 @@ object MediaViewerState {
 fun MediaViewerHost(api: Api) {
     val first = MediaViewerState.start ?: return
     // The conversation's pictures, oldest first, newest last; a file is shown alone.
-    val all by produceState(listOf(first), first.key) {
+    val given = MediaViewerState.list
+    val all by produceState(given ?: listOf(first), first.key, given) {
+        if (given != null) return@produceState
         val item = first.item ?: return@produceState
         value = try {
             val list = api.items(item.conversationId, limit = 300).filter { it.opensInViewer() }.map { it.toViewerMedia() }
@@ -213,6 +222,7 @@ private fun ViewerPage(api: Api, media: ViewerMedia, onZoom: (Boolean) -> Unit, 
         val p = path
         when {
             p != null && media.animated -> AnimatedMedia(p, media.isVideo, Modifier.fillMaxSize())
+            p != null && media.isVideo -> VideoPlayer(p, Modifier.fillMaxSize())
             (full ?: preview) != null -> Image((full ?: preview)!!, contentDescription = media.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             else -> Text("Loading…", color = Color.White)
         }

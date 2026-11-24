@@ -130,6 +130,8 @@ fun MessageRow(
     api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
     /** Shown before the time, such as the person view's source badge. */
     badge: (@Composable () -> Unit)? = null,
+    /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
+    album: Album? = null,
 ) {
     val mine = item.fromMe
     val shift = reveal.offset.value
@@ -146,8 +148,11 @@ fun MessageRow(
                     modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
                         .then(if (sender != null) Modifier.clickable { actions.onSender(sender) } else Modifier))
             }
-            MessageBubble(api, item, actions, badge)
-            if (item.reactions.isNotEmpty() && !item.redacted) ReactionChips(item, actions)
+            // An album shows the reactions of all its items; toggling one acts on its first item.
+            val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
+                .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
+            MessageBubble(api, shown, actions, badge, album)
+            if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
         }
         if (shift < 0f) {
             val alpha = (-shift / with(LocalDensity.current) { TimeRevealWidth.toPx() }).coerceIn(0f, 1f)
@@ -161,7 +166,7 @@ fun MessageRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: (@Composable () -> Unit)? = null, album: Album? = null) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -170,7 +175,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
     var info by remember { mutableStateOf(false) }
     var raw by remember { mutableStateOf(false) }
     var reactionPicker by remember { mutableStateOf(false) }
-    val hasMedia = (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
+    val hasMedia = album != null || (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val shape = RoundedCornerShape(16.dp)
     Box {
         Column(
@@ -179,7 +184,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, badge: 
                 .combinedClickable(onClick = {}, onLongClick = { menu = true }),
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
-            if (hasMedia) BubbleMedia(api, item)
+            if (album != null) AlbumStack(api, album) else if (hasMedia) BubbleMedia(api, item)
             if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)

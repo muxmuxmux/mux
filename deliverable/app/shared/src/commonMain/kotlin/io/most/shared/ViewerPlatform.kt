@@ -15,6 +15,10 @@ expect fun rememberGallerySaver(): suspend (path: String, mime: String, name: St
 @Composable
 expect fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier)
 
+/** Plays a video with the platform's controls, fitted. */
+@Composable
+expect fun VideoPlayer(path: String, modifier: Modifier)
+
 /** The number of pages of a PDF, or 0 when it cannot be read. */
 expect fun pdfPageCount(path: String): Int
 

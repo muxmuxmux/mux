@@ -226,6 +226,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     },
                 )
                 val reversed = items.asReversed()
+                // Photos and videos sent together show as one album (views.md "Albums").
+                val albums = groupAlbums(items)
                 reversed.forEachIndexed { i, item ->
                     item(key = item.id) {
                         if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
@@ -234,7 +236,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
-                        else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)
+                        else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
+                            actions = actions, album = albums.albumOf(item))
                     }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
