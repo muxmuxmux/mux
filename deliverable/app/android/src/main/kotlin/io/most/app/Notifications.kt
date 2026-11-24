@@ -396,7 +396,7 @@ object Notifications {
         post(context, conversationId, alert = false)
     }
 
-    /** A reminder came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
+    /** A snooze came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
     fun onReminder(context: Context, evt: JsonObject) {
         if (!canPost(context)) return
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
@@ -406,8 +406,8 @@ object Notifications {
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Reminder: $title")
-            .setContentText("You asked to be reminded about this chat")
+            .setContentTitle("Snoozed: $title")
+            .setContentText("You snoozed this chat until now")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

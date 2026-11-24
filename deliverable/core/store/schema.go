@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -322,6 +322,10 @@ END;
 CREATE TRIGGER IF NOT EXISTS most_identity_fts_ad AFTER DELETE ON most_identity BEGIN
 	DELETE FROM most_identity_fts WHERE rowid = old.id;
 END;
+`,	// v10: Snooze replaces Remind me and the notification-less snooze (views.md "Reminders and
+	// snooze"): every snooze notifies at its time. Data only, so it may be renumbered at merge.
+	`
+UPDATE most_reminder SET notify = 1 WHERE notify = 0;
 `,
 }
 
