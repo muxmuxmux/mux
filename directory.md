@@ -144,8 +144,8 @@ everyone, chat or no chat.
 
 While the user types in a search field, `most` also asks the networks, for every logged-in account
 whose network can search and that is in the search's profile scope (a custom profile's member
-accounts; for Global, the accounts no custom profile claims; every account for Everything or
-**Search everywhere**, see [views.md](views.md#search-and-filters)):
+accounts; for Global, the accounts no custom profile claims; every account for Everything, see
+[views.md](views.md#search-and-filters)):
 
 - `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
   LinkedIn and Slack;

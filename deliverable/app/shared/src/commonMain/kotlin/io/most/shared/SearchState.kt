@@ -56,6 +56,12 @@ class SearchSession {
         active = true
     }
 
+    /** Sets the type from the chip row; a type enters search mode. */
+    fun setType(t: String?) {
+        type = t
+        if (t != null) active = true
+    }
+
     /** The back arrow: leaves search mode entirely. */
     fun exit() {
         query = ""
@@ -81,7 +87,27 @@ class SearchSession {
     }
 }
 
-/** The type after tapping [tapped] with [current] selected: single-select, tapping it again is All. */
+/**
+ * The chip row's selection (views.md "Search and filters"): one type, or the hub list's Unread or
+ * Moments, or nothing. The whole row is single-select.
+ */
+data class ChipRow(val type: String? = null, val unread: Boolean = false, val moments: Boolean = false) {
+    /** The row after tapping [chip]: it alone is selected, or nothing when it already was. */
+    fun tap(chip: String): ChipRow = when (chip) {
+        ChipUnread -> if (unread) ChipRow() else ChipRow(unread = true)
+        ChipMoments -> if (moments) ChipRow() else ChipRow(moments = true)
+        else -> if (type == chip) ChipRow() else ChipRow(type = chip)
+    }
+}
+
+const val ChipUnread = "unread"
+const val ChipMoments = "moments"
+
+/** Every chip of the one row, in order: the types, then Unread and (while Graph is on) Moments. */
+fun chipRow(trackingAvailable: List<String>, momentsOn: Boolean): List<Pair<String, String>> =
+    searchChips(trackingAvailable) + listOf(ChipUnread to "Unread") + (if (momentsOn) listOf(ChipMoments to "Moments") else emptyList())
+
+/** The type after tapping [tapped] with [current] selected: single-select, tapping it again is none. */
 fun nextType(current: String?, tapped: String?): String? = if (tapped == null || tapped == current) null else tapped
 
 /** The rail's filter search follows (views.md "Search and filters"), or null for Inbox. */

@@ -46,6 +46,34 @@ class SearchStateTest {
     }
 
     @Test
+    fun theWholeRowIsSingleSelect() {
+        var row = ChipRow()
+        row = row.tap("media")
+        assertEquals(ChipRow(type = "media"), row)
+        row = row.tap(ChipUnread) // Unread clears Photos
+        assertEquals(ChipRow(unread = true), row)
+        row = row.tap(ChipMoments)
+        assertEquals(ChipRow(moments = true), row)
+        row = row.tap("file") // a type clears Moments
+        assertEquals(ChipRow(type = "file"), row)
+        row = row.tap("file") // the selected chip again: nothing
+        assertEquals(ChipRow(), row)
+        assertEquals(ChipRow(), ChipRow(unread = true).tap(ChipUnread))
+    }
+
+    @Test
+    fun oneUniformRowWithoutDividerOrScope() {
+        // One list of chips, all alike: types, then Unread and Moments, with nothing in between.
+        val keys = chipRow(listOf("flights"), momentsOn = true).map { it.first }
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "flights", ChipUnread, ChipMoments), keys)
+        assertTrue(keys.all { SearchGlyphs.of(it) != Glyphs.Search })
+        assertEquals(keys.size, keys.map { SearchGlyphs.of(it) }.toSet().size)
+        assertEquals(listOf(ChipUnread), chipRow(emptyList(), momentsOn = false).map { it.first }.filter { it == ChipUnread || it == ChipMoments })
+        // No profile-scope control: no chip offers another scope.
+        assertTrue(chipRow(TrackingSearchTypes.map { it.first }, true).none { it.second.contains("everywhere", ignoreCase = true) })
+    }
+
+    @Test
     fun trackingResultsDecodeAndBlend() {
         val json = """{"results":[{"kind":"tracking","type":"flights","score":130.0,
             "tracking":{"conversation_id":4,"kind":"flight","summary":"✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed","active":false,"matched":"QX7Z2K"}}]}"""
