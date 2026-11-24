@@ -23,6 +23,9 @@ sealed interface NavRequest {
 
     /** A one-time code's source view: its notification's Why? or Not a code (views.md "One-time codes"). */
     data class CodeSource(val itemId: Long, val notACode: Boolean) : NavRequest
+
+    /** A place in Settings by its route key ("codes", "battery"…), see SettingsRoutes.kt. */
+    data class Settings(val route: String) : NavRequest
 }
 
 object AppNavigation {
@@ -50,23 +53,24 @@ fun notificationRequest(conversationId: Long, title: String?, profileId: String?
  * Applies a request to the back stack: a conversation is pushed unless it is already on top; the
  * hub request clears the stack back to the hub.
  */
-fun applyNavRequest(stack: MutableList<Screen>, r: NavRequest) {
+fun applyNavRequest(stack: BackStack, r: NavRequest) {
     when (r) {
         is NavRequest.Conversation -> {
-            val top = stack.lastOrNull()
+            val top = stack.top.screen
             if (top is Screen.Channel && top.conversationId == r.conversationId) return
-            stack.add(Screen.Channel(r.conversationId, r.title))
+            stack.push(Screen.Channel(r.conversationId, r.title))
         }
-        is NavRequest.Hub -> {
-            while (stack.size > 1) stack.removeAt(stack.lastIndex)
-            if (stack.isEmpty()) stack.add(Screen.Hub)
-        }
-        is NavRequest.Person -> if (stack.lastOrNull() != Screen.Person(r.personId)) stack.add(Screen.Person(r.personId))
-        NavRequest.Requests -> while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        is NavRequest.Hub -> stack.popToRoot()
+        is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
+        NavRequest.Requests -> stack.popToRoot()
         is NavRequest.CodeSource -> {
-            val top = stack.lastOrNull()
-            if (top is Screen.CodeSource && top.itemId == r.itemId) stack.removeAt(stack.lastIndex)
-            stack.add(Screen.CodeSource(r.itemId, r.notACode))
+            val top = stack.top.screen
+            if (top is Screen.CodeSource && top.itemId == r.itemId) stack.replace(Screen.CodeSource(r.itemId, r.notACode))
+            else stack.push(Screen.CodeSource(r.itemId, r.notACode))
+        }
+        is NavRequest.Settings -> {
+            val screen = settingsRouteScreen(r.route)
+            if (stack.top.screen != screen) stack.push(screen)
         }
     }
 }

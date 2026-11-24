@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -73,11 +74,11 @@ fun GroupScreen(
     initialNetworks: List<String> = emptyList(),
 ) {
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
-    var nets by remember { mutableStateOf(initialNetworks) }
+    var nets by rememberSaveable { mutableStateOf(initialNetworks) }
     val network = nets.singleOrNull()
     val netsNow by rememberUpdatedState(nets)
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var highlight by remember { mutableStateOf<Long?>(null) }

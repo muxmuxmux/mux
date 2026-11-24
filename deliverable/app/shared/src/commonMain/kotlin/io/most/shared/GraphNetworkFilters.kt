@@ -12,6 +12,7 @@ import kotlin.math.min
  * What the Graph page shows (graph.md "Graph page"). Each chip group picks at most one choice; null
  * means everyone.
  */
+@kotlinx.serialization.Serializable
 data class NetworkFilters(
     val network: String? = null,
     val circle: Long? = null,

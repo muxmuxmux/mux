@@ -192,6 +192,14 @@ data class TrackingBrief(
     val copyLabel: String = "",
     val trackUrl: String = "",
     val trackLabel: String = "",
+    /** Flights: departure and arrival instants (ms, estimated when known), delay, gate change, check-in window. */
+    val departTs: Long = 0,
+    val arriveTs: Long = 0,
+    val delayMin: Int = 0,
+    val gateChanged: Boolean = false,
+    val checkinHours: Int = 0,
+    /** A delivery's stage on the mini stage graph, -1 off it. */
+    val stage: Int = -1,
 )
 
 /** One row of a trip's itinerary: a flight, stay or rental, opening its own chat. */
@@ -455,7 +463,7 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
 fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
     /** Undoes an automatic grouping (tracking.md "Merging"); null hides Split. */
     onSplit: (() -> Unit)? = null) {
-    var expanded by remember(card.conversationId) { mutableStateOf(true) }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
         shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -959,8 +967,10 @@ fun collapsedLine(card: TrackingCard): String {
     val b = card.brief
     val parts = when (card.kind) {
         "delivery" -> listOf(b.lead, b.status, b.`when`)
-        "flight", "train", "bus" -> listOf(b.lead, b.`when`, b.status, b.extra)
-        "trip" -> listOf(b.lead, b.`when`, b.extra)
+        // The status is the chip on the second line (flightChip).
+        "flight", "train", "bus" -> listOf(b.lead, b.`when`, b.extra)
+        // The next leg is the chip on the second line.
+        "trip" -> listOf(b.lead, b.`when`)
         "ride" -> listOf(b.lead, b.`when`, b.status, b.extra)
         else -> listOf(b.lead, b.`when`, b.status)
     }
@@ -1007,11 +1017,7 @@ fun TrackingPinnedCard(card: TrackingCard, state: TrackingPillState, modifier: M
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                         Text(collapsedLine(card), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        if (card.kind == "delivery" && card.brief.progress > 0.0) {
-                            LinearProgressIndicator(progress = { card.brief.progress.toFloat() },
-                                color = trackingToneColour(tone), trackColor = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp)))
-                        }
+                        PillSecondLine(card, tone)
                     }
                     if (card.brief.copyValue.isNotBlank()) IconButton(onClick = { clipboard.setText(AnnotatedString(card.brief.copyValue)) },
                         modifier = Modifier.size(36.dp)) {
@@ -1031,4 +1037,125 @@ fun TrackingPinnedCard(card: TrackingCard, state: TrackingPillState, modifier: M
 /** Splits a delivery grouped automatically back into the shop's and the carrier's. */
 suspend fun Api.trackingSplitAuto(conversationId: Long) {
     client.call("tracking.split_auto", buildJsonObject { put("conversation_id", conversationId) })
+}
+
+/** A flight's quick-glance state in the collapsed card. */
+enum class FlightState { Scheduled, CheckinOpen, Boarding, InTheAir, Landed, Delayed, Cancelled, GateChange }
+
+/** The collapsed card's flight chip: its state, words and tone. */
+data class FlightChip(val state: FlightState, val label: String, val tone: TrackingTone)
+
+/**
+ * The flight chip at [now] (tracking.md "Collapsed and expanded"): Cancelled (red), Landed, In the
+ * air between departure and arrival, Boarding, Delayed +N min (amber), Gate change, Check-in open
+ * inside the airline's window, else Scheduled.
+ */
+fun flightChip(card: TrackingCard, now: Long): FlightChip {
+    val b = card.brief
+    val status = card.status
+    val inAir = b.departTs in 1..now && (b.arriveTs == 0L || now < b.arriveTs)
+    return when {
+        status == "cancelled" -> FlightChip(FlightState.Cancelled, "Cancelled", TrackingTone.Bad)
+        status == "landed" || b.arriveTs in 1..now -> FlightChip(FlightState.Landed, "Landed", TrackingTone.Good)
+        status == "departed" || inAir -> FlightChip(FlightState.InTheAir, "In the air", TrackingTone.Good)
+        status == "boarding" -> FlightChip(FlightState.Boarding, "Boarding", TrackingTone.Good)
+        status == "delayed" || b.delayMin >= 15 ->
+            FlightChip(FlightState.Delayed, if (b.delayMin > 0) "Delayed +${b.delayMin} min" else "Delayed", TrackingTone.Warn)
+        b.gateChanged -> FlightChip(FlightState.GateChange, "Gate change", TrackingTone.Warn)
+        b.checkinHours > 0 && b.departTs > now && b.departTs - now <= b.checkinHours * 3_600_000L ->
+            FlightChip(FlightState.CheckinOpen, "Check-in open", TrackingTone.Neutral)
+        else -> FlightChip(FlightState.Scheduled, if (status == "on_time") "On time" else "Scheduled", TrackingTone.Neutral)
+    }
+}
+
+/** How far a flight is along from departure to arrival at [now], 0 to 1; 0 without both times. */
+fun flightProgress(b: TrackingBrief, now: Long): Float = when {
+    b.departTs <= 0L || b.arriveTs <= b.departTs -> 0f
+    now <= b.departTs -> 0f
+    now >= b.arriveTs -> 1f
+    else -> (now - b.departTs).toFloat() / (b.arriveTs - b.departTs)
+}
+
+/** Where stage [i] of [count] sits along the mini stage graph, 0 (first) to 1 (last). */
+fun stageFraction(i: Int, count: Int): Float = if (count <= 1) 0f else i.coerceIn(0, count - 1).toFloat() / (count - 1)
+
+/** The mini stage graph's height: the line and dots, fixed, whatever else the pill holds. */
+val MiniStageGraphHeight = 10.dp
+
+/**
+ * A delivery's stages in miniature for the collapsed card: tiny dots joined by the line, the stages
+ * reached filled, the current one larger in the tone's colour; no labels. Same fixed-row logic as the
+ * full stage bar, so nothing it holds can shift the line.
+ */
+@Composable
+fun MiniStageGraph(count: Int, current: Int, tone: TrackingTone, modifier: Modifier = Modifier) {
+    val accent = trackingToneColour(tone)
+    val done = MaterialTheme.colorScheme.primary
+    val upcoming = MaterialTheme.colorScheme.outlineVariant
+    Row(modifier.fillMaxWidth().height(MiniStageGraphHeight)) {
+        for (i in 0 until count) {
+            val st = stageState(i, current)
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().height(1.5.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(if (i == 0) Color.Transparent else if (st != StageState.Upcoming) done else upcoming))
+                    Box(Modifier.weight(1f).fillMaxHeight().background(if (i == count - 1) Color.Transparent else if (st == StageState.Done) done else upcoming))
+                }
+                val dot = if (st == StageState.Current) 8.dp else 5.dp
+                Box(Modifier.size(dot).clip(CircleShape).then(
+                    when (st) {
+                        StageState.Done -> Modifier.background(done)
+                        StageState.Current -> Modifier.background(accent)
+                        StageState.Upcoming -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, upcoming, CircleShape)
+                    }))
+            }
+        }
+    }
+}
+
+/** A flight's mini progress line, departure to arrival, with the plane at [fraction] while in the air. */
+@Composable
+fun FlightProgressLine(fromCode: String, toCode: String, fraction: Float, inAir: Boolean, modifier: Modifier = Modifier) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val done = MaterialTheme.colorScheme.primary
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (fromCode.isNotBlank()) Text(fromCode, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.weight(1f).height(12.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(line))
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(1.5.dp).background(done))
+            if (inAir) Text("✈", fontSize = 10.sp, color = done,
+                modifier = Modifier.padding(start = (maxWidth - 10.dp) * fraction.coerceIn(0f, 1f)))
+        }
+        if (toCode.isNotBlank()) Text(toCode, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A small coloured status chip. */
+@Composable
+fun TrackingChip(label: String, tone: TrackingTone, modifier: Modifier = Modifier) {
+    val colour = trackingToneColour(tone)
+    Text(label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, color = colour,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** The pill's second line: a delivery's mini stage graph, a flight's chip and progress line, a trip's next leg. */
+@Composable
+private fun PillSecondLine(card: TrackingCard, tone: TrackingTone) {
+    val b = card.brief
+    when (card.kind) {
+        "delivery" -> if (card.stages.isNotEmpty() || b.stage >= 0)
+            MiniStageGraph(card.stages.size.takeIf { it > 0 } ?: 5, b.stage, tone, Modifier.padding(top = 4.dp))
+        "flight", "train", "bus" -> {
+            val now = MinuteClock.now
+            val chip = flightChip(card, now)
+            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                TrackingChip(chip.label, chip.tone)
+                val seg = card.segments.firstOrNull()
+                FlightProgressLine(seg?.fromCode.orEmpty(), seg?.toCode.orEmpty(), flightProgress(b, now),
+                    inAir = chip.state == FlightState.InTheAir, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            }
+        }
+        "trip" -> if (b.extra.isNotBlank()) TrackingChip(b.extra, TrackingTone.Neutral, Modifier.padding(top = 3.dp))
+        else -> if (card.statusLabel.isNotBlank()) TrackingChip(card.statusLabel, tone, Modifier.padding(top = 3.dp))
+    }
 }

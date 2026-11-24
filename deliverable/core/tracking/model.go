@@ -21,6 +21,38 @@ const (
 	KindRestaurant = "restaurant"
 )
 
+// The types tracked things are filtered and searched by (views.md "Search and filters", "Channel
+// rail"): each kind belongs to one, and trips are their own.
+const (
+	TypeDeliveries = "deliveries"
+	TypeFlights    = "flights"
+	TypeStays      = "stays"
+	TypeCars       = "cars"
+	TypeRides      = "rides"
+	TypeBookings   = "bookings"
+	TypeTrips      = "trips"
+)
+
+// Types are the tracking types, in their order.
+var Types = []string{TypeDeliveries, TypeFlights, TypeStays, TypeCars, TypeRides, TypeBookings, TypeTrips}
+
+// TypeOf is the type a tracking kind belongs to.
+func TypeOf(kind string) string {
+	switch kind {
+	case KindDelivery:
+		return TypeDeliveries
+	case KindFlight:
+		return TypeFlights
+	case KindLodging:
+		return TypeStays
+	case KindCar:
+		return TypeCars
+	case KindRide:
+		return TypeRides
+	}
+	return TypeBookings // trains, buses, events, restaurants
+}
+
 // Delivery stages, in order (tracking.md "Status card"), and the off-bar states.
 const (
 	StageOrdered        = "ordered"
@@ -158,6 +190,8 @@ type Details struct {
 	Depart      Times  `json:"depart,omitempty"`
 	Arrive      Times  `json:"arrive,omitempty"`
 	DelayMin    int    `json:"delay_min,omitempty"`
+	// GateChanged is set once a later message names another departure gate.
+	GateChanged bool   `json:"gate_changed,omitempty"`
 	PNR         string `json:"pnr,omitempty"`
 
 	Passengers    []string `json:"passengers,omitempty"`

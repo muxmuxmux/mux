@@ -12,7 +12,7 @@ import (
 // railActive reports whether the channel rail narrows the hub (views.md "Search and filters").
 func railActive(f *store.HubFilter) bool {
 	return f != nil && (len(f.Networks) > 0 || len(f.AccountIDs) > 0 || len(f.LabelIDs) > 0 || len(f.Repos) > 0 ||
-		len(f.Spaces) > 0 || len(f.Kinds) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
+		len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
 }
 
 // railScope is what the rail's channel lets search see: its threads, their conversations, the
@@ -29,7 +29,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 	ctx := c.ctx
 	f := store.HubFilter{Networks: rail.Networks, AccountIDs: rail.AccountIDs, LabelIDs: rail.LabelIDs, Repos: rail.Repos,
 		Spaces: rail.Spaces, Kinds: rail.Kinds, HasDraft: rail.HasDraft, MutedOnly: rail.MutedOnly,
-		ArchivedOnly: rail.ArchivedOnly, SnoozedOnly: rail.SnoozedOnly,
+		ArchivedOnly: rail.ArchivedOnly, SnoozedOnly: rail.SnoozedOnly, TrackingTypes: rail.TrackingTypes,
 		ProfileID: profileID, IncludeArchived: true, Limit: 1 << 30}
 	if err := c.fillHubMutes(&f); err != nil {
 		return nil, err

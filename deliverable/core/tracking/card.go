@@ -83,6 +83,15 @@ type Brief struct {
 	CopyLabel  string  `json:"copy_label"`
 	TrackURL   string  `json:"track_url"`
 	TrackLabel string  `json:"track_label"`
+	// Flights: the departure and arrival instants (estimated when known), the delay, whether the
+	// gate changed and the airline's check-in window, for the collapsed card's chip and progress line.
+	DepartTS     int64 `json:"depart_ts,omitempty"`
+	ArriveTS     int64 `json:"arrive_ts,omitempty"`
+	DelayMin     int   `json:"delay_min,omitempty"`
+	GateChanged  bool  `json:"gate_changed,omitempty"`
+	CheckinHours int   `json:"checkin_hours,omitempty"`
+	// Stage is a delivery's stage on the mini stage graph, -1 off it.
+	Stage int `json:"stage"`
 }
 
 // TripLeg is one row of a trip's itinerary: a flight, stay or rental, tappable to its own chat.
@@ -384,7 +393,7 @@ func rentalEndLabel(t Times, p Place) string {
 
 // BriefOf words a card's collapsed line (tracking.md "Collapsed and expanded").
 func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
-	b := Brief{Status: c.StatusLabel}
+	b := Brief{Status: c.StatusLabel, Stage: c.Stage}
 	switch d.Kind {
 	case KindDelivery:
 		b.Lead = firstNonEmpty(strings.TrimSpace(strings.TrimPrefix(c.Title, "📦 ")), d.Store, d.Item)
@@ -428,6 +437,11 @@ func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
 			b.Extra = "Platform " + d.From.Gate
 		}
 		b.CopyValue, b.CopyLabel = firstNonEmpty(d.PNR, d.Confirmation), "Booking code"
+		b.DepartTS, b.ArriveTS = firstTS(d.Depart.EstTS, d.Depart.TS), firstTS(d.Arrive.ActTS, d.Arrive.EstTS, d.Arrive.TS)
+		b.DelayMin, b.GateChanged = d.DelayMin, d.GateChanged
+		if d.Kind == KindFlight {
+			b.CheckinHours = int(CheckinWindow(d.Airline) / time.Hour)
+		}
 	case KindRide:
 		b.Lead = strings.Trim(d.Company+" · "+RideRoute(d), " ·")
 		if t, ok := parseLocal(d.Start.Local); ok && len(d.Start.Local) > 10 {
@@ -447,4 +461,13 @@ func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
 		b.CopyLabel = ""
 	}
 	return b
+}
+
+func firstTS(v ...int64) int64 {
+	for _, t := range v {
+		if t > 0 {
+			return t
+		}
+	}
+	return 0
 }

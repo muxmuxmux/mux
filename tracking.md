@@ -281,11 +281,18 @@ the timeline scrolls underneath it, with room at its top so the first message is
 - **Collapsed** (the default): a slim pill of **one line** that never wraps and ends in "…" when it
   does not fit (at 360 dp with the rail open too):
   - **Delivery:** the store or item · the stage · the expected or delivered day ("Amazon: Wool
-    socks · In transit · ETA Tue 9 Dec"), with a thin progress bar under it for the stage reached.
-  - **Flight:** flight and route · departure · status, and the gate or delay when known ("AC 856
-    YYZ→LHR · Fri 9:40 · On time · Gate D41").
-  - **Other bookings:** name · when · status.
-  - **Trip:** name · dates · the next leg ("Trip to Vienna · 1–15 Aug · Next: OS 71 Sat 15 Aug").
+    socks · In transit · ETA Tue 9 Dec"), and under it a **mini stage graph**: tiny dots for
+    Ordered, Shipped, In transit, Out for delivery and Delivered joined by the line, the stages
+    reached filled and the current one larger in its colour, no labels. Like the full stage bar, the
+    dots and line sit in one fixed-height row, so nothing can shift the line.
+  - **Flight:** flight and route · departure · gate ("AC 856 YYZ→LHR · Fri 09:40 · Gate C32"), and
+    under it a **status chip** with its colour, and a **mini progress line** from the departure to
+    the arrival airport, with a plane moving along it by elapsed time while in the air. The chip is,
+    first match wins: Cancelled (red); Landed; In the air (between departure and arrival); Boarding;
+    Delayed +45 min (amber, at 15 minutes or more); Gate change (highlighted); Check-in open (inside
+    the airline's window); else On time or Scheduled.
+  - **Other bookings:** name · when, and the status as a chip.
+  - **Trip:** name · dates, and the next leg as a chip ("Next: OS 71 VIE→YYZ Sat 15 Aug 10:30").
   - On its right, small icon buttons where they fit: **Copy** the tracking number or booking code,
     and **Track on <carrier>**.
 - **Expanded:** tapping the pill opens the full card below with every detail and action described
@@ -293,7 +300,9 @@ the timeline scrolls underneath it, with room at its top so the first message is
   collapses it again. Opening and closing animate, and are instant under the system's reduced
   motion.
 - The core words the collapsed line's parts (`brief`: `lead`, `status`, `when`, `extra`,
-  `progress`, `copy_value`, `copy_label`, `track_url`, `track_label`); the app joins them per kind.
+  `progress`, `stage`, `copy_value`, `copy_label`, `track_url`, `track_label`, and for flights
+  `depart_ts`, `arrive_ts`, `delay_min`, `gate_changed`, `checkin_hours`); the app joins them per
+  kind and picks the flight chip from them at the current time.
 
 ### Delivery
 
@@ -424,7 +433,7 @@ company, the places, the pick-up and return times and the confirmation number.
 
 Off by default. With them off, everything above works from emails and texts alone.
 
-In the Tracking account's settings, the user can choose one service for deliveries and one for
+In Settings → Tracking, the user can choose one service for deliveries and one for
 flights, and paste their own API key for it:
 
 | For | Service | Free use | Key from |
@@ -529,8 +538,8 @@ It is on by default, because it is only local parsing.
   `flight:stale`.
 - Then it applies the remaining findings in time order, silently.
 - It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
-  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in the
-  account's settings reruns it.
+  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in
+  Settings → Tracking reruns it.
 - It reads emails only after a quick check of the subject, sender and text, so most emails are
   never parsed in full.
 - It sees only what is on the device. An email account's first sync keeps only its newest 200
@@ -538,8 +547,8 @@ It is on by default, because it is only local parsing.
   first fetches the older bookings and orders from the server.
 - Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
   notifies: an item about a message more than a day old is added silently.
-- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
-  account's settings while and after it runs.
+- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in
+  Settings → Tracking while and after it runs.
 
 ## Past trips
 
@@ -554,7 +563,7 @@ an old delivered parcel is not created.
   cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
 - Upcoming items reach the same status after they end, and are archived as in
   [Archiving](#archiving).
-- Under the **Tracking** rail entry, the active chats come first, then a collapsed **Past (N)**
+- Under the rail's **Deliveries** and **Travel** groups, the active chats come first, then a collapsed **Past (N)**
   section with the past ones, newest first.
 - Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
 
@@ -595,18 +604,21 @@ window again with them.
   pass while the phone is awake for something anyway, never in Doze and never offline, and it never
   sets an alarm. A failed search retries after 15 minutes.
 - Its state is kept per account, so it runs once per account, and again for all of them on
-  **Scan again**. The account's settings show how many messages it matched and stored.
+  **Scan again**. Settings → Tracking shows how many messages it matched and stored.
 
 ## What the user sees
 
-- **Rail:** a **Tracking** entry among the device's own sources, after Quick Share (see
-  [views.md](views.md#channel-rail)), while the Tracking account exists. Its badge is the number of
-  active (not archived) tracking chats, not unread ones. Tapping it filters the hub to them.
+- **Rail:** two groups (see [views.md](views.md#channel-rail)): **Deliveries**, the parcels, and
+  **Travel**, with one member per type the user has (Flights, Stays, Car rentals, Rides, Bookings, Trips).
+  Each shows while it has chats, with the unread count like any channel. Tapping one filters the
+  hub to its chats; a Travel member narrows to that type.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
 - **Chat:** the status card floating at the top, collapsed to one line until tapped (see
   [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
-- **Accounts:** a **Tracking** card. Its account settings hold:
+- **Accounts:** a **Tracking** card. Its account settings have a **Tracking settings** shortcut to
+  Settings → Tracking (see [views.md](views.md#sections)).
+- **Settings → Tracking** holds:
   - **Track deliveries and flights** (on by default);
   - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
     **Scan again**, and the last result,
@@ -637,7 +649,7 @@ Hub search finds tracked items (see [views.md](views.md#hub-search)):
   (trains, buses, events, restaurants) and **Trips** narrow search to one kind; a chip shows only
   while there is an item of its kind. With no query, a chip lists its items active first, then
   past ones.
-- Search follows the channel rail; under the **Tracking** entry it covers the tracking chats. The
+- Search follows the channel rail; under **Deliveries** or **Travel** it covers their tracking chats. The
   `tracking` items in the chats are searchable like any other message.
 
 ## Store
