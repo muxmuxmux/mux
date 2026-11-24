@@ -102,6 +102,9 @@ type Core struct {
 	emit atomic.Pointer[func([]byte)]
 	// receiptHook, when set (tests), sees every read receipt the core is about to send.
 	receiptHook func(convID int64)
+	// explicitReceipt, when set (tests), stands in for the network in the user's explicit "Send read
+	// receipt": it gets the event the receipt is for.
+	explicitReceipt func(conv *store.Conversation, eventID string) error
 
 	device    deviceTracker
 	keepalive keepaliveState

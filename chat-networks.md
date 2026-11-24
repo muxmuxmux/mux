@@ -30,7 +30,7 @@ them into the network's own action. Each one is sent only when the user taps it.
 |---|---|---|---|---|---|
 | Quoted reply | `m.room.message` with `m.in_reply_to` | yes | yes | yes | RCS only |
 | React | `m.reaction`; removing it redacts the reaction | 1 per person | 1 per person (3 with Premium), some chats limit the emoji | 1 per person | 1 per person |
-| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | yes | within 15 minutes, 5 times, text only | no |
+| Edit own message | `m.room.message` with `m.replace` | within 15 minutes | within 48 hours | within 15 minutes, 5 times, text only | no |
 | Delete for everyone | `m.room.redaction` of the message | own messages, within 2 days | yes | yes | no |
 | Read receipt | ephemeral `m.receipt` | yes | yes | yes | yes |
 | Typing | ephemeral `m.typing` | yes | yes | yes | RCS only |
@@ -40,6 +40,27 @@ them into the network's own action. Each one is sent only when the user taps it.
   passes them to the UI with the conversation (see [core-api.md](core-api.md)).
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
+- **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
+  of the edited message and the maximum number of edits. The core passes them to the UI with the
+  network's name, and checks them again before it hands the edit to the connector. Telegram's
+  connector reports no age limit, but Telegram lets users edit their messages for 48 hours, so the
+  core applies 48 hours there. The limits of the pinned connectors:
+
+  | Network | Edit own text message |
+  |---|---|
+  | WhatsApp | within 15 minutes (no limit in the chat with yourself) |
+  | Telegram | within 48 hours |
+  | Signal | within 24 hours, 10 times (no time limit in Note to Self) |
+  | Messenger | within 15 minutes, 5 times |
+  | Instagram | within 15 minutes, 5 times |
+  | Slack | the workspace's own edit window; none when the workspace sets none, and no edits when it forbids them |
+  | Discord | no limit |
+  | LinkedIn | within 60 minutes |
+  | X | X Chat chats with keys only, within 15 minutes, 10 times |
+  | Google Messages | no |
+  | Reddit | no |
+
+- Only text messages are edited from `most`; a media caption is not.
 - Edits, reactions and deletes the user makes are stored at once as related items, like those that
   arrive from the network. If the network rejects one, it is marked failed and no longer shown, and
   the UI shows the error.
@@ -207,7 +228,10 @@ and kept in the core's settings.
   here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
   re-created portal.
 - **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
-  mode. It is always an explicit tap.
+  mode. It is always an explicit tap. The receipt is for the newest message someone else sent, and
+  the core hands it to the connector directly rather than through bridgev2's queue, so the tap
+  learns whether it went out: no such message, a disconnected account, a network without read
+  receipts or the connector's own error is reported back.
 - **Typing** has its own switch, on by default. It is always off in Incognito mode.
 - Email is still marked `\Seen` whenever a thread is marked read, as before.
 - The core never uses bridgev2's `ChatViewing`, whatever the mode.

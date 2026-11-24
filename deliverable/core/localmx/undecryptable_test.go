@@ -149,7 +149,7 @@ func TestUndecryptableLifecycle(t *testing.T) {
 		t.Fatalf("pending placeholder moved the conversation: unread %d, preview %q, activity %d -> %d",
 			conv.UnreadCount, conv.Preview, before.LastActivityTS, conv.LastActivityTS)
 	}
-	if latest, _ := fb.st.LatestItemNativeID(ctx, convID); latest == string(pendingID) {
+	if latest, _, _ := fb.st.LatestIncomingItem(ctx, convID); latest == string(pendingID) {
 		t.Fatal("a read receipt would be sent for the placeholder")
 	}
 
