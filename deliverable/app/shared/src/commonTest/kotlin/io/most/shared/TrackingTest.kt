@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -205,5 +206,57 @@ class TrackingTest {
     fun aCoreWithoutTrackingFails() = runTest {
         val api = Api(FakeCore())
         assertTrue(runCatching { api.trackingStatus() }.isFailure)
+    }
+
+    @Test
+    fun pastTripsAndTripHeadings() {
+        assertEquals("Part of Trip to Vienna, Aug 2026", tripHeading("Trip to Vienna, Aug 2026"))
+        assertEquals("Part of a trip", tripHeading(""))
+        assertEquals("Past (3)", pastTripsLabel(3))
+        assertEquals(listOf(180, 365, 730), TrackingLookbackChoices.map { it.first })
+        val card = MostJson.decodeFromString<TrackingCard>("""{"conversation_id":4,"kind":"flight","status":"landed","status_label":"Landed","trip_title":"Trip to Vienna, Aug 2026"}""")
+        assertEquals("Trip to Vienna, Aug 2026", card.tripTitle)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true,"lookback_days":365}""")
+        assertEquals(365, st.lookbackDays)
+    }
+
+    @Test
+    fun aTrackingChatListsItsSourcesThemselves() {
+        val items = MostJson.decodeFromString<List<Item>>("""[
+            {"id":11,"conversation_id":5,"kind":"email","ts":1000,"summary":"Shipped","via":{"label":"from Amazon.ca email","authenticated":true,"conversation_id":5}},
+            {"id":12,"conversation_id":6,"kind":"message","ts":2000,"summary":"UPS: out for delivery","via":{"label":"from 69877 text","authenticated":true,"conversation_id":6}},
+            {"id":13,"conversation_id":7,"kind":"email","ts":3000,"summary":"Delivered","via":{"label":"from UPS email","authenticated":false,"conversation_id":7}},
+            {"id":14,"conversation_id":9,"kind":"tracking","ts":4000,"summary":"Delivered · Front door","payload":{"source":"service"}}]""")
+        assertEquals(listOf("email", "message", "email", "tracking"), items.map { it.kind })
+        assertEquals("from Amazon.ca email", items[0].via?.label)
+        assertEquals(5L, items[0].via?.conversationId)
+        assertFalse(items[2].via!!.authenticated)
+        assertNull(items[3].via)
+        assertEquals("service", items[3].trackingUpdate()?.source)
+    }
+
+    @Test
+    fun aTripCardListsItsLegs() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"conversation_id":20,"kind":"trip","title":"🧳 Trip to Vienna, Aug 2026",
+            "status":"completed","status_label":"Completed","legs":[
+            {"conversation_id":21,"kind":"flight","when":"Sat 1 Aug 18:00","what":"AC 846 YYZ→FRA","code":"QX7K2B","status":"Landed","tone":"good"},
+            {"conversation_id":22,"kind":"car","when":"Sun 2 Aug 11:00 – Sat 15 Aug 08:00","what":"Hertz · Vienna Airport (VIE)","code":"K12345678"}]}""")
+        assertEquals(2, card.legs.size)
+        assertEquals("✈️ AC 846 YYZ→FRA" to "Sat 1 Aug 18:00 · QX7K2B", tripLegLines(card.legs[0]))
+        assertEquals("🚗 Hertz · Vienna Airport (VIE)", tripLegLines(card.legs[1]).first)
+        assertEquals(22L, card.legs[1].conversationId)
+    }
+
+    @Test
+    fun theStageBarKeepsLongLabelsAtPhoneWidths() {
+        val stages = listOf("Ordered", "Shipped", "In transit", "Out for delivery", "Delivered")
+        // 360 dp with the rail open: 360 - 64 (rail) - 16 (card margins) - 24 (card padding) = 256 dp.
+        assertEquals(stages, stageBarLabels(stages, 256f))
+        // Narrower than 44 dp a column, the short forms.
+        val narrow = stageBarLabels(stages, 200f)
+        assertEquals("Out", narrow[3])
+        assertEquals(stages.size, narrow.size)
+        // The line's row has a fixed height, whatever the labels below.
+        assertEquals(16f, StageBarDotRow.value)
     }
 }

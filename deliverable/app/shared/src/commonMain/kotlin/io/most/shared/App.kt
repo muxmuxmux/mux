@@ -95,6 +95,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
         Surface {
+            LinkSheetHost(api) // every link's tap and long-press (links.md)
             PlatformBackHandler(enabled = stack.size > 1) { pop() }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.

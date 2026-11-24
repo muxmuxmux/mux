@@ -16,7 +16,7 @@ exactly one thread:
 | An event or meeting whose other attendees are exactly a group's members | that **group thread** | "Fords dinner" in the Fords group |
 | An email thread whose counterpart is not a known person | a **standalone thread** | newsletters, receipts, notifications |
 | A GitHub issue, pull request or discussion | a **standalone thread**, one per issue (see [github.md](github.md)) | "initech/api#412 Fix login redirect" |
-| A tracked delivery, flight or booking | a **standalone thread**, one per item (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec" |
+| A tracked delivery, flight or booking | a **standalone thread**, one per item, or one per trip that gathers several (see [tracking.md](tracking.md)) | "📦 Amazon: Wool socks", "✈️ AC 856 YYZ→LHR · Fri 12 Dec", "🧳 Trip to Vienna, Aug 2026" |
 | An event or meeting with no other attendees, or with several that are not exactly a group | a **standalone thread** | "Dentist appointment", "Offsite planning" |
 | A Facebook Marketplace chat on Messenger | a **Marketplace thread**, one per listing chat | "Dan · Central Vacuum Hose" |
 
@@ -276,7 +276,11 @@ list) is narrowed to the space beside it.
      arrivals are in use (see [nearby-share.md](nearby-share.md#what-the-user-sees)), **Tracking**
      while the Tracking account exists (see [tracking.md](tracking.md#what-the-user-sees)), then the
      on-device local exchanges that need no server: Bitchat, LocalSend, KDE Connect and Bonjour.
-     Tracking's badge counts its active (not archived) chats rather than unread ones.
+     Tracking's badge counts its active (not archived) chats rather than unread ones; filtered to
+     Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
+     active ones first, then a collapsed **Past (N)** section (see
+     [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
+     gathers as their own bubbles, each under a small "from … email" label.
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.
   3. **GitHub**: one entry per account, with its organizations and repositories (below).
   4. **Chat networks**: one entry per chat network the user has an account on, the known networks
@@ -384,6 +388,11 @@ scrolling page.
   deselects Files), and tapping the selected type returns to All. A type shows only matching
   messages of that type, best matches first; with an empty query it lists the newest content of
   that type.
+- After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
+  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
+  restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
+  and they are in the same single-select row. With an empty query, a tracking chip lists its items
+  active first (the soonest upcoming or most recent first), then past ones, newest first.
 - While search shows results (a query is typed or a type is chosen), the chip row holds only the
   type chips: there are no network, account or label chips in search. The other filter chips show
   only while the hub list is shown.
@@ -1402,8 +1411,12 @@ view's reply composer.
   lines of description and the site's domain (see
   [chat-networks.md](chat-networks.md#link-previews)). The network's own preview is used when it sent
   one; otherwise the card appears only when **Fetch link previews** is on. A YouTube link shows the
-  video's thumbnail with a play mark. Tapping the card shows the full address first, as any link
-  does, then opens it.
+  video's thumbnail with a play mark. Tapping the card opens the link, as any link does, and
+  long-pressing it shows the link sheet (see [links.md](links.md)).
+- **Links in a bubble's text** are underlined. Tapping one opens it at once, unless it looks
+  suspicious, which shows the warning sheet first; long-pressing one shows the link sheet with the
+  full real address, Open, Copy link and Share (see [links.md](links.md#tap-and-long-press)).
+  Long-pressing elsewhere in the bubble still opens the message menu.
 
 ### Albums
 
@@ -1674,6 +1687,11 @@ before a weak message match.
   - **Files** show a file-type icon, the name and the size; tapping one opens it.
   - **Links** show the link preview card under the snippet.
   - Events and calls are rows with their snippet.
+  - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
+    result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
+    or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
+    in that line. Tapping one opens its tracking chat, and a trip opens its first chat. Under the
+    rail's Tracking entry, search covers the tracking chats.
 - **Live network results** (people the networks return as the user types, see
   [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
   arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
@@ -1706,10 +1724,14 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
 
   Messages match through the full-text index: a whole-word match counts 0.75, a word-prefix match
   0.65.
-- **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
-  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
-- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
-  call 0.5.
+- **field**, where it matched: an exact tracking number, order number, booking code (PNR),
+  confirmation or flight number 1.3 (spacing, dashes and case ignored), name or chat title 1.0
+  (and a tracking item's store, item, airline, hotel, company or trip name), handle, email or
+  phone 0.8 (and a tracking item's carrier, airports, airport cities and address), a Graph fact
+  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5. A query of at
+  least 4 characters that starts a code matches it as a prefix, in the 0.8 field.
+- **type**: person 1.0, chat and tracking item 0.95, file 0.65, message, media, audio, location,
+  link and event 0.6, call 0.5. So an exact code ranks above everything else.
 - **closeness**, for people, and for messages and chats through their conversation's person
   (0 to 1, capped):
   - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
@@ -1717,7 +1739,9 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
     starts at 0.3;
   - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
   - how recently: up to 0.2, fading over about three months since the last activity;
-  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
+  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05;
+  - a tracking item still under way (not delivered, done or archived, and not over by more than
+    a day) 0.5, a past one 0.
 - **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
   With type chips and no query, messages are listed by time alone, newest first, with no
   per-conversation limit.
@@ -1793,7 +1817,11 @@ action. It is organised into sections.
   [email.md](email.md#rendering)). Its **Sender logos** section (see
   [sender-logos.md](sender-logos.md#settings)) has **Brand logos (BIMI)**, on by default; **Use
   website icons for senders**, off by default, with its risk note; and a line saying logos are looked
-  up only for senders Gmail authenticated, at most once a day per domain. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
+  up only for senders Gmail authenticated, at most once a day per domain. Its **Links** section (see
+  [links.md](links.md#settings)) has **Warn about suspicious links**, on by default; **Open links
+  in**, the in-app browser by default or the browser app; **Check links with Google Safe Browsing**,
+  off by default, with its key and privacy note; and **Unwrap tracking redirects when showing the
+  link**, on by default. Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.

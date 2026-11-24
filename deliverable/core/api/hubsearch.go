@@ -26,6 +26,8 @@ type RankedResult struct {
 	Person  *PeopleRow    `json:"person,omitempty"`
 	Chat    *store.Thread `json:"chat,omitempty"`
 	Message *searchResult `json:"message,omitempty"`
+	// Tracking is a delivery, flight, booking or trip (tracking.md "In search").
+	Tracking *TrackingHit `json:"tracking,omitempty"`
 	// ConversationTitle is a message's conversation, for the row.
 	ConversationTitle string `json:"conversation_title,omitempty"`
 }
@@ -184,11 +186,31 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			})
 		}
 	}
-	msgs, err := c.rankedMessages(in, fq, personClose, starred, cadence)
-	if err != nil {
-		return nil, err
+	// The type chips split into message content types and tracking types.
+	var contentTypes, trackTypes []string
+	for _, t := range in.types {
+		if containsStr(TrackingTypes, t) {
+			trackTypes = append(trackTypes, t)
+		} else {
+			contentTypes = append(contentTypes, t)
+		}
 	}
-	rs = append(rs, msgs...)
+	if len(in.types) == 0 || len(contentTypes) > 0 {
+		msgIn := in
+		msgIn.types = contentTypes
+		msgs, err := c.rankedMessages(msgIn, fq, personClose, starred, cadence)
+		if err != nil {
+			return nil, err
+		}
+		rs = append(rs, msgs...)
+	}
+	if len(in.types) == 0 || len(trackTypes) > 0 {
+		trks, err := c.rankedTracking(in, fq, trackTypes)
+		if err != nil {
+			return nil, err
+		}
+		rs = append(rs, trks...)
+	}
 	out := rankAll(rs, maxHubResults)
 	for _, r := range out {
 		if r.Message != nil {

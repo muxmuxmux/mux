@@ -42,6 +42,7 @@ func Detect(in Input) []Finding {
 		fl = pnrOnly(&in)
 	}
 	rules = append(rules, fl...)
+	rules = append(rules, rentalRules(&in)...)
 	out := markup
 	for _, r := range rules {
 		merged := false
@@ -148,14 +149,14 @@ var candidateWords = []string{
 	"order", "ship", "deliver", "track", "parcel", "package", "colis", "livraison", "commande",
 	"flight", "boarding", "itinerary", "booking", "reservation", "confirmation", "e-ticket", "eticket",
 	"check-in", "check in", "pnr", "record locator", "hotel", "rental", "pick-up", "pickup", "ticket",
-	"schema.org", "arriving", "out for", "in transit", "dispatched", "gate", "departure",
+	"schema.org", "arriving", "out for", "in transit", "dispatched", "gate", "departure", "rental", "pick-up",
 }
 
 // Candidate is a quick check on a message's subject, sender and text: whether it may speak of a
 // delivery or a booking, so the rest are never parsed in full (tracking.md "Backfill").
 func Candidate(subject, text, from string) bool {
 	_, domain, _ := strings.Cut(strings.ToLower(from), "@")
-	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil || IsTravelAgency(domain)) {
+	if domain != "" && (storeOfDomain(domain) != nil || carrierOfDomain(domain) != nil || airlineOfDomain(domain) != nil || IsTravelAgency(domain) || rentalOfDomain(domain) != nil) {
 		return true
 	}
 	l := strings.ToLower(subject + "\n" + firstChars(text, 4000))
@@ -242,6 +243,8 @@ func StatusLabel(kind, status string) string {
 		return "Landed"
 	case StatusConfirmed:
 		return "Confirmed"
+	case StatusCompleted:
+		return "Completed"
 	}
 	return ""
 }

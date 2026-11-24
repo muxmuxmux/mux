@@ -3,6 +3,9 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -130,6 +135,10 @@ data class TrackingStatus(
     val deliveryService: String = "off",
     val flightService: String = "off",
     val services: List<TrackingService> = emptyList(),
+    /** How far back the server lookback and the backfill read, in days (tracking.md "Lookback"). */
+    val lookbackDays: Int = 730,
+    val pickupReminder: Boolean = false,
+    val returnReminder: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -159,6 +168,11 @@ data class TrackingSegment(
 @Serializable
 data class TrackingBarcode(val format: String = "", val data: String = "")
 
+/** One row of a trip's itinerary: a flight, stay or rental, opening its own chat. */
+@Serializable
+data class TripLeg(val conversationId: Long = 0, val kind: String = "", val `when`: String = "", val what: String = "",
+    val code: String = "", val status: String = "", val tone: String = "neutral")
+
 /** Another chat of the same trip. */
 @Serializable
 data class TrackingTripLink(val conversationId: Long = 0, val title: String = "")
@@ -183,6 +197,12 @@ data class TrackingCard(
     val segments: List<TrackingSegment> = emptyList(),
     val barcode: TrackingBarcode? = null,
     val trip: List<TrackingTripLink> = emptyList(),
+    /** The trip it is part of, such as "Trip to Vienna, Aug 2026". */
+    val tripTitle: String = "",
+    /** That trip's own chat, 0 for none. */
+    val tripConversationId: Long = 0,
+    /** A trip card's itinerary: each flight, stay and rental. */
+    val legs: List<TripLeg> = emptyList(),
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -221,7 +241,13 @@ suspend fun Api.trackingSet(
     leaveReminder: Boolean? = null,
     leaveMinutes: Int? = null,
     budgets: Map<String, Int>? = null,
+    lookbackDays: Int? = null,
+    pickupReminder: Boolean? = null,
+    returnReminder: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    pickupReminder?.let { put("pickup_reminder", it) }
+    returnReminder?.let { put("return_reminder", it) }
+    lookbackDays?.let { put("lookback_days", it) }
     enabled?.let { put("enabled", it) }
     deliveryService?.let { put("delivery_service", it) }
     flightService?.let { put("flight_service", it) }
@@ -394,7 +420,6 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
 @Composable
 fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember(card.conversationId) { mutableStateOf(true) }
-    var link by remember { mutableStateOf<String?>(null) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -409,12 +434,15 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
-                if (card.links.isNotEmpty()) TrackingLinks(card.links) { link = it }
+                if (card.links.isNotEmpty()) TrackingLinks(card.links) { Links.tap(it) }
                 card.barcode?.takeIf { it.data.isNotBlank() && barcodeKind(it.format) != null }?.let {
                     BarcodeView(it.format, it.data, Modifier.padding(vertical = 8.dp))
                 }
                 if (card.trip.isNotEmpty()) {
-                    Text("Part of a trip", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    Text(tripHeading(card.tripTitle), style = MaterialTheme.typography.labelLarge,
+                        color = if (card.tripConversationId != 0L) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                        modifier = Modifier.padding(top = 6.dp).then(
+                            if (card.tripConversationId != 0L) Modifier.clickable { onOpenConversation(card.tripConversationId) } else Modifier))
                     for (t in card.trip) {
                         Text(t.title.ifBlank { "Booking" }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.fillMaxWidth().clickable { onOpenConversation(t.conversationId) }.padding(vertical = 4.dp))
@@ -425,40 +453,71 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
             }
         }
     }
-    LinkConfirmDialog(link) { link = null }
 }
 
-/** A delivery's stage bar: Ordered → Shipped → In transit → Out for delivery → Delivered. */
+/** The height of the stage bar's dot row; the line is drawn in it, whatever the labels below do. */
+val StageBarDotRow = 16.dp
+
+/**
+ * The labels under the stage bar for a bar [widthDp] wide: the full words, two lines at most, or,
+ * where a column is narrower than [StageBarNarrowColumnDp], the short forms ("Out", "Transit").
+ */
+fun stageBarLabels(labels: List<String>, widthDp: Float): List<String> {
+    if (labels.isEmpty() || widthDp / labels.size >= StageBarNarrowColumnDp) return labels
+    return labels.map { shortStageLabels[it] ?: it }
+}
+
+/** Below this column width (dp) the stage bar uses short labels. */
+const val StageBarNarrowColumnDp = 44f
+
+private val shortStageLabels = mapOf("Out for delivery" to "Out", "In transit" to "Transit", "Delivered" to "Done", "Ordered" to "Order", "Shipped" to "Sent")
+
+/**
+ * A delivery's stage bar: Ordered → Shipped → In transit → Out for delivery → Delivered. The dots
+ * and the line sit in one fixed-height row, so a label wrapping to two lines (or a larger current
+ * dot) never moves the line; the labels sit below, centred, two lines at most.
+ */
 @Composable
 fun TrackingStageBar(stages: List<String>, current: Int, tone: TrackingTone, modifier: Modifier = Modifier) {
     val accent = trackingToneColour(tone)
     val done = MaterialTheme.colorScheme.primary
     val upcoming = MaterialTheme.colorScheme.outlineVariant
-    Row(modifier.fillMaxWidth()) {
-        stages.forEachIndexed { i, label ->
-            val st = stageState(i, current)
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    // The line into this stage, the dot, and the line out of it.
-                    Box(Modifier.weight(1f).height(2.dp)
-                        .background(if (i == 0) Color.Transparent else if (st != StageState.Upcoming) done else upcoming))
-                    val dot = if (st == StageState.Current) 14.dp else 10.dp
-                    Box(
-                        Modifier.size(dot).clip(CircleShape).then(
-                            when (st) {
-                                StageState.Done -> Modifier.background(done)
-                                StageState.Current -> Modifier.background(accent)
-                                StageState.Upcoming -> Modifier.border(1.5.dp, upcoming, CircleShape)
-                            }
-                        ),
-                    )
-                    Box(Modifier.weight(1f).height(2.dp)
-                        .background(if (i == stages.lastIndex) Color.Transparent else if (st == StageState.Done) done else upcoming))
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val labels = stageBarLabels(stages, maxWidth.value)
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(StageBarDotRow)) {
+                stages.forEachIndexed { i, _ ->
+                    val st = stageState(i, current)
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        // The line into this stage and out of it, centred in the fixed row.
+                        Row(Modifier.fillMaxWidth().height(2.dp)) {
+                            Box(Modifier.weight(1f).fillMaxHeight()
+                                .background(if (i == 0) Color.Transparent else if (st != StageState.Upcoming) done else upcoming))
+                            Box(Modifier.weight(1f).fillMaxHeight()
+                                .background(if (i == stages.lastIndex) Color.Transparent else if (st == StageState.Done) done else upcoming))
+                        }
+                        val dot = if (st == StageState.Current) 14.dp else 10.dp
+                        Box(
+                            Modifier.size(dot).clip(CircleShape).then(
+                                when (st) {
+                                    StageState.Done -> Modifier.background(done)
+                                    StageState.Current -> Modifier.background(accent)
+                                    StageState.Upcoming -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.5.dp, upcoming, CircleShape)
+                                }
+                            ),
+                        )
+                    }
                 }
-                Text(label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, textAlign = TextAlign.Center,
-                    fontWeight = if (st == StageState.Current) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (st == StageState.Upcoming) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 2.dp, start = 1.dp, end = 1.dp))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                labels.forEachIndexed { i, label ->
+                    val st = stageState(i, current)
+                    Text(label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        fontWeight = if (st == StageState.Current) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (st == StageState.Upcoming) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(horizontal = 1.dp))
+                }
             }
         }
     }
@@ -471,14 +530,16 @@ private fun TrackingSegmentView(s: TrackingSegment, modifier: Modifier = Modifie
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text(s.fromCode.ifBlank { s.fromName }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                if (s.fromCode.isNotBlank() && s.fromName.isNotBlank()) Text(s.fromName, style = MaterialTheme.typography.bodySmall)
+                if (s.fromCode.isNotBlank() && s.fromName.isNotBlank()) Text(s.fromName, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (s.fromDetail.isNotBlank()) Text(s.fromDetail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("→", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text(s.toCode.ifBlank { s.toName }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                if (s.toCode.isNotBlank() && s.toName.isNotBlank()) Text(s.toName, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+                if (s.toCode.isNotBlank() && s.toName.isNotBlank()) Text(s.toName, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (s.toDetail.isNotBlank()) Text(s.toDetail, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
             }
@@ -594,11 +655,22 @@ fun TrackingSettingsSection(api: Api) {
         if (s.active > 0) Text("${s.active} active: ${s.deliveries} deliveries, ${s.flights} flights, ${s.other} other",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        SubTitle("Read emails and texts from the last 180 days")
+        SubTitle("Read emails and texts, and search the mail servers, back")
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            for ((days, label) in TrackingLookbackChoices) {
+                Row(Modifier.selectable(selected = s.lookbackDays == days, enabled = ready, role = Role.RadioButton,
+                    onClick = { run { api.trackingSet(lookbackDays = days) } }).padding(end = 12.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = s.lookbackDays == days, onClick = null, enabled = ready)
+                    Text(" $label")
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(trackingBackfillLine(s.backfill), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(enabled = ready && s.enabled && s.backfill.state != "running", onClick = { run { api.trackingRescan() } }) { Text("Scan again") }
         }
+        Text("Past trips are kept as archived chats, under Past in the Tracking view.", style = MaterialTheme.typography.bodySmall)
 
         SubTitle("Reminders")
         SwitchLine("Check-in opens", "When a flight's online check-in opens.", s.checkinReminder, ready) { on ->
@@ -616,6 +688,13 @@ fun TrackingSettingsSection(api: Api) {
                     Text(" ${m / 60} h before")
                 }
             }
+        }
+
+        SwitchLine("Car pick-up", "Two hours before a rental's pick-up.", s.pickupReminder, ready) { on ->
+            run { api.trackingSet(pickupReminder = on) }
+        }
+        SwitchLine("Car return", "Two hours before a rental's return.", s.returnReminder, ready) { on ->
+            run { api.trackingSet(returnReminder = on) }
         }
 
         SubTitle("Live updates for deliveries")
@@ -696,3 +775,122 @@ private fun ServiceDetails(svc: TrackingService, enabled: Boolean, api: Api, run
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
     }
 }
+
+/** The card's trip heading: "Part of Trip to Vienna, Aug 2026", or "Part of a trip". */
+fun tripHeading(title: String): String = if (title.isBlank()) "Part of a trip" else "Part of $title"
+
+/** The hub's past-trips section under Tracking: "Past (12)". */
+fun pastTripsLabel(count: Int): String = "Past ($count)"
+
+/** The lookback choices in the settings, in days (tracking.md "Lookback"). */
+val TrackingLookbackChoices = listOf(180 to "6 months", 365 to "1 year", 730 to "2 years")
+
+/** The label over a gathered email or text: "from Amazon email", with Not verified when it failed the gate. */
+@Composable
+fun TrackingViaLabel(via: ItemVia, onOpenConversation: (Long) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp)
+        .then(if (via.conversationId != 0L) Modifier.clickable { onOpenConversation(via.conversationId) } else Modifier)) {
+        Text(via.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!via.authenticated) {
+            Spacer(Modifier.width(6.dp))
+            NotVerifiedChip()
+        }
+    }
+}
+
+@Composable
+private fun NotVerifiedChip() {
+    Text("Not verified", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = 6.dp, vertical = 2.dp))
+}
+
+/** A leg's icon in the trip card. */
+fun tripLegIcon(kind: String): String = when (kind) {
+    "flight" -> "✈️"
+    "lodging" -> "🏨"
+    "car" -> "🚗"
+    "train" -> "🚆"
+    "bus" -> "🚌"
+    else -> "•"
+}
+
+/** One itinerary row's text: "✈️ AC 856 YYZ→LHR", then "Sat 12 Dec 18:30 · QX7K2B". */
+fun tripLegLines(leg: TripLeg): Pair<String, String> =
+    (tripLegIcon(leg.kind) + " " + leg.what).trim() to listOf(leg.`when`, leg.code).filter { it.isNotBlank() }.joinToString(" · ")
+
+/**
+ * A trip's card (tracking.md "Trips"): its status and a compact itinerary, each leg opening its own
+ * chat. Long-press a leg to take it out of the trip; Add an item joins another booking by hand.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, onChanged: () -> Unit, onError: (String?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var menuFor by remember { mutableStateOf<TripLeg?>(null) }
+    var adding by remember { mutableStateOf<List<TrackingTripLink>?>(null) }
+    fun act(block: suspend () -> Unit) {
+        scope.launch {
+            try { block(); onError(null); onChanged() } catch (e: Exception) { e.rethrowCancellation(); onError(e.message) }
+        }
+    }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Text(card.statusLabel.ifBlank { "Trip" }, color = trackingToneColour(trackingTone(card.tone)), fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall)
+            for (leg in card.legs) {
+                val (top, bottom) = tripLegLines(leg)
+                Box {
+                    Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenConversation(leg.conversationId) },
+                        onLongClick = { menuFor = leg }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(top, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (bottom.isNotBlank()) Text(bottom, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (leg.status.isNotBlank()) Text(leg.status, style = MaterialTheme.typography.labelSmall,
+                            color = trackingToneColour(trackingTone(leg.tone)), modifier = Modifier.padding(start = 8.dp))
+                    }
+                    DropdownMenu(expanded = menuFor == leg, onDismissRequest = { menuFor = null }) {
+                        DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; onOpenConversation(leg.conversationId) })
+                        DropdownMenuItem(text = { Text("Remove from trip") }, onClick = {
+                            menuFor = null
+                            act { api.tripSplit(leg.conversationId) }
+                        })
+                    }
+                }
+            }
+            TextButton(onClick = { scope.launch { adding = runCatching { api.tripCandidates(card.conversationId) }.getOrElse { emptyList() } } }) {
+                Text("Add an item…")
+            }
+        }
+    }
+    adding?.let { list ->
+        AlertDialog(onDismissRequest = { adding = null }, title = { Text("Add to this trip") },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                    if (list.isEmpty()) Text("No other flights, stays or rentals.")
+                    for (l in list) Text(l.title.ifBlank { "Booking" }, modifier = Modifier.fillMaxWidth().clickable {
+                        adding = null
+                        act { api.tripJoin(l.conversationId, card.conversationId) }
+                    }.padding(vertical = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { adding = null }) { Text("Close") } })
+    }
+}
+
+/** Takes an item chat out of its trip. */
+suspend fun Api.tripSplit(conversationId: Long) {
+    client.call("tracking.trip_split", buildJsonObject { put("conversation_id", conversationId) })
+}
+
+/** Adds an item chat to a trip by hand. */
+suspend fun Api.tripJoin(conversationId: Long, tripConversationId: Long) {
+    client.call("tracking.trip_join", buildJsonObject { put("conversation_id", conversationId); put("into_conversation_id", tripConversationId) })
+}
+
+/** The flights, stays and rentals that could be added to a trip. */
+suspend fun Api.tripCandidates(tripConversationId: Long): List<TrackingTripLink> =
+    client.request("tracking.trip_candidates", buildJsonObject { put("conversation_id", tripConversationId) })

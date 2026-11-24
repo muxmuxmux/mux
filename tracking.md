@@ -216,16 +216,25 @@ The title follows the card: it changes when the store, item or route becomes kno
 
 ### What is in a chat
 
-Each email or text that a finding came from adds one item of kind `tracking` to the chat, at the
-email's or text's own time. Its summary is the stage or change it brought and the subject or first
-line ("Shipped · Your order is on the way"). Its payload names the source: the source item's ID,
-native ID and conversation, its network, sender name, subject, whether it was authenticated and
-whether it came from markup or rules. Tapping it opens the source email or text in its own
-conversation; the source stays where it is and is never copied.
+A tracking chat is an automatic merge of its sources, like a merged person view: it shows the
+**emails and texts themselves**, each rendered as it is in its own thread (an email bubble with its
+body or preview, which opens full-screen as usual; a text bubble), in time order, with the status
+card pinned on top. Nothing moves: every email and text stays in its own thread too, and the
+tracking chat is a view that gathers them.
 
-Live updates from a tracking service (see [Live updates](#live-updates)) add one `tracking` item
-per checkpoint ("In transit · Departed facility · Mississauga, ON"), and reminders add one item
-each ("Check-in is open"). Tracking items are searchable like any other.
+- Each gathered item carries a small label naming where it comes from ("from Amazon.ca email",
+  "from 69877 text"), which opens its own thread, and the **Not verified** chip when it did not pass
+  the [authentication gate](#the-authentication-gate).
+- Underneath, each source is recorded as one item of kind `tracking` in the chat, at the email's or
+  text's own time: its summary is the stage or change it brought and the subject or first line
+  ("Shipped · Your order is on the way"), which the hub row, notifications and search use; its
+  payload names the source (item ID, native ID and conversation, network, sender name, subject,
+  whether it was authenticated, markup or rules). The chat lists the source in its place, and the
+  record itself only when the source is no longer on the device.
+- Live updates from a tracking service (see [Live updates](#live-updates)) add one `tracking` item
+  per checkpoint ("In transit · Departed facility · Mississauga, ON"), and reminders one each
+  ("Check-in is open"); they show as update rows.
+- An email or text that speaks of two items of one trip shows once in the trip.
 
 ## Status card
 
@@ -285,9 +294,49 @@ number with Copy and its barcode when it has a `ticketToken`.
 
 ### Trips
 
-A flight, hotel stay and car rental whose dates overlap, allowing one day either side, or flights
-with the same booking code, are one **trip**. The card shows "Part of a trip" with a link to each
-other chat of it. Trips are computed when the card is read; nothing about them is stored.
+Flights, hotel stays, car rentals, trains and buses that belong together form a **trip**:
+
+- they share a booking code;
+- a stay or rental overlaps another's dates, allowing one day either side;
+- a flight leaves within a day from the airport the previous one landed at (a connection);
+- a rental is picked up or returned at a flight's airport within two days of that flight.
+
+A trip is **a chat of its own**, a merge of its items' chats: it shows every email, text, live
+update and reminder of its flights, stays and rentals in one timeline, in time order, as each item
+chat does (see [What is in a chat](#what-is-in-a-chat)). Its native ID is `tracking/trip/` and the
+native ID of its earliest item's chat.
+
+- **Title:** "🧳 Trip to Vienna, Aug 2026": the destination is where the longest stop was made (a
+  round trip's turning point), or the last arrival of a one-way trip, or the stay's name; the month
+  is the first departure.
+- **Trip card** on top: the trip's status (Upcoming, In progress, Completed) and a compact
+  itinerary, one row per flight, stay or rental in time order, each with its date, route or place,
+  booking code and status. Tapping a row opens that item's own chat and card.
+- **In the hub:** Tracking lists trips in place of their items; an item that is in no trip is
+  listed on its own. A trip that is upcoming or in progress is active, among the active items; a
+  trip whose items are all past is under **Past**. The trip's unread count is its items', and
+  reading the trip reads them.
+- **The item chats stay:** each flight, stay or rental keeps its own chat and card, whose "Part of
+  Trip to Vienna, Aug 2026" opens the trip.
+- **By hand:** long-pressing a row of the trip card offers **Remove from trip**, which takes that
+  item out for good; **Add an item…** under the itinerary lists the other flights, stays and
+  rentals and adds the chosen one. Both are preferences of scope `tracking` keyed by the item chats'
+  native IDs (`trip.split.<native id>`, `trip.join.<native id>`), so they survive a re-read.
+- The trips are recomputed after every change, and `most_tracking_trip` records which item chats
+  each trip gathers (see [data-model.md](data-model.md#tracking)).
+
+### Car rentals
+
+Rentals are read from `RentalCarReservation` markup and, without markup, from Enterprise,
+National, Hertz, Avis, Budget, Alamo, Sixt, Europcar and Turo (by their sender domains) and from
+booking sites that name one of them with a pick-up. The rules read the confirmation number, the
+pick-up and return place (an airport code in parentheses, or the line naming the airport, station or
+branch) with their dates and times, local at the place, and the car class ("Car class: Compact"),
+and the company's manage-booking link from an authenticated email.
+
+The card shows the confirmation number with Copy, the company, the car class, the pick-up and the
+return ("Sat 1 Aug 10:00 · Vienna Airport (VIE)") and **Manage booking**. Its trip row shows the
+company, the places, the pick-up and return times and the confirmation number.
 
 ## Live updates
 
@@ -355,6 +404,9 @@ off, doubling from 5 minutes to 2 hours.
   airline's is known: Air France and KLM 30 hours, TAP and Finnair 36 hours, Lufthansa, Swiss and
   Austrian 23 hours, SAS 22 hours **[unverified]**), a "Check-in is open" item is added to the
   flight's chat and notifies. On by default.
+- **Car pick-up and return:** optional, each off by default: two hours before a rental's pick-up
+  and two hours before its return, "Car pick-up in 2 hours · Vienna Airport". A past rental never
+  reminds.
 - **Leave for the airport:** optional, off by default: at departure minus a lead time the user
   sets (default 3 hours), "Time to leave for the airport" is added and notifies.
 - Reminders are exact schedules (see [battery.md](battery.md#exact-schedules)): the user expects
@@ -380,7 +432,8 @@ off, doubling from 5 minutes to 2 hours.
 ## Backfill
 
 When Tracking is first on, including on the upgrade that adds it, it reads the emails and texts of
-the last **180 days** already on the device. It is on by default, because it is only local parsing.
+the last **two years** already on the device (the account's setting: 6 months, 1 year or 2 years).
+It is on by default, because it is only local parsing.
 
 - It reads every email and Google Messages text of the window, groups the findings by their keys
   as above, and decides per group:
@@ -406,16 +459,42 @@ the last **180 days** already on the device. It is on by default, because it is 
 - Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
   account's settings while and after it runs.
 
+## Past trips
+
+Flights, hotel stays, car rentals, trains, buses, events and restaurant bookings found in the mail
+that are already over are kept too, so the user can look back at earlier trips. Deliveries are not:
+an old delivered parcel is not created.
+
+- They are created **archived**: out of the hub and of Tracking's active count, never notifying,
+  never polled and with no reminders.
+- Each has a **final status**: a flight is **Landed** once its arrival has passed (or **Departed**
+  when only its departure is known), a stay, rental, event or booking **Completed**, and a
+  cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
+- Upcoming items reach the same status after they end, and are archived as in
+  [Archiving](#archiving).
+- Under the **Tracking** rail entry, the active chats come first, then a collapsed **Past (N)**
+  section with the past ones, newest first.
+- Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
+
+## Re-reading after an update
+
+The backfill and the lookback each carry a version. An update that changes detection or the
+lookback's window bumps it, and the next start runs them once more: the lookback searches the
+servers again, and the backfill re-reads the whole window. Re-reading is idempotent and silent:
+each source is already linked to its chat, so cards are refolded and titles updated, nothing is
+added twice, and nothing notifies. Changing **How far back** runs both again too.
+
 ## Lookback
 
 A booking is often emailed months before the trip, long before the messages an email account keeps
 on the device. So, when Tracking is first on and again on **Scan again**, each Gmail and Outlook
-account searches its server once for likely bookings and orders of the last **180 days** and stores
+account searches its server once for likely bookings and orders of the last **two years** (the same
+setting as the backfill) and stores
 only the matches (see [email.md](email.md#lookback-for-tracking)). The backfill then reads the
 window again with them.
 
 - **Gmail:** one `UID SEARCH X-GM-RAW` on All Mail, with Gmail's own search syntax:
-  `newer_than:180d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
+  `newer_than:730d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
   code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
   "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
   "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
@@ -425,7 +504,7 @@ window again with them.
   phrases, which any IMAP server supports.
 - The connection is its own, short-lived and read-only: the mailbox is opened with `EXAMINE`, and
   bodies are fetched with `BODY.PEEK`, so nothing is marked read and no flag or label changes.
-- Only the newest **300** matches per account are fetched, and only those not stored yet (by
+- Only the newest **600** matches per account are fetched, and only those not stored yet (by
   Message-ID), so a lookback cut short resumes where it stopped.
 - The matches are stored through the usual email path: they appear in their email threads in the
   hub, like a first sync, silently, and pass the same [authentication gate](#the-authentication-gate)
@@ -446,14 +525,35 @@ window again with them.
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
 - **Accounts:** a **Tracking** card. Its account settings hold:
   - **Track deliveries and flights** (on by default);
-  - **Read emails and texts from the last 180 days** with **Scan again**, and the last result,
+  - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
+    **Scan again**, and the last result,
     including what the lookback matched and stored;
-  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time;
+  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Car pick-up
+    (off) and Car return (off);
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
   - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;
   - how to get each key, as in [Live updates](#live-updates).
 - Removing the Tracking account deletes its chats, its keys and its stored findings; the emails
   and texts stay. Adding it again from **Add a network** turns it back on and runs the backfill.
+
+## In search
+
+Hub search finds tracked items (see [views.md](views.md#hub-search)):
+
+- **By code**, exactly (spacing, dashes and case ignored): tracking numbers, order numbers,
+  booking codes (PNR), confirmation numbers and flight numbers ("AC856"). A code match ranks at
+  the top of the list.
+- **By name and place**: the store, item, carrier, airline (name and code), departure and arrival
+  airports and their cities, hotel name and address, rental company, event or restaurant name,
+  and the chat's title. A trip is found by its name and by what its legs are found by.
+- Each result shows the status card's one line, the title and the status ("📦 Example Shop: Wool
+  socks · Out for delivery"), and opens the tracking chat; a trip opens its first chat.
+- The hub's type chips **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings**
+  (trains, buses, events, restaurants) and **Trips** narrow search to one kind; a chip shows only
+  while there is an item of its kind. With no query, a chip lists its items active first, then
+  past ones.
+- Search follows the channel rail; under the **Tracking** entry it covers the tracking chats. The
+  `tracking` items in the chats are searchable like any other message.
 
 ## Store
 
@@ -469,7 +569,12 @@ See [data-model.md](data-model.md#tracking).
   `leave_minutes`, `budgets` (by service). Answers `tracking.status`.
 - `tracking.set_key`: `service` and `key`; an empty key deletes it.
 - `tracking.rescan`: runs the backfill again.
-- `tracking.card`: `conversation_id` → the status card.
+- `tracking.card`: `conversation_id` → the status card, or for a trip the trip card with its
+  `legs`.
+- `channel.items` on a tracking chat or trip answers the gathered items, each source with `via`
+  (`label`, `authenticated`, its own `conversation_id`).
+- `tracking.trip_split` (`conversation_id`), `tracking.trip_join` (`conversation_id`,
+  `into_conversation_id`) and `tracking.trip_candidates` (`conversation_id` of a trip).
 - `tracking.refresh`: `conversation_id` → polls its service now, within the budget.
 - Events: `tracking.changed` when a card, the active count or the status changes.
 

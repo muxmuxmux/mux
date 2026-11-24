@@ -76,8 +76,12 @@ type fakeConn struct {
 	inDrafts bool
 	inSent   bool
 	lits     []string
-	// told is how many messages the client was last told the selected mailbox has (guarded by f.mu).
-	told int
+	// told is how many messages the client was last told the selected mailbox has; missed holds the
+	// untagged responses (EXPUNGE, FETCH) it was not sent because it was not idling. A real server
+	// sends them with its next response; this one does when IDLE starts. Guarded by f.mu.
+	told    int
+	missed  []string
+	inInbox bool
 }
 
 // box is the selected mailbox's message list.
@@ -262,15 +266,21 @@ func (f *IMAP) SetFlags(uid uint32, flags ...string) {
 			seq = i + 1
 		}
 	}
+	line := fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " "))
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, line)
 		}
 	}
 	f.mu.Unlock()
 	for _, c := range idlers {
-		c.write(fmt.Sprintf("* %d FETCH (FLAGS (%s))\r\n", seq, strings.Join(flags, " ")))
+		c.write(line)
 	}
 }
 
@@ -466,6 +476,8 @@ func (c *fakeConn) run() {
 				v = 5
 			}
 			c.told = n
+			c.missed = nil
+			c.inInbox = !c.inDrafts && !c.inSent
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
@@ -621,8 +633,13 @@ func (c *fakeConn) run() {
 			if n > c.told {
 				c.told, grew = n, true
 			}
+			missed := c.missed
+			c.missed = nil
 			c.f.mu.Unlock()
 			c.write("+ idling\r\n")
+			for _, line := range missed {
+				c.write(line)
+			}
 			if grew {
 				c.write(fmt.Sprintf("* %d EXISTS\r\n", n))
 			}
@@ -868,14 +885,19 @@ func (f *IMAP) Expunge(uid uint32) {
 	}
 	var idlers []*fakeConn
 	for c := range f.conns {
+		if seq == 0 || !c.inInbox {
+			continue
+		}
+		if c.told > 0 {
+			c.told--
+		}
 		if c.idling {
 			idlers = append(idlers, c)
+		} else {
+			c.missed = append(c.missed, fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 		}
 	}
 	f.mu.Unlock()
-	if seq == 0 {
-		return
-	}
 	for _, c := range idlers {
 		c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 	}

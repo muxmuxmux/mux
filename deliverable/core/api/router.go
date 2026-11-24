@@ -250,6 +250,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A tracking chat or trip gathers its sources from their own threads (tracking.md).
+		if c.tracking != nil {
+			if items, handled, err := c.tracking.Items(ctx, p.ConversationID, p.BeforeTS, p.Limit); handled {
+				return items, err
+			}
+		}
 		return c.Store.ListItems(ctx, p.ConversationID, p.BeforeTS, p.Limit)
 
 	case "channel.send":
@@ -272,7 +278,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, c.markRead(p.ConversationID, p.Auto)
+		err = c.markRead(p.ConversationID, p.Auto)
+		// A trip is read with the item chats it gathers (tracking.md "Trips").
+		if c.tracking != nil {
+			c.tracking.MarkRead(ctx, p.ConversationID)
+		}
+		return nil, err
 
 	case "search":
 		p, err := parse[struct {
@@ -412,6 +423,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
+		}
+		if strings.HasPrefix(method, "link.") || method == "settings.set_links" {
+			if result, ok, err := c.handleLinks(method, params); ok {
+				return result, err
+			}
 		}
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err

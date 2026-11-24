@@ -22,8 +22,14 @@ type Card struct {
 	Segments       []CardSegment `json:"segments"`
 	Barcode        *Barcode      `json:"barcode"`
 	Trip           []TripLink    `json:"trip"`
-	CanRefresh     bool          `json:"can_refresh"`
-	ServiceNote    string        `json:"service_note"`
+	// TripTitle names the trip it is part of ("Trip to Vienna, Aug 2026"), or "".
+	TripTitle string `json:"trip_title"`
+	// TripConversationID is that trip's own chat, 0 for none.
+	TripConversationID int64 `json:"trip_conversation_id"`
+	// Legs are a trip card's itinerary rows.
+	Legs        []TripLeg `json:"legs"`
+	CanRefresh  bool      `json:"can_refresh"`
+	ServiceNote string    `json:"service_note"`
 }
 
 // CardRow is one labelled value, with Copy when it is a number or code.
@@ -60,6 +66,52 @@ type Barcode struct {
 	Data   string `json:"data"`
 }
 
+// TripLeg is one row of a trip's itinerary: a flight, stay or rental, tappable to its own chat.
+type TripLeg struct {
+	ConversationID int64  `json:"conversation_id"`
+	Kind           string `json:"kind"`
+	When           string `json:"when"`
+	What           string `json:"what"`
+	Code           string `json:"code"`
+	Status         string `json:"status"`
+	Tone           string `json:"tone"`
+}
+
+// LegWhen is a leg's time: "Sat 1 Aug 18:00", "1–15 Aug" for a stay, "Sat 1 Aug 10:00 – Sat 15 Aug
+// 08:00" for a rental.
+func LegWhen(d *Details) string {
+	switch d.Kind {
+	case KindLodging:
+		return RangeLabel(d.Start.Local, d.End.Local)
+	case KindCar:
+		if d.End.Local != "" {
+			return TimeLabel(d.Start.Local) + " – " + TimeLabel(d.End.Local)
+		}
+		return TimeLabel(d.Start.Local)
+	}
+	return TimeLabel(firstNonEmpty(d.Depart.Local, d.Date, d.Start.Local))
+}
+
+// LegWhat is a leg's route or place: "AC 856 YYZ→LHR", "Hotel Example", "Hertz · Vienna Airport (VIE)".
+func LegWhat(d *Details) string {
+	switch d.Kind {
+	case KindFlight, KindTrain, KindBus:
+		t := strings.TrimSpace(d.Airline + " " + d.Number)
+		from, to := firstNonEmpty(d.From.Code, d.From.Name), firstNonEmpty(d.To.Code, d.To.Name)
+		if from != "" && to != "" {
+			t = strings.TrimSpace(t + " " + from + "→" + to)
+		}
+		return t
+	case KindCar:
+		place := rentalEndLabel(Times{}, d.From)
+		if ret := rentalEndLabel(Times{}, d.To); ret != "" && ret != place {
+			place += " → " + ret
+		}
+		return strings.Trim(d.Company+" · "+place, " ·")
+	}
+	return firstNonEmpty(d.Name, d.Company, d.Address)
+}
+
 // TripLink is another chat of the same trip.
 type TripLink struct {
 	ConversationID int64  `json:"conversation_id"`
@@ -90,7 +142,7 @@ func ParseTicketToken(tok string) *Barcode {
 func StatusOf(d *Details) (label, tone string) {
 	label = StatusLabel(d.Kind, d.Status)
 	switch d.Status {
-	case StageDelivered, FlightLanded:
+	case StageDelivered, FlightLanded, StatusCompleted:
 		tone = "good"
 	case StageOutForDelivery, StagePickup, FlightBoarding:
 		tone = "good"
@@ -124,7 +176,7 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 		loc = time.Local
 	}
 	c := &Card{ConversationID: convID, Kind: d.Kind, Title: Title(d), Status: d.Status, Stage: -1,
-		Stages: []string{}, Rows: []CardRow{}, Links: []CardLink{}, Segments: []CardSegment{}, Trip: []TripLink{}}
+		Stages: []string{}, Rows: []CardRow{}, Links: []CardLink{}, Segments: []CardSegment{}, Trip: []TripLink{}, Legs: []TripLeg{}}
 	c.StatusLabel, c.Tone = StatusOf(d)
 	row := func(label, value string, copy bool) {
 		if strings.TrimSpace(value) != "" {
@@ -208,9 +260,9 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Check-out", TimeLabel(d.End.Local), false)
 		case KindCar:
 			row("Company", d.Company, false)
-			row("Car", d.Name, false)
-			row("Pick-up", strings.TrimSpace(TimeLabel(d.Start.Local)+" · "+firstNonEmpty(d.From.Name, d.From.Code)), false)
-			row("Drop-off", strings.TrimSpace(TimeLabel(d.End.Local)+" · "+firstNonEmpty(d.To.Name, d.To.Code)), false)
+			row("Car class", d.Name, false)
+			row("Pick-up", rentalEndLabel(d.Start, d.From), false)
+			row("Return", rentalEndLabel(d.End, d.To), false)
 		case KindEvent:
 			row("Event", d.Name, false)
 			row("Place", d.Address, false)
@@ -286,4 +338,17 @@ func expectedLabel(from, until int64, loc *time.Location) string {
 		return a.Format("Mon 2 Jan")
 	}
 	return RangeLabel(a.Format("2006-01-02"), time.UnixMilli(until).In(loc).Format("2006-01-02"))
+}
+
+// rentalEndLabel is "Sat 1 Aug 10:00 · Vienna Airport (VIE)", in the place's local time.
+func rentalEndLabel(t Times, p Place) string {
+	place := p.Name
+	if p.Code != "" {
+		if place != "" {
+			place += " (" + p.Code + ")"
+		} else {
+			place = p.Code
+		}
+	}
+	return strings.Trim(strings.TrimSpace(TimeLabel(t.Local)+" · "+place), " ·")
 }

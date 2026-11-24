@@ -51,24 +51,67 @@ class GraphPageTest {
         for (i in 0 until 5) assertTrue(fx[i].isFinite() && fy[i].isFinite())
     }
 
-    /** People start next to their circle, so circles are apart before any tick. */
+    /** Groups' centres and mean spread, for the settle tests. */
+    private fun groupSpread(s: ForceSim, nodes: List<ForceNode>): Pair<Float, Float> {
+        val groups = nodes.groupBy { it.group }
+        val centres = groups.mapValues { (_, ns) ->
+            val ids = ns.map { s.indexOf(it.id) }
+            ids.map { s.x[it] }.average().toFloat() to ids.map { s.y[it] }.average().toFloat()
+        }
+        var within = 0f; var count = 0
+        for ((g, ns) in groups) for (node in ns) {
+            val i = s.indexOf(node.id); val (cx, cy) = centres.getValue(g)
+            within += sqrt((s.x[i] - cx) * (s.x[i] - cx) + (s.y[i] - cy) * (s.y[i] - cy)); count++
+        }
+        var apart = 0f; var pairs = 0
+        val cs = centres.values.toList()
+        for (i in cs.indices) for (j in i + 1 until cs.size) {
+            apart += sqrt((cs[i].first - cs[j].first) * (cs[i].first - cs[j].first) + (cs[i].second - cs[j].second) * (cs[i].second - cs[j].second)); pairs++
+        }
+        return within / count to apart / pairs
+    }
+
+    /**
+     * The picture starts as a random tangle (circles mixed), untangles into its circles over several
+     * seconds' worth of steps, and then stops (graph.md "Graph page").
+     */
     @Test
-    fun startsGroupedByCircle() {
-        val nodes = (1L..60L).map { ForceNode(it, "P$it", group = it % 3) }
-        val s = ForceSim(nodes, emptyList())
-        fun centre(g: Long): Pair<Float, Float> {
-            val ids = nodes.filter { it.group == g }.map { s.indexOf(it.id) }
-            return ids.map { s.x[it] }.average().toFloat() to ids.map { s.y[it] }.average().toFloat()
+    fun settlesFromATangle() {
+        val r = Random(5)
+        val nodes = (1L..90L).map { ForceNode(it, "P$it", group = it % 3) }
+        val links = ArrayList<ForceLink>()
+        for (g in 0L..2L) {
+            val ms = nodes.filter { it.group == g }
+            repeat(120) { links.add(ForceLink(ms[r.nextInt(ms.size)].id, ms[r.nextInt(ms.size)].id, 1f + r.nextFloat())) }
         }
-        fun spread(g: Long): Float {
-            val (cx, cy) = centre(g)
-            return nodes.filter { it.group == g }.map { s.indexOf(it.id) }.maxOf { sqrt((s.x[it] - cx) * (s.x[it] - cx) + (s.y[it] - cy) * (s.y[it] - cy)) }
-        }
-        val (ax, ay) = centre(0); val (bx, by) = centre(1)
-        assertTrue(sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) > spread(0), "circles start apart")
-        // The warm-up leaves the last part of the settle to animate.
-        s.warmUp()
-        assertTrue(s.alpha > ForceSim.AlphaMin && s.alpha <= ForceSim.WarmUpStop + 0.05f, "alpha after warm-up ${s.alpha}")
+        repeat(6) { links.add(ForceLink(nodes[r.nextInt(90)].id, nodes[r.nextInt(90)].id, 0.2f)) }
+        val s = ForceSim(nodes, links)
+        val (within0, apart0) = groupSpread(s, nodes)
+        assertTrue(apart0 < within0, "starts mixed: circles' centres $apart0 apart, people $within0 from them")
+        // The same people start the same way.
+        val again = ForceSim(nodes, links)
+        assertEquals(s.x.toList(), again.x.toList())
+        // No hidden warm-up for a page this size.
+        assertEquals(0, ForceSim.warmUpTicks(90))
+        assertTrue(ForceSim.warmUpTicks(3000) in 1..30)
+        var ticks = 0
+        while (s.active && ticks < 5000) { s.tick(); ticks++ }
+        assertTrue(!s.active, "stops")
+        // Visible for several seconds at 60 fps, and stops within about ten.
+        assertTrue(ticks >= 300, "settles over $ticks steps")
+        assertTrue(ticks <= ForceSim.SettleTicks + 1 && ForceSim.SettleTicks <= 600, "settles in $ticks steps (${ForceSim.SettleTicks})")
+        // Shown a step every 2.5 frames, the first untangle lasts about 20 seconds at 60 fps.
+        assertTrue(ForceSim.SettleSeconds in 15f..25f, "untangle lasts ${ForceSim.SettleSeconds} s")
+        assertTrue(ForceSim.FramesPerTick > 1f)
+        // Drawing between steps goes from where people were to where they are.
+        assertEquals(s.px[0], s.drawX(0, 0f)); assertEquals(s.x[0], s.drawX(0, 1f))
+        val (within, apart) = groupSpread(s, nodes)
+        assertTrue(apart > 1.5f * within, "circles apart: centres $apart apart, people $within from them")
+        for (i in 0 until s.n) assertTrue(s.x[i].isFinite() && s.y[i].isFinite())
+        // Reduced motion: settle at once reaches the same stop.
+        val instant = ForceSim(nodes, links)
+        instant.settle()
+        assertTrue(!instant.active)
     }
 
     /** A step for 2,000 people stays well under a frame budget's worth of work. */
@@ -117,13 +160,13 @@ class GraphPageTest {
         assertEquals(2, strong.links.size)
         assertEquals(setOf(1L, 2L, 3L, 4L), ids(strong))
         assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 1.8))))
-        // Hops from the selection.
-        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(hops = 1), selectedId = 1)))
-        assertEquals(setOf(1L, 2L, 3L), ids(applyNetworkFilters(net, NetworkFilters(hops = 2), selectedId = 1)))
         // Links only between people still shown.
         val work = applyNetworkFilters(net, NetworkFilters(profile = "work"))
         assertTrue(work.links.isEmpty())
         assertTrue(!NetworkFilters(spacing = 2f).narrowing)
+        // Spacing never changes who is drawn, so moving it keeps the same people and simulation.
+        assertEquals(NetworkFilters(), NetworkFilters(spacing = 2f).people)
+        assertEquals(NetworkFilters(chatOnly = true), NetworkFilters(chatOnly = true, spacing = 0.5f).people)
         assertTrue(NetworkFilters(chatOnly = true).narrowing)
         val choices = filterChoices(net)
         assertEquals(listOf("email", "telegram", "whatsapp"), choices.networks)
@@ -141,16 +184,112 @@ class GraphPageTest {
         assertEquals(setOf(2L, 1L, 3L), neighbourhood(links, 2))
         assertEquals(setOf(4L, 3L), neighbourhood(links, 4))
         assertTrue(neighbourhood(links, null).isEmpty())
-        // Everyone is drawn at least the old picked size; a picked person larger.
-        assertEquals(26f, forceRadius(0f, false))
-        assertTrue(forceRadius(1f, false) > 26f && forceRadius(0f, true) > forceRadius(1f, false))
+        // Faces: 32 by default, up to 42 for the most connected, 48 when picked.
+        assertEquals(32f, forceRadius(0f, false))
+        assertEquals(42f, forceRadius(1f, false))
+        assertEquals(48f, forceRadius(0f, true))
+        // Names show from a lower zoom for the more connected, everyone's by a zoom of 0.8.
+        assertTrue(nameScaleFor(1f) < nameScaleFor(0.5f) && nameScaleFor(0.5f) < nameScaleFor(0f))
+        assertTrue(nameShown(1f, 0.5f) && !nameShown(0f, 0.5f))
+        assertTrue(nameShown(0f, 0.8f) && nameShown(0.3f, 0.8f))
+        assertTrue(!nameShown(1f, 0.4f))
     }
 
+    /** Typing highlights exactly the matching people, accents ignored; nothing typed, nothing highlighted. */
     @Test
-    fun shareBranding() {
-        assertEquals("most", ShareBrand.Wordmark)
-        assertTrue(ShareBrand.Footer.contains("most"))
-        assertEquals(androidx.compose.ui.Alignment.TopStart, ShareBrand.WordmarkAlignment)
-        assertEquals(androidx.compose.ui.Alignment.BottomCenter, ShareBrand.FooterAlignment)
+    fun searchHighlightsOnlyMatches() {
+        val nodes = net.nodes + GraphNetworkNode(GraphPerson(5, "Žofia Šťastná"), circle = 2) + GraphNetworkNode(GraphPerson(6, "Bobby"), circle = 1)
+        assertEquals(setOf(2L, 6L), searchHighlight(nodes, "bob"))
+        assertEquals(setOf(5L), searchHighlight(nodes, "stastna"))
+        assertEquals(setOf(5L), searchHighlight(nodes, " ŽOF"))
+        // Matches only: Bob's neighbours (Alice, Carol) are not in it.
+        assertTrue(1L !in searchHighlight(nodes, "bob")!! && 3L !in searchHighlight(nodes, "bob")!!)
+        assertEquals(emptySet(), searchHighlight(nodes, "xyz"))
+        assertEquals(null, searchHighlight(nodes, ""))
+        assertEquals(null, searchHighlight(nodes, "   "))
+        assertEquals("zofia stastna", foldName("Žofia Šťastná"))
+    }
+
+    /** A chip row fades only at an edge its chips go past. */
+    @Test
+    fun chipRowFades() {
+        assertEquals(ChipRowFade(start = false, end = false), chipRowFade(0, 0))
+        assertEquals(ChipRowFade(start = false, end = true), chipRowFade(0, 300))
+        assertEquals(ChipRowFade(start = true, end = true), chipRowFade(120, 300))
+        assertEquals(ChipRowFade(start = true, end = false), chipRowFade(300, 300))
+    }
+    /** The filter panel: the Filters button toggles it, ✕ and Back close it; it sits at the bottom of a phone, at the side when wide. */
+    @Test
+    fun filterPanel() {
+        val p = FilterPanelState()
+        assertTrue(!p.open)
+        p.toggle(); assertTrue(p.open)
+        p.measured(FilterPanelPlace.Bottom(300f), 1080f, 640f)
+        assertEquals(640f, p.insetBottomPx); assertEquals(0f, p.insetEndPx)
+        p.toggle(); assertTrue(!p.open)
+        assertEquals(0f, p.insetBottomPx, "a closed panel takes no space")
+        p.toggle(); p.measured(FilterPanelPlace.Side(340f), 1020f, 1800f)
+        assertEquals(1020f, p.insetEndPx); assertEquals(0f, p.insetBottomPx)
+        p.close(); assertTrue(!p.open); assertEquals(0f, p.insetEndPx)
+        // A closed panel ignores a late measurement.
+        p.measured(FilterPanelPlace.Bottom(300f), 1080f, 640f)
+        assertEquals(0f, p.insetBottomPx)
+        assertEquals(FilterPanelPlace.Bottom(800f * 0.4f), filterPanelPlace(411f, 800f))
+        assertEquals(FilterPanelPlace.Side(340f), filterPanelPlace(840f, 600f))
+    }
+
+    /** Fit all keeps everyone in the part the panel leaves free. */
+    @Test
+    fun fitAboveThePanel() {
+        val nodes = (1L..30L).map { ForceNode(it, "P$it", group = it % 3) }
+        val s = ForceSim(nodes, emptyList())
+        val c = ForceGraphController()
+        c.sim = s
+        c.viewSize = androidx.compose.ui.geometry.Size(1000f, 2000f)
+        c.insetBottom = 800f
+        c.fitAll()
+        for (i in 0 until s.n) {
+            val sy = 1000f + c.pan.y + s.y[i] * c.scale
+            val sx = 500f + c.pan.x + s.x[i] * c.scale
+            assertTrue(sy in 0f..1200f, "person $i at y $sy, above the panel at 1200")
+            assertTrue(sx in 0f..1000f)
+        }
+    }
+
+    /** The Spacing value reaches the simulation: it is read by every step, wakes it, and spreads the picture. */
+    @Test
+    fun spacingReachesTheSimulation() {
+        val r = Random(9)
+        val nodes = (1L..40L).map { ForceNode(it, "P$it", group = it % 2) }
+        val links = (1..80).map { ForceLink(r.nextLong(1, 41), r.nextLong(1, 41)) }
+        fun extent(s: ForceSim): Float { val b = s.bounds(); return (b[2] - b[0]) + (b[3] - b[1]) }
+        val s = ForceSim(nodes, links)
+        s.settle()
+        assertTrue(!s.active)
+        val tight = extent(s)
+        assertTrue(s.applySpacing(2f), "a new value applies")
+        assertEquals(2f, s.spacing)
+        assertTrue(s.active, "the picture wakes")
+        assertTrue(!s.applySpacing(2f), "the same value changes nothing")
+        s.settle()
+        assertTrue(extent(s) > 1.3f * tight, "spread: ${extent(s)} vs $tight")
+        s.applySpacing(0.5f); s.settle()
+        assertTrue(extent(s) < tight, "tightened: ${extent(s)} vs $tight")
+    }
+
+    /** A filter change continues the picture: people who stay keep their places and it settles gently. */
+    @Test
+    fun filterChangeContinuesThePicture() {
+        val nodes = (1L..20L).map { ForceNode(it, "P$it") }
+        val links = (1L..19L).map { ForceLink(it, it + 1) }
+        val a = ForceSim(nodes, links)
+        a.settle()
+        val b = ForceSim(nodes.drop(5), links.drop(5), from = a)
+        assertTrue(b.warm)
+        assertTrue(b.alpha <= ForceSim.WarmAlpha)
+        val i = b.indexOf(10L); val j = a.indexOf(10L)
+        assertEquals(a.x[j], b.x[i]); assertEquals(a.y[j], b.y[i])
+        // Everyone is new: a fresh tangle.
+        assertTrue(!ForceSim(listOf(ForceNode(99, "Z")), emptyList(), from = a).warm)
     }
 }

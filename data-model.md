@@ -87,7 +87,8 @@ records how each account knows an identity (see [directory.md](directory.md#prov
 - `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
   messages that kept a `search` row alive.
 - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
-  display and search.
+  display and search. A contact card's `extra.raw_phones` lists its numbers that are not E.164, as
+  written; they are shown with the card's phones but are not keys.
 
 ## Person
 
@@ -292,6 +293,10 @@ deleting the Tracking account:
 - `tracking_source(tracking_id, item_native_id, ts, authenticated, method, finding)`: each email,
   text or service checkpoint that said something about it, with the finding as JSON. The card is
   the fold of the authenticated rows in time order, so it can always be rebuilt.
+
+`tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
+conversation gathers; the hub lists the trip in their place, and the trip's preview is its items'
+newest. It is derived and rebuilt after every change.
 
 An email item's payload keeps `auth`, the result of the topmost `Authentication-Results` header
 (`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,

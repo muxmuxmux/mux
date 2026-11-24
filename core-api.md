@@ -41,7 +41,8 @@ The API answers at least these queries:
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
   Archived, Muted), which
-  scopes local and live results to it. Each live result carries its score on the same scale
+  scopes local and live results to it. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
+  their one-line summary, and `search.types` lists the tracking chips the user has items for
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -55,6 +56,8 @@ It also offers the actions the hub, person view and merge screens need:
   (`person.logos`, which with `fetch` looks the person's website icon up on demand). A person's
   answer says whether its picture is a verified BIMI logo; `person.set_photo` takes `logo`
   (`bimi`, `favicon` or `initials`) to pin one
+- links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
+  its text and, for an email, its item) and set the link settings (`settings.set_links`)
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
