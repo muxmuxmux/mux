@@ -24,6 +24,11 @@ Licences of note
 - github.com/beeper/poly1305 ships no licence file. It is a fork of golang.org/x/crypto's
   chacha20poly1305 whose sources carry the Go Authors' BSD-style header, so golang.org/x/crypto's
   licence is shown for it.
+- Beeper's LINE connector (github.com/beeper/line) is MIT. Its pkg/ltsm package embeds a Go
+  translation (wbc_generated.go) and the initial memory image (mem_init_0_4m.bin) of the LTSM
+  WebAssembly module of LINE's Chrome extension, LINE's own Letter Sealing code. That code is LY
+  Corporation's; the repository's MIT licence covers Beeper's code, and no licence from LY
+  Corporation for the module is known.
 - ML Kit (translation, language identification, barcode scanning, the Gemini Nano prompt API) is
   not open source: it is under the ML Kit Terms of Service (https://developers.google.com/ml-kit/terms).
 
@@ -76,7 +81,8 @@ redrawn as vector paths.
 The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta
 Platforms), Telegram (Telegram FZ-LLC), Google Messages and Gmail (Google LLC), Signal (Signal
 Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub
-Inc.), Slack (Slack Technologies, LLC, a Salesforce company) and LinkedIn (LinkedIn Corporation). most
+Inc.), LINE (LY Corporation), Slack (Slack Technologies, LLC, a Salesforce company) and LinkedIn
+(LinkedIn Corporation). most
 is not affiliated with, sponsored or endorsed by any of them. The marks are used only to show which
 network a message or chat is on.
 
@@ -103,14 +109,16 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (101)
+Go modules in the core (107)
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - github.com/andybalholm/brotli, v1.2.4, MIT, https://github.com/andybalholm/brotli
 - github.com/andybalholm/cascadia, v1.3.4, BSD-2-Clause, https://github.com/andybalholm/cascadia
 - github.com/apache/thrift, v0.25.0, Apache-2.0 AND BSD-2-Clause, https://github.com/apache/thrift
 - github.com/armfazh/h2c-go-ref, v0.0.0-20210215173008-07e12a6f8e0d, BSD-3-Clause, https://github.com/armfazh/h2c-go-ref
 - github.com/armfazh/tozan-ecc, v0.1.3, BSD-3-Clause, https://github.com/armfazh/tozan-ecc
+- github.com/aws/aws-sdk-go, v1.38.20, Apache-2.0, https://github.com/aws/aws-sdk-go
 - github.com/beeper/argo-go, v1.1.2, MIT, https://github.com/beeper/argo-go
+- github.com/beeper/line, v0.0.0-20261119170508-1941271aac93, MIT, https://github.com/beeper/line
 - github.com/beeper/poly1305, v0.0.0-20250815183548-d4eede7bbf3c, BSD-3-Clause, https://github.com/beeper/poly1305
 - github.com/bwesterb/go-ristretto, v1.2.4, MIT, https://github.com/bwesterb/go-ristretto
 - github.com/bwmarrin/discordgo (github.com/beeper/discordgo), v0.0.0-20261112155533-db8398b15663, BSD-3-Clause, https://github.com/beeper/discordgo
@@ -121,6 +129,7 @@ Go modules in the core (101)
 - github.com/cespare/xxhash/v2, v2.3.0, MIT, https://github.com/cespare/xxhash
 - github.com/coder/websocket, v1.8.15, ISC, https://github.com/coder/websocket
 - github.com/coreos/go-systemd/v22, v22.7.0, Apache-2.0, https://github.com/coreos/go-systemd
+- github.com/disintegration/imaging, v1.6.2, MIT, https://github.com/disintegration/imaging
 - github.com/elliotchance/orderedmap/v3, v3.1.0, MIT, https://github.com/elliotchance/orderedmap
 - github.com/emersion/go-imap, v1.2.1, MIT, https://github.com/emersion/go-imap
 - github.com/emersion/go-message, v0.18.2, MIT, https://github.com/emersion/go-message
@@ -142,6 +151,7 @@ Go modules in the core (101)
 - github.com/gtank/ristretto255, v0.2.0, BSD-3-Clause, https://github.com/gtank/ristretto255
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
+- github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
@@ -165,6 +175,8 @@ Go modules in the core (101)
 - github.com/tidwall/match, v1.2.0, MIT, https://github.com/tidwall/match
 - github.com/tidwall/pretty, v1.3.0, MIT, https://github.com/tidwall/pretty
 - github.com/tidwall/sjson, v1.2.5, MIT, https://github.com/tidwall/sjson
+- github.com/u2takey/ffmpeg-go, v0.5.0, Apache-2.0, https://github.com/u2takey/ffmpeg-go
+- github.com/u2takey/go-utils, v0.3.1, Apache-2.0, https://github.com/u2takey/go-utils
 - github.com/vektah/gqlparser/v2, v2.5.27, MIT, https://github.com/vektah/gqlparser
 - github.com/vmihailenco/msgpack/v5, v5.2.0, BSD-2-Clause, https://github.com/vmihailenco/msgpack
 - github.com/vmihailenco/tagparser/v2, v2.0.0, BSD-2-Clause, https://github.com/vmihailenco/tagparser
