@@ -77,10 +77,11 @@ again"), and polling stops until the user signs in again. An expired classic tok
   `Last-Modified`. An unchanged inbox answers `304 Not Modified`, which costs no rate limit. The
   first sync reads up to 5 pages of 50 (the newest 250 threads, at most 30 days old).
 - **Cadence:** every 60 seconds while the app is on screen, every 15 minutes otherwise, and never
-  faster than GitHub's `X-Poll-Interval`. Polls run on the core's shared timer, so on Android an exact
-  alarm wakes the core for them like reminders and keepalives (see
-  [apps.md](apps.md#reminders-and-alarms-android)). The device waking from Doze, and the app coming
-  on screen, poll once at once, still within `X-Poll-Interval`. **Refresh** in a thread's menu
+  faster than GitHub's `X-Poll-Interval`. Polls run on the core's timer loop but never set the exact
+  wake-up alarm (see [architecture.md](architecture.md#timers-and-wake-ups)): with the screen off, a
+  due poll runs at the next moment the core is awake anyway, such as a connection keepalive. The
+  device waking from Doze, and the app coming on screen, poll once at once, still within
+  `X-Poll-Interval`; a keepalive pass does not. **Refresh** in a thread's menu
   fetches that thread at once.
 - **App on screen:** the Android app tells the core when its activity resumes and pauses; until it
   says so, the core assumes the background cadence.
