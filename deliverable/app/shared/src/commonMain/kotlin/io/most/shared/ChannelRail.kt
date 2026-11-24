@@ -142,7 +142,7 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
  * [filter] narrow the hub in place; Map, Send later and Requests open their screens.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
-    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), SendLater("Send later"),
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
@@ -167,7 +167,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
     when (it) {
         RailView.Inbox, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
-        RailView.Map -> s.graphOn
+        RailView.Map, RailView.Network -> s.graphOn
         RailView.SendLater -> s.scheduled > 0
         RailView.Snoozed -> s.snoozed > 0
         RailView.Requests -> s.requests
@@ -398,6 +398,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Inbox -> Glyphs.Inbox
     RailView.Drafts -> Glyphs.Compose
     RailView.Map -> MapGlyph
+    RailView.Network -> NetworkGlyph
     RailView.SendLater -> Glyphs.Clock
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive

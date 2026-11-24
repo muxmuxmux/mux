@@ -74,9 +74,9 @@ class ChannelRailTest {
     @Test
     fun theTopSectionIsInItsOrderWithEveryEntryShown() {
         val all = railViews(RailViewState(drafts = 2, graphOn = true, scheduled = 1, snoozed = 3, requests = true))
-        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.Map, RailView.SendLater, RailView.Snoozed,
+        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
             RailView.Archived, RailView.Muted, RailView.Requests), all)
-        assertEquals(listOf("Inbox", "Drafts", "Map", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
+        assertEquals(listOf("Inbox", "Drafts", "Map", "Graph", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
     }
 
     @Test
@@ -84,7 +84,7 @@ class ChannelRailTest {
         // No drafts, Graph off, nothing scheduled or snoozed, and nothing in Requests.
         assertEquals(listOf(RailView.Inbox, RailView.Archived, RailView.Muted), railViews(RailViewState()))
         // Map follows Graph alone.
-        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
+        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Network, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
         assertEquals(listOf(RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted),
             railViews(RailViewState(scheduled = 1, snoozed = 1)))
     }
