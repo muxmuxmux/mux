@@ -92,6 +92,11 @@ those accounts.
 - Voice-note transcription and translation run on the device. Message text and audio are never
   sent to a cloud service, and models are downloaded only when the user taps Download, with their
   size shown (see [apps.md](apps.md#on-device-language-tools)).
+- One-time codes (see [views.md](views.md#one-time-codes)) are found on the device and never
+  logged. The diagnostic log names only the item, the confidence and the code's length; the
+  event field that carries the code (`otp`) is masked by the log redactor. Copying a code sends
+  nothing: no read receipt, no `\Seen`, no message, in every receipt mode. `most` never sends,
+  forwards or shares a code; Telegram's own login code is never copied automatically.
 - Libraries do not phone home. Telemetry and usage-metric uploads that bundled libraries start on
   their own (ML Kit's data-transport upload, ONNX Runtime's telemetry client) are removed from the
   app's manifest or switched off in code.
