@@ -487,6 +487,25 @@ window again with them.
 - Removing the Tracking account deletes its chats, its keys and its stored findings; the emails
   and texts stay. Adding it again from **Add a network** turns it back on and runs the backfill.
 
+## In search
+
+Hub search finds tracked items (see [views.md](views.md#hub-search)):
+
+- **By code**, exactly (spacing, dashes and case ignored): tracking numbers, order numbers,
+  booking codes (PNR), confirmation numbers and flight numbers ("AC856"). A code match ranks at
+  the top of the list.
+- **By name and place**: the store, item, carrier, airline (name and code), departure and arrival
+  airports and their cities, hotel name and address, rental company, event or restaurant name,
+  and the chat's title. A trip is found by its name and by what its legs are found by.
+- Each result shows the status card's one line, the title and the status ("📦 Example Shop: Wool
+  socks · Out for delivery"), and opens the tracking chat; a trip opens its first chat.
+- The hub's type chips **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings**
+  (trains, buses, events, restaurants) and **Trips** narrow search to one kind; a chip shows only
+  while there is an item of its kind. With no query, a chip lists its items active first, then
+  past ones.
+- Search follows the channel rail; under the **Tracking** entry it covers the tracking chats. The
+  `tracking` items in the chats are searchable like any other message.
+
 ## Store
 
 See [data-model.md](data-model.md#tracking).

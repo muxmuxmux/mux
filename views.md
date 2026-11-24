@@ -386,6 +386,11 @@ scrolling page.
   deselects Files), and tapping the selected type returns to All. A type shows only matching
   messages of that type, best matches first; with an empty query it lists the newest content of
   that type.
+- After those, **tracking chips** pick tracked items (see [tracking.md](tracking.md#in-search)):
+  **Deliveries**, **Flights**, **Stays**, **Car rentals**, **Bookings** (trains, buses, events and
+  restaurants) and **Trips**. Each shows only while the user has at least one item of its kind,
+  and they are in the same single-select row. With an empty query, a tracking chip lists its items
+  active first (the soonest upcoming or most recent first), then past ones, newest first.
 - While search shows results (a query is typed or a type is chosen), the chip row holds only the
   type chips: there are no network, account or label chips in search. The other filter chips show
   only while the hub list is shown.
@@ -1680,6 +1685,11 @@ before a weak message match.
   - **Files** show a file-type icon, the name and the size; tapping one opens it.
   - **Links** show the link preview card under the snippet.
   - Events and calls are rows with their snippet.
+  - **Tracking items** (deliveries, flights, stays, car rentals, bookings and trips) are their own
+    result type: the status card's one line, such as "✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed"
+    or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
+    in that line. Tapping one opens its tracking chat, and a trip opens its first chat. Under the
+    rail's Tracking entry, search covers the tracking chats.
 - **Live network results** (people the networks return as the user types, see
   [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
   arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
@@ -1712,10 +1722,14 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
 
   Messages match through the full-text index: a whole-word match counts 0.75, a word-prefix match
   0.65.
-- **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
-  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
-- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
-  call 0.5.
+- **field**, where it matched: an exact tracking number, order number, booking code (PNR),
+  confirmation or flight number 1.3 (spacing, dashes and case ignored), name or chat title 1.0
+  (and a tracking item's store, item, airline, hotel, company or trip name), handle, email or
+  phone 0.8 (and a tracking item's carrier, airports, airport cities and address), a Graph fact
+  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5. A query of at
+  least 4 characters that starts a code matches it as a prefix, in the 0.8 field.
+- **type**: person 1.0, chat and tracking item 0.95, file 0.65, message, media, audio, location,
+  link and event 0.6, call 0.5. So an exact code ranks above everything else.
 - **closeness**, for people, and for messages and chats through their conversation's person
   (0 to 1, capped):
   - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
@@ -1723,7 +1737,9 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
     starts at 0.3;
   - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
   - how recently: up to 0.2, fading over about three months since the last activity;
-  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
+  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05;
+  - a tracking item still under way (not delivered, done or archived, and not over by more than
+    a day) 0.5, a past one 0.
 - **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
   With type chips and no query, messages are listed by time alone, newest first, with no
   per-conversation limit.

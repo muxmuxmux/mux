@@ -256,6 +256,11 @@ fun HubScreen(
         keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
+    // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
+    var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(session.searching) {
+        if (session.searching) trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
+    }
     // Leaving search restores the hub as it was.
     fun exitSearch() {
         session.exit()
@@ -392,7 +397,7 @@ fun HubScreen(
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // Search mode shows only the type chips; the hub's own filters show otherwise
                     // (views.md "Search and filters").
-                    if (session.searching) SearchTypeChips(session.type) { session.pick(it) }
+                    if (session.searching) SearchTypeChips(session.type, trackingChips) { session.pick(it) }
                     else HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
                 }
             }) {
