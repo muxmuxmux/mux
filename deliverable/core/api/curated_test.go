@@ -14,7 +14,7 @@ import (
 )
 
 // newBareCore starts a core with no networks, for API tests that need only the store.
-func newBareCore(t *testing.T) (*Core, func() []map[string]any) {
+func newBareCore(t testing.TB) (*Core, func() []map[string]any) {
 	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))

@@ -161,7 +161,8 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 
 ### Results
 
-Results are grouped in this order:
+Hub search ranks everything in one list, with live results after it (see
+[views.md](views.md#hub-search)). The other search fields group their results in this order:
 
 1. **Chats:** threads whose title or person matches.
 2. **People:** persons matching locally, including directory-only ones, each with the glyphs of the

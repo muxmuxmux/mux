@@ -58,7 +58,7 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		}
 	}
 	if m := s.ftsMatch(q.Query); m != "" {
-		where = append(where, `it.id IN (SELECT ref FROM most_fts WHERE most_fts MATCH ? AND kind = 'item')`)
+		where = append(where, `it.id IN (SELECT ref FROM most_fts WHERE most_fts MATCH ? AND kind IN ('item', 'transcript'))`)
 		args = append(args, m)
 	}
 	order := `ORDER BY it.ts DESC, it.id DESC`

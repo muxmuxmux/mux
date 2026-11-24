@@ -1,0 +1,289 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"strings"
+	"testing"
+	"time"
+
+	"most/core/store"
+)
+
+func dmOf(t testing.TB, c *Core, native string) int64 {
+	t.Helper()
+	var id int64
+	if err := c.Store.DB.QueryRow(`SELECT id FROM most_conversation WHERE native_id = ?`, "!dm-"+native+":most.local").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func addItem(t testing.TB, c *Core, conv int64, native, kind, summary string, payload map[string]any, age time.Duration) int64 {
+	t.Helper()
+	raw, _ := json.Marshal(payload)
+	if payload == nil {
+		raw = []byte("{}")
+	}
+	it := &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: kind, NativeID: native, TS: time.Now().Add(-age).UnixMilli(),
+		Summary: summary, Payload: raw}
+	if _, err := c.Store.InsertItem(context.Background(), it, false); err != nil {
+		t.Fatal(err)
+	}
+	return it.ID
+}
+
+func hubSearch(t *testing.T, c *Core, params map[string]any) []*RankedResult {
+	t.Helper()
+	params["scope"] = "hub"
+	var res SearchResponse
+	if err := json.Unmarshal(call(t, c, "search.query", params), &res); err != nil {
+		t.Fatal(err)
+	}
+	return res.Results
+}
+
+func describe(rs []*RankedResult) string {
+	var b strings.Builder
+	for _, r := range rs {
+		switch r.Kind {
+		case "person":
+			fmt.Fprintf(&b, "person %s (%s) %.1f\n", r.Person.DisplayName, r.Reason, r.Score)
+		case "chat":
+			fmt.Fprintf(&b, "chat %s %.1f\n", r.Chat.Title, r.Score)
+		default:
+			fmt.Fprintf(&b, "%s %q %.1f\n", r.Type, r.Message.Text, r.Score)
+		}
+	}
+	return b.String()
+}
+
+// TestHubSearchRanked (views.md "Hub search"): one list where a person's exact name comes before a
+// directory namesake, a typo still finds a name, messages follow; type chips keep only their type,
+// with or without a query; a voice note is found by its transcript; Graph finds people by employer
+// and city with the reason.
+func TestHubSearchRanked(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	blastPerson(t, c, "Nadja Bell", "nadja", true)
+	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_nadja:most.local"); id != nil {
+		_ = c.Store.SetIdentityName(ctx, id.ID, "Nadja Bell")
+	}
+	if _, err := c.Store.ImportIdentities(ctx, "linkedin:me", store.OriginDirectory, 1, []store.DirectoryEntry{
+		{Network: "linkedin", NativeID: "ACoAA1", Name: "Nadja Ford", Relation: "connection"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	blastPerson(t, c, "Bartholomew Quill", "bart", false)
+	if id, _ := c.Store.IdentityByMXID(ctx, "@whatsapp_bart:most.local"); id != nil {
+		_ = c.Store.SetIdentityName(ctx, id.ID, "Bartholomew Quill")
+	}
+	dm := dmOf(t, c, "nadja")
+	addItem(t, c, dm, "$photo", "message", "Photo: the lake", map[string]any{"msgtype": "m.image", "body": "lake.jpg", "filename": "lake.jpg"}, 2*time.Hour)
+	addItem(t, c, dm, "$file", "message", "File: lake-plan.pdf", map[string]any{"msgtype": "m.file", "body": "lake-plan.pdf"}, 3*time.Hour)
+	addItem(t, c, dm, "$link", "message", "the lake https://example.com/lake", map[string]any{"msgtype": "m.text"}, 4*time.Hour)
+	addItem(t, c, dm, "$loc", "message", "Location: Lake shore", map[string]any{"msgtype": "m.location"}, 5*time.Hour)
+	voice := addItem(t, c, dm, "$voice", "message", "Voice message", map[string]any{"msgtype": "m.audio", "org.matrix.msc3245.voice": map[string]any{}}, 6*time.Hour)
+	if _, err := c.Store.PutItemText(ctx, &store.ItemText{ItemID: voice, Kind: "transcript", Lang: "en", Text: "meet me by the boathouse tomorrow"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rs := hubSearch(t, c, map[string]any{"query": "nadja"})
+	if len(rs) < 2 || rs[0].Kind != "person" || rs[0].Person.DisplayName != "Nadja Bell" ||
+		rs[1].Kind != "person" || rs[1].Person.DisplayName != "Nadja Ford" {
+		t.Fatalf("nadja:\n%s", describe(rs))
+	}
+	if !strings.Contains(rs[1].Reason, "connections") {
+		t.Errorf("the directory person's reason %q", rs[1].Reason)
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "bartholmew"}); len(rs) == 0 || rs[0].Kind != "person" || rs[0].Person.DisplayName != "Bartholomew Quill" {
+		t.Fatalf("typo:\n%s", describe(rs))
+	}
+
+	rs = hubSearch(t, c, map[string]any{"query": "lake"})
+	types := map[string]bool{}
+	for _, r := range rs {
+		if r.Kind == "message" {
+			types[r.Type] = true
+			if r.Message.Item == nil {
+				t.Fatalf("message without its item: %+v", r)
+			}
+		}
+	}
+	for _, want := range []string{"media", "file", "link", "location"} {
+		if !types[want] {
+			t.Errorf("lake has no %s result:\n%s", want, describe(rs))
+		}
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "lake", "types": []string{"media"}}); len(rs) != 1 || rs[0].Type != "media" {
+		t.Fatalf("media only:\n%s", describe(rs))
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "", "types": []string{"link", "location"}}); len(rs) != 2 || rs[0].Type != "link" || rs[1].Type != "location" {
+		t.Fatalf("links and locations, newest first:\n%s", describe(rs))
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "boathouse", "types": []string{"audio"}}); len(rs) != 1 || rs[0].Message.Ref != voice ||
+		!strings.Contains(rs[0].Message.Snippet, "[boathouse]") {
+		t.Fatalf("transcript:\n%s", describe(rs))
+	}
+	if _, err := c.Store.DeleteItemText(ctx, voice, "transcript"); err != nil {
+		t.Fatal(err)
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "boathouse"}); len(rs) != 0 {
+		t.Fatalf("a deleted transcript still matches:\n%s", describe(rs))
+	}
+
+	// Graph: employer and city from a contact card.
+	call(t, c, "contacts.device_sync", map[string]any{"network": "androidcontacts", "region": "SK", "contacts": []map[string]any{{
+		"key": "eva", "name": "Eva Novak", "phones": []string{"+421900000002"}, "company": "Initech",
+		"addresses": []map[string]any{{"city": "Bratislava", "country": "Slovakia"}},
+	}}})
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.graph.SearchIndexNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for q, reason := range map[string]string{"initech": "Works at Initech", "bratislava": "Lives in Bratislava", "slovakia": "Lives in Bratislava, Slovakia"} {
+		rs := hubSearch(t, c, map[string]any{"query": q})
+		if len(rs) == 0 || rs[0].Kind != "person" || rs[0].Person.DisplayName != "Eva Novak" || rs[0].Reason != reason {
+			t.Fatalf("%s:\n%s", q, describe(rs))
+		}
+	}
+	// Profile scope: a profile without Eva's conversation does not list her.
+	var prof struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &prof)
+	if rs := hubSearch(t, c, map[string]any{"query": "initech", "profile_id": prof.ID}); len(rs) != 0 {
+		t.Fatalf("out of profile:\n%s", describe(rs))
+	}
+}
+
+// fakeWord makes a pronounceable made-up word, so the fixture holds no real names.
+func fakeWord(r *rand.Rand) string {
+	cons, vow := "bcdfghklmnprstvz", "aeiou"
+	n := 2 + r.Intn(2)
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		b.WriteByte(cons[r.Intn(len(cons))])
+		b.WriteByte(vow[r.Intn(len(vow))])
+	}
+	return b.String()
+}
+
+// seedSearchFixture fills a core with about 1,600 people and 15,000 items, a third of them in one
+// long thread.
+func seedSearchFixture(b testing.TB, c *Core) {
+	b.Helper()
+	ctx := context.Background()
+	r := rand.New(rand.NewSource(1))
+	vocab := make([]string, 400)
+	for i := range vocab {
+		vocab[i] = fakeWord(r)
+	}
+	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
+	tx, err := c.Store.DB.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var convs []int64
+	for i := 0; i < 1600; i++ {
+		name := strings.Title(fakeWord(r)) + " " + strings.Title(fakeWord(r)) //nolint:staticcheck
+		tier := []string{"engaged", "card", "directory"}[i%3]
+		res, err := tx.Exec(`INSERT INTO most_identity (network, native_id, display_name) VALUES ('whatsapp', ?, ?)`, fmt.Sprint("n", i), name)
+		if err != nil {
+			b.Fatal(err)
+		}
+		ident, _ := res.LastInsertId()
+		res, _ = tx.Exec(`INSERT INTO most_person (display_name, tier) VALUES (?, ?)`, name, tier)
+		pid, _ := res.LastInsertId()
+		_, _ = tx.Exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, pid, ident)
+		if i < 400 {
+			res, _ = tx.Exec(`INSERT INTO most_conversation (account_id, native_id, kind, title, thread_kind, thread_person_id, last_activity_ts)
+				VALUES ('whatsapp:1', ?, 'dm', ?, 'person', ?, ?)`, fmt.Sprint("!dm", i), name, pid, time.Now().UnixMilli())
+			cid, _ := res.LastInsertId()
+			_, _ = tx.Exec(`INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?)`, cid, ident)
+			convs = append(convs, cid)
+		}
+	}
+	for g := 0; g < 30; g++ {
+		res, _ := tx.Exec(`INSERT INTO most_conversation (account_id, native_id, kind, title, thread_kind, last_activity_ts)
+			VALUES ('whatsapp:1', ?, 'group', ?, 'group', ?)`, fmt.Sprint("!grp", g), strings.Title(fakeWord(r))+" group", time.Now().UnixMilli()) //nolint:staticcheck
+		cid, _ := res.LastInsertId()
+		convs = append(convs, cid)
+	}
+	big := convs[len(convs)-1]
+	nowMS := time.Now().UnixMilli()
+	for i := 0; i < 15000; i++ {
+		conv := convs[r.Intn(len(convs))]
+		if i%3 == 0 {
+			conv = big
+		}
+		words := make([]string, 4+r.Intn(12))
+		for j := range words {
+			words[j] = vocab[r.Intn(len(vocab))]
+		}
+		payload := `{"msgtype":"m.text"}`
+		switch i % 20 {
+		case 1:
+			payload = `{"msgtype":"m.image"}`
+		case 2:
+			payload = `{"msgtype":"m.file"}`
+		}
+		if _, err := tx.Exec(`INSERT INTO most_item (account_id, conversation_id, kind, native_id, ts, summary, payload)
+			VALUES ('whatsapp:1', ?, 'message', ?, ?, ?, ?)`, conv, fmt.Sprint("$", i), nowMS-int64(i)*60_000, strings.Join(words, " "), payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// BenchmarkHubSearch (views.md "Hub search"): typical queries on about 15,000 items and 1,600
+// people stay under about 100 ms each.
+func BenchmarkHubSearch(b *testing.B) {
+	c, _ := newBareCore(b)
+	seedSearchFixture(b, c)
+	r := rand.New(rand.NewSource(2))
+	queries := []string{"ba", "kemo", "lupa sito", "zadi", "gro"}
+	for i := 0; i < 5; i++ {
+		queries = append(queries, fakeWord(r))
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		q := queries[i%len(queries)]
+		if _, err := c.searchQuery(searchQueryParams{Query: q, Scope: "hub"}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// TestHubSearchSpeed keeps typical queries on the benchmark's fixture well under the budget, with
+// room for a slower phone and a loaded test machine.
+func TestHubSearchSpeed(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow fixture")
+	}
+	c, _ := newBareCore(t)
+	seedSearchFixture(t, c)
+	var worst time.Duration
+	for _, q := range []string{"ba", "kemo", "lupa sito", "zadi", "gro", "bartholmew"} {
+		start := time.Now()
+		res, err := c.searchQuery(searchQueryParams{Query: q, Scope: "hub"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := time.Since(start)
+		worst = max(worst, d)
+		t.Logf("%q: %d results in %v", q, len(res.Results), d)
+	}
+	if worst > 400*time.Millisecond {
+		t.Fatalf("slowest query took %v", worst)
+	}
+}

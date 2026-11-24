@@ -32,7 +32,11 @@ The API answers at least these queries:
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as
   events per network and account (results, or limited, or error), and the UI cancels a search when
-  its query changes. A separate request runs the explicit "Search <network> for …" tap
+  its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
+  search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
+  each result has its kind (person, chat or message), its score, its content type (message, media,
+  file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
+  content types to keep only messages of those types, which works with an empty query too
 
 It also offers the actions the hub, person view and merge screens need:
 
@@ -122,7 +126,7 @@ It also offers the actions the hub, person view and merge screens need:
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
   cluster's people; the user's city (set from a name or a point); the circles with their bridges
-  and Who do I know at…; the ICS feeds (add, remove, list); hiding a person from Graph and showing
+  and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph

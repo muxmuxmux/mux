@@ -131,6 +131,8 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val listState = LazyListState()
     var query by mutableStateOf("")
     var filter by mutableStateOf(HubFilter())
+    /** The type chips (views.md "Search and filters"): content types search keeps, none for all. */
+    var searchTypes by mutableStateOf<List<String>>(emptyList())
     var channel by mutableStateOf<RailChannel?>(null)
         private set
     /** The remembered channel's key until the accounts and labels it names are loaded. */
