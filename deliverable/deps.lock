@@ -77,3 +77,9 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #     source.spm                           790473  9129bf81ef9d5fcc1797ea3061e789dc5f9e5602786b0490238d207d4219e0f5
 #     vocab.json                          1548192  6ded021d39a6bd63339a045a0868f69d29aa8f3b6e53f43af2037246a5aeaca0
 # Runtimes (Maven): com.microsoft.onnxruntime:onnxruntime-android 1.32.0, com.google.mlkit:genai-prompt 1.0.0-beta4.
+
+# Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned
+# into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
+#   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
+#   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
+#   not in this release, own glyph kept: linkedin and slack (removed at their owners' request), bitchat

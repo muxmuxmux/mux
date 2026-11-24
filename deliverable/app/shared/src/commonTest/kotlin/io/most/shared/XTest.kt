@@ -9,7 +9,7 @@ class XTest {
     @Test
     fun branding() {
         assertEquals("X", networkLabel("x"))
-        assertEquals(Glyphs.X, networkGlyph("x"))
+        assertEquals(BrandMarks.X, networkGlyph("x"))
         assertNotEquals(Glyphs.Generic, networkGlyph("x"))
         assertNotEquals(networkColor("unknown"), networkColor("x"))
     }
