@@ -48,12 +48,20 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	st := p.DeviceState
 	c.device.state = &st
 	c.device.mu.Unlock()
-	if changed {
+	policyChanged := c.noteDeviceSignals(prev, st, p.policySignals, p.Reason)
+	if changed || policyChanged {
+		// The wake policy's signals too (battery.md "Inputs"); channels only as a count.
+		battery := -1
+		if p.BatteryPct != nil {
+			battery = *p.BatteryPct
+		}
 		c.log.Info().Str("reason", p.Reason).Bool("screen_on", st.ScreenOn).Bool("idle", st.Idle).
 			Bool("power_save", st.PowerSave).Bool("charging", st.Charging).Str("network", st.Network).
+			Bool("metered", p.Metered).Int("battery_pct", battery).Str("dnd", p.DND).Bool("dnd_bypass", p.DNDBypass).
+			Bool("notifications_off", p.NotificationsOff).Int("muted_channels", len(p.MutedChannels)).
 			Msg("Device state")
 	}
-	if c.noteDeviceSignals(prev, st, p.policySignals, p.Reason) {
+	if policyChanged {
 		// The wake policy's inputs changed (the screen went off, say): re-arm the alarm for the
 		// next keepalive at the new interval.
 		c.publishNextTimer()
