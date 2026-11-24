@@ -123,6 +123,13 @@ Suggestions are ranked, highest first, by:
 
 The Suggestions list is sorted by this rank.
 
+### Graph
+
+Graph (see [graph.md](graph.md)) is an optional layer over persons. It names people by identity,
+`(network, native_id)`, so its facts follow a person through merges and splits the way their
+messages do, and nothing here depends on it: grouping, tiers, suggestions and the merge-op log are
+the same with Graph off.
+
 ## Person name and picture
 
 - A rename always wins.
@@ -137,7 +144,21 @@ The Suggestions list is sorted by this rank.
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages and the rest.
+  WhatsApp, Telegram, Messenger, Google Messages and the rest. This is the **Automatic** choice.
+- **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
+  person's identities, or a photo of their own (see [views.md](views.md#choose-photo)). A chosen
+  identity photo follows that identity's picture as it changes, but no other identity's picture
+  replaces it; a photo of the user's own never changes. If the chosen identity leaves the person
+  (a split) or loses its picture, the Automatic choice applies. **Automatic** clears the choice.
+- The choice is stored like the default send channel, anchored on one of the person's identities
+  (see [data-model.md](data-model.md#chosen-photo)), so it survives merges and splits; after a
+  merge, the most recently made choice of the merged persons wins.
+- The chosen photo is the person's picture everywhere: the hub, the person view, the contact
+  profile, search results and notifications.
+- A photo of the user's own is kept on the device as a local media file. It is never uploaded to
+  any network.
+- Groups work the same way: a group thread's picture can be chosen from the pictures of its
+  conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
 
 ## The merge-op log
 

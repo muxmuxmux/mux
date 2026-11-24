@@ -49,6 +49,7 @@ enum class SettingsSection(val title: String, val summary: String, val screen: S
     Messaging("Messaging", "Scheduled messages, blasts and drafts"),
     Language("Language", "Voice transcription and translation", Screen.VoiceSettings),
     Privacy("Privacy", "Incognito and remote images"),
+    Graph("Graph", "Today, Places and what Graph may read", Screen.GraphSettings),
     Storage("Storage and diagnostics", "Logs and the debug level"),
     About("About", "What most is"),
 }

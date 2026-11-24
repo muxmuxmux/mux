@@ -27,6 +27,9 @@ object PhoneContactsHook {
 
     /** Asks for READ_CONTACTS and, once granted, syncs. Called only from a "Use phone contacts" tap. */
     var request: (() -> Unit)? = null
+
+    /** Reads the address book again now, when Graph is turned on (graph.md "On and off"). */
+    var resync: (() -> Unit)? = null
 }
 
 /**

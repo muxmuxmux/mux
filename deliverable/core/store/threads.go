@@ -200,6 +200,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 
 	byID := map[string]*Thread{}
+	groupConvs := map[string][]*Conversation{}
 	var order []*Thread
 	for _, c := range convs {
 		tid := ThreadIDOf(c)
@@ -253,6 +254,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if t.Avatar == "" && c.Avatar != "" {
 			t.Avatar = c.Avatar
 		}
+		if t.Kind == "group" {
+			groupConvs[tid] = append(groupConvs[tid], c)
+		}
+	}
+	if err = s.applyGroupPhotos(ctx, byID, groupConvs); err != nil {
+		return nil, err
 	}
 
 	if err = s.decorateThreads(ctx, order); err != nil {
@@ -528,6 +535,30 @@ func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) 
 		out[id] = network
 	}
 	return out, rows.Err()
+}
+
+// applyGroupPhotos sets each group thread's chosen photo (data-model.md "Chosen photo").
+func (s *Store) applyGroupPhotos(ctx context.Context, threads map[string]*Thread, convs map[string][]*Conversation) error {
+	if len(convs) == 0 {
+		return nil
+	}
+	photos, err := s.PhotoChoices(ctx)
+	if err != nil || len(photos) == 0 {
+		return err
+	}
+	for tid, cs := range convs {
+		var best *PhotoPref
+		for _, c := range cs {
+			if pp, ok := photos["conv:"+c.NativeID]; ok && (best == nil || pp.UpdatedTS > best.UpdatedTS) {
+				best = &pp
+			}
+		}
+		if best != nil {
+			t := threads[tid]
+			t.Avatar = GroupAvatar(&best.Choice, cs, t.Avatar)
+		}
+	}
+	return nil
 }
 
 func placeholders(n int) string {

@@ -91,6 +91,9 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
+    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Settings → Graph (graph.md). */
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -199,6 +202,7 @@ fun HubScreen(
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
             draftCount = draftCount,
+            topContent = railTopContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {

@@ -336,6 +336,7 @@ fun GroupProfileScreen(
 ) {
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var choosingPhoto by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
@@ -359,7 +360,17 @@ fun GroupProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(g.title, "", g.avatar, api, size = 84)
+                    // Tapping the picture opens Choose photo for the group (views.md "Choose photo").
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                        Avatar(g.title, "", g.avatar, api, size = 84)
+                    }
+                    if (choosingPhoto) {
+                        ChoosePhotoDialog(api, g.title, groupPhotoCandidates(g.conversations),
+                            current = photoKey(g.photo, group = true), ownPhoto = g.photo?.blob.orEmpty(),
+                            onPick = { key -> api.setGroupPhoto(conversationId, conversation = key); load() },
+                            onOwn = { path -> api.setGroupPhoto(conversationId, path = path); load() },
+                            onDismiss = { choosingPhoto = false })
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))

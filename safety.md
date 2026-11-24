@@ -118,6 +118,13 @@ those accounts.
   first: the fixed service UUID makes the phone detectable nearby, and the peer ID and nickname are
   stable and in clear text.
 
+- Graph (see [graph.md](graph.md)) adds no request to any network. It reads only what `most`
+  already holds and what device sources the user turned on hand it. A later Graph source that
+  would contact a host lists it in the source registry first, and risky networks (Instagram,
+  Facebook, LinkedIn, X) get pointers only: that something exists and a link to the network's own
+  app, never fetched or re-rendered content. Graph never views a story, reacts, follows or marks
+  anything seen.
+
 ## Session limits
 
 | Network | Limit and handling |

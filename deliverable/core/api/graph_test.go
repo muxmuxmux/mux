@@ -1,0 +1,109 @@
+package api
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+type graphFeed struct {
+	State    string `json:"state"`
+	Sections []struct {
+		Cards []struct {
+			Key  string `json:"key"`
+			Kind string `json:"kind"`
+			Line string `json:"line"`
+		} `json:"cards"`
+	} `json:"sections"`
+}
+
+func graphToday(t *testing.T, c *Core) graphFeed {
+	t.Helper()
+	var f graphFeed
+	if err := json.Unmarshal(call(t, c, "graph.today", nil), &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func graphState(t *testing.T, c *Core) string {
+	t.Helper()
+	var st struct {
+		State string `json:"state"`
+	}
+	_ = json.Unmarshal(call(t, c, "graph.status", nil), &st)
+	return st.State
+}
+
+// TestGraphSeparation (graph.md "How the separation is kept"): Graph is off by default and a
+// contacts sync then creates no graph.db; once on, card birthdays reach Today; deleting graph.db
+// from under the core leaves the hub, search and people answering, and Graph reports itself off.
+func TestGraphSeparation(t *testing.T) {
+	c, events := newBareCore(t)
+	birthday := time.Now().In(c.location()).AddDate(0, 0, 2)
+	contacts := map[string]any{"network": "androidcontacts", "region": "SK", "contacts": []map[string]any{{
+		"key": "nadja", "name": "Nadja Ford", "phones": []string{"+421900000001"},
+		"events": []map[string]any{{"type": "birthday", "date": birthday.AddDate(-30, 0, 0).Format(time.DateOnly)}},
+	}}}
+	if s := graphState(t, c); s != "off" {
+		t.Fatalf("default state %q", s)
+	}
+	call(t, c, "contacts.device_sync", contacts)
+	dbPath := filepath.Join(c.cfg.DataDir, "graph.db")
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatal("graph.db created while Graph is off")
+	}
+	if f := graphToday(t, c); f.State != "off" || len(f.Sections) != 0 {
+		t.Fatalf("today while off %+v", f)
+	}
+
+	call(t, c, "graph.set_state", map[string]any{"state": "on"})
+	reread := false
+	for _, e := range events() {
+		if e["type"] == "graph.reread_contacts" {
+			reread = true
+		}
+	}
+	if !reread {
+		t.Fatal("turning Graph on did not ask for the contacts again")
+	}
+	call(t, c, "contacts.device_sync", contacts)
+	var key string
+	for deadline := time.Now().Add(10 * time.Second); key == "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		for _, s := range graphToday(t, c).Sections {
+			for _, card := range s.Cards {
+				if card.Kind == "birthday" && card.Line == "Birthday · turns 30" {
+					key = card.Key
+				}
+			}
+		}
+	}
+	if key == "" {
+		t.Fatalf("no birthday card: %+v", graphToday(t, c))
+	}
+	call(t, c, "graph.act", map[string]any{"key": key, "action": "dismiss"})
+	call(t, c, "graph.places", map[string]any{"query": ""})
+	call(t, c, "graph.facts", map[string]any{"person_id": 1})
+
+	if err := os.Remove(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "hub.list", map[string]any{"limit": 10})
+	call(t, c, "search", map[string]any{"query": "Nadja", "limit": 10})
+	call(t, c, "people.directory", map[string]any{"limit": 10})
+	if s := graphState(t, c); s != "off" {
+		t.Fatalf("state after graph.db was deleted %q", s)
+	}
+	if f := graphToday(t, c); f.State != "off" {
+		t.Fatalf("today after delete %+v", f)
+	}
+
+	// Turning it on again starts empty; turning it off deletes the file.
+	call(t, c, "graph.set_state", map[string]any{"state": "on"})
+	call(t, c, "graph.set_state", map[string]any{"state": "off"})
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatal("off did not delete graph.db")
+	}
+}

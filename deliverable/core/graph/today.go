@@ -1,0 +1,606 @@
+package graph
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Today (graph.md "Today"): day sections for the coming week, then Reconnect.
+
+// Days is how far ahead Today looks: today and the 7 days after it.
+const Days = 7
+
+// Card is one card of Today.
+type Card struct {
+	// Key is the card's stable signal key, which actions name.
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+	// Day is the local day the card is about, YYYY-MM-DD.
+	Day string `json:"day"`
+	// TS is when it happens (an event's start, a birthday's midnight).
+	TS int64 `json:"ts"`
+	// Person is who the card is about; People lists an event's people.
+	Person *Person  `json:"person,omitempty"`
+	People []Person `json:"people,omitempty"`
+	Title  string   `json:"title"`
+	// Line says what is happening in one line; Detail adds a reason or a place.
+	Line   string `json:"line"`
+	Detail string `json:"detail,omitempty"`
+	// Source names where it came from, in small type.
+	Source string     `json:"source"`
+	Why    []Evidence `json:"why"`
+	// Actions are the card's actions: message, open, dismiss, snooze, fine, hide_person.
+	Actions []string `json:"actions"`
+	// New is true until the card is seen.
+	New bool `json:"new"`
+	// An event's thread, for Open.
+	ConversationID int64  `json:"conversation_id,omitempty"`
+	ThreadKind     string `json:"thread_kind,omitempty"`
+	ThreadPersonID int64  `json:"thread_person_id,omitempty"`
+	// LastTS is a Reconnect card's last conversation, passed back with "fine".
+	LastTS int64 `json:"last_ts,omitempty"`
+}
+
+// Section is one day (or Reconnect).
+type Section struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Day   string `json:"day,omitempty"`
+	Cards []Card `json:"cards"`
+}
+
+// Feed is the whole Today screen.
+type Feed struct {
+	State    string    `json:"state"`
+	Sections []Section `json:"sections"`
+	// Unseen is the number of cards not seen yet (the rail's dot).
+	Unseen int `json:"unseen"`
+}
+
+// Today builds the feed. While Graph is off or paused it is empty with that state.
+func (g *Graph) Today(ctx context.Context) (*Feed, error) {
+	state := g.State()
+	feed := &Feed{State: state, Sections: []Section{}}
+	if state != StateOn {
+		return feed, nil
+	}
+	loc := g.loc()
+	now := g.now().In(loc)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states, err := g.signalStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nowMS := now.UnixMilli()
+	days := make([][]Card, Days+1)
+	birthdaySoon := map[int64]time.Time{}
+
+	if g.SourceOn(ctx, SourceContacts) {
+		cards, err := g.dateCards(ctx, day0, hidden)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cards {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			days[off] = append(days[off], c)
+			if c.Kind == KindBirthday {
+				birthdaySoon[c.Person.ID] = time.UnixMilli(c.TS).In(loc)
+			}
+		}
+	}
+	if g.SourceOn(ctx, SourceCalendar) {
+		cards, err := g.eventCards(ctx, day0, now, hidden)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cards {
+			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+				continue
+			}
+			off := dayOffset(day0, c.TS, loc)
+			if off < 0 {
+				off = 0 // started before today and still on
+			}
+			days[off] = append(days[off], c)
+		}
+	}
+	for off, list := range days {
+		if len(list) == 0 {
+			continue
+		}
+		sort.SliceStable(list, func(i, j int) bool {
+			if kindOrder(list[i].Kind) != kindOrder(list[j].Kind) {
+				return kindOrder(list[i].Kind) < kindOrder(list[j].Kind)
+			}
+			if list[i].TS != list[j].TS {
+				return list[i].TS < list[j].TS
+			}
+			return list[i].Title < list[j].Title
+		})
+		d := day0.AddDate(0, 0, off)
+		feed.Sections = append(feed.Sections, Section{ID: "day:" + d.Format(time.DateOnly), Title: dayTitle(off, d),
+			Day: d.Format(time.DateOnly), Cards: list})
+	}
+	if g.SourceOn(ctx, SourceHistory) {
+		cards, err := g.reconnectCards(ctx, now, day0, hidden, states, birthdaySoon)
+		if err != nil {
+			return nil, err
+		}
+		if len(cards) > 0 {
+			feed.Sections = append(feed.Sections, Section{ID: "reconnect", Title: "Reconnect", Cards: cards})
+		}
+	}
+	for si := range feed.Sections {
+		for ci := range feed.Sections[si].Cards {
+			c := &feed.Sections[si].Cards[ci]
+			if _, ok := states[c.Key]; !ok {
+				c.New = true
+				feed.Unseen++
+			}
+			if c.Why == nil {
+				c.Why = []Evidence{}
+			}
+		}
+	}
+	return feed, nil
+}
+
+func kindOrder(k string) int {
+	switch k {
+	case KindBirthday:
+		return 0
+	case KindAnniversary:
+		return 1
+	}
+	return 2
+}
+
+func dayOffset(day0 time.Time, ts int64, loc *time.Location) int {
+	t := time.UnixMilli(ts).In(loc)
+	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+	// Calendar days, not 24-hour spans, so a DST change does not shift a day.
+	off := 0
+	for cur := day0; cur.Before(d) && off <= Days; cur = cur.AddDate(0, 0, 1) {
+		off++
+	}
+	if d.Before(day0) {
+		return -1
+	}
+	if off > Days {
+		off = Days
+	}
+	return off
+}
+
+func dayTitle(off int, d time.Time) string {
+	switch off {
+	case 0:
+		return "Today"
+	case 1:
+		return "Tomorrow"
+	}
+	return fmt.Sprintf("%s, %d %s", d.Weekday(), d.Day(), d.Month().String()[:3])
+}
+
+// occursOn reports whether a yearly date (month, day) falls on d; 29 February falls on 28 February
+// in a year that is not a leap year (graph.md "Birthdays and anniversaries").
+func occursOn(month, day int, d time.Time) bool {
+	if month == 2 && day == 29 && !isLeap(d.Year()) {
+		return d.Month() == 2 && d.Day() == 28
+	}
+	return int(d.Month()) == month && d.Day() == day
+}
+
+func isLeap(y int) bool { return y%4 == 0 && (y%100 != 0 || y%400 == 0) }
+
+// dateCards are the birthdays and anniversaries of today and the coming 7 days.
+func (g *Graph) dateCards(ctx context.Context, day0 time.Time, hidden map[string]bool) ([]Card, error) {
+	claims, err := g.activeClaims(ctx, []string{PredBornOn, PredAnniversaryOn}, nil)
+	if err != nil || len(claims) == 0 {
+		return nil, err
+	}
+	nets := map[string]bool{}
+	for _, c := range claims {
+		n, _, _ := strings.Cut(c.subject, "/")
+		nets[n] = true
+	}
+	var netList []string
+	for n := range nets {
+		netList = append(netList, n)
+	}
+	ps, err := g.loadPeople(ctx, nil, netList)
+	if err != nil {
+		return nil, err
+	}
+	describeEvidence(claims, ps)
+	type key struct {
+		person int64
+		pred   string
+	}
+	grouped := map[key][]*claim{}
+	var order []key
+	for _, c := range claims {
+		p := ps.byAnchor[c.subject]
+		if !p.shown(hidden) {
+			continue
+		}
+		k := key{p.ID, c.predicate}
+		if _, ok := grouped[k]; !ok {
+			order = append(order, k)
+		}
+		grouped[k] = append(grouped[k], c)
+	}
+	var out []Card
+	for _, k := range order {
+		p := ps.byID[k.person]
+		list := resolve(grouped[k])
+		if k.pred == PredBornOn {
+			list = list[:1] // the resolved fact; disagreeing values are listed in its evidence
+		}
+		seen := map[string]bool{}
+		for _, c := range list {
+			m, d, y := c.num("month"), c.num("day"), c.num("year")
+			dedupe := fmt.Sprintf("%d-%d-%s", m, d, c.qual("label"))
+			if seen[dedupe] {
+				continue
+			}
+			seen[dedupe] = true
+			for off := 0; off <= Days; off++ {
+				date := day0.AddDate(0, 0, off)
+				if !occursOn(m, d, date) {
+					continue
+				}
+				card := Card{Day: date.Format(time.DateOnly), TS: date.UnixMilli(), Person: p, Title: p.Name,
+					Source: "From your phone contacts", Actions: []string{"message", "dismiss", "hide_person"}}
+				card.Why = append(card.Why, c.evidence...)
+				if k.pred == PredBornOn {
+					card.Kind = KindBirthday
+					card.Key = fmt.Sprintf("%s:%s:%d", KindBirthday, c.subject, date.Year())
+					card.Line = "Birthday"
+					if y > 0 {
+						card.Line = fmt.Sprintf("Birthday · turns %d", date.Year()-y)
+					}
+					for _, other := range resolve(grouped[k])[1:] {
+						if t := claimText(other, date); t != "" && (other.num("month") != m || other.num("day") != d) {
+							for _, e := range other.evidence {
+								e.Note = "Says " + t
+								card.Why = append(card.Why, e)
+							}
+						}
+					}
+				} else {
+					card.Kind = KindAnniversary
+					card.Key = fmt.Sprintf("%s:%s:%d:%02d-%02d", KindAnniversary, c.subject, date.Year(), m, d)
+					label := c.qual("label")
+					if label == "" {
+						label = "Anniversary"
+						if c.qual("type") == "other" {
+							label = "Date"
+						}
+					} else {
+						label = strings.ToUpper(label[:1]) + label[1:]
+					}
+					card.Line = label
+					if y > 0 && date.Year() > y {
+						n := date.Year() - y
+						unit := "years"
+						if n == 1 {
+							unit = "year"
+						}
+						card.Line = fmt.Sprintf("%s · %d %s", label, n, unit)
+					}
+				}
+				out = append(out, card)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// eventPayload is the part of an event item's payload Today reads.
+type eventPayload struct {
+	Calendar   string `json:"calendar"`
+	Title      string `json:"title"`
+	Start      int64  `json:"start"`
+	End        int64  `json:"end"`
+	AllDay     bool   `json:"all_day"`
+	Location   string `json:"location"`
+	SelfStatus string `json:"self_status"`
+	Cancelled  bool   `json:"cancelled"`
+}
+
+// eventCards are the phone calendar's events of today and the coming 7 days with people shown in
+// Today, other than the user.
+func (g *Graph) eventCards(ctx context.Context, day0, now time.Time, hidden map[string]bool) ([]Card, error) {
+	end := day0.AddDate(0, 0, Days+1)
+	rows, err := g.main.QueryContext(ctx, `SELECT it.id, it.native_id, it.ts, it.payload, c.id, c.title, c.thread_kind,
+			COALESCE(c.thread_person_id, 0)
+		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
+		WHERE c.kind = 'event' AND it.relation_type = '' AND it.ts >= ? AND it.ts < ?
+		ORDER BY it.ts, it.id LIMIT 500`, day0.AddDate(0, 0, -1).UnixMilli(), end.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	type ev struct {
+		itemID int64
+		native string
+		ts     int64
+		p      eventPayload
+		convID int64
+		title  string
+		kind   string
+		person int64
+	}
+	var evs []ev
+	for rows.Next() {
+		var e ev
+		var payload string
+		if err = rows.Scan(&e.itemID, &e.native, &e.ts, &payload, &e.convID, &e.title, &e.kind, &e.person); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(payload), &e.p)
+		if e.p.Cancelled || e.p.SelfStatus == "declined" {
+			continue
+		}
+		// An event that is over is left out; one with no length counts as on for its whole day.
+		if e.p.End > e.ts {
+			if e.p.End < now.UnixMilli() {
+				continue
+			}
+		} else if e.ts < day0.UnixMilli() {
+			continue
+		}
+		evs = append(evs, e)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(evs) == 0 {
+		return nil, nil
+	}
+	ids := make([]any, len(evs))
+	for i, e := range evs {
+		ids[i] = e.itemID
+	}
+	prow, err := g.main.QueryContext(ctx, `SELECT DISTINCT ii.item_id, pi.person_id FROM most_item_identity ii
+		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
+		WHERE ii.role IN ('host', 'attendee') AND ii.item_id IN (`+placeholders(len(ids))+`)`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	byItem := map[int64][]int64{}
+	var personIDs []int64
+	seenPerson := map[int64]bool{}
+	for prow.Next() {
+		var item, pid int64
+		if err = prow.Scan(&item, &pid); err != nil {
+			prow.Close()
+			return nil, err
+		}
+		byItem[item] = append(byItem[item], pid)
+		if !seenPerson[pid] {
+			seenPerson[pid] = true
+			personIDs = append(personIDs, pid)
+		}
+	}
+	prow.Close()
+	ps, err := g.loadPeople(ctx, personIDs, nil)
+	if err != nil {
+		return nil, err
+	}
+	loc := now.Location()
+	var out []Card
+	for _, e := range evs {
+		var people []Person
+		for _, pid := range byItem[e.itemID] {
+			if p := ps.byID[pid]; p.shown(hidden) {
+				people = append(people, *p)
+			}
+		}
+		if len(people) == 0 {
+			continue
+		}
+		sort.SliceStable(people, func(i, j int) bool { return people[i].Name < people[j].Name })
+		title := e.p.Title
+		if title == "" {
+			title = e.title
+		}
+		when := "All day"
+		if !e.p.AllDay {
+			when = time.UnixMilli(e.ts).In(loc).Format("15:04")
+		}
+		line := when + " · with " + names(people)
+		cal := "Phone calendar"
+		if e.p.Calendar != "" {
+			cal = fmt.Sprintf("Phone calendar '%s'", e.p.Calendar)
+		}
+		card := Card{Key: KindEvent + ":" + e.native, Kind: KindEvent, Day: time.UnixMilli(e.ts).In(loc).Format(time.DateOnly),
+			TS: e.ts, Person: &people[0], People: people, Title: title, Line: line, Detail: e.p.Location,
+			Source: "From your phone calendar", Why: []Evidence{{Source: SourceCalendar, Label: cal}},
+			Actions: []string{"open", "dismiss"}, ConversationID: e.convID, ThreadKind: e.kind, ThreadPersonID: e.person}
+		out = append(out, card)
+	}
+	return out, nil
+}
+
+func names(ps []Person) string {
+	switch len(ps) {
+	case 1:
+		return ps[0].Name
+	case 2:
+		return ps[0].Name + " and " + ps[1].Name
+	}
+	return fmt.Sprintf("%s and %d others", ps[0].Name, len(ps)-1)
+}
+
+// reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
+func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
+	birthdaySoon map[int64]time.Time) ([]Card, error) {
+	all, err := g.rhythms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for id, r := range all {
+		if r.Fading {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	ps, err := g.loadPeople(ctx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	nowMS := now.UnixMilli()
+	hiddenByState := func(p *Person, r *Rhythm) bool {
+		for _, a := range p.anchors {
+			if s, ok := states[KindFading+":"+a]; ok && s.hides(nowMS, r.LastTS) {
+				return true
+			}
+		}
+		return false
+	}
+	db, err := g.conn(true)
+	if err != nil {
+		return nil, err
+	}
+	today := day0.Format(time.DateOnly)
+	var picks []*Person
+	if day, _ := metaGet(ctx, db, "reconnect/day"); day == today {
+		raw, _ := metaGet(ctx, db, "reconnect/picks")
+		var anchors []string
+		_ = json.Unmarshal([]byte(raw), &anchors)
+		for _, a := range anchors {
+			if p := ps.byAnchor[a]; p != nil && p.shown(hidden) && !hiddenByState(p, all[p.ID]) {
+				picks = append(picks, p)
+			}
+		}
+	} else {
+		var cands []*Person
+		for _, id := range ids {
+			if p := ps.byID[id]; p.shown(hidden) && !hiddenByState(p, all[id]) {
+				cands = append(cands, p)
+			}
+		}
+		reason := func(p *Person) int {
+			if _, ok := birthdaySoon[p.ID]; ok {
+				return 2
+			}
+			if all[p.ID].LastFromThem {
+				return 1
+			}
+			return 0
+		}
+		sort.SliceStable(cands, func(i, j int) bool {
+			a, b := cands[i], cands[j]
+			if reason(a) != reason(b) {
+				return reason(a) > reason(b)
+			}
+			if all[a.ID].Peak != all[b.ID].Peak {
+				return all[a.ID].Peak > all[b.ID].Peak
+			}
+			return a.ID < b.ID
+		})
+		if len(cands) > maxPicks {
+			cands = cands[:maxPicks]
+		}
+		picks = cands
+		anchors := make([]string, 0, len(picks))
+		for _, p := range picks {
+			anchors = append(anchors, p.anchor())
+		}
+		raw, _ := json.Marshal(anchors)
+		if err = metaSet(ctx, db, "reconnect/day", today); err != nil {
+			return nil, err
+		}
+		if err = metaSet(ctx, db, "reconnect/picks", string(raw)); err != nil {
+			return nil, err
+		}
+	}
+	loc := now.Location()
+	var out []Card
+	for _, p := range picks {
+		r := all[p.ID]
+		last := time.UnixMilli(r.LastTS).In(loc)
+		silence := now.Sub(last)
+		line := fmt.Sprintf("You used to talk %s; last %s ago", every(r.Rhythm), span(silence))
+		detail := "You wrote last"
+		if d, ok := birthdaySoon[p.ID]; ok {
+			detail = "Birthday " + relDay(day0, d)
+		} else if r.LastFromThem {
+			detail = fmt.Sprintf("Their message from %d %s is unanswered", last.Day(), last.Month().String()[:3])
+		}
+		out = append(out, Card{Key: KindFading + ":" + p.anchor(), Kind: KindFading, Day: today, TS: r.LastTS, Person: p,
+			Title: p.Name, Line: line, Detail: detail, Source: "From your message history",
+			Why: []Evidence{{Source: SourceHistory, Label: "Your message history", TS: r.LastTS,
+				Note: fmt.Sprintf("%d conversations in %d years, usually %s; last %d %s %d", r.Sessions, historyYears,
+					every(r.Rhythm), last.Day(), last.Month().String()[:3], last.Year())}},
+			Actions: []string{"message", "snooze", "fine", "hide_person"}, LastTS: r.LastTS})
+	}
+	return out, nil
+}
+
+func relDay(day0, d time.Time) string {
+	switch dayOffset(day0, d.UnixMilli(), d.Location()) {
+	case 0:
+		return "today"
+	case 1:
+		return "tomorrow"
+	}
+	return "on " + d.Weekday().String()
+}
+
+// every says a rhythm in words: "every day", "every 2 weeks".
+func every(d time.Duration) string {
+	if d <= 36*time.Hour {
+		return "every day"
+	}
+	s := span(d)
+	if n, unit, ok := strings.Cut(s, " "); ok && n == "1" {
+		return "every " + unit
+	}
+	return "every " + s
+}
+
+// span says a duration in words: "9 days", "2 weeks", "4 months", "2 years".
+func span(d time.Duration) string {
+	day := 24 * time.Hour
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	switch {
+	case d < 14*day:
+		n := int((d + day/2) / day)
+		if n < 1 {
+			n = 1
+		}
+		if n == 7 {
+			return "1 week"
+		}
+		return plural(n, "day")
+	case d < 60*day:
+		return plural(int((d+3*day)/(7*day)), "week")
+	case d < 730*day:
+		return plural(int((d+15*day)/(30*day)), "month")
+	}
+	return plural(int((d+182*day)/(365*day)), "year")
+}

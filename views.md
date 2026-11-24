@@ -177,6 +177,10 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+- While Graph is on (see [graph.md](graph.md#today)), a **Today** entry follows (below Drafts when
+  it shows). It is a destination, not a filter: tapping it opens the Today screen. It has a dot,
+  not a count, while Today has a card the user has not seen. It is absent while Graph is off or
+  paused.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
@@ -759,6 +763,7 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat.
 
+- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo).
 - **Default send channel.** The profile shows the person's default send channel (or "last used")
   with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
   This is the only place it is set (see [Reply channel](#reply-channel)).
@@ -777,10 +782,29 @@ group chat.
 - **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; **Share** opens
   [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
   (see [people.md](people.md) and [Pinning](#pinning)).
+- **About.** While Graph is on, an About section lists the person's facts with their sources (see
+  [graph.md](graph.md#profile)). It is absent while Graph is off.
 - **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
   opens its channel view.
 - **Message** opens the person view.
 - **All activity** opens the [All activity](#all-activity) view.
+
+### Choose photo
+
+**Choose photo** picks the person's picture (see
+[people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
+and from the picture on a group's profile for that group.
+
+- A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
+  Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
+  current choice marked. For a group, the candidates are its conversations' pictures.
+- **Automatic** at the top restores the default, the best available network picture.
+- **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
+  simple crop screen: the photo with a square frame and a circle preview, dragged to move and
+  pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
+  local media file and never uploaded.
+- **Take photo** takes one with the camera, then the same crop screen.
+- Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity
 
@@ -1108,6 +1132,7 @@ action. It is organised into sections.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
   [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+- **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
 - **About:** the app's name and what it is.
 
@@ -1132,14 +1157,32 @@ The other entry points stay: the rail's **+** opens Accounts, the profile switch
 profiles…, a hub row's long-press **Edit…** opens the Edit screen, and New conversation's **Browse
 all people** opens the People directory.
 
+## Today and Graph settings
+
+- **Today** opens from the rail's Today entry while Graph is on. It is described in
+  [graph.md](graph.md#today): day sections for the coming week, then Reconnect, each card with its
+  person, one line, its source, **Why do I see this?** and its actions.
+- **Places** opens from Today's top bar (see [graph.md](graph.md#places)): the cities people live
+  in, with a search field.
+- **Graph** in Settings (its own section) opens the Graph settings screen:
+  - the main switch with the state (Off, On or Paused) and a plain description of what Graph reads
+    and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
+    Graph's data**;
+  - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
+    contacts, what it needs, its switch, and **Forget** (what was learned from it);
+  - the people hidden from Graph, each with **Show again**;
+  - **Delete Graph's data**, which asks for confirmation.
+
 ## People directory
 
 The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
 from Settings → People and from New conversation's **Browse all people**.
 
-- While merge suggestions are open, a line at the top says how many ("3 suggested merges") and opens
-  the Suggestions list (see [people.md](people.md#suggestions)), where each is approved, edited or
-  dismissed.
+- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
+  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
+  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
+  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
+  still opens from links.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.

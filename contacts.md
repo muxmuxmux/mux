@@ -19,6 +19,10 @@ for the Google account in the phone's settings.
   Accounts screen or the Suggestions screen. Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
+- **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
+  other), postal addresses, and company and job title. The core hands them to Graph (see
+  [graph.md](graph.md#card-facts)) only while Graph is on, and otherwise discards them: they never
+  become part of the card or the main store.
 - **Cards.** It hands them to the core in one `contacts.device_sync` request, which writes each
   contact as a contact card (see [data-model.md](data-model.md#contact-cards)):
   - network `androidcontacts`, `native_id` `device/<lookup key>`, under one account
