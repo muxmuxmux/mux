@@ -168,7 +168,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) },
-                    header = { SuggestionsLine(api) { push(Screen.Suggestions) } })
+                    // The suggestion cards in place, collapsible (views.md "People directory").
+                    header = {
+                        SuggestionsSection(api,
+                            onEdit = { push(Screen.Merge(preselect = it.persons.map { p -> p.id }, suggestionId = it.id)) },
+                            onOpenPerson = { push(Screen.Person(it)) },
+                            onOpenGroup = { push(Screen.Channel(it, "")) })
+                    })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })

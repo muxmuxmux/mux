@@ -1,11 +1,13 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -310,6 +312,42 @@ fun androidx.compose.foundation.lazy.LazyListScope.suggestionCards(
                 onDismissAll = { act { for ((s, _) in m.candidates) api.dismissSuggestion(s.id) } },
                 onSkip = { skipped += -a.id },
             )
+        }
+    }
+}
+
+/**
+ * The People page's suggestions (views.md "People directory"): a "N suggested merges" header that
+ * collapses or expands the cards, shown in place in a bounded area so the directory stays in view.
+ */
+@Composable
+fun SuggestionsSection(
+    api: Api,
+    onEdit: (SuggestionView) -> Unit,
+    onOpenPerson: (Long) -> Unit,
+    onOpenGroup: (Long) -> Unit,
+) {
+    val s = rememberSuggestions(api)
+    var open by remember { mutableStateOf(true) }
+    val n = s.count
+    if (n == 0) return
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }
+                .background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (n == 1) "1 suggested merge" else "$n suggested merges", fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+            Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+        if (open) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestionCards(s, api, onEdit, onOpenPerson, onOpenGroup)
+            }
+            HorizontalDivider()
         }
     }
 }
