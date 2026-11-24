@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -120,6 +121,14 @@ fun HubMomentLine(thread: Thread) {
         Text(d.line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The hub's Moments filter chip, while Graph is on. */
+@Composable
+fun MomentsChip(selected: Boolean, onToggle: () -> Unit) {
+    val graph = LocalGraph.current ?: return
+    if (graph.state != "on") return
+    FilterChip(selected = selected, onClick = onToggle, label = { Text("Moments") })
 }
 
 /** A person's moments, refreshed on graph.changed; empty while Graph is off. */

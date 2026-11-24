@@ -37,6 +37,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -127,6 +130,7 @@ fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
+    var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
@@ -248,6 +252,7 @@ fun HubScreen(
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
     fun openSearch() { search.animateTo(scope, true); session.open() }
@@ -303,11 +308,11 @@ fun HubScreen(
     val railCounts by rememberRailCounts(api, profileId)
     // Back: the keyboard, then search, then a rail selection returns to Inbox (and is remembered as
     // Inbox); on Inbox Back leaves the app. It never opens or closes the rail (views.md "Channel rail").
-    val hubBackAction = hubBack(session.searching, searchClosable, channel)
+    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel)
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
-            // One Back closes search, its keyboard and its area, whether the field has focus or not.
-            HubBack.ExitSearch -> { session.back(); exitSearch() }
+            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
+            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
             HubBack.Exit -> {}
         }
@@ -409,11 +414,8 @@ fun HubScreen(
                     // One chip row, the same before and while searching: the types, then the hub
                     // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
-                        momentsOn = LocalGraph.current?.state == "on") { row ->
-                        filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
-                        // Unread and Moments narrow the hub list, so with nothing typed they show it.
-                        if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.setType(row.type)
+                    SearchTypeChips(session.type, trackingChips, onPick = { session.pick(it) }) {
+                        HubListChips(filter) { filter = it }
                     }
                 }
             }) {
@@ -431,12 +433,13 @@ fun HubScreen(
             val pullable = Modifier.fillMaxSize()
             when {
                 // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
-                // the active profile (Everything searches everything), and in the rail's channel
+                // the active profile unless Search everywhere is on, and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults, label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
+                        ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
+                        UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, type = session.type,
                             rail = railSearchFilter(channel),
                             onOpenThread = { onOpenThread(it, emptyList()) },
                             onOpenPerson = onOpenPerson,
@@ -611,6 +614,15 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
             modifier = Modifier.weight(1f))
         Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun HubListChips(filter: HubFilter, onChange: (HubFilter) -> Unit) {
+    // Each turns off with a second tap; there is no Clear chip.
+    FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) },
+        leadingIcon = { Icon(Glyphs.MarkUnread, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        label = { Text("Unread") }, shape = RoundedCornerShape(16.dp))
+    MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
 }
 
 @Composable
