@@ -264,7 +264,28 @@ func (e *Engine) SyncTrips(ctx context.Context) error {
 		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, id)
 	}
 	st.MarkThreadsDirty()
-	return nil
+	return e.syncFolded(ctx)
+}
+
+// syncFolded lists the email threads and text chats whose every message is an authenticated source
+// of a tracking chat: the hub shows the tracking chat in their place, unless the user asked to see
+// them separately (tracking.md "Folded in the hub"). They stay in search and in their own threads.
+func (e *Engine) syncFolded(ctx context.Context) error {
+	db := e.st().DB
+	if _, err := db.ExecContext(ctx, `DELETE FROM most_tracking_folded`); err != nil {
+		return err
+	}
+	if s := e.Settings(ctx); !s.Enabled || s.ShowTrackedSeparately {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_folded (conversation_id)
+		SELECT c.id FROM most_conversation c WHERE c.kind IN ('email_thread', 'dm')
+			AND EXISTS (SELECT 1 FROM most_item it JOIN most_tracking_source s ON s.item_native_id = it.native_id AND s.authenticated = 1
+				WHERE it.conversation_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.conversation_id = c.id AND it.relation_type = ''
+				AND it.kind IN ('email', 'message')
+				AND NOT EXISTS (SELECT 1 FROM most_tracking_source s WHERE s.item_native_id = it.native_id AND s.authenticated = 1))`)
+	return err
 }
 
 func placeholders(n int) string {

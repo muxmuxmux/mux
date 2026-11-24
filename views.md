@@ -280,7 +280,9 @@ list) is narrowed to the space beside it.
      Tracking, the hub lists trips in place of the items they gather and the items in no trip, the
      active ones first, then a collapsed **Past (N)** section (see
      [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it
-     gathers as their own bubbles, each under a small "from … email" label, under a one-line status
+     gathers as their own bubbles, each under a small "from … email" label; those emails and
+     texts do not also show as hub rows unless **Show tracked emails separately in the inbox** is
+     on (see [tracking.md](tracking.md#folded-in-the-hub)), under a one-line status
      pill floating at the top that expands to the full card on a tap (see
      [tracking.md](tracking.md#collapsed-and-expanded)).
   2. **Email**: one entry per Gmail or Outlook account, Gmail first.

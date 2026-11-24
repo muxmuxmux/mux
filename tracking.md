@@ -185,6 +185,7 @@ Findings are matched to chats by keys:
 |---|---|---|
 | Tracking number | yes | `tn:1Z…` |
 | Order number, per store | yes | `order:amazon:123-…` |
+| A shop's order number as a carrier's reference number | yes, shop to carrier only | `oref:10452` ↔ `cref:10452` |
 | Flight number and local departure date | yes | `flight:AC856:2026-12-12` |
 | Booking confirmation number, per kind | yes | `res:lodging:H7Q2…` |
 | Booking code (PNR) | no: only links | `pnr:ABC123` |
@@ -200,6 +201,36 @@ Findings are matched to chats by keys:
   (see [Trips](#trips)).
 - With no match, an authenticated finding creates a chat, unless it is already over (see
   [Backfill](#backfill)). An unauthenticated one creates nothing.
+
+A shop's shipping notice and the carrier's own notices for the same parcel are one delivery, by
+semi-reliable signals only; carriers' sites are never looked up:
+
+- **Strong:** the same tracking number in both, spacing and case aside, anywhere in the message: in
+  its text (also below what the stored text drops as a signature or quoted history), a carrier link
+  or a "Track package" button. Always merged.
+- **Medium:** the carrier's "Reference Number(s)" equals the shop's order number (letters and
+  digits, at least five with a digit). Merged. Two shops' order numbers never match by number alone.
+- **Weak, only together:** the shipper the carrier names is the shop (their names, or the shop's
+  domain label, contain one another), the carrier's notice comes within five days after the shop's
+  last notice, the expected delivery days agree (or one is missing), no tracking number conflicts,
+  and exactly one shop delivery fits. Then the carrier's notice joins the shop's delivery, which is
+  marked **Grouped automatically** with **Split** on its card: Split takes the carrier's messages
+  out into a delivery of their own, and the shop's delivery is never grouped automatically again.
+- **Never:** two deliveries that both know tracking numbers and share none are never merged, by any
+  rule.
+- Grouping runs whenever a new source arrives, so a carrier's later notice joins an existing shop
+  delivery, and the backfill and every re-read apply the same rules (the backfill version is bumped
+  when they change, so existing duplicates merge after an update).
+
+### Folded in the hub
+
+The emails and texts a tracking chat gathers do not also show as their own rows in the hub: the hub
+shows one row, the delivery, flight or trip, the way a merged person folds their chats. An email
+thread or text chat is folded when every message in it is an authenticated source of a tracking
+chat; a thread with anything else in it stays. Folded threads stay in their own conversations, in
+search and in the tracking chat, which shows them inline. **Show tracked emails separately in the
+inbox** in Tracking's settings (off by default) lists them as well. `most_tracking_folded` lists the
+folded conversations, rebuilt after every change (see [data-model.md](data-model.md#tracking)).
 
 ### Titles
 
@@ -551,6 +582,7 @@ window again with them.
   - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
     **Scan again**, and the last result,
     including what the lookback matched and stored;
+  - **Show tracked emails separately in the inbox** (off);
   - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Car pick-up
     (off) and Car return (off);
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
@@ -596,6 +628,7 @@ See [data-model.md](data-model.md#tracking).
   `legs`.
 - `channel.items` on a tracking chat or trip answers the gathered items, each source with `via`
   (`label`, `authenticated`, its own `conversation_id`).
+- `tracking.split_auto` (`conversation_id`): Split on a delivery grouped automatically.
 - `tracking.trip_split` (`conversation_id`), `tracking.trip_join` (`conversation_id`,
   `into_conversation_id`) and `tracking.trip_candidates` (`conversation_id` of a trip).
 - `tracking.refresh`: `conversation_id` → polls its service now, within the budget.

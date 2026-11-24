@@ -139,6 +139,10 @@ type Details struct {
 	ExpectedTS  int64    `json:"expected_ts,omitempty"`
 	ExpectedEnd int64    `json:"expected_end,omitempty"`
 	DeliveredTS int64    `json:"delivered_ts,omitempty"`
+	// Reference is a carrier's reference number for the parcel, often the shop's order number;
+	// Shipper is who the carrier says sent it (tracking.md "Merging").
+	Reference string `json:"reference,omitempty"`
+	Shipper   string `json:"shipper,omitempty"`
 
 	// Flights, trains and buses.
 	Airline     string `json:"airline,omitempty"` // IATA code
@@ -220,7 +224,14 @@ func KeysOf(d *Details) []Key {
 			}
 			if store != "" {
 				add("order", store+":"+normNumber(d.Order))
+				// The order number as a carrier may quote it as its reference.
+				if n := refNumber(d.Order); n != "" {
+					add("oref", n)
+				}
 			}
+		}
+		if n := refNumber(d.Reference); n != "" {
+			add("cref", n)
 		}
 	case KindFlight:
 		if d.Airline != "" && d.Number != "" && d.Date != "" {
@@ -245,6 +256,65 @@ func KeysOf(d *Details) []Key {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Strong() && !out[j].Strong() })
 	return out
+}
+
+// refNumber is an order or reference number as a cross-match key: letters and digits only, at least
+// five with a digit, without a leading "#".
+func refNumber(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(s) {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	n := b.String()
+	if len(n) < 5 || !strings.ContainsAny(n, "0123456789") {
+		return ""
+	}
+	return n
+}
+
+// Counterparts are the key types a key matches besides its own: a shop's order number matches a
+// carrier's reference and the reverse; two shops' order numbers never match by number alone.
+func Counterparts(k Key) []Key {
+	switch k.Type {
+	case "oref":
+		return []Key{{"cref", k.Value}}
+	case "cref":
+		return []Key{{"cref", k.Value}, {"oref", k.Value}}
+	}
+	return []Key{k}
+}
+
+// Conflict reports two deliveries that both know tracking numbers and share none: never the same.
+func Conflict(a, b *Details) bool {
+	if a.Kind != KindDelivery || b.Kind != KindDelivery || len(a.Parcels) == 0 || len(b.Parcels) == 0 {
+		return false
+	}
+	for _, p := range a.Parcels {
+		for _, q := range b.Parcels {
+			if normNumber(p.Number) == normNumber(q.Number) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// SameStore is a fuzzy match of a carrier's shipper name with a shop: the folded names, or the shop's
+// domain label, contain one another (at least four letters).
+func SameStore(shipper string, d *Details) bool {
+	s := foldKey(shipper)
+	if len(s) < 4 {
+		return false
+	}
+	for _, name := range []string{d.Store, d.StoreKey} {
+		n := foldKey(name)
+		if len(n) >= 4 && (strings.Contains(s, n) || strings.Contains(n, s)) {
+			return true
+		}
+	}
+	return false
 }
 
 func normNumber(s string) string {

@@ -301,4 +301,14 @@ class TrackingTest {
         assertEquals("Track on UPS", card.brief.trackLabel)
         assertEquals(0.4, card.brief.progress)
     }
+
+    @Test
+    fun groupingAndFoldingSettingsDecode() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","grouped_automatically":true}""")
+        assertTrue(card.groupedAutomatically)
+        assertFalse(MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery"}""").groupedAutomatically)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true}""")
+        assertFalse(st.showTrackedSeparately, "tracked emails fold into their chat by default")
+        assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"show_tracked_separately":true}""").showTrackedSeparately)
+    }
 }

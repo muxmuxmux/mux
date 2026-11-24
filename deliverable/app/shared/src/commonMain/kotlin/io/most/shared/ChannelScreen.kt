@@ -290,7 +290,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             pinned?.let { card ->
                 TrackingPinnedCard(card, trackingPill, Modifier.align(Alignment.TopCenter)) {
                     if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it }, embedded = true)
-                    else TrackingStatusCard(card, onOpenConversation, embedded = true)
+                    else TrackingStatusCard(card, onOpenConversation, embedded = true, onSplit = {
+                        scope.launch { error = runAction { api.trackingSplitAuto(card.conversationId) } }
+                    })
                 }
             }
             }

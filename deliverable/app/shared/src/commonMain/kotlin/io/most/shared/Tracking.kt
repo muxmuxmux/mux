@@ -145,6 +145,8 @@ data class TrackingStatus(
     val lookbackDays: Int = 730,
     val pickupReminder: Boolean = false,
     val returnReminder: Boolean = false,
+    /** Lists the emails and texts of tracking chats in the inbox too; off folds them in. */
+    val showTrackedSeparately: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -226,6 +228,8 @@ data class TrackingCard(
     val legs: List<TripLeg> = emptyList(),
     /** The collapsed card's one line, in parts. */
     val brief: TrackingBrief = TrackingBrief(),
+    /** A carrier's notice joined this delivery by weak signals; the card offers Split. */
+    val groupedAutomatically: Boolean = false,
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -267,7 +271,9 @@ suspend fun Api.trackingSet(
     lookbackDays: Int? = null,
     pickupReminder: Boolean? = null,
     returnReminder: Boolean? = null,
+    showTrackedSeparately: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    showTrackedSeparately?.let { put("show_tracked_separately", it) }
     pickupReminder?.let { put("pickup_reminder", it) }
     returnReminder?.let { put("return_reminder", it) }
     lookbackDays?.let { put("lookback_days", it) }
@@ -441,7 +447,9 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
  * live updates come from. Tapping its head folds it to that one line.
  */
 @Composable
-fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false) {
+fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
+    /** Undoes an automatic grouping (tracking.md "Merging"); null hides Split. */
+    onSplit: (() -> Unit)? = null) {
     var expanded by remember(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
     Surface(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
@@ -454,6 +462,11 @@ fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, m
             }
             if (!expanded && !embedded) return@Column
             Column(if (embedded) Modifier else Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (card.groupedAutomatically && onSplit != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Grouped automatically", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onSplit) { Text("Split") }
+                }
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
@@ -712,6 +725,11 @@ fun TrackingSettingsSection(api: Api) {
                 }
             }
         }
+
+        SubTitle("Inbox")
+        SwitchLine("Show tracked emails separately in the inbox",
+            "Off: the emails and texts of a delivery, flight or trip show as that one row, and stay in search.",
+            s.showTrackedSeparately, ready) { on -> run { api.trackingSet(showTrackedSeparately = on) } }
 
         SwitchLine("Car pick-up", "Two hours before a rental's pick-up.", s.pickupReminder, ready) { on ->
             run { api.trackingSet(pickupReminder = on) }
@@ -998,4 +1016,9 @@ fun TrackingPinnedCard(card: TrackingCard, state: TrackingPillState, modifier: M
             }
         }
     }
+}
+
+/** Splits a delivery grouped automatically back into the shop's and the carrier's. */
+suspend fun Api.trackingSplitAuto(conversationId: Long) {
+    client.call("tracking.split_auto", buildJsonObject { put("conversation_id", conversationId) })
 }

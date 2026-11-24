@@ -28,6 +28,9 @@ type Card struct {
 	TripConversationID int64 `json:"trip_conversation_id"`
 	// Legs are a trip card's itinerary rows.
 	Legs []TripLeg `json:"legs"`
+	// GroupedAutomatically marks a delivery that took in a carrier's notice by weak signals; the
+	// card offers Split (tracking.md "Merging").
+	GroupedAutomatically bool `json:"grouped_automatically"`
 	// Brief is the collapsed card's one line, in parts (tracking.md "Collapsed and expanded").
 	Brief       Brief  `json:"brief"`
 	CanRefresh  bool   `json:"can_refresh"`

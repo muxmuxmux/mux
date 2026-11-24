@@ -605,7 +605,8 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 		limit = 200
 	}
 	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
-		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`
+		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)
+		AND NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`
 	if !includeArchived {
 		where += ` AND c.archived = 0`
 	}
