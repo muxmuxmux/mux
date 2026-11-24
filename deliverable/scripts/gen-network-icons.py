@@ -27,6 +27,7 @@ NETWORKS = {
     "gmail": "gmail",
     "generic": "generic",
     "contacts": "contact",
+    "phone": "phone",
     "marketplace": "tag",
 }
 

@@ -8,8 +8,14 @@ import (
 
 // CallInfo describes a call item (chat-networks.md, "Incoming calls").
 type CallInfo struct {
-	State string `json:"state"` // "ringing", "missed", "ended" or "rejected"
+	State string `json:"state"` // "ringing", "missed", "ended", "rejected", "blocked" or "voicemail"
 	Type  string `json:"type"`  // "voice" or "video"
+	// Phone calls (phone.md) also say which way they went, how long they took, on which SIM and
+	// with which number.
+	Direction   string `json:"direction,omitempty"` // "incoming" or "outgoing"
+	DurationSec int    `json:"duration,omitempty"`
+	SIM         string `json:"sim,omitempty"`
+	Number      string `json:"number,omitempty"`
 }
 
 // CallEventType is the event type of call items most adds itself, such as WhatsApp missed calls.
@@ -22,7 +28,11 @@ type callContent struct {
 		Type     string `json:"type"`
 		CallType string `json:"call_type"`
 	} `json:"com.beeper.action_message"`
-	State string `json:"most.call_state"`
+	State       string `json:"most.call_state"`
+	Direction   string `json:"most.call_direction"`
+	DurationSec int    `json:"most.call_duration"`
+	SIM         string `json:"most.call_sim"`
+	Number      string `json:"most.call_number"`
 }
 
 // telegramCallNotice matches the notice mautrix-telegram writes for messageActionPhoneCall, which
@@ -44,6 +54,7 @@ func CallInfoOf(evtType string, content []byte) *CallInfo {
 		if c.Action.CallType == "video" || strings.Contains(strings.ToLower(body), "video") {
 			info.Type = "video"
 		}
+		info.Direction, info.DurationSec, info.SIM, info.Number = c.Direction, c.DurationSec, c.SIM, c.Number
 		lower := strings.ToLower(body)
 		switch {
 		case c.State != "":

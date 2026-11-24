@@ -28,6 +28,7 @@ object NotificationIcons {
         "gmail", "email", "imap" -> R.drawable.ic_net_gmail
         "gcontacts", "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace
+        "androidcalllog" -> R.drawable.ic_net_phone
         else -> R.drawable.ic_net_generic
     }
 

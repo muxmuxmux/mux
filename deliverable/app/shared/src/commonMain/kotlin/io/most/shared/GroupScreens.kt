@@ -243,6 +243,8 @@ fun GroupScreen(
                                 badge = { SourceBadge(e.network, onBadge) })
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
+                        } else if (item.kind == "call") {
+                            CallRow(item, e.network)
                         } else GroupBubble(api, item, e.network, onBadge = onBadge, onSender = onSender)
                     }
                     }

@@ -224,6 +224,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
+                        else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal, actions = actions)

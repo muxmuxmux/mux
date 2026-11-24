@@ -104,6 +104,7 @@ fun AccountsScreen(
                     onAccount = onAccount, onSettings = null, onAdd = null)
             }
             PhoneContactsCard(showWhenOn = false)
+            CallHistoryCard()
             PhoneCalendarCard()
             // The opt-in Bluetooth mesh (bitchat.md).
             BitchatCard(api)
@@ -314,6 +315,7 @@ fun healthOf(state: String): Health = when (state) {
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")
     "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
     "CONTACTS_OFF" -> Health(HealthLevel.Bad, "Contacts access off")
+    "ACCESS_OFF" -> Health(HealthLevel.Bad, "Access off")
     else -> Health(HealthLevel.Unknown, state.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
 }
 
