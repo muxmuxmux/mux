@@ -51,7 +51,8 @@ those accounts.
     fingerprint;
   - a conservative backfill: 20 messages per new conversation and 100 on catch-up, and guilds are
     bridged only when the user picks them, one switch at a time;
-  - no mass actions: `most` never joins or leaves guilds, never sends friend requests, never DMs
+  - no mass actions: `most` never joins or leaves guilds, never sends friend requests (it accepts or
+    ignores an incoming one only on the user's tap, see [requests.md](requests.md)), never DMs
     anyone who is not a friend, never creates bots, apps or webhooks, and never mutes, marks or
     deletes in bulk. The starting mute of guild channels stays on the device;
   - the email-and-password flow, the likeliest to be challenged, is not offered, and `most` never
@@ -87,6 +88,12 @@ those accounts.
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
+- Requests (see [requests.md](requests.md)) are accepted, declined or deleted only by the user's
+  tap on that one request, never automatically and never in bulk. Each uses the connector's own
+  call, the one the network's own client makes: Signal's message-request response, Discord's
+  message-request accept and friend-request accept or ignore, X's accept, and GitHub's invitation
+  calls. Messenger, Instagram, LinkedIn and Reddit requests are listed only, with **Open in app**.
+  Reading a message request in `most` sends no read receipt and no typing.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -114,7 +121,8 @@ those accounts.
   through the device flow of an OAuth App the user created. `most` never creates GitHub apps or
   OAuth Apps, never revokes tokens, and keeps the token only in the secret store; the log never
   holds it. It comments, reacts, marks read or done and unsubscribes only on the user's tap, and
-  never closes, merges, approves, assigns or labels anything. It polls with conditional requests,
+  never closes, merges, approves, assigns or labels anything. It accepts or declines a repository
+  or organization invitation only on the user's tap in Requests. It polls with conditional requests,
   honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
   GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
 

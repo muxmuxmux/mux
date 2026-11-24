@@ -125,6 +125,8 @@ type Core struct {
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
 	emailDrafts  emailDraftSync
+	// requests remembers when each account's requests are next read (requests.go).
+	requests requestsRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).
@@ -388,6 +390,8 @@ func (c *Core) startAll() {
 	}()
 	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
 	c.pollGraphTelegram()
+	// Requests are read once at start, then on the timer (requests.md "Polling").
+	c.pollRequests()
 }
 
 func (c *Core) startBridge(networkID string) error {
@@ -417,6 +421,7 @@ func (c *Core) startBridge(networkID string) error {
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
+	mx.RequestChanged = c.requestChanged
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)

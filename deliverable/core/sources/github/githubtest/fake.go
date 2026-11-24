@@ -91,6 +91,18 @@ type Server struct {
 	SSO bool
 	// InboxForbidden answers the inbox with 403, as GitHub does for fine-grained tokens.
 	InboxForbidden bool
+	// RepoInvites and OrgInvites are the pending invitations (requests.md); accepting or declining
+	// one removes it, and Answered records each as "accept <id>" or "decline <id>".
+	RepoInvites []*RepoInvite
+	OrgInvites  []string
+	Answered    []string
+}
+
+// RepoInvite is one pending repository invitation.
+type RepoInvite struct {
+	ID      int64
+	Repo    string
+	Inviter string
 }
 
 // New starts a fake GitHub that accepts token.
@@ -257,6 +269,47 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/users/"):
 		login := strings.TrimPrefix(p, "/users/")
 		writeJSON(w, 200, map[string]any{"login": login, "name": strings.ToUpper(login[:1]) + login[1:], "email": s.Users[login]})
+	case p == "/user/repository_invitations" && r.Method == http.MethodGet:
+		out := []any{}
+		for _, inv := range s.RepoInvites {
+			out = append(out, map[string]any{"id": inv.ID, "permissions": "write", "created_at": "2026-01-02T03:04:05Z",
+				"html_url": "https://github.com/" + inv.Repo + "/invitations",
+				"repository": map[string]any{"full_name": inv.Repo, "html_url": "https://github.com/" + inv.Repo},
+				"inviter":    user(inv.Inviter)})
+		}
+		etag(w, r, out)
+	case strings.HasPrefix(p, "/user/repository_invitations/"):
+		idStr := strings.TrimPrefix(p, "/user/repository_invitations/")
+		for i, inv := range s.RepoInvites {
+			if strconv.FormatInt(inv.ID, 10) == idStr {
+				s.RepoInvites = append(s.RepoInvites[:i], s.RepoInvites[i+1:]...)
+				verb := "accept"
+				if r.Method == http.MethodDelete {
+					verb = "decline"
+				}
+				s.Answered = append(s.Answered, verb+" "+idStr)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		writeJSON(w, 404, map[string]string{"message": "Not Found"})
+	case p == "/user/memberships/orgs" && r.Method == http.MethodGet:
+		out := []any{}
+		for _, org := range s.OrgInvites {
+			out = append(out, map[string]any{"state": "pending", "role": "member", "organization": map[string]any{"login": org}})
+		}
+		etag(w, r, out)
+	case strings.HasPrefix(p, "/user/memberships/orgs/") && r.Method == http.MethodPatch:
+		org := strings.TrimPrefix(p, "/user/memberships/orgs/")
+		for i, o := range s.OrgInvites {
+			if o == org && strings.Contains(string(body), `"active"`) {
+				s.OrgInvites = append(s.OrgInvites[:i], s.OrgInvites[i+1:]...)
+				s.Answered = append(s.Answered, "accept "+org)
+				writeJSON(w, 200, map[string]any{"state": "active"})
+				return
+			}
+		}
+		writeJSON(w, 404, map[string]string{"message": "Not Found"})
 	case p == "/notifications" && r.Method == http.MethodGet:
 		if s.InboxForbidden {
 			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})

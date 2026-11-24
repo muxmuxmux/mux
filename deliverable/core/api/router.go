@@ -407,6 +407,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if result, ok, err := c.handleRequests(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleGraph(method, params); ok {
 			return result, err
 		}

@@ -375,6 +375,9 @@ the portal and drops the live copy), or the catch-up after a reconnect.
   [views.md](views.md#archive)).
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
+- A pending message request (bridgev2's message-request flag on the portal) never notifies as a
+  message; its first message is announced once, quietly, as a new request (see
+  [requests.md](requests.md#notifications)).
 
 ### Profiles and notifications
 

@@ -121,6 +121,17 @@ chat the network removed); the user's archive in `most` is stored separately (se
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
 connector calls `CreateRoom`.
 
+`request_chat(conversation_id)` lists the chat conversations that are pending message requests
+(see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each
+portal's `m.bridge` state, which bridgev2 updates whenever the connector reports a change; the v11
+upgrade fills it from the stored `m.bridge` state.
+
+`request(id, account_id, kind, native_id, name, handle, avatar, context, url, ts, notified)` holds
+the requests that are not chats, as last read from their network: `kind` is `friend` (Discord),
+`chat` (Reddit), `repo_invite` or `org_invite` (GitHub). `native_id` is the network's key (user ID,
+room ID, invitation ID or organization), unique per account and kind; a read replaces the account's
+rows of that kind. `notified` is set once the request was announced (or seeded on the first read).
+
 ## Item
 
 An item is one thing that happened. Items are polymorphic by `kind`:

@@ -203,6 +203,9 @@ list) is narrowed to the space beside it.
   filter.
 - Directly below Inbox, while any draft exists, a **Drafts** entry with a count badge filters the hub
   to the threads with a draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
+- After Archived and Muted, a **Requests** entry with a count badge of pending requests opens the
+  Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)). It is a destination, not
+  a filter, and is shown only while there is something in Requests.
 - Then one entry per chat network the user has an account on, and one per Gmail account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,

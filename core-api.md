@@ -43,6 +43,10 @@ It also offers the actions the hub, person view and merge screens need:
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
+- requests (see [requests.md](requests.md)): list the pending requests with their allowed actions
+  and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
+  notification switch. The core pushes `requests.changed` with the count when the set changes, and
+  `request.new` for each new request, with whether it notifies
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
