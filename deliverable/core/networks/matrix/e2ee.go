@@ -273,19 +273,20 @@ func (c *MatrixClient) sessionReceived(ctx context.Context, roomID id.RoomID, se
 	if c.e2ee.restoring.Load() {
 		return
 	}
-	go c.retrySession(c.log.WithContext(context.Background()), session)
+	go c.retrySession(c.log.WithContext(context.Background()), roomID, session)
 }
 
 // retrySession decrypts what waited for one session: placeholders stored in the bridge's message
-// table, replaced in place, and edits and reactions held in memory.
-func (c *MatrixClient) retrySession(ctx context.Context, session id.SessionID) {
+// table, replaced in place, and edits and reactions held in memory. An empty room looks in every
+// room.
+func (c *MatrixClient) retrySession(ctx context.Context, roomID id.RoomID, session id.SessionID) {
 	for _, evt := range c.e2ee.takeWaiting(session) {
 		c.handleTimelineEvent(ctx, c.portalKey(evt.RoomID), evt)
 	}
 	br := c.mc.br
 	rows, err := br.DB.Query(ctx, `SELECT id, metadata FROM message
-		WHERE bridge_id=$1 AND room_receiver=$2 AND json_extract(metadata, '$.session_id')=$3`,
-		br.ID, c.login.ID, string(session))
+		WHERE bridge_id=$1 AND room_receiver=$2 AND ($3='' OR room_id=$3) AND json_extract(metadata, '$.session_id')=$4`,
+		br.ID, c.login.ID, string(roomID), string(session))
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to look up messages waiting for a key")
 		return
@@ -352,7 +353,7 @@ func (c *MatrixClient) retryAllPending(ctx context.Context) {
 	}
 	c.e2ee.mu.Unlock()
 	for _, s := range sessions {
-		c.retrySession(ctx, s)
+		c.retrySession(ctx, "", s)
 	}
 }
 
