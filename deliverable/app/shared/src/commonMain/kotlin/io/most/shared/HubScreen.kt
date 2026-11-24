@@ -94,6 +94,10 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
+    /** Rail destinations below Inbox and Drafts (Graph's Today). */
+    railTopContent: @Composable ColumnScope.() -> Unit = {},
+    /** Settings → Graph (graph.md). */
+    onGraph: () -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
 ) {
@@ -202,6 +206,7 @@ fun HubScreen(
             labels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel),
             bottomContent = railBottomContent,
             draftCount = draftCount,
+            topContent = railTopContent,
         )
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
@@ -242,6 +247,7 @@ fun HubScreen(
                     DropdownMenuItem(text = { Text("Scheduled") }, onClick = { overflow = false; onScheduled() })
                     DropdownMenuItem(text = { Text("Accounts") }, onClick = { overflow = false; onAccounts() })
                     DropdownMenuItem(text = { Text("Voice and translation") }, onClick = { overflow = false; onVoiceSettings() })
+                    DropdownMenuItem(text = { Text("Graph") }, onClick = { overflow = false; onGraph() })
                     DropdownMenuItem(text = { Text("Logs") }, onClick = { overflow = false; onLogs() })
                     IncognitoMenuItem(api) { overflow = false }
                 }
