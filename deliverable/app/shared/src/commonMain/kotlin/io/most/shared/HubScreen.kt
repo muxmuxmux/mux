@@ -125,7 +125,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(listOf(DraftsChannel) + railChannels(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -194,7 +194,7 @@ fun HubScreen(
     }
     HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
         ChannelRail(
-            channels = withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel),
+            channels = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts), allThreads, profileId, channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel),
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { chrome.pick(it) },
@@ -206,7 +206,7 @@ fun HubScreen(
     }, profileSwipe = profileSwipe) {
     Scaffold(topBar = {
         TopAppBar(title = {
-            val c = channel
+            val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {

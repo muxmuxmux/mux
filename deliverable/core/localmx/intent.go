@@ -245,7 +245,9 @@ func (i *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString
 	return i.c.Store.SetIdentityAvatar(ctx, identityID, string(avatarURL))
 }
 
-// SetExtraProfileMeta carries the ghost's contact identifiers (tel:, mailto:), which become identity keys.
+// SetExtraProfileMeta carries the ghost's contact identifiers (tel:, mailto:), which become identity
+// keys, and an identifier in the network's own scheme ("instagram:<username>"), which becomes the
+// identity's handle (people.md).
 func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	if i.kind != intentGhost || data == nil {
 		return nil
@@ -267,10 +269,33 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	for _, key := range people.KeysFromIdentifiers(meta.Identifiers) {
 		_ = i.c.Store.AddIdentityKey(ctx, identityID, key[0], key[1])
 	}
+	for _, ident := range meta.Identifiers {
+		if handle, ok := strings.CutPrefix(ident, i.c.Network+":"); ok && handle != "" {
+			_ = i.c.Store.SetIdentityHandle(ctx, identityID, handle)
+			break
+		}
+	}
 	return nil
 }
 
 func (i *Intent) SetProfile(ctx context.Context, data any) error { return nil }
+
+// bridgeInfo returns the m.bridge content among a new room's initial state, or nil.
+func bridgeInfo(state []*event.Event) *event.BridgeEventContent {
+	for _, evt := range state {
+		if evt == nil || evt.Type != event.StateBridge {
+			continue
+		}
+		if info, ok := evt.Content.Parsed.(*event.BridgeEventContent); ok {
+			return info
+		}
+		var info event.BridgeEventContent
+		if len(evt.Content.VeryRaw) > 0 && json.Unmarshal(evt.Content.VeryRaw, &info) == nil {
+			return &info
+		}
+	}
+	return nil
+}
 
 // CreateRoom creates the conversation of a portal and saves its initial state and members.
 func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
@@ -291,6 +316,11 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 		if convID != 0 {
 			if err = i.c.Store.SetConversationKind(ctx, convID, kind); err != nil {
 				return "", err
+			}
+			if i.c.StartMuted != nil && i.c.StartMuted(bridgeInfo(req.InitialState)) {
+				if err = i.c.Store.SetConversationMuted(ctx, convID, true); err != nil {
+					return "", err
+				}
 			}
 		}
 	}

@@ -190,6 +190,12 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (acc.network == "discord") {
+                // The guilds the connector bridges (login-and-health.md "Account settings").
+                Section("Servers")
+                DiscordServersSection(api, acc.id)
+            }
+
             Section("Info")
             InfoLine("Network", if (acc.network == "gmessages") "Google Messages (SMS/RCS)" else networkLabel(acc.network))
             if (acc.loginId.isNotBlank()) InfoLine("Login ID", acc.loginId)
@@ -206,7 +212,7 @@ fun AccountSettingsScreen(
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
-            if (acc.bridgeId.isNotBlank() || acc.network == "gmail" || acc.network == "gcontacts") {
+            if (acc.bridgeId.isNotBlank() || acc.network == "gmail") {
                 OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }

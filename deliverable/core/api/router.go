@@ -144,7 +144,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, c.gmailNetworkInfo(), gcontactsNetworkInfo(), c.githubNetworkInfo()), nil
+		return append(out, c.gmailNetworkInfo(), c.githubNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -368,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleAccounts(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleSpaces(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handlePeople(method, params); ok {
 			return result, err
 		}
@@ -413,6 +416,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "bitchat.") {
+			if result, ok, err := c.handleBitchat(method, params); ok {
+				return result, err
+			}
+		}
 		if strings.HasPrefix(method, "profiles.") || method == "device.timezone" {
 			if result, ok, err := c.handleProfiles(method, params); ok {
 				return result, err
@@ -449,6 +457,14 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	if acc := c.githubAccount(conv); acc != nil {
 		// A GitHub comment, only ever on the user's Send (github.md "Actions").
 		it, err := c.sendGitHub(acc, conv, text, replyTo)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if bitchatConversation(conv) {
+		// Bitchat sends only on the user's Send (bitchat.md).
+		it, err := c.sendBitchat(conv, text)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}
@@ -521,6 +537,9 @@ func (c *Core) markRead(convID int64) error {
 				c.log.Warn().Err(err).Msg("Failed to mark a GitHub notification read")
 			}
 		}()
+	}
+	if bitchatConversation(conv) {
+		c.bitchatMarkRead(conv)
 	}
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	return c.sendReadReceipt(convID)

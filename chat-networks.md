@@ -60,11 +60,11 @@ Inbound, `localmx` keeps what the connectors report:
 Mute, mark unread and delete chat act on one conversation. They reach the network where the
 connector supports them; otherwise they stay on this device, and the UI says so.
 
-| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack |
-|---|---|---|---|---|---|---|---|
-| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device |
-| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device |
-| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device |
+| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages | LinkedIn | Slack | Discord |
+|---|---|---|---|---|---|---|---|---|
+| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device | network |
+| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device | this device |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device | this device |
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
@@ -172,10 +172,10 @@ Some networks still reveal activity on their own, and the UI says so next to the
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
-| P2 | Discord | mautrix-discord (`megadiscord` bridgev2 port) | ToS risk; the port is unfinished |
-| P3 | Instagram | mautrix-instagram | High breakage, no E2EE |
+| **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
+| **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
+| **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
 | P3 | LINE | beeper/line | Single session |
-| P3 | X | mautrix-twitter | XChat E2EE supported |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
 | P3 | Google Chat | — | The bridge is stale Python |
 | P3 | Teams | beeper/teams | Personal accounts only |
@@ -204,11 +204,13 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all seven P1 connectors implement both interfaces. Their group limits differ:
-Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name,
-Signal groups need a name of at most 32 characters, LinkedIn groups need both a name and at least 2
-other people, and Slack groups are group DMs with 2 to 8 other people. `most` never creates Slack
-channels. Reddit starts no chats or groups in `most` (see [Reddit](#reddit-p1)).
+At the pinned release, all seven P1 connectors of the monthly release set implement both
+interfaces. Their group limits differ: Messenger and Google Messages groups need at least 2 other
+people, Telegram groups need a name, Signal groups need a name of at most 32 characters, LinkedIn
+groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
+people. `most` never creates Slack channels. Reddit starts no chats or groups in `most` (see
+[Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
+groups (see [Discord](#discord-p1)).
 
 ## WhatsApp LIDs
 
@@ -460,6 +462,64 @@ app and no workspace admin.
   pick another workspace while already signed in to one is **[unverified]** until the first login
   on the phone.
 
+## Instagram (P1)
+
+Instagram DMs run through `igconnector` (`go.mau.fi/mautrix-meta/pkg/igconnector`), the connector
+that mautrix-meta builds as `mautrix-instagram`, added at the user's request. Since v26.07 the
+module's Messenger connector is Messenger-only and Instagram is this separate connector on the
+`instameow` client. It lives in the same pinned mautrix-meta module Messenger uses, so `most` adds
+no module: it registers it as its own network, `instagram`, beside `messenger`. Both keep their
+connector tables in the shared `meta_*` schema, told apart by bridge ID.
+
+- **Login** offers one flow, **Browser** (recommended): a cookie step in the embedded webview (see
+  [login-and-health.md](login-and-health.md#login-flows)) on `www.instagram.com/accounts/login/`,
+  with the desktop Chrome user agent mautrix-meta's web requests use, so Instagram sees one
+  browser; the Phone/Desktop site switch can reload it as the phone site. The user signs in there,
+  including two-factor sign-in, a "was this you" check or a CAPTCHA, on Instagram's own page.
+  The step reads `sessionid`, `csrftoken` and `ds_user_id` (required) and `rur`, `shbid`, `shbts`,
+  `mid` and `ig_did` (optional) from the cookie store of `instagram.com`, and is submitted once
+  they are present and the page is Instagram's signed-in home, inbox or "save your login info"
+  page. Links to the `instagram:` app scheme are ignored. `most` keeps only the cookies the
+  connector stores, never a password.
+- **The connector's two password flows are hidden.** "Native Android" signs in as an emulated
+  Instagram Android app (its own installation identity and Android user agent), which Instagram
+  lists as a new phone and is the pattern its checkpoints watch for; "Native Web" posts the
+  password from outside a browser, cannot show Instagram's CAPTCHA, and hands over to a webview
+  after a refusal anyway. The Browser flow covers every check Instagram can ask for, on its own
+  page, with no password passing through `most` (see [safety.md](safety.md)).
+- **Several accounts** are several logins, one per Instagram account, keyed by the account's Meta
+  ID. Logging in the same account again replaces this device's link to it. The account is named by
+  the Instagram name, else the username.
+- **Conversations:** a 1:1 DM is a `dm` conversation with the other person; a group DM is a group,
+  named by its Instagram title, else by its members. Message requests (DMs from people the user does
+  not follow) are left for the user to accept in Instagram; whether they arrive as conversations
+  before that is **[unverified]** until the first login.
+- **Identities** are Instagram users, keyed by their Meta user ID and named by their display name,
+  else their username. The username is the identity's handle, so people search finds it. The
+  connector reports no phones or emails of other users (its only identifier is `instagram:<username>`,
+  which is not a cross-network key), so Instagram identities carry no keys and join persons only by
+  a name suggestion or a manual merge (see [people.md](people.md#merge-rules)). There is no directory
+  sync; people search uses the connector's search on the strict default limits of
+  [directory.md](directory.md#rate-limits).
+- **Capabilities** come from the connector's room features: text up to 1,000 characters with
+  formatting, quoted replies, one reaction per person, edits of the user's own messages within
+  15 minutes and 5 times, deletes, typing notifications and marking read; images, GIFs and
+  stickers up to 8 MB, videos and audio up to 25 MB, and voice messages (`audio/mp4`, and Ogg only
+  where ffmpeg is available). Captions are dropped, and other files cannot be sent. Groups can be
+  renamed, given a picture, gain and lose members, and be left. 1:1 chats start through
+  `ResolveIdentifier` on the identity's ghost, and groups can be created with at least 2 others.
+  `most` never blocks anyone on Instagram.
+- **Chat sync and history** come from the inbox the connector loads at connect. Thread backfill
+  of older conversations stays off (the connector's default); conversations backfill within the
+  shared human-like limits, and XMA media (shared reels, posts and stories) is not fetched during
+  backfill.
+- **Health:** the connector keeps its socket alive, reconnects itself, and does a full reconnect at
+  most hourly and every 20 hours, so it has no wake check. When Instagram invalidates the session,
+  or asks for a checkpoint or challenge, the account turns red with "log in again"; the user
+  finishes the check in the Instagram app before logging in again.
+- Whether instagram.com's desktop site signs in and stays signed in inside the phone's webview is
+  **[unverified]** until the first Browser login on the phone.
+
 ## Reddit (P1)
 
 Reddit Chat runs on Matrix: Reddit's own homeserver is `https://matrix.redditspace.com`, and its web
@@ -604,6 +664,169 @@ links through cgo.
   `build-core-android.sh` run the script. The release bump stops when a new mautrix-signal needs
   another libsignal. A macOS build of the core uses the same script's host build; the macOS app's
   own packaging of it is still to do. Signal adds about 18 MB to `libmost.so`.
+
+## Discord (P1)
+
+Discord runs through the bridgev2 port of mautrix-discord (`go.mau.fi/mautrix-discord`), a pure Go
+connector, pulled forward from P2 at the user's request. It uses the user's own Discord account the
+way Discord's web client does: the gateway websocket and the REST API with the user's token, the web
+client's browser properties and a Chrome TLS fingerprint. Using a user account through an
+unofficial client breaks Discord's terms (see [safety.md](safety.md)).
+
+- **The pin.** mautrix-discord's `main` branch is still the legacy bridge, which cannot share the
+  release set's mautrix-go. The bridgev2 port lives on the `megadiscord` branch, which has no
+  release and whose README says it is not ready for general consumption. `deps.lock` pins one
+  commit of that branch, as a branch-commit pin beside the monthly release set. It must build
+  unmodified with the release set's mautrix-go and go.mau.fi/util; Go's minimum version selection
+  raises the older versions the commit asks for to the release set's. A release-set bump keeps the
+  pinned commit and rebuilds and tests against it; moving the commit is a separate, deliberate step
+  (see [architecture.md](architecture.md)). The connector's own replace of `bwmarrin/discordgo` by
+  Beeper's fork is copied into `core/go.mod`, like mautrix-meta's.
+- **Login** offers three of the connector's flows, in this order (see
+  [login-and-health.md](login-and-health.md#login-flows)):
+  - **QR code** (recommended). The connector opens Discord's remote-auth gateway and the step shows
+    its code, a `https://discord.com/ra/…` link. The user scans it with the Discord app on their
+    phone (Settings → Scan QR Code) and confirms the sign-in there. On the phone that runs `most`,
+    where the code cannot be scanned, the step also offers **Open in Discord on this device**,
+    which opens the link in the Discord app; whether the app accepts the link this way is
+    **[unverified]**. If Discord asks for a CAPTCHA when the login is redeemed, it runs as a
+    cookie step in the webview.
+  - **Browser**, a cookie step in the embedded webview on `discord.com/login`, with the same desktop
+    Chrome user agent the connector uses for its own requests, so Discord sees one browser. The
+    user signs in there, including two-factor sign-in or a CAPTCHA. Once the web client loads
+    (`discord.com/channels/…`), the step reads the user token from the web client's local storage,
+    through a blank same-origin frame because Discord hides `localStorage` from its own pages, and
+    submits it. Every DOM access of the script is null-safe, so a page that is still loading never
+    fails it. Links to the `discord:` app scheme are ignored.
+  - **Token (advanced)**, a masked field where the user pastes their Discord user token, listed
+    last with a warning that anyone holding the token can use the account.
+  - The connector's email-and-password flow is hidden: it imitates Discord's client from outside a
+    browser and is the flow likeliest to meet a CAPTCHA or a suspicious-login lock.
+- **Several accounts** are several logins, one per Discord user, each titled by the user's Discord
+  username.
+- **Conversations:** each DM is a `dm` conversation with the other person. Each group DM is a group,
+  named by its Discord name or, without one, by up to four of its members ("Ana, Ben, Eva +2").
+  A DM from someone who is not a friend arrives as a message request.
+- **Guilds (servers) are bridged only when the user picks them.** The connector bridges only the
+  guilds listed in the login's own record of bridged guilds, and `most` lists none by default. The
+  account's settings list the account's guilds, from what Discord sent when it connected (no
+  request), each with a switch. A change takes effect when the account next connects, so the
+  settings offer **Reconnect** once after any number of changes. In a bridged guild:
+  - each text channel the user can see is one group conversation, named "Guild · #channel";
+  - the guild and its categories become bridgev2 spaces, which `most` does not show as
+    conversations. Each channel's conversation carries its guild's ID and name, read from its
+    room's `m.bridge` state, which the channel rail uses (see
+    [views.md](views.md#channel-rail));
+  - turning a guild off stops new messages from it; its conversations stay until the user
+    deletes them.
+- **Mute.** Guild channels start muted on this device, like Slack's channels; DMs and group DMs
+  notify. A channel or guild that is muted in Discord also starts muted. This starting mute is
+  local and never sent to Discord. After a conversation is created, its mute follows `most`: muting
+  or unmuting it in `most` mutes or unmutes the channel in Discord, and later changes made in the
+  Discord app are not followed (bridgev2's mute-only-on-create).
+- **Threads** work like Slack's: thread messages appear in their channel's timeline in time order,
+  each quoting the thread's first message, and replying to a message in a thread posts the reply in
+  that thread. Discord has real quoted replies, so replying to a message outside a thread is a
+  quoted reply in the channel. Threads exist only in guild channels.
+- **Identities** are Discord users, keyed by their user ID, named by their display name else their
+  username. Discord exposes no phones or emails of other users, so Discord identities carry no keys
+  and join persons only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)). Discord has no directory sync; people search uses the
+  connector's search over the users the account already knows, on the strict default limits of
+  [directory.md](directory.md#rate-limits).
+- **Capabilities** come from the connector's room features: text up to 2,000 characters with
+  Discord markdown, quoted replies, reactions with Unicode and custom emoji, edits and deletes of
+  the user's own messages, typing notifications, marking read, and images, videos, audio, voice
+  messages and files up to 10 MB. Discord has no read receipts to show. 1:1 chats start through
+  `ResolveIdentifier` on the identity's ghost, and only with the user's friends: the connector
+  refuses a DM to anyone else, the action Discord treats as the most suspicious. Groups cannot be
+  created.
+- **Chat sync** at connect takes the DMs and group DMs from Discord's own ready payload, and the
+  visible channels of bridged guilds. Backfill is smaller than on the other networks, because
+  bridging a guild creates many channels at once and each fetches its own history: at most 20
+  messages when a conversation is created and 100 on catch-up.
+- **Health:** the connector keeps its gateway alive with Discord's heartbeats and reconnects
+  itself, so it has no wake check. When Discord invalidates the token, the account turns red with
+  "log in again". At every start the connector logs an error that it cannot set up its provisioning
+  API, because `localmx` serves none; that line is expected, so the core writes it at debug level.
+- Whether Discord's web client loads and stays signed in inside the phone's webview with the
+  desktop user agent is **[unverified]** until the first Browser login on the phone.
+
+## X (P1)
+
+X (formerly Twitter) direct messages run through mautrix-twitter (`go.mau.fi/mautrix-twitter`), a
+pure Go bridgev2 connector, pulled forward from P3 at the user's request. `most`'s network ID is
+`x` and its label is "X". The connector talks to x.com's own web APIs with the user's session
+cookies, as the X web client does, and handles both kinds of X DMs: the older plaintext DMs and X
+Chat, X's end-to-end-encrypted chats. X's official DM API is paid and delivers through webhooks to a
+server, so it is not used. Using a personal account through an unofficial client is outside X's
+terms (see [safety.md](safety.md)).
+
+- **The pin.** mautrix-twitter's last release, v0.2609.0 (2026-09-16), builds against the release
+  set's mautrix-go, but lags 94 commits of X Chat fixes on `main`: the GraphQL operation IDs X's web
+  client now uses, catch-up and gap repair, files, voice notes and edits, and no longer logging key
+  and plaintext bytes. So `deps.lock` pins one commit of `main`, as a branch-commit pin beside the
+  monthly release set, like Discord's. The pinned commit (`e388dd1`, 2026-11-20) is the last one
+  that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer mautrix-go
+  pseudo-version, which would move every connector off the release set. A release-set bump keeps the
+  pinned commit; moving it is a separate, deliberate step (see [architecture.md](architecture.md)).
+- **Login** offers one flow, **Browser** (recommended), the connector's cookie flow in the embedded
+  webview (see [login-and-health.md](login-and-health.md#login-flows)):
+  - the webview opens `x.com/i/flow/login` with the same desktop Chrome user agent the connector
+    uses for its own requests after a cookie login, so X sees one browser. The site switch offers
+    the phone site too;
+  - the user signs in there, including X's two-factor or "verify it's you" checks. Links to the
+    `twitter:` app scheme and `intent:` links are ignored;
+  - the step reads two cookies from the webview's cookie store: `ct0` (X's CSRF token) and
+    `auth_token` (the session). `auth_token` is HttpOnly, invisible to page scripts, so it is read
+    from the cookie store, not from the page. It is submitted once a signed-in page opens
+    (`x.com/home`, `x.com/messages` or `x.com/i/chat`), so `ct0` is the one X set at sign-in, not
+    the signed-out page's; **Continue** submits by hand on another page once both cookies are there;
+  - the step's text is `most`'s own ("Sign in to X below…"), not the connector's instructions for
+    copying cookies out of a desktop browser's developer tools.
+  - The connector's username-and-password flow is hidden. It drives X's sign-in API from the core
+    and needs the Beeper client to run hidden x.com pages for X's Castle anti-bot token and a
+    browser fingerprint, which `most` does not provide.
+- **X Chat passcode.** After the cookies, the connector always asks for the account's X Chat
+  passcode, a 4-digit PIN, in a user-input step. X Chat keeps each account's encryption keys in
+  Juicebox, a set of key-recovery servers that release the keys only for the right PIN and allow
+  only a few wrong guesses; the connector's `juiceboxgo` client recovers the keys with it. Then:
+  - the step shows the connector's own text and how many guesses remain after a wrong one, plus
+    `most`'s note that X allows only a few wrong passcodes before X Chat locks. A locked X Chat
+    needs "Forgot passcode" on x.com or in the X app, which may give up older encrypted history;
+  - when the account has no X Chat passcode yet, the step asks the user to create one instead.
+    Creating it registers new X Chat keys for the account, as opening Chat on x.com for the first
+    time would, so `most`'s note says so and asks the user to use the same passcode in the X app;
+  - the PIN is used only for that recovery. It is never stored or logged; the connector keeps the
+    recovered keys in the login's own record, with the cookies.
+- **Several accounts** are several logins, one per X user, each named by the user's @handle.
+- **Conversations:** each one-to-one DM is a `dm` conversation with the other person, and each group
+  DM is a group, plaintext or X Chat. A DM that X files under message requests arrives as a message
+  request, which the user can accept. A chat with oneself is a `dm` too.
+- **Identities** are X users, keyed by their numeric user ID, named by their display name without a
+  network suffix, else by their @handle. The connector reports each user's handle as a
+  `twitter:<handle>` identifier, which people search shows as the identity's handle. X exposes no
+  phones or emails of other users, so X identities carry no keys and join persons only by a name
+  suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
+  no name search; typing an @handle in people search looks that one user up on X, on the strict
+  default limits of [directory.md](directory.md#rate-limits).
+- **Capabilities** come from the connector's room features, which differ per chat:
+  - every chat: text up to 10,000 characters, replies, reactions, delete for me, deleting the chat on
+    this side, images (5 MB), videos (15 MB) and GIFs, and accepting message requests;
+  - a chat with X Chat keys also has edits (up to 10 times, within 15 minutes), deletes for everyone,
+    files, audio, voice notes and stickers up to 100 MB. Voice notes other than `audio/mp4` need
+    `ffmpeg`, which the phone does not have, so they are refused;
+  - a plaintext group can be renamed, given an avatar and invited to; an X Chat group can be
+    renamed and given an avatar; a DM can block the other user. 1:1 chats start through
+    `ResolveIdentifier` by @handle or on an identity's ghost.
+- **Chat sync** at login creates conversations for the 20 most recent chats (the connector's
+  default) and caches the session, so a restart catches up instead of resyncing. Backfill follows
+  the shared human-like limits.
+- **Health:** the connector keeps its own connection and polls, and reports a locked or suspended
+  account, rejected cookies and X's rate limits (including Cloudflare's) as their own states, so it
+  has no wake check. When X ends the session, the account turns red with "log in again".
+- Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
+  and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
 
 ## NotificationListener fallback (P3, Android)
 

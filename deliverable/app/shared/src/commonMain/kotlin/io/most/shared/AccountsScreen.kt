@@ -105,6 +105,8 @@ fun AccountsScreen(
             }
             PhoneContactsCard(showWhenOn = false)
             PhoneCalendarCard()
+            // The opt-in Bluetooth mesh (bitchat.md).
+            BitchatCard(api)
             // Each chat account's directory and the live-search switch (views.md "Contact settings");
             // the per-account mode is in the account's settings.
             ContactDirectoriesCard(api)
@@ -241,7 +243,7 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     "device's link to it and keeps its chats.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (net.id == "whatsapp" || net.id == "messenger") Text(
+            if (net.id == "whatsapp" || net.id == "messenger" || net.id == "instagram") Text(
                 "Each login is a new linked session. Add Meta accounts one at a time, days apart.",
                 style = MaterialTheme.typography.bodySmall,
             )

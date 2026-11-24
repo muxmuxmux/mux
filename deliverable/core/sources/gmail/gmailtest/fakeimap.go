@@ -5,7 +5,6 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -22,22 +21,25 @@ import (
 // IMAP is a fake Gmail IMAP server: one All Mail mailbox, the X-GM-* fetch items, UID SEARCH,
 // UID STORE and IDLE.
 type IMAP struct {
-	t           *testing.T
-	ln          net.Listener
-	user        string
-	pass        string
-	mu          sync.Mutex
-	msgs        []*Msg
-	nextUID     uint32
-	validity    uint32
-	conns       map[*fakeConn]bool
-	stores      []string
-	logins      int
-	token       string
-	moved       []string
-	drafts      []*Msg
-	partFetches int
-	stalled     bool
+	t        *testing.T
+	ln       net.Listener
+	user     string
+	pass     string
+	mu       sync.Mutex
+	msgs     []*Msg
+	nextUID  uint32
+	validity uint32
+	conns    map[*fakeConn]bool
+	stores   []string
+	logins   int
+	moved    []string
+	drafts   []*Msg
+	// dropNextAppend loses the next appended draft (deleted at once by another client);
+	// blindSearches makes that many header searches find nothing.
+	dropNextAppend bool
+	blindSearches  int
+	partFetches    int
+	stalled        bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
 }
@@ -276,7 +278,7 @@ func (c *fakeConn) run() {
 		c.f.mu.Unlock()
 		_ = c.c.Close()
 	}()
-	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] fake Gmail ready\r\n")
+	c.write("* OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] fake Gmail ready\r\n")
 	selected := false
 	for {
 		line, err := c.readCommand()
@@ -294,30 +296,14 @@ func (c *fakeConn) run() {
 		}
 		switch cmd {
 		case "CAPABILITY":
-			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2\r\n" + tag + " OK done\r\n")
+			c.write("* CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1\r\n" + tag + " OK done\r\n")
 		case "LOGIN":
 			c.f.mu.Lock()
 			c.f.logins++
 			ok := len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
-				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1 SASL-IR AUTH=XOAUTH2] logged in\r\n")
-			} else {
-				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
-			}
-		case "AUTHENTICATE":
-			c.f.mu.Lock()
-			c.f.logins++
-			want := "user=" + c.f.user + "\x01auth=Bearer " + c.f.token + "\x01\x01"
-			hasToken := c.f.token != ""
-			c.f.mu.Unlock()
-			ir := ""
-			if len(args) > 1 {
-				ir = args[1]
-			}
-			got, _ := base64.StdEncoding.DecodeString(ir)
-			if len(args) > 0 && strings.EqualFold(args[0], "XOAUTH2") && hasToken && string(got) == want {
-				c.write(tag + " OK authenticated\r\n")
+				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] logged in\r\n")
 			} else {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}
@@ -350,8 +336,15 @@ func (c *fakeConn) run() {
 				}
 			}
 			c.f.mu.Lock()
+			blind := headerName != "" && c.f.blindSearches > 0
+			if blind {
+				c.f.blindSearches--
+			}
 			var ids []string
 			for i, m := range *c.box() {
+				if blind {
+					break
+				}
 				if !since.IsZero() && m.Date.Before(since) {
 					continue
 				}
@@ -403,7 +396,14 @@ func (c *fakeConn) run() {
 			if strings.HasPrefix(args[1], "(") {
 				flags = strings.Fields(strings.Trim(args[1], "()"))
 			}
-			newUID := c.f.AddDraft(&Msg{Flags: flags, Labels: []string{`\Draft`}, Raw: raw})
+			c.f.mu.Lock()
+			drop := c.f.dropNextAppend
+			c.f.dropNextAppend = false
+			c.f.mu.Unlock()
+			var newUID uint32
+			if !drop {
+				newUID = c.f.AddDraft(&Msg{Flags: flags, Labels: []string{`\Draft`}, Raw: raw})
+			}
 			c.write(fmt.Sprintf("%s OK [APPENDUID 3 %d] appended\r\n", tag, newUID))
 		case "EXPUNGE":
 			c.write(tag + " OK expunged\r\n")
@@ -695,13 +695,6 @@ func (f *IMAP) Logins() int {
 	return f.logins
 }
 
-// AcceptToken makes XOAUTH2 logins with this access token succeed.
-func (f *IMAP) AcceptToken(token string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.token = token
-}
-
 // SetFlagsQuietly changes a message's flags without telling idling clients, like a change the
 // client missed while disconnected.
 func (f *IMAP) SetFlagsQuietly(uid uint32, flags ...string) {
@@ -819,4 +812,18 @@ func (f *IMAP) RemoveDraft(uid uint32) {
 			return
 		}
 	}
+}
+
+// DropNextAppend makes the next appended draft vanish, as if another client deleted it at once.
+func (f *IMAP) DropNextAppend() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dropNextAppend = true
+}
+
+// BlindSearches makes the next n header searches find nothing.
+func (f *IMAP) BlindSearches(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blindSearches = n
 }

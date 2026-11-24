@@ -19,7 +19,6 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
-	"most/core/sources/gcontacts"
 	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/store"
@@ -103,8 +102,64 @@ func (c *Core) inboxOnlyUnread() {
 	_ = c.Store.SetMeta(c.ctx, key, "1")
 }
 
+// gmailAuth is how a stored Gmail account logs in: its app password (email.md, Login).
+func (c *Core) gmailAuth(acc *store.Account) (gmail.Auth, error) {
+	pass, err := c.secrets.Get(gmailSecretKey(acc.ID))
+	if err != nil {
+		if errors.Is(err, secrets.ErrNotFound) {
+			return nil, errors.New("no saved app password; log in again with an app password")
+		}
+		return nil, err
+	}
+	return gmail.AppPassword{Username: acc.LoginID, Password: pass}, nil
+}
+
+// removeGoogleOAuth clears, once, what the removed Google sign-in and Google Contacts left on the
+// device (contacts.md): gcontacts accounts with their cards and sync state, the stored OAuth client
+// and refresh tokens. It is local only and never calls Google.
+func (c *Core) removeGoogleOAuth() {
+	const key = "migrated:google_oauth_removed_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	ctx := c.ctx
+	accounts, err := c.Store.ListAccounts(ctx)
+	if err != nil {
+		return
+	}
+	removed := 0
+	for _, a := range accounts {
+		switch a.Network {
+		case "gcontacts":
+			cards, _ := c.Store.IdentitiesWithPrefix(ctx, "gcontacts", a.ID+"/")
+			for _, card := range cards {
+				_ = c.Store.DeleteIdentity(ctx, card.ID)
+			}
+			if err = c.Store.DeleteAccountData(ctx, a.ID); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to remove a Google Contacts account")
+				return
+			}
+			removed++
+		case gmail.Network:
+			if method, _ := c.Store.SourceState(ctx, a.ID, "auth"); method == "oauth" {
+				_ = c.Store.SetSourceState(ctx, a.ID, "auth", "")
+			}
+		}
+		if a.LoginID != "" {
+			_ = c.secrets.Delete("google/" + a.LoginID + "/refresh_token")
+		}
+	}
+	_ = c.secrets.Delete("google/oauth_client")
+	if removed > 0 {
+		c.log.Info().Int("accounts", removed).Msg("Removed Google Contacts accounts")
+		c.markPeopleDirty()
+	}
+	_ = c.Store.SetMeta(ctx, key, "1")
+}
+
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
+	c.removeGoogleOAuth()
 	c.resummarizeEmails()
 	c.inboxOnlyUnread()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
@@ -121,8 +176,8 @@ func (c *Core) startSources() {
 		}
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
-	c.startContactsAccounts()
 	c.startGitHubAccounts()
+	c.startBitchat()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {
@@ -183,32 +238,15 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 	c.publishAccount(accountID)
 }
 
-// gmailNetworkInfo is the Gmail entry of the accounts screen's network list.
-// gmailNetworkInfo recommends Google sign-in once an OAuth client is saved, else the app password
-// (login-and-health.md "Sign-in methods").
+// gmailNetworkInfo is the Gmail entry of the accounts screen's network list: the app password is
+// the only sign-in method (email.md, Login).
 func (c *Core) gmailNetworkInfo() *NetworkInfo {
-	info := gmailNetworkInfoBase()
-	_, hasClient := c.googleClient()
-	for i := range info.Flows {
-		switch {
-		case hasClient && info.Flows[i].ID == "oauth":
-			info.Flows[i].Recommended, info.Flows[i].Reason = true, "Fewer steps; your Google client is already set up"
-		case !hasClient && info.Flows[i].ID == "app_password":
-			info.Flows[i].Recommended, info.Flows[i].Reason = true, "No Google Cloud project needed"
-		}
-	}
-	return info
-}
-
-func gmailNetworkInfoBase() *NetworkInfo {
 	return &NetworkInfo{
 		ID: gmail.Network, DisplayName: "Gmail", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
-			ID: "oauth", Name: "Sign in with Google",
-			Description: "Uses your own Google OAuth client; the sign-in explains how to create one.",
-		}, {
 			ID: "app_password", Name: "Sign in with an app password",
 			Description: "Uses IMAP and SMTP with a Google app password. Your account needs 2-Step Verification.",
+			Recommended: true, Reason: "The only way to add Gmail",
 		}},
 	}
 }
@@ -287,15 +325,10 @@ func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]strin
 func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, bool, error) {
 	switch networkID {
 	case gmail.Network:
-		switch flowID {
-		case "oauth":
-			return &googleLogin{c: c, feature: gmail.Network}, true, nil
-		case "", "app_password":
-			return &gmailLogin{c: c}, true, nil
+		if flowID != "" && flowID != "app_password" {
+			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
 		}
-		return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)
-	case gcontacts.Network:
-		return &googleLogin{c: c, feature: gcontacts.Network}, true, nil
+		return &gmailLogin{c: c}, true, nil
 	case github.Network:
 		switch flowID {
 		case "", "token", "device":

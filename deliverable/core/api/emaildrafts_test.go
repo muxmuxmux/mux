@@ -143,12 +143,20 @@ func TestGmailDraftSync(t *testing.T) {
 		}
 		return false
 	})
-	var lunchUID uint32
-	for _, d := range f.Drafts() {
-		if strings.Contains(string(d.Raw), "Subject: Lunch") {
-			lunchUID = d.UID
+	// Wait until the app recorded the Gmail draft, not only until Gmail has it.
+	recorded := func(subject string) uint32 {
+		raw, _ := json.Marshal(call(`{"method":"email.drafts"}`).Result)
+		var list []StandaloneDraft
+		_ = json.Unmarshal(raw, &list)
+		for _, d := range list {
+			if d.Subject == subject {
+				return d.UID
+			}
 		}
+		return 0
 	}
+	var lunchUID uint32
+	waitFor("the draft's Gmail id recorded", func() bool { lunchUID = recorded("Lunch"); return lunchUID != 0 })
 	f.RemoveDraft(lunchUID)
 	if err = core.importDrafts(accountID); err != nil {
 		t.Fatal(err)
@@ -156,6 +164,56 @@ func TestGmailDraftSync(t *testing.T) {
 	list = call(`{"method":"email.drafts"}`)
 	if raw, _ := json.Marshal(list.Result); strings.Contains(string(raw), `"subject":"Lunch"`) {
 		t.Fatalf("a draft deleted in Gmail stayed: %s", raw)
+	}
+
+	// A draft deleted in Gmail right after it was saved, before its id could be read: found
+	// missing by its Message-ID, it is removed here too, not left as an orphan or saved again.
+	f.DropNextAppend()
+	call(`{"method":"email.draft.set","params":{"to":["ana@example.com"],"subject":"Gone at once","body":"x"}}`)
+	waitFor("export attempted", func() bool {
+		raw, _ := json.Marshal(call(`{"method":"email.drafts"}`).Result)
+		var list []StandaloneDraft
+		_ = json.Unmarshal(raw, &list)
+		for _, d := range list {
+			if d.Subject == "Gone at once" {
+				return d.MessageID != "" && d.UID == 0
+			}
+		}
+		return false
+	})
+	if err = core.importDrafts(accountID); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(call(`{"method":"email.drafts"}`).Result); strings.Contains(string(raw), "Gone at once") {
+		t.Fatalf("an instantly deleted draft stayed: %s", raw)
+	}
+	// A saved draft Gmail did not show at once is adopted by its Message-ID, not duplicated.
+	f.BlindSearches(1)
+	call(`{"method":"email.draft.set","params":{"to":["ana@example.com"],"subject":"Late id","body":"y"}}`)
+	waitFor("late draft in Gmail", func() bool {
+		for _, d := range f.Drafts() {
+			if strings.Contains(string(d.Raw), "Subject: Late id") {
+				return true
+			}
+		}
+		return false
+	})
+	time.Sleep(200 * time.Millisecond)
+	if err = core.importDrafts(accountID); err != nil {
+		t.Fatal(err)
+	}
+	if recorded("Late id") == 0 {
+		t.Fatal("the late draft's id was not learned")
+	}
+	n := 0
+	for _, d := range f.Drafts() {
+		if strings.Contains(string(d.Raw), "Subject: Late id") {
+			n++
+		}
+	}
+	raw, _ = json.Marshal(call(`{"method":"email.drafts"}`).Result)
+	if n != 1 || strings.Count(string(raw), "Late id") != 1 {
+		t.Fatalf("the late draft was duplicated: %d in Gmail, %s", n, raw)
 	}
 
 	// A new-email draft written in Gmail shows in the Drafts list.

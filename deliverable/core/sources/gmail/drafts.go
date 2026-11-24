@@ -113,57 +113,85 @@ func (a *Account) ListDrafts(ctx context.Context) ([]Draft, uint32, error) {
 	return out, mb.UidValidity, nil
 }
 
-// SaveDraft appends a draft with \Draft and moves the version it replaces (replaceUID, when its
-// UIDVALIDITY still holds) to Trash. It returns the new draft's UID and thread.
-func (a *Account) SaveDraft(ctx context.Context, d DraftOut, replaceUID, validity uint32) (uint32, string, uint32, error) {
+// SavedDraft identifies a draft saved in Gmail. UID is 0 when Gmail did not show the appended draft
+// at once (it may have been deleted right away); the Message-ID still finds it later.
+type SavedDraft struct {
+	UID       uint32
+	ThrID     string
+	Validity  uint32
+	MessageID string
+}
+
+// SaveDraft appends a draft with \Draft and moves the version it replaces to Trash, found by UID
+// when its UIDVALIDITY still holds, else by Message-ID.
+func (a *Account) SaveDraft(ctx context.Context, d DraftOut, prev SavedDraft) (SavedDraft, error) {
 	out, err := a.buildMessage(d.To, d.Cc, d.Subject, d.InReplyTo, d.References, d.Text, time.Now())
 	if err != nil {
-		return 0, "", 0, err
+		return SavedDraft{}, err
 	}
 	c, boxes, mb, closeFn, err := a.draftSession(ctx)
 	if err != nil {
-		return 0, "", 0, err
+		return SavedDraft{}, err
 	}
 	defer closeFn()
 	if err = c.Append(boxes.drafts, []string{imap.DraftFlag, imap.SeenFlag}, time.Now(), bytes.NewBuffer(out.Raw)); err != nil {
-		return 0, "", 0, fmt.Errorf("save draft: %w", err)
+		return SavedDraft{}, fmt.Errorf("save draft: %w", err)
 	}
-	// Find the new draft's UID by its Message-ID.
+	saved := SavedDraft{Validity: mb.UidValidity, MessageID: out.MessageID}
+	if uids, err := searchMessageID(c, out.MessageID); err == nil && len(uids) > 0 {
+		saved.UID = uids[len(uids)-1]
+		set := new(imap.SeqSet)
+		set.AddNum(saved.UID)
+		ch := make(chan *imap.Message, 1)
+		if err = c.UidFetch(set, []imap.FetchItem{imap.FetchUid, "X-GM-THRID"}, ch); err == nil {
+			for m := range ch {
+				saved.ThrID = rawString(m.Items["X-GM-THRID"])
+			}
+		}
+	}
+	if err = a.discardVersion(c, boxes, mb.UidValidity, prev, saved.UID); err != nil {
+		a.log.Warn().Err(err).Msg("Failed to remove the previous draft version")
+	}
+	return saved, nil
+}
+
+func searchMessageID(c *client.Client, messageID string) ([]uint32, error) {
 	crit := imap.NewSearchCriteria()
-	crit.Header.Add("Message-Id", "<"+out.MessageID+">")
-	uids, err := c.UidSearch(crit)
-	if err != nil || len(uids) == 0 {
-		return 0, "", 0, fmt.Errorf("find the saved draft: %v", err)
+	crit.Header.Add("Message-Id", "<"+messageID+">")
+	return c.UidSearch(crit)
+}
+
+// discardVersion moves an earlier version of a draft to Trash, never the one just saved.
+func (a *Account) discardVersion(c *client.Client, boxes mailboxes, validity uint32, prev SavedDraft, keep uint32) error {
+	var uids []uint32
+	if prev.UID != 0 && prev.Validity == validity {
+		uids = []uint32{prev.UID}
+	} else if prev.MessageID != "" {
+		found, err := searchMessageID(c, prev.MessageID)
+		if err != nil {
+			return err
+		}
+		uids = found
 	}
-	newUID := uids[len(uids)-1]
-	thrid := ""
-	set := new(imap.SeqSet)
-	set.AddNum(newUID)
-	ch := make(chan *imap.Message, 1)
-	if err = c.UidFetch(set, []imap.FetchItem{imap.FetchUid, "X-GM-THRID"}, ch); err == nil {
-		for m := range ch {
-			thrid = rawString(m.Items["X-GM-THRID"])
+	for _, uid := range uids {
+		if uid == keep {
+			continue
+		}
+		if err := a.discardDraft(c, boxes, uid); err != nil {
+			return err
 		}
 	}
-	if replaceUID != 0 && replaceUID != newUID && validity == mb.UidValidity {
-		if err = a.discardDraft(c, boxes, replaceUID); err != nil {
-			a.log.Warn().Err(err).Msg("Failed to remove the previous draft version")
-		}
-	}
-	return newUID, thrid, mb.UidValidity, nil
+	return nil
 }
 
 // DeleteDraft removes a draft from Gmail (to Trash).
-func (a *Account) DeleteDraft(ctx context.Context, uid, validity uint32) error {
+func (a *Account) DeleteDraft(ctx context.Context, prev SavedDraft) error {
 	c, boxes, mb, closeFn, err := a.draftSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
-	if validity != mb.UidValidity {
-		return nil // renumbered: the old UID names nothing reliable any more
-	}
-	return a.discardDraft(c, boxes, uid)
+	return a.discardVersion(c, boxes, mb.UidValidity, prev, 0)
 }
 
 func (a *Account) discardDraft(c *client.Client, boxes mailboxes, uid uint32) error {

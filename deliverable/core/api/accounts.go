@@ -13,7 +13,7 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
-	"most/core/sources/gcontacts"
+	"most/core/sources/bitchat"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -66,7 +66,7 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case a.Network == gmail.Network || a.Network == gcontacts.Network || a.Network == store.GitHubNetwork:
+	case a.Network == gmail.Network || a.Network == store.GitHubNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -184,17 +184,10 @@ func (c *Core) removeAccount(id string) error {
 			<-h.done
 		}
 		_ = c.secrets.Delete(gmailSecretKey(id))
-	case acc.Network == gcontacts.Network:
-		c.mu.Lock()
-		h := c.contacts[id]
-		delete(c.contacts, id)
-		c.mu.Unlock()
-		if h != nil {
-			h.cancel()
-			<-h.done
-		}
 	case acc.Network == store.GitHubNetwork:
 		c.removeGitHub(acc)
+	case acc.Network == bitchat.Network:
+		c.bitchatRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}
