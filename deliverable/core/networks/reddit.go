@@ -3,6 +3,9 @@
 package networks
 
 import (
+	"context"
+	"errors"
+
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 
@@ -23,6 +26,8 @@ func init() {
 		Recommended:     reddit.LoginFlowIDBrowser,
 		RecommendReason: "The only method; sign in on Reddit's own page",
 		AccountName:     redditAccountName,
+		// Chat requests, listed only (requests.md, safety.md).
+		Requests: redditRequests,
 	})
 }
 
@@ -36,4 +41,30 @@ func redditAccountName(remoteName string) string {
 
 func newReddit(s *Settings) (bridgev2.NetworkConnector, error) {
 	return reddit.New(RedditUserAgent), nil
+}
+
+// redditRequests lists the pending chat requests the chat sync kept; it makes no request.
+func redditRequests(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error) {
+	if login == nil {
+		return nil, errors.New("Reddit is not connected")
+	}
+	rc, ok := login.Client.(*reddit.RedditClient)
+	if !ok {
+		return nil, errors.New("Reddit is not connected")
+	}
+	var out []PolledRequest
+	for roomID, r := range rc.ChatRequests() {
+		handle := r.Inviter.Localpart()
+		name := r.InviterName
+		if name == "" {
+			name = handle
+		}
+		context := "Chat request"
+		if r.RoomName != "" {
+			context = "Chat request: " + r.RoomName
+		}
+		out = append(out, PolledRequest{Kind: "chat", NativeID: string(roomID), Name: name, Handle: handle,
+			Context: context, URL: "https://chat.reddit.com/", TS: r.TS})
+	}
+	return out, nil
 }

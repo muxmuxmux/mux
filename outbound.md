@@ -71,6 +71,11 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A broadcast never sends on X either, whose automation rules forbid bulk or automated DMs (see
   [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
   get broadcasts".
+- A broadcast never sends on IRC, where repeated text in queries looks like spam and gets the user
+  banned from the network (see [irc.md](irc.md#safety)): "IRC chats never get broadcasts".
+- A broadcast never sends on LINE, whose terms forbid operating the service with bots or other
+  technical means (see [safety.md](safety.md)). A recipient reachable only on LINE is shown as not
+  eligible: "LINE chats never get broadcasts".
 
 ## Incognito mode
 

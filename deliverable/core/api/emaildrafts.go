@@ -124,7 +124,7 @@ func (c *Core) emailDraftTouched(key string) {
 		return
 	}
 	convID, accountID, err := c.Store.ConversationIDByNativeID(c.ctx, native)
-	if err != nil || convID == 0 || c.gmailByID(accountID) == nil {
+	if err != nil || convID == 0 || c.draftAccount(accountID) == nil {
 		return
 	}
 	c.scheduleDraft(accountID+"|"+key, func() { c.exportThreadDraft(accountID, convID, key) })
@@ -145,7 +145,7 @@ func (c *Core) saveSync(accountID, key string, st *draftSyncState) {
 }
 
 func (c *Core) exportThreadDraft(accountID string, convID int64, key string) {
-	acc := c.gmailByID(accountID)
+	acc := c.draftAccount(accountID)
 	if acc == nil {
 		return
 	}
@@ -226,9 +226,18 @@ func (c *Core) findStandalone(id string) (*StandaloneDraft, error) {
 	return nil, errors.New("no such draft")
 }
 
-// connectedGmailAll lists every Gmail account ID, connected or not.
+// draftAccount returns the running account of accountID if its drafts sync with the server
+// (email.md, Drafts); Outlook's stay on the device.
+func (c *Core) draftAccount(accountID string) *gmail.Account {
+	if acc := c.gmailByID(accountID); acc != nil && acc.SyncsDrafts() {
+		return acc
+	}
+	return nil
+}
+
+// connectedGmailAll lists every email account ID (Gmail and Outlook), connected or not.
 func (c *Core) connectedGmailAll() []string {
-	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)
+	accounts, err := c.emailAccounts()
 	if err != nil {
 		return nil
 	}
@@ -287,7 +296,7 @@ func (c *Core) deleteStandalone(d *StandaloneDraft) error {
 		return err
 	}
 	if d.inGmail() {
-		if acc := c.gmailByID(d.AccountID); acc != nil {
+		if acc := c.draftAccount(d.AccountID); acc != nil {
 			prev := d.saved()
 			go func() {
 				lock := c.draftLock(d.AccountID)
@@ -314,7 +323,7 @@ func addrs(list []string) []gmail.Address {
 }
 
 func (c *Core) exportStandalone(accountID, id string) {
-	acc := c.gmailByID(accountID)
+	acc := c.draftAccount(accountID)
 	if acc == nil {
 		return
 	}
@@ -359,7 +368,7 @@ func (c *Core) runDraftImport(ctx context.Context, accountID string) {
 // importDrafts applies Gmail's drafts to most (email.md, Drafts): the newest edit wins, and when both
 // sides changed the Gmail version is kept and the most version saved as a separate draft.
 func (c *Core) importDrafts(accountID string) error {
-	acc := c.gmailByID(accountID)
+	acc := c.draftAccount(accountID)
 	if acc == nil {
 		return nil
 	}

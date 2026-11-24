@@ -23,7 +23,10 @@ type Mapped struct {
 // Texts of the placeholders mautrix-whatsapp bridges with its undecryptable marker (chat-networks.md
 // "WhatsApp messages waiting for decryption").
 const (
-	PendingSummary      = "Waiting for this message from WhatsApp"
+	PendingSummary = "Waiting for this message from WhatsApp"
+	// PendingKeySummary is the Matrix connector's placeholder for a message whose room key has not
+	// arrived (matrix.md "Messages waiting for their key").
+	PendingKeySummary   = "Waiting for this message's key"
 	ViewOnceSummary     = "View once message: open WhatsApp on your phone to see it"
 	ViewOnceSentSummary = "View once message sent from another device"
 )
@@ -58,7 +61,9 @@ type msgContent struct {
 	CardCaption string `json:"com.beeper.meta.caption_body_text"`
 	// Undecryptable marks mautrix-whatsapp's placeholders: a message not decrypted yet, or a
 	// view-once message that only the phone can open.
-	Undecryptable    bool `json:"fi.mau.whatsapp.undecryptable"`
+	Undecryptable bool `json:"fi.mau.whatsapp.undecryptable"`
+	// KeyPending marks the Matrix connector's placeholders, whose room key has not arrived.
+	KeyPending       bool `json:"io.most.undecryptable"`
 	DontRenderEdited bool `json:"com.beeper.dont_render_edited"`
 	Poll             *struct {
 		Question struct {
@@ -104,6 +109,10 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			} else {
 				m.Summary = summarize(evtType, &c)
 			}
+			return m, true
+		}
+		if c.KeyPending {
+			m.Kind, m.Summary = store.KindPending, PendingKeySummary
 			return m, true
 		}
 		if c.Undecryptable {

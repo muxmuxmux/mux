@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 enum class SettingsSection(val title: String, val summary: String, val screen: Screen? = null) {
     Accounts("Accounts", "Networks and their accounts, and anything that needs fixing", Screen.Accounts),
     Profiles("Profiles", "Work, Personal and other slices of the hub", Screen.Profiles),
-    People("People", "Everyone you know, merge suggestions and merging", Screen.People),
+    People("People", "Merge suggestions, and search everyone you know", Screen.People),
     Contacts("Contacts", "Phone contacts, each account's contact list and live search"),
     Labels("Labels", "Create, rename and recolour labels", Screen.Labels),
     Notifications("Notifications", "Networks, profiles, quiet hours and event reminders"),
@@ -77,7 +77,7 @@ fun SettingsScreen(
 ) {
     var suggestions by remember { mutableStateOf(0) }
     LaunchedEffect(api) {
-        suggestions = try { api.suggestions().size + api.groupSuggestions().size } catch (e: Exception) { e.rethrowCancellation(); 0 }
+        suggestions = try { api.suggestionCardCount() } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -229,6 +229,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     })
                     PageRow("Remote images", "Blocked in emails until you allow them for a sender, from the email itself")
                     PageRow("Bitchat", "Its nickname and identity are in the Bitchat account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
+                    PageRow("LocalSend", "Its name and visibility to nearby devices are in the LocalSend account's settings, on Accounts", onClick = { nav.open(Screen.Accounts) })
                 }
                 SettingsSection.Storage -> {
                     PageRow("Logs", "What the app and each network did, with the debug level", onClick = { nav.open(Screen.Logs) })
@@ -243,29 +244,5 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 }
             }
         }
-    }
-}
-
-/**
- * The People directory's top line while merge suggestions are open (views.md "People directory"):
- * how many, opening the Suggestions list.
- */
-@Composable
-fun SuggestionsLine(api: Api, onOpen: () -> Unit) {
-    var count by remember { mutableStateOf(0) }
-    LaunchedEffect(api) {
-        suspend fun load() { count = try { api.suggestions().size + api.groupSuggestions().size } catch (e: Exception) { e.rethrowCancellation(); count } }
-        load()
-        api.client.events.collect { if (it.isPeopleEvent()) load() }
-    }
-    if (count == 0) return
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (count == 1) "1 suggested merge" else "$count suggested merges", fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-        Text("Review", color = MaterialTheme.colorScheme.primary)
     }
 }

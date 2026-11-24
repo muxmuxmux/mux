@@ -77,7 +77,10 @@ class Api(val client: CoreClient) {
     suspend fun search(query: String, profileId: String? = null): List<SearchHit> =
         client.request("search", buildJsonObject { put("query", query); put("limit", 50); profileId?.let { put("profile_id", it) } })
 
-    suspend fun mediaPath(uri: String): String? = try {
+    suspend fun mediaPath(uri: String): String? = if (uri.startsWith(ArrivalUriPrefix)) {
+        // A Quick Share arrival is never copied: its blob ref is the file's content URI (nearby-share.md).
+        uri.removePrefix("mxc://most.local/")
+    } else try {
         val res = client.call("media.path", buildJsonObject { put("uri", uri) }) as? JsonObject
         (res?.get("path") as? JsonPrimitive)?.content
     } catch (e: CoreError) {

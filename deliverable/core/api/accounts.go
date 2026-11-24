@@ -13,8 +13,10 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
+	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
-	"most/core/sources/gmail"
+	"most/core/sources/kdeconnect"
+	"most/core/sources/localsend"
 	"most/core/store"
 )
 
@@ -66,7 +68,7 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case a.Network == gmail.Network || a.Network == store.GitHubNetwork:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -174,7 +176,7 @@ func (c *Core) removeAccount(id string) error {
 		// LogoutRemote stays false: most never logs out or unlinks a session (safety.md).
 		login.Delete(c.ctx, status.BridgeState{StateEvent: status.StateLoggedOut, Reason: "REMOVED_FROM_DEVICE"},
 			bridgev2.DeleteOpts{LogoutRemote: false, BlockingCleanup: true})
-	case acc.Network == gmail.Network:
+	case isEmailNetwork(acc.Network):
 		c.mu.Lock()
 		h := c.gmail[id]
 		delete(c.gmail, id)
@@ -184,10 +186,17 @@ func (c *Core) removeAccount(id string) error {
 			<-h.done
 		}
 		_ = c.secrets.Delete(gmailSecretKey(id))
+		_ = c.secrets.Delete(outlookRefreshKey(id))
 	case acc.Network == store.GitHubNetwork:
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:
 		c.bitchatRemoveAccount()
+	case acc.Network == localsend.Network:
+		c.localsendRemoveAccount()
+	case acc.Network == arrivals.Network:
+		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
+	case acc.Network == kdeconnect.Network:
+		c.kdeconnectRemoveAccount()
 	default:
 		return errors.New("this account cannot be removed here")
 	}
@@ -239,6 +248,8 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 		p, err := parse[struct {
 			UnmuteSlackChannels       *bool `json:"slack_unmute_channels"`
 			LinkedInSyncConversations *int  `json:"linkedin_sync_conversations"`
+			MatrixPrivateReceipts     *bool `json:"matrix_private_receipts"`
+			MatrixUnmuteLargeRooms    *bool `json:"matrix_unmute_large_rooms"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -254,6 +265,12 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 			}
 			c.settings.LinkedIn.SyncConversations = *n
 		}
+		if p.MatrixPrivateReceipts != nil {
+			c.settings.Matrix.PrivateReceipts = *p.MatrixPrivateReceipts
+		}
+		if p.MatrixUnmuteLargeRooms != nil {
+			c.settings.Matrix.UnmuteLargeRooms = *p.MatrixUnmuteLargeRooms
+		}
 		err = c.saveSettings()
 		s := c.settings
 		c.mu.Unlock()
@@ -266,6 +283,8 @@ func networkSettingsView(s *networks.Settings) map[string]any {
 	return map[string]any{
 		"slack_unmute_channels":       s.Slack.UnmuteChannels,
 		"linkedin_sync_conversations": s.LinkedIn.SyncConversations,
+		"matrix_private_receipts":     s.Matrix.PrivateReceipts,
+		"matrix_unmute_large_rooms":   s.Matrix.UnmuteLargeRooms,
 		"applies":                     "next_start",
 	}
 }

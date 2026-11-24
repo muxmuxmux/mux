@@ -80,6 +80,20 @@ reminders and snoozes, and notification text. Only a message's **Info** shows th
   week), then "Mar 14 9:00", and "Mar 14, 2027 9:00" in another year.
 - Times on screen update every minute.
 
+## Buttons
+
+Navigation and window controls are icons, the same on every screen; actions with a meaning of their
+own keep their words.
+
+- Every screen's top bar starts with a back arrow (described as "Back" for accessibility), never a
+  "Back" text button. The same goes for full-screen views: the media viewer, album grid, PDF viewer,
+  full-screen email and story viewer close with an ✕ icon ("Close").
+- Small dismiss and overflow controls are icons too: the ✕ on the one-time code banner and on the
+  composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
+  moment lines (described as "More actions").
+- Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
+  so do labelled actions such as Share, Save, Copy, Change or Clear, and menu items.
+
 ## Hub list
 
 The hub list is the first screen.
@@ -198,13 +212,15 @@ list) is narrowed to the space beside it.
   6. **Archived**: opens the [Archived](#archive) view.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)); the top bar shows "Muted". It has no unread badge.
-  8. **Requests**: a reserved place for message requests, not shown yet.
+  8. **Requests**, while there is something in Requests, with a count badge of pending requests:
+     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
 
-  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed and Archived are
-  destinations: tapping one opens its screen and leaves the hub's filter as it was.
+  Drafts and Muted are filters, like the channels below; Map, Send later, Snoozed, Archived and
+  Requests are destinations: tapping one opens its screen and leaves the hub's filter as it was.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
-  one per Gmail account. The entries
+  **Quick Share** while Quick Share arrivals are in use (see
+  [nearby-share.md](nearby-share.md#what-the-user-sees)), then one per Gmail or Outlook account. The entries
   come from the accounts themselves, so every connected network shows, including ones added later
   (Signal, Reddit, Discord, …): the known networks first (WhatsApp, Messenger, Instagram, Telegram,
   Google Messages, Signal), then any other network in alphabetical order. A network with several accounts
@@ -278,12 +294,19 @@ scrolling page.
 - **Search** in the overflow menu reveals the area with the field focused.
 - While a query is typed or a filter is active, the area stays shown and pushing up does not hide
   it. A **Clear** chip in the filter row clears every filter.
-- The search field searches chats, people (including people with no chat, and live results from
-  the networks) and messages (see [Search](#search)). The filters narrow the hub
-  by source network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository,
-  unread only, muted only (the **Muted** chip), and thread kind (people, groups or standalone).
-  Marketplace chats have no filter of their own; they
-  show under Messenger.
+- The search field searches people (including people with no chat, people found by where they
+  live, where they work, their groups and circles, and live results from the networks), chats and
+  messages, in one ranked list (see [Search](#search)). The filters narrow the hub by source
+  network, account, Gmail label, user label (see [Labels](#labels)), GitHub repository, unread only
+  and muted only (the **Muted** chip). Marketplace chats have no filter of their own; they show
+  under Messenger.
+- People and groups are always searched, so there is no people or groups chip. Instead, **type
+  chips** pick what kind of content to find: **Photos & videos**, **Files**, **Audio** (voice notes
+  and audio files, searched through their transcripts too), **Locations** (shared locations),
+  **Links**, **Events** (calendar events) and **Calls**. Choosing one or more types shows only
+  matching messages, newest and best matches first; with an empty query it lists the newest content
+  of those types. The type chips stay shown while a query is typed; the other chips show only while
+  the field is empty.
 - While a custom profile or Global is active, message search covers only that profile's
   conversations, person results only persons with a conversation in it, and live network results
   only the profile's accounts (see [Search](#search)). A **Search everywhere**
@@ -307,22 +330,27 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
-  and Bitchat, which has none there, keep the app's own simple glyph. Things that are not brands
-  keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email, and a neutral
-  generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
+  and Bitchat, KDE Connect, IRC and Bonjour chat, which have none there, keep the app's own simple glyph (KDE
+  Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
+  chat's is a speech bubble with two radio arcs, not Apple's logo).
+  Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
+  envelope with an "O" tile) in both styles.
+  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic
+  email and Quick Share arrivals (a tray with an arrow coming into it), and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the Send
   dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters and
   search results all use it.
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, LinkedIn #0A66C2 (its white "in"), Bitchat
-  green on black, generic email #EA4335, phone and calls green #34A853, calendar Google blue
-  #4285F4, contacts slate #546E7A and Marketplace #0866FF. The brand colours from Simple Icons are
-  its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
+  #0078D4 (the app's Outlook glyph), Bitchat
+  green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat purple #8E24AA, generic email #EA4335, phone and calls green #34A853, calendar Google blue
+  #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
+  brand colours from Simple Icons are its official colours ("hex"). The generic glyph has no brand and stays in a neutral circle.
   - Instagram is its white glyph on its official gradient: a yellow, orange-red and magenta radial
     glow from the bottom left, with a blue-violet wash at the top left (the 2016 logo).
   - Telegram is its white paper plane on its official blue gradient, #2AABEE at the top to #229ED9
@@ -333,7 +361,7 @@ Network identity is shown by each network's icon:
     gradient and a white lightning bolt (the 2020 logo).
   - Reddit's mark (the round bubble with the Snoo cut out) and GitHub's (the round Octocat disc) are
     drawn in the brand colour, Reddit #FF4500 and GitHub #181717, on white.
-  - On a dark theme, near-black brands (X, GitHub, Bitchat) are lightened slightly, so the shape
+  - On a dark theme, near-black brands (X, GitHub, Matrix, Bitchat) are lightened slightly, so the shape
     stays visible on the dark surface.
   - An avatar's badge has a thin ring in the surface colour around it, separating it from the
     picture.
@@ -766,10 +794,42 @@ into one chat.
 
 ### Header
 
-The header shows the person's picture and name and a "…" menu with Pin or Unpin (see
-[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
+The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
+menu with **Search in conversation** (see [Network filter and search](#network-filter-and-search)),
+Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
+
+- The picture carries no network badge: the network icons under the name already list every
+  channel the person thread has. A Graph story ring stays where Graph draws one.
+
+### Call
+
+The **Call** button collects the ways the user can call the person and hands the call to the app
+that places it. `most` never places a call itself and never dials on its own.
+
+- The options, in this order:
+  - each of the person's phone numbers, from any identity (the phone's contacts, call history,
+    WhatsApp, Signal, Google Messages, …), once per number. It opens the phone's dialer with the
+    number filled in (`ACTION_DIAL`), where the user places the call;
+  - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
+    number, username or ID. It opens the person's chat in that app, whose own call button places the
+    call. None of these apps documents a link that starts a call, so `most` never tries one.
+- In a 1:1 channel view the options of that channel's network come first.
+- With one option, tapping Call goes straight to it. With several, a bottom sheet "Call <name>"
+  lists them, each with its network icon, its name (Phone, WhatsApp, …) and the number or handle.
+- With no option the button is hidden. A group (a group channel view or a merged group) has none,
+  because none of these apps has a public link to a group's call or chat by its ID.
+- When no app on the phone opens a link, a note says so.
+- Which links are known to work:
+
+  | Option | Link | Opens | Verified |
+  |---|---|---|---|
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
+  | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
+  | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
+  | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
 
 ### Bubbles
 
@@ -785,6 +845,8 @@ the name or picture opens the [contact profile](#contact-profile).
   state with the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
+- A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
+  bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), with the source
   badge at the bubble's foot. Each message offers the actions of its own conversation's network. Reply
@@ -807,13 +869,16 @@ the name or picture opens the [contact profile](#contact-profile).
   [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
   row, only that network's or account's items show. The rail's All switches back. A merged group
   opens the same way.
-- **Search within this contact:** a search action in the header opens a field that searches the
-  person's items full-text (the FTS index), within the selected network. Results list as snippets;
+- **Search within this contact:** **Search in conversation** in the header's "…" menu opens a field
+  that searches the
+  person's items full-text (the FTS index), within the selected network. Back or the ✕ at the end
+  of the field closes it. Results list as snippets;
   tapping one closes search and shows the timeline from that message on, scrolled to it and
   highlighted.
 - The core does the filtering: the person timeline request takes networks, accounts and a search
   query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same channel rail and search.
+- All activity and a merged group's view offer the same channel rail and search, with Search in
+  conversation in the merged group's "…" menu.
 
 ### Reply channel
 
@@ -987,9 +1052,9 @@ conversations. It replaces separate merge and split flows.
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
   was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
   conversation goes back to being a group of its own.
-- Suggestions keep their one-tap **Merge**. Several candidates for one person (or group) show as
-  one matching card with the candidates to pick from (see [people.md](people.md#suggestions-1)).
-  Each candidate shows its picture, networks, how it is known and the reason.
+- Suggestions are not edited here. Everything that looks like the same person (or group) shows as
+  one suggestion card on the [People page](#people-page), where the user ticks the members to merge
+  (see [people.md](people.md#suggestions-1)).
 
 ## Channel view
 
@@ -997,7 +1062,8 @@ The channel view shows a single conversation (one network chat, one email thread
 exactly like a normal chat app. It opens from a source badge, a group row or a standalone row.
 
 - The header shows the conversation's title and its network as a glyph and plain label.
-- In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile).
+- In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
+  and a **Call** button sits next to the "…" menu (see [Call](#call)).
 - In a group chat, every incoming message shows its sender's name. Tapping the name opens that
   sender's contact profile.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
@@ -1366,10 +1432,83 @@ code where it can be used at once. The research and the options weighed are in
 
 ## Search
 
-Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
-identity names and handles.
+Full-text search uses the FTS5 index over item summaries, stripped bodies, voice-note transcripts
+(see [Voice notes and translation](#voice-notes-and-translation)), person names, and identity
+names and handles. A light in-memory rerank on top of it adds typo-tolerant name matching and the
+ranking below.
 
-Hub search and New conversation show their results in groups (see
+### Hub search
+
+Hub search shows **one list**, ranked by relevance, not separate sections. It mixes people, chats,
+messages, files, media, shared locations, links, events and calls, so a strong person match comes
+before a weak message match.
+
+- **People** are found by name, handle, email address or phone number, and, while Graph is on, by
+  what Graph knows (see [graph.md](graph.md#connections)): the city, region or country they live
+  in ("Bratislava", "Slovakia"), their employer ("Initech"), the title of a group chat they are in,
+  and the name of a circle they belong to. This answers "Who do I know at…" questions in the main
+  search.
+- Each person result says **why it matched** under the name: "Lives in Bratislava", "Works at
+  Initech", "In the group 'Climbing'", "In the circle 'Climbing'", a handle or email address that
+  matched, or, for a name match, how the person is known ("In your LinkedIn connections"). It
+  shows the glyphs of the networks the person can be reached on. Tapping one lists their channels
+  as in [New conversation](#new-conversation): **Open** an existing chat or **Message** on a network
+  with no conversation yet.
+- **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
+  the list is not listed again. Tapping one opens it.
+- **Messages** (and files, media, locations, links, events and calls) show the sender, the
+  conversation and the snippet with the match, and a small glyph for their type. Tapping one opens
+  its conversation.
+- **More on <network>**: live results from the networks follow the ranked list as they arrive, as
+  described below.
+- Results stay scoped to the active profile as described in
+  [Search and filters](#search-and-filters); **Search everywhere** widens them.
+- A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
+
+#### Ranking
+
+Every result gets one score. The weights are constants in one place in the core
+(`api/searchrank.go`):
+
+```
+score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency) × diversity
+```
+
+- **match**, how well the text matched, from best to worst:
+
+  | Match | Weight |
+  |---|---|
+  | exact (the whole name or field is the query) | 1.00 |
+  | prefix (the name starts with the query) | 0.85 |
+  | word prefix (a word starts with each query word) | 0.70 |
+  | typo (each query word of 4 or more letters within 1 edit, or 2 edits from 8 letters, of a word) | 0.45 |
+  | substring (inside a word) | 0.30 |
+
+  Messages match through the full-text index: a whole-word match counts 0.75, a word-prefix match
+  0.65.
+- **field**, where it matched: name or chat title 1.0, handle, email or phone 0.8, a Graph fact
+  (city, employer, group, circle) 0.7, message text, file name or transcript 0.5.
+- **type**: person 1.0, chat 0.95, file 0.65, message, media, audio, location, link and event 0.6,
+  call 0.5.
+- **closeness**, for people, and for messages and chats through their conversation's person
+  (0 to 1, capped):
+  - how the person is known: someone the user chats with 0.5, a contact card 0.35, a directory
+    friend or connection 0.15, another directory member 0.05, a search result 0; a group chat
+    starts at 0.3;
+  - how much they talk: up to 0.2, growing with the number of messages (full at 1,000);
+  - how recently: up to 0.2, fading over about three months since the last activity;
+  - Graph's Keep in touch: starred +0.15, a hand-set cadence +0.05.
+- **recency**, for messages only: 1 for now, fading over about a month (`e^(−age in days ÷ 30)`).
+  With type chips and no query, messages are listed by time alone, newest first, with no
+  per-conversation limit.
+- **diversity**: within one conversation, each further message counts 0.6 times the one before
+  it, and at most 5 messages of one conversation are listed, so one long thread does not flood
+  the list. A person found several ways is listed once, with their best reason.
+- Ties go to the most recent, then the name. The list holds at most 60 results.
+
+### Search in other screens
+
+New conversation shows its results in groups (see
 [directory.md](directory.md#people-search)):
 
 1. **Chats**: threads whose title or person matches.
@@ -1401,11 +1540,12 @@ action. It is organised into sections.
 ### Sections
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
-  among them), any inline issues, and the phone calendar and call history sources.
+  and LocalSend among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
-- **People:** the [People directory](#people-directory), with the merge suggestions (see
-  [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
-  splitting people.
+- **People:** the [People page](#people-page): the merge suggestions (see
+  [people.md](people.md#suggestions)), with **Search everyone** opening the
+  [People directory](#people-directory). This is the one place for finding, merging and splitting
+  people.
 - **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
   networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
@@ -1419,7 +1559,7 @@ action. It is organised into sections.
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+  [email.md](email.md#rendering)). Bitchat's and LocalSend's privacy controls are on their accounts' settings pages.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
@@ -1465,8 +1605,8 @@ A search field filters the list by name or licence.
 | Archived | Overflow menu, and the channel rail |
 | Scheduled | Overflow menu and the channel rail's **Send later** while non-empty, and Settings → Messaging |
 | People | Settings → People |
-| Suggestions | Settings → People, at the top of the People directory |
-| Merge contacts | Settings → People: select people in the directory and tap **Merge**, or start from a suggestion's **Edit** or a person's Edit screen |
+| Suggestions | Settings → People (the People page) |
+| Merge contacts | Settings → People → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
 | Labels | Settings → Labels |
 | Broadcasts | Settings → Messaging, and New conversation → **New broadcast** |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
@@ -1479,9 +1619,10 @@ all people** opens the People directory.
 
 ## Graph settings
 
-- **Map** and **Connections** open from the rail's Graph section (see
-  [graph.md](graph.md#in-the-channel-rail)); everything else Graph shows is on the contact profile,
-  the person view and the hub (see [graph.md](graph.md#on-the-profile)).
+- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+  Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
+  else Graph shows is on the contact profile, the person view and the hub (see
+  [graph.md](graph.md#on-the-profile)).
 - **Graph** in Settings (its own section) opens the Graph settings screen:
   - the main switch with the state (On, Paused or Off) and a plain description of what Graph reads
     and that nothing leaves the device; turning it off asks **Keep Graph's data** or **Delete
@@ -1499,16 +1640,25 @@ all people** opens the People directory.
   chips gain **Moments**, and the person view shows moments in its timeline and a story ring on its
   header picture (see [graph.md](graph.md#moments)).
 
+## People page
+
+Settings → **People** opens the **People** page, which is about merging, not finding:
+
+- At the top, a **Search everyone** row ("Find anyone across your networks and contacts") opens the
+  [People directory](#people-directory) on its own page. A search icon in the top bar does the same.
+- Below it, the open merge suggestions as suggestion cards (see
+  [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
+  under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
+  directory list or search field under them.
+- With no open suggestions, the page says "No suggested merges right now." under the Search everyone
+  row.
+- The standalone Suggestions route (the same cards on their own) still opens from links.
+
 ## People directory
 
-The **People** screen lists everyone `most` knows, across every network, chat or no chat. It opens
-from Settings → People and from New conversation's **Browse all people**.
-
-- While merge suggestions are open, their cards (see [people.md](people.md#suggestions)) sit at the
-  top of the page under a header that says how many ("3 suggested merges"), where each is approved,
-  edited or dismissed in place. Tapping the header collapses or expands them; they start expanded and
-  scroll within a bounded area so the directory stays in view. The standalone Suggestions list
-  still opens from links.
+The **Search everyone** page (the People directory) lists everyone `most` knows, across every
+network, chat or no chat. It opens from the People page's **Search everyone** and from New
+conversation's **Browse all people**. It shows no suggestion cards.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.
@@ -1587,6 +1737,8 @@ in the hub's top bar, beside the "…" menu (one tap).
   - Discord: `https://discord.com/users/<id>`;
   - Reddit: `https://www.reddit.com/user/<username>`;
   - GitHub: `https://github.com/<login>`;
+  - XMPP: `xmpp:<bare JID>` (RFC 5122), which XMPP apps open as a chat; a group's anonymous occupant
+    has no code. Bonjour chat has none: its names are local to the Wi-Fi;
   - email: `mailto:<address>`, one chip per address;
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat

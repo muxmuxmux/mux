@@ -145,7 +145,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, c.gmailNetworkInfo(), c.githubNetworkInfo()), nil
+		return append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), c.githubNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -368,6 +368,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMedia(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleArrivals(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleReceipts(method, params); ok {
 			return result, err
 		}
@@ -378,6 +381,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return result, err
 		}
 		if result, ok, err := c.handleSpaces(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleMatrix(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handlePeople(method, params); ok {
@@ -407,6 +413,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if result, ok, err := c.handleRequests(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleGraph(method, params); ok {
 			return result, err
 		}
@@ -430,6 +439,21 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "bitchat.") {
 			if result, ok, err := c.handleBitchat(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "localsend.") {
+			if result, ok, err := c.handleLocalSend(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "kdeconnect.") {
+			if result, ok, err := c.handleKDEConnect(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "lan.") {
+			if result, ok, err := c.handleLAN(method, params); ok {
 				return result, err
 			}
 		}
@@ -479,9 +503,28 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
+	if localsendConversation(conv) {
+		// LocalSend sends only on the user's Send in the device's thread (localsend.md "Sending").
+		_, items, err := c.localsendSendTo(conv.ID, "", nil, text)
+		if err != nil {
+			return nil, err
+		}
+		if clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return items[len(items)-1], nil
+	}
 	if bitchatConversation(conv) {
 		// Bitchat sends only on the user's Send (bitchat.md).
 		it, err := c.sendBitchat(conv, text)
+		if err == nil && clearDraft {
+			c.clearConversationDraft(convID)
+		}
+		return it, err
+	}
+	if kdeconnectConversation(conv) {
+		// KDE Connect shares only on the user's Send (kdeconnect.md).
+		it, err := c.sendKDEConnect(conv, text)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}

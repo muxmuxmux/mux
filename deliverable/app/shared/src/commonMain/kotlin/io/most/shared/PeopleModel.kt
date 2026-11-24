@@ -232,6 +232,24 @@ data class TimelineEntry(
 @Serializable
 data class SuggestionView(val id: String, val reason: String = "", val persons: List<PersonSummary> = emptyList())
 
+/** An account a 1:1 conversation with the identity belongs to. */
+@Serializable
+data class IdentityAccount(val identityId: Long, val accountId: String = "")
+
+/** A card member's context: its 1:1 message count and the accounts its identities talk through. */
+@Serializable
+data class MemberDetail(val personId: Long, val messages: Int = 0, val accounts: List<IdentityAccount> = emptyList())
+
+/** A cluster of persons that look like the same person (people.md "Suggestions"), anchor first. */
+@Serializable
+data class ClusterView(
+    val id: String,
+    val title: String = "",
+    val reasons: List<String> = emptyList(),
+    val persons: List<PersonSummary> = emptyList(),
+    val details: List<MemberDetail> = emptyList(),
+)
+
 @Serializable
 data class MergeResult(val personId: Long = 0)
 
@@ -405,6 +423,18 @@ suspend fun Api.acceptSuggestion(id: String, personIds: List<Long> = emptyList()
 
 suspend fun Api.dismissSuggestion(id: String) {
     client.call("people.dismiss", buildJsonObject { put("suggestion_id", id) })
+}
+
+/** The open suggestions as clusters, one suggestion card each (people.md "Suggestions"). */
+suspend fun Api.suggestionClusters(): List<ClusterView> = client.request("people.clusters")
+
+/** Merges the ticked members of a card and dismisses each of them against the unticked [rest]. */
+suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>): MergeResult =
+    client.request("people.cluster_merge", buildJsonObject { put("person_ids", longs(chosen)); put("rest_ids", longs(rest)) })
+
+/** Dismisses every given person against every other (a card's Dismiss). */
+suspend fun Api.dismissCluster(personIds: List<Long>) {
+    client.call("people.cluster_dismiss", buildJsonObject { put("person_ids", longs(personIds)) })
 }
 
 suspend fun Api.merge(personIds: List<Long>, identityIds: List<Long> = emptyList()): MergeResult =

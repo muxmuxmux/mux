@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
  * code, contacts, calendar and file-import sources counts, so a newly added chat network (Reddit, Discord) needs no change.
  */
 private fun isChatNetwork(n: String): Boolean =
-    n.isNotEmpty() && n !in setOf("gmail", "imap", "email", "github", "gcal") &&
+    n.isNotEmpty() && n !in setOf("gmail", "outlook", "imap", "email", "github", "gcal") &&
         !n.endsWith("contacts") && !n.endsWith("calendar") && !n.endsWith("export")
 
 /** The identity a new chat or group on a network goes to: phone JIDs before LIDs, then with a phone. */

@@ -194,6 +194,18 @@ func kindLabel(kind string) string {
 
 // sendMedia stores the picked file as a blob and sends it.
 func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
+	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && localsendConversation(conv) {
+		// A file to a LocalSend device, on the user's Send in its thread (localsend.md "Sending").
+		_, items, err := c.localsendSendTo(conv.ID, "", []localsendOutFile{{Path: p.Path, Mime: p.Mime, Name: p.Name}}, p.Caption)
+		if err != nil {
+			return nil, err
+		}
+		return items[0], nil
+	}
+	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && kdeconnectConversation(conv) {
+		// A file share, only on the user's Send (kdeconnect.md).
+		return c.sendKDEConnectMedia(conv, p)
+	}
 	conv, err := c.chatConversation(p.ConversationID)
 	if err != nil {
 		return nil, err

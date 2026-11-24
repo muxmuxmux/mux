@@ -178,7 +178,7 @@ fun BroadcastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (L
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Broadcasts") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Broadcasts") }, navigationIcon = { BackIconButton(onBack) })
     }, floatingActionButton = {
         FloatingActionButton(onClick = onNew) { Icon(Glyphs.Add, contentDescription = "New broadcast", modifier = Modifier.size(24.dp)) }
     }) { padding ->
@@ -246,7 +246,7 @@ fun NewBroadcastScreen(api: Api, onBack: () -> Unit, onCreated: (Long) -> Unit) 
     PlatformBackHandler(enabled = pv != null) { preview = null }
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (pv == null) "New broadcast" else "Review") },
-            navigationIcon = { TextButton(onClick = { if (pv != null) preview = null else onBack() }) { Text("Back") } })
+            navigationIcon = { BackIconButton { if (pv != null) preview = null else onBack() } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
@@ -363,7 +363,7 @@ private fun channelLabel(c: BroadcastChannel?, network: String): String {
     if (c == null) return base
     return when {
         c.kind == "email_thread" && c.title.isNotBlank() -> "$base · ${c.title}"
-        c.accountId.isNotBlank() && network == "gmail" -> "$base · ${c.accountId.substringAfter(':')}"
+        c.accountId.isNotBlank() && network in EmailNetworks -> "$base · ${c.accountId.substringAfter(':')}"
         else -> base
     }
 }
@@ -399,7 +399,7 @@ fun BroadcastScreen(api: Api, broadcastId: Long, onBack: () -> Unit, onOpenConve
     }
     val b = broadcast
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Broadcast") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+        TopAppBar(title = { Text("Broadcast") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
