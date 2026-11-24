@@ -39,6 +39,8 @@ func init() {
 		}},
 		AdjustLoginStep: adjustLinkedInStep,
 		OwnHandle:       linkedInOwnHandle,
+		// Message requests (requests.md).
+		AcceptMessageRequest: LinkedInAcceptMessageRequest,
 	})
 }
 

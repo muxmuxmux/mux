@@ -47,6 +47,9 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
     val drafts: Boolean get() = filter == RailFilter.Drafts
 
+    /** The Requests entry: pending requests in place of the threads (requests.md "Requests view"). */
+    val requests: Boolean get() = filter == RailFilter.Requests
+
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
         if (filter != null) filter.apply(f)
@@ -79,7 +82,9 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
     Drafts("drafts", "Drafts", "No drafts"),
     Snoozed("snoozed", "Snoozed", "Nothing snoozed"),
     Archived("archived", "Archived", "Nothing archived"),
-    Muted("muted", "Muted", "No muted chats");
+    Muted("muted", "Muted", "No muted chats"),
+    /** Pending requests, shown in place of the threads (requests.md "Requests view"). */
+    Requests("requests", "Requests", "No requests");
 
     /** The hub filter it applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter = when (this) {
@@ -87,6 +92,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Snoozed -> f.copy(snoozedOnly = true)
         Archived -> f.copy(archivedOnly = true)
         Muted -> f.copy(mutedOnly = true)
+        Requests -> f // its rows are the requests, not threads
     }
 
     /** Whether a thread the core listed belongs to it. */
@@ -95,6 +101,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Snoozed -> snoozePending(t)
         Archived -> t.archived
         Muted -> t.muted
+        Requests -> false
     }
 
     /** Its rail channel. */
@@ -103,6 +110,9 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
 
 /** The rail's Drafts entry (views.md "Drafts"). */
 val DraftsChannel = RailFilter.Drafts.channel
+
+/** The rail's Requests entry: a filter whose rows are the pending requests (requests.md). */
+val RequestsChannel = RailFilter.Requests.channel
 
 /** The rail's Muted entry: a filter, like Drafts (views.md "Channel rail"). */
 val MutedChannel = RailFilter.Muted.channel
@@ -133,7 +143,7 @@ enum class RailView(val label: String, val filter: RailFilter? = null) {
     Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
-    Requests("Requests"),
+    Requests("Requests", RailFilter.Requests),
 }
 
 /** What decides which of the rail's top entries show. */

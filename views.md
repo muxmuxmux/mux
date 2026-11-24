@@ -220,17 +220,18 @@ list) is narrowed to the space beside it.
   7. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
   8. **Requests**, while there is something in Requests, with a count badge of pending requests:
-     opens the Requests view (see [requests.md](requests.md#in-the-hub-and-the-rail)).
+     filters the hub to the pending requests, shown in place of the hub's rows with the rail still
+     open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
-  Drafts, Snoozed, Archived and Muted are filters, like the channels below: tapping one narrows
-  the hub list in place, the rail stays open, and the top bar shows the filter's glyph and name
-  ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
-  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away. Search
-  under any of them is the full search (people, chats, messages and content) scoped to that
-  filter's threads (see [Search and filters](#search-and-filters)). Map, Send later and Requests
-  are destinations: tapping one opens
-  its screen and leaves the hub's filter as it was. Send later stays a screen because it lists
-  scheduled messages, not threads.
+  Drafts, Snoozed, Archived, Muted and Requests are filters, like the channels below: tapping one
+  narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
+  name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
+  archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
+  Requests the rows are the pending requests with their own actions. Search under any of them is
+  the full search (people, chats, messages and content) scoped to that filter's threads (see
+  [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
+  opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
+  lists scheduled messages, not threads.
 - Under a divider, the channels: one entry per chat network the user has an account on, then
   **Phone** while the phone's call history is in use (see [phone.md](phone.md#in-the-hub)), then
   **Quick Share** while Quick Share arrivals are in use (see

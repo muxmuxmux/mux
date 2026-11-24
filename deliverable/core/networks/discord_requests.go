@@ -91,7 +91,7 @@ func DiscordRequests(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRe
 			fr.Name = fr.Handle
 		}
 		out = append(out, PolledRequest{Kind: requestFriend, NativeID: fr.UserID, Name: fr.Name, Handle: fr.Handle,
-			Avatar: fr.Avatar, Context: "Friend request", URL: "https://discord.com/channels/@me"})
+			Avatar: fr.Avatar, Context: "Friend request", URL: "https://discord.com/users/" + fr.UserID})
 	}
 	return out, nil
 }

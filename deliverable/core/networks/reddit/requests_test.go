@@ -1,7 +1,10 @@
 package reddit
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"maunium.net/go/mautrix"
@@ -42,5 +45,43 @@ func TestChatRequestsFromSync(t *testing.T) {
 	c.noteInvites(&left)
 	if got = c.ChatRequests(); len(got) != 0 {
 		t.Fatalf("after leaving = %+v", got)
+	}
+}
+
+// TestAnswerChatRequest checks the accept and decline of a chat request (requests.md): a join or a
+// leave of the invited room on Reddit's chat server, after which the request is gone. A room that
+// is not a pending request is never touched.
+func TestAnswerChatRequest(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.EscapedPath())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"room_id":"!x:reddit.com"}`))
+	}))
+	t.Cleanup(srv.Close)
+	cli, err := mautrix.NewClient(srv.URL, me, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := &UserLoginMetadata{UserID: me, Invites: map[id.RoomID]*ChatRequest{
+		"!a:reddit.com": {Inviter: alice}, "!b:reddit.com": {Inviter: alice}}}
+	c := &RedditClient{login: &bridgev2.UserLogin{UserLogin: &database.UserLogin{Metadata: meta}}}
+	c.cli.Store(cli)
+	ctx := context.Background()
+	if err = c.AnswerChatRequest(ctx, "!a:reddit.com", true); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.AnswerChatRequest(ctx, "!b:reddit.com", false); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.AnswerChatRequest(ctx, "!c:reddit.com", true); err == nil {
+		t.Fatal("a room that is not a pending request was answered")
+	}
+	if len(calls) != 2 || calls[0] != "POST /_matrix/client/v3/rooms/%21a:reddit.com/join" ||
+		calls[1] != "POST /_matrix/client/v3/rooms/%21b:reddit.com/leave" {
+		t.Fatalf("calls = %v", calls)
+	}
+	if got := c.ChatRequests(); len(got) != 0 {
+		t.Fatalf("requests left = %+v", got)
 	}
 }

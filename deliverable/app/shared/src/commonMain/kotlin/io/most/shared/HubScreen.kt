@@ -174,7 +174,8 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (session.showsResults) emptyList()
+        if (channel?.requests == true) emptyList()
+        else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
@@ -383,6 +384,10 @@ fun HubScreen(
                             onAddTo = onEditPerson)
                     }
                 }
+                // The Requests filter shows the pending requests in place of the threads (requests.md).
+                channel?.requests == true -> RequestsList(api, onOpenConversation = { id, _ ->
+                    scope.launch { api.conversation(id)?.let(onOpenConversation) }
+                })
                 // Only until the first hub list arrives: a slim bar, not words (views.md "Hub list").
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
