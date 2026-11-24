@@ -1066,22 +1066,55 @@ channel view. Email bubbles are not transcribed or translated.
 ### Translating what the user receives
 
 - A long-press on a message bubble with text opens a small menu with **Translate**.
-- Translate detects the message's language on the device and translates it into the **translation
-  language**, a setting that defaults to the device's language when it can be translated into, and
-  English otherwise.
+- Translate translates the message into the conversation's incoming target language (see
+  [Per-conversation translation settings](#per-conversation-translation-settings)), which defaults to
+  the **translation language**, a setting that defaults to the device's language when it can be
+  translated into, and English otherwise. The source language is the conversation's incoming source
+  when one is set; otherwise it is detected on the device. A set source is never overridden by
+  detection.
 - The translated text replaces the bubble's text, with a line under it, "Translated from Slovak ·
   Show original". Tapping it switches between the original and the translation.
-- When the message is already in the translation language, or its language cannot be recognized
-  or translated on the device, the bubble says so and keeps the original.
+- When the message is already in the target language, or it cannot be translated on the device, the
+  bubble says so and keeps the original.
+- When its language cannot be recognized, the bubble offers **Translate as Mongolian (Latin)** and
+  **Choose language…** instead, and translates the message from the language picked.
 - A translation made by OPUS-MT, the engine used for Mongolian (see
   [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
   translation (OPUS-MT)" in the line under it, so it is never mistaken for a reliable one.
 - The message's **Info** names the engine that translated it (Gemini Nano, ML Kit or OPUS-MT) and,
-  for a voice note, the speech model that transcribed it.
+  for a voice note, the speech model that transcribed it. For Mongolian written in Latin letters it
+  also shows the Cyrillic text the translation was made from.
 - The same menu holds **Always translate incoming**, a per-conversation setting. While it is on,
   every incoming message with text in that conversation is shown translated, with the same toggle
   back to the original. The user's own messages are left as they are.
 - Translations are stored locally per item, like transcripts. A transcript can be translated too.
+
+#### Mongolian in Latin letters
+
+Mongolian is often written in Latin letters in chats, with abbreviations and slang ("oor gazar ymar
+unetei bga bol"). Language detection does not recognize it, and the Mongolian engine expects
+Cyrillic. So when the source is **Mongolian (Latin)**, or it is Mongolian and the message is written
+mostly in Latin letters, the message is first transliterated to Cyrillic on the device, then
+translated ("өөр газар ямар үнэтэй байгаа бол").
+
+- The transliteration is rule-based: digraphs (kh, ch, sh, ts, zh, ya, yo, yu, ye), vowel pairs,
+  "i" after a vowel as "й", ö and ü, and Mongolian vowel harmony for o/ө and u/ү (front-vowel words
+  take ө and ү). Word-initial "y" before a consonant is read as ү.
+- A small dictionary covers common chat abbreviations and slang first, such as bga → байгаа,
+  bn → байна, ym → юм, bol → бол, uu → уу, sn → сайн, bh → байх and bhgu → байхгүй.
+- The Cyrillic intermediate is stored with the translation and shown in the message's Info, so the
+  user can judge it. The result keeps the "Low-quality translation (OPUS-MT)" label.
+
+#### Per-conversation translation settings
+
+The contact profile and the group profile have a **Translation** section with the conversation's
+settings, the same ones the composer's translate mode and the bubble menu use, so they always agree:
+
+- **Incoming**: the source language (**Detect**, a language, or Mongolian (Latin)), the target
+  language, and **Always translate incoming**.
+- **Outgoing**: the send pair (from and to), and **Always translate when sending**.
+
+A contact profile's settings apply to all of the person's 1:1 conversations.
 
 #### Translation models
 
