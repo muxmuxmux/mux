@@ -693,11 +693,15 @@ type NetworkResult struct {
 }
 
 type networkCache struct {
-	gen   int64
-	limit int
-	at    time.Time
-	res   *NetworkResult
+	gen      int64
+	limit    int
+	unlinked bool
+	at       time.Time
+	res      *NetworkResult
 }
+
+// UnlinkedCircle is the circle of the people with no link, when the network includes them.
+const UnlinkedCircle = -1
 
 // addressBooks are identity networks that are not ways to reach someone.
 var addressBooks = map[string]bool{"androidcontacts": true, "maccontacts": true, "fbexport": true, "linkedinexport": true}
@@ -706,6 +710,13 @@ var addressBooks = map[string]bool{"androidcontacts": true, "maccontacts": true,
 // connected, limit > 0) and every link between them, each person tagged with their circle and what
 // the page's filters need. It is kept until Graph's data changes, for 10 minutes at most.
 func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) {
+	return g.NetworkWith(ctx, limit, false)
+}
+
+// NetworkWith is Network that, with [unlinked], also has the people with no link at all (after the
+// linked ones, outside the limit), in the circle UnlinkedCircle: the Graph page's minimum link
+// strength of 0 (graph.md "Graph page"). They come from the same people Network already loads.
+func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*NetworkResult, error) {
 	if limit < 0 {
 		limit = 0
 	}
@@ -716,7 +727,11 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 	gen := g.gen.Load()
 	g.netMu.Lock()
 	defer g.netMu.Unlock()
-	if c := g.netC; c != nil && c.gen == gen && c.limit == limit && g.now().Sub(c.at) < 10*time.Minute {
+	key := limit
+	if unlinked {
+		key = -1 - limit
+	}
+	if c := g.netU[key]; c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
 	n, err := g.networkOf(ctx)
@@ -760,6 +775,19 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 		}
 	}
 	label := communities(sorted, sub)
+	if unlinked {
+		var lone []int64
+		for id, p := range n.persons {
+			if p != nil && len(n.adj[id]) == 0 {
+				lone = append(lone, id)
+			}
+		}
+		sort.Slice(lone, func(i, j int) bool { return lone[i] < lone[j] })
+		for _, id := range lone {
+			label[id] = UnlinkedCircle
+			ids = append(ids, id)
+		}
+	}
 	keeps, err := g.keeps(ctx)
 	if err != nil {
 		return nil, err
@@ -802,7 +830,11 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 		byCircle[label[id]] = append(byCircle[label[id]], id)
 	}
 	for l, members := range byCircle {
-		res.Circles = append(res.Circles, NetworkCircle{ID: l, Name: circleName(n, members, hs), Count: len(members)})
+		name := "No links"
+		if l != UnlinkedCircle {
+			name = circleName(n, members, hs)
+		}
+		res.Circles = append(res.Circles, NetworkCircle{ID: l, Name: name, Count: len(members)})
 	}
 	sort.Slice(res.Circles, func(i, j int) bool {
 		if res.Circles[i].Count != res.Circles[j].Count {
@@ -819,7 +851,10 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 		}
 		return res.Links[i].B < res.Links[j].B
 	})
-	g.netC = &networkCache{gen: gen, limit: limit, at: g.now(), res: res}
+	if g.netU == nil {
+		g.netU = map[int]*networkCache{}
+	}
+	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), res: res}
 	return res, nil
 }
 

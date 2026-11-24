@@ -147,31 +147,82 @@ class GraphPageTest {
 
     @Test
     fun filters() {
-        assertEquals(setOf(1L, 2L, 3L, 4L), ids(applyNetworkFilters(net, NetworkFilters())))
-        assertEquals(setOf(2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(networks = setOf("telegram")))))
-        assertEquals(setOf(3L, 4L), ids(applyNetworkFilters(net, NetworkFilters(circles = setOf(2L)))))
-        assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(profile = "work"))))
-        assertEquals(setOf(1L, 2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(chatOnly = true))))
-        assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(keepInTouchOnly = true))))
-        assertEquals(setOf(1L, 3L), ids(applyNetworkFilters(net, NetworkFilters(place = "city:Ottawa"))))
+        // By default: links of strength 1 or more, so the 0.5 link is hidden; everyone still has one.
+        val all = applyNetworkFilters(net, NetworkFilters())
+        assertEquals(setOf(1L, 2L, 3L, 4L), ids(all))
+        assertEquals(2, all.links.size)
+        assertEquals(setOf(2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(network = "telegram", minStrength = 0))))
+        assertEquals(setOf(3L, 4L), ids(applyNetworkFilters(net, NetworkFilters(circle = 2L))))
+        assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0))))
+        assertEquals(setOf(1L, 3L), ids(applyNetworkFilters(net, NetworkFilters(place = "city:Ottawa", minStrength = 0))))
         assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(maxPeople = 2))))
-        // A minimum strength drops weak links, and people left with none.
-        val strong = applyNetworkFilters(net, NetworkFilters(minStrength = 1.0))
-        assertEquals(2, strong.links.size)
-        assertEquals(setOf(1L, 2L, 3L, 4L), ids(strong))
-        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 1.8))))
+        // A minimum strength drops weaker links, and people left with none.
+        assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 2))))
         // Links only between people still shown.
-        val work = applyNetworkFilters(net, NetworkFilters(profile = "work"))
-        assertTrue(work.links.isEmpty())
+        assertTrue(applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0)).links.isEmpty())
         assertTrue(!NetworkFilters(spacing = 2f).narrowing)
         // Spacing never changes who is drawn, so moving it keeps the same people and simulation.
         assertEquals(NetworkFilters(), NetworkFilters(spacing = 2f).people)
-        assertEquals(NetworkFilters(chatOnly = true), NetworkFilters(chatOnly = true, spacing = 0.5f).people)
-        assertTrue(NetworkFilters(chatOnly = true).narrowing)
+        assertEquals(NetworkFilters(network = "email"), NetworkFilters(network = "email", spacing = 0.5f).people)
+        assertTrue(NetworkFilters(network = "email").narrowing)
+        // Chips carry their counts, the largest first.
         val choices = filterChoices(net)
-        assertEquals(listOf("email", "telegram", "whatsapp"), choices.networks)
-        assertTrue(choices.places.any { it.first == "city:Ottawa" } && choices.places.any { it.first == "country:CA" })
-        assertEquals(2.0, choices.maxStrength)
+        assertEquals(listOf("telegram" to 2, "whatsapp" to 2, "email" to 1), choices.networks)
+        assertEquals("country:CA" to "CA 2", choices.places.first())
+        assertTrue(choices.places.any { it == "city:Ottawa" to "Ottawa 2" })
+    }
+
+    /** Within a chip group one choice at most: picking another replaces it, picking it again clears it (everyone). */
+    @Test
+    fun exclusiveChips() {
+        var f = NetworkFilters()
+        f = f.copy(network = exclusiveChoice(f.network, "gmail"))
+        assertEquals("gmail", f.network)
+        f = f.copy(network = exclusiveChoice(f.network, "discord"))
+        assertEquals("discord", f.network, "Discord replaces Gmail")
+        f = f.copy(network = exclusiveChoice(f.network, "discord"))
+        assertEquals(null, f.network, "tapping the chosen chip again shows everyone")
+        assertEquals(2L, exclusiveChoice<Long>(null, 2L))
+        assertEquals(null, exclusiveChoice(2L, 2L))
+        assertEquals(NetworkFilters(), f)
+    }
+
+    /** Max people defaults to 1000 within how many there are; minimum strength runs 0..the strongest whole link, default 1. */
+    @Test
+    fun sliderCaps() {
+        assertEquals(1000, NetworkFilters().maxPeople)
+        assertEquals(1, NetworkFilters().minStrength)
+        assertEquals(4, maxPeopleCap(4))
+        assertEquals(1, maxPeopleCap(0))
+        // The strongest link here is 2.0: the slider's top is 2, which still shows someone.
+        assertEquals(2, minStrengthCap(net))
+        assertTrue(applyNetworkFilters(net, NetworkFilters(minStrength = minStrengthCap(net))).nodes.isNotEmpty())
+        assertEquals(1, minStrengthCap(net.copy(links = listOf(GraphNetworkLink(1, 2, 0.4)))))
+        assertEquals(1, minStrengthCap(net.copy(links = emptyList())))
+        // More than there are keeps everyone.
+        assertEquals(4, applyNetworkFilters(net, NetworkFilters(maxPeople = 1000)).nodes.size)
+    }
+
+    /** A minimum strength of 0 includes people with no link at all, with no link drawn; 1 or more leaves them out. */
+    @Test
+    fun zeroLinkPeople() {
+        val withLone = net.copy(nodes = net.nodes + GraphNetworkNode(GraphPerson(9, "Erin"), circle = -1, strength = 0.0),
+            circles = net.circles + GraphNetworkCircle(-1, "No links", 1))
+        assertTrue(NetworkFilters(minStrength = 0).wantsUnlinked && !NetworkFilters().wantsUnlinked)
+        val zero = applyNetworkFilters(withLone, NetworkFilters(minStrength = 0))
+        assertEquals(setOf(1L, 2L, 3L, 4L, 9L), ids(zero))
+        assertTrue(zero.links.none { it.a == 9L || it.b == 9L })
+        assertEquals(3, zero.links.size, "every link, the weak one too")
+        assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters(minStrength = 1))))
+        // In the picture, the unlinked person settles clear of everyone (no overlap).
+        val (nodes, links) = forceDataOf(zero)
+        val s = ForceSim(nodes, links)
+        s.settle()
+        val i = s.indexOf(9L)
+        for (j in 0 until s.n) if (j != i) {
+            val dx = s.x[i] - s.x[j]; val dy = s.y[i] - s.y[j]
+            assertTrue(sqrt(dx * dx + dy * dy) >= s.radiusOf(i) + s.radiusOf(j) - 0.01f)
+        }
     }
 
     @Test
