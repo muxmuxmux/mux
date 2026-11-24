@@ -522,9 +522,10 @@ knows, which answers "Who do I know at…":
 - **Circles**: a circle's name finds its members, "In the circle 'Climbing'".
 - Starred people and people with a hand-set cadence rank a little higher (see
   [views.md](views.md#ranking)).
-- The core keeps an index of these terms in memory, rebuilt when Graph's data changes or after an
-  hour, so a search does not recompute circles. With Graph off or paused, search finds none of
-  these and works as before.
+- The core keeps an index of these terms in memory, built when Graph opens and rebuilt in the
+  background when Graph's data changes or after an hour, so a search never waits for circles to be
+  recomputed; until the rebuild finishes, search uses the previous index. With Graph off or
+  paused, search finds none of these and works as before.
 
 ## Privacy
 
