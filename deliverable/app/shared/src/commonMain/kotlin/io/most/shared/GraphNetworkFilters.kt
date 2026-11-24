@@ -1,5 +1,8 @@
 package io.most.shared
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 // The Graph page's filters and sliders (graph.md "Graph page"), as plain functions over the
 // network the core sends, so they are cheap to test and never touch the simulation's code.
 
@@ -21,11 +24,57 @@ data class NetworkFilters(
     val minStrength: Double = 0.0,
     /** Link length and push, 1 by default. */
     val spacing: Float = 1f,
-    /** Only people within this many links of the selected person; 0 for off. */
-    val hops: Int = 0,
 ) {
+    /** The filters that decide who is drawn: everything but spacing, which only spreads the picture. */
+    val people: NetworkFilters get() = copy(spacing = 1f)
+
     /** Whether anything narrows the picture (spacing only spreads it). */
-    val narrowing: Boolean get() = this.copy(spacing = 1f) != NetworkFilters()
+    val narrowing: Boolean get() = people != NetworkFilters()
+}
+
+/** Where the filter panel goes (graph.md "The filter panel"): docked at the bottom, or at the side. */
+sealed interface FilterPanelPlace {
+    /** At the bottom, at most [maxHeightDp] tall. */
+    data class Bottom(val maxHeightDp: Float) : FilterPanelPlace
+    /** On the right, [widthDp] wide. */
+    data class Side(val widthDp: Float) : FilterPanelPlace
+}
+
+/** The bottom panel's share of the page's height at most, and the side panel's width. */
+const val FilterPanelMaxShare = 0.4f
+const val FilterPanelSideDp = 340f
+/** From this width on, the panel is at the side. */
+const val FilterPanelWideDp = 600f
+
+fun filterPanelPlace(widthDp: Float, heightDp: Float): FilterPanelPlace =
+    if (widthDp >= FilterPanelWideDp) FilterPanelPlace.Side(FilterPanelSideDp) else FilterPanelPlace.Bottom(heightDp * FilterPanelMaxShare)
+
+/**
+ * The filter panel's state: open or closed; the Filters button toggles it, its close and the system
+ * Back close it. [insetBottomPx] and [insetEndPx] are the space it takes, which Fit all and the
+ * floating controls keep clear of.
+ */
+class FilterPanelState {
+    var open: Boolean by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var insetBottomPx: Float by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+    var insetEndPx: Float by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+
+    fun toggle() { open = !open; if (!open) clearInsets() }
+    fun close() { open = false; clearInsets() }
+
+    /** The panel's measured size, in pixels, for where it is placed. */
+    fun measured(place: FilterPanelPlace, widthPx: Float, heightPx: Float) {
+        if (!open) return clearInsets()
+        when (place) {
+            is FilterPanelPlace.Bottom -> { insetBottomPx = heightPx; insetEndPx = 0f }
+            is FilterPanelPlace.Side -> { insetEndPx = widthPx; insetBottomPx = 0f }
+        }
+    }
+
+    private fun clearInsets() { insetBottomPx = 0f; insetEndPx = 0f }
 }
 
 /** The choices the filter sheet offers, from the people on the page. */
@@ -40,26 +89,12 @@ fun filterChoices(net: GraphNetwork): FilterChoices {
     return FilterChoices(networks, countries + cities, net.links.maxOfOrNull { it.weight } ?: 0.0)
 }
 
-/** People within [hops] links of [from], [from] included. */
-fun hopsFrom(links: List<GraphNetworkLink>, from: Long, hops: Int): Set<Long> {
-    val adj = HashMap<Long, MutableList<Long>>()
-    for (l in links) { adj.getOrPut(l.a) { mutableListOf() }.add(l.b); adj.getOrPut(l.b) { mutableListOf() }.add(l.a) }
-    val seen = hashSetOf(from)
-    var frontier = listOf(from)
-    repeat(hops) {
-        val next = ArrayList<Long>()
-        for (p in frontier) for (q in adj[p].orEmpty()) if (seen.add(q)) next.add(q)
-        frontier = next
-    }
-    return seen
-}
-
 /**
  * The network as filtered: people who pass every filter, the links among them that are strong
  * enough, then (for a minimum strength) without people left with no link, then the most connected
- * [NetworkFilters.maxPeople], then (with a selection and hops) only those within reach of it.
+ * [NetworkFilters.maxPeople].
  */
-fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters, selectedId: Long? = null): GraphNetwork {
+fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     var nodes = net.nodes.filter { n ->
         (f.networks.isEmpty() || n.networks.any { it in f.networks }) &&
             (f.circles.isEmpty() || n.circle in f.circles) &&
@@ -76,10 +111,6 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters, selectedId: Long? 
         nodes = nodes.filter { it.person.id in linked }
     }
     if (f.maxPeople > 0 && nodes.size > f.maxPeople) nodes = nodes.sortedByDescending { it.strength }.take(f.maxPeople)
-    if (f.hops > 0 && selectedId != null && nodes.any { it.person.id == selectedId }) {
-        val reach = hopsFrom(links, selectedId, f.hops)
-        nodes = nodes.filter { it.person.id in reach }
-    }
     ids = nodes.mapTo(HashSet()) { it.person.id }
     links = links.filter { it.a in ids && it.b in ids }
     return net.copy(nodes = nodes, links = links)

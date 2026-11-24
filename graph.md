@@ -528,12 +528,15 @@ picture, for fun and for seeing one's circles at a glance.
 
 - **What is on it.** Everyone with at least one link, and every link among them; there is no cap
   (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
-  colour, at the size a picked person used to have (26) and a little larger the more connected
-  they are; a person with no picture shows their initial. Links within a circle take the circle's
-  colour, links across circles are faint grey, and a stronger link is thicker. Names show under
-  people once they are big enough on screen. There is no caption over the picture.
+  colour: a radius of 32 at the picture's own scale, up to 42 the more connected they are, and 48
+  when selected; a person with no picture shows their initial. Link length and push are sized so
+  faces don't overlap at rest. Links within a circle take the circle's colour, links across
+  circles are faint grey, and a stronger link is thicker. **Names** show under people as the user
+  zooms in, the most connected first (from a zoom of 0.45) and everyone's by a zoom of 0.8, on a
+  soft halo in the surface colour so they stay legible over links. There is no caption over the
+  picture.
 - **The colours are circles**, not networks: each colour is one circle, a group of people found
-  from how they are linked (see [Circles](#circles)). The filter sheet says so and lists every
+  from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
   circle's colour, name and size, each a filter; nothing over the picture labels the colours.
 - **It is alive.** The picture is a force simulation: people push each other apart and links pull
   them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
@@ -564,10 +567,22 @@ picture, for fun and for seeing one's circles at a glance.
     everyone else, their links included; the matches' connections are not highlighted. Picking a
     result from the list selects that one person, moves the picture to them and zooms in, and
     closes the search. Clearing the text or closing the search restores the picture;
-  - **Filters**: a sheet (below);
+  - **Filters**: opens or closes the filter panel (below);
   - **Share**: see [Sharing a picture](#sharing-a-picture);
-  - **Fit all**: shows the whole picture again.
-- **Filters** (the sheet), each narrowing who is drawn; links are kept only between people still
+  - **Fit all**: shows the whole picture again, in the part of the page the filter panel leaves
+    free.
+- **The filter panel** keeps the picture in view while filters change. It is not modal: there is
+  no scrim, and the picture stays fully interactive (drag, pan, pinch, tap) beside it. On a phone
+  it is docked at the bottom, at most 40% of the page's height; on a window at least 600 dp wide it
+  is a side panel on the right, 340 dp wide. It scrolls inside itself. It closes with the Filters
+  button again, its ✕, or the system Back. The floating controls and a selected person's card move
+  so they stay clear of it.
+- **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
+  their places and the picture settles gently around the change (no new tangle), and the view
+  follows so the filtered people stay in view in the free part of the page, until the user pans or
+  zooms. **Spacing** changes only the link length and push, never who is drawn: the picture
+  spreads or tightens in place, gently reheated.
+- **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
   drawn. Each group of choices (circles, networks, profiles, people, places) is **one row of chips
   that scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
   edge, hinting there is more:
@@ -579,8 +594,7 @@ picture, for fun and for seeing one's circles at a glance.
   - **Starred or Keep in touch only**;
   - **City or country**: one of the places people on the page live in;
   - sliders: **Max people** (the most connected first), **Minimum link strength** (weaker links
-    hidden, and people left with none), **Spacing** (link length and push), and **Hops from the
-    selected person** (off, 1, 2 or 3: only people within that many links of the selection).
+    hidden, and people left with none) and **Spacing** (link length and push).
   - **Reset** returns every filter to everyone.
 - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
