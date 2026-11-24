@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Where the next message goes: an existing 1:1, a network to start one on, or an email address. */
@@ -218,13 +220,9 @@ fun ReplyComposer(
     val scope = rememberCoroutineScope()
     var modeError by remember { mutableStateOf<String?>(null) }
     var modeBusy by remember { mutableStateOf(false) }
-    // Send later mode (views.md "Composer"): the chosen time, and whether the picker is open.
+    // Send later mode (views.md "Composer"): the chosen time; it combines with translate mode.
     var laterAt by remember { mutableStateOf<Long?>(null) }
-    var pickingTime by remember { mutableStateOf(false) }
     if (onSchedule == null && laterAt != null) laterAt = null
-    if (pickingTime) {
-        SendTimePicker(initialMillis = laterAt, onDismiss = { pickingTime = false }, onPicked = { laterAt = it; pickingTime = false })
-    }
     // Translate mode: the target language and a live preview of the draft's translation, from G's
     // engine. Only a Ready preview may be sent (views.md "Composer").
     val tr = LanguageTools.translation
@@ -246,16 +244,18 @@ fun ReplyComposer(
             .collect { preview = it }
     }
 
-    // Send, in whichever mode is on.
+    // Send, in whichever modes are on.
     fun sendNow() {
         val due = laterAt
         val to = translateTo
         when {
             due != null && onSchedule != null -> {
-                val text = draft.trim()
+                // With translate mode on too, the translation is scheduled, never the original.
+                val text = textToSchedule(draft, to != null && translate != null, preview) ?: return
+                sendTimeError(due, nowMillis())?.let { modeError = it; return }
                 modeBusy = true
                 scope.launch {
-                    try { onSchedule(text, due); onDraft(""); laterAt = null; modeError = null }
+                    try { onSchedule(text, due); onDraft(""); laterAt = null; preview = null; modeError = null }
                     catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
                     finally { modeBusy = false }
                 }
@@ -280,10 +280,12 @@ fun ReplyComposer(
 
     // The dropdown's top entries, above the channels (views.md "Composer").
     val modeEntries = buildList {
-        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) { translateTo = null; pickingTime = true })
+        // Each mode leaves the other as it is, so a translation can be scheduled.
+        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) {
+            if (laterAt == null) laterAt = defaultSendLaterTime(nowMillis(), localZoneId())
+        })
         if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate) {
-                laterAt = null
                 // The conversation's stored pair is the default: Always, then the last pair picked here.
                 val (f, t) = translate.startPair()
                 translateFrom = f?.ifBlank { null }
@@ -350,17 +352,19 @@ fun ReplyComposer(
             if (selected is ReplyTarget.Email && emailReply == null) {
                 RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
             }
-            // The field and Send are one pill: rounded outer corners, small inner ones, a 2 dp seam.
+            // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
-                RoundedField(draft, onDraft, "Message", Modifier.weight(1f),
-                    shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 5.dp, bottomEnd = 5.dp))
-                Spacer(Modifier.width(2.dp))
+                RoundedField(draft, onDraft, "Message", Modifier.weight(1f), shape = ComposerShape)
+                Spacer(Modifier.width(4.dp))
                 SendButton(p, emails, selected, sending || modeBusy, (if (translateTo != null) preview is TranslatePreview.Ready else draft.isNotBlank()), emailReply != null, ::sendNow, onPick,
-                    modeEntries, otherEntries, mode = when { laterAt != null -> Glyphs.Clock; translateTo != null -> Glyphs.Translate; else -> null })
+                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null))
             }
         }
     }
 }
+
+/** The one shape of the composer's field and Send button: half the 44 dp line height on every corner. */
+private val ComposerShape = RoundedCornerShape(22.dp)
 
 /** A rounded, borderless text field on a raised container. */
 @Composable
@@ -370,7 +374,7 @@ private fun RoundedField(
     placeholder: String,
     modifier: Modifier,
     singleLine: Boolean = false,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
+    shape: androidx.compose.ui.graphics.Shape = ComposerShape,
 ) {
     // A compact field (views.md "Composer"): 10 dp vertical padding instead of a 56 dp text field.
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
@@ -389,8 +393,8 @@ private fun RoundedField(
 }
 
 /**
- * Send, the right half of the field's pill: a paper plane (a clock in send-later mode, the translate
- * icon in translate mode), then the channel chip and its dropdown.
+ * Send, beside the field in the same shape: a paper plane with the modes' badges, then the compact
+ * channel control (the network icon alone) and its dropdown.
  */
 @Composable
 private fun SendButton(
@@ -404,30 +408,30 @@ private fun SendButton(
     onPick: (ReplyTarget) -> Unit,
     modeEntries: List<ComposerEntry> = emptyList(),
     otherEntries: List<ComposerEntry> = emptyList(),
-    mode: ImageVector? = null,
+    state: SendIconState = SendIconState(translate = false, later = false),
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val choices = p.channels.size + p.newChats.size + emails.size
-    Row(Modifier.height(44.dp).clip(RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp, topEnd = 22.dp, bottomEnd = 22.dp))
-        .background(MaterialTheme.colorScheme.primary),
+    Row(Modifier.height(44.dp).clip(ComposerShape).background(MaterialTheme.colorScheme.primary),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
-        Box(Modifier.size(width = 46.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = "Send", onClick = onSend),
+        val label = if (sending) "Sending" else state.description
+        Box(Modifier.size(width = 44.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = label, onClick = onSend),
             contentAlignment = Alignment.Center) {
-            Icon(mode ?: Glyphs.SendPlane, contentDescription = if (sending) "Sending" else "Send",
-                tint = onPrimary.copy(alpha = if (enabled) 1f else 0.55f), modifier = Modifier.size(22.dp))
+            SendIcon(state, label, onPrimary.copy(alpha = if (enabled) 1f else 0.55f))
         }
-        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) {
-            Spacer(Modifier.width(4.dp))
-            return@Row
-        }
-        Box(Modifier.width(1.dp).height(24.dp).background(onPrimary.copy(alpha = 0.35f)))
+        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) return@Row
         Box {
-            Row(Modifier.clickable { menu = true }.padding(start = 8.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                NetworkIconChip(if (replyingToEmail) "gmail" else selected.network, 22)
-                Icon(Glyphs.ArrowDown, contentDescription = "Choose channel", tint = onPrimary, modifier = Modifier.size(16.dp))
+            // Just the network icon: compact, no chevron, still opening the menu (views.md "Composer").
+            val network = if (replyingToEmail) "gmail" else selected.network
+            val channelName = if (replyingToEmail) "Email" else replyLabel(p, selected)
+            Box(Modifier.size(width = 34.dp, height = 44.dp)
+                .clickable(onClickLabel = "Change channel") { menu = true }
+                .semantics { contentDescription = "Send via $channelName, change" }
+                .padding(end = 6.dp),
+                contentAlignment = Alignment.Center) {
+                NetworkIconChip(network, 20)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 @Composable
@@ -477,6 +481,25 @@ private fun SendButton(
                 for (x in otherEntries) Feature(x)
             }
         }
+    }
+}
+
+/**
+ * The send icon: always the paper plane, with a small translate badge ("文A") at the top corner in
+ * translate mode and a clock badge at the bottom corner in send-later mode; both when both are on.
+ */
+@Composable
+private fun SendIcon(state: SendIconState, description: String, tint: androidx.compose.ui.graphics.Color) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(28.dp).semantics { contentDescription = description }) {
+        Icon(Glyphs.SendPlane, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp).align(Alignment.Center))
+        @Composable
+        fun Badge(icon: ImageVector, at: Alignment) = Box(
+            Modifier.align(at).size(13.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tint),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(10.dp)) }
+        if (state.translateBadge) Badge(Glyphs.Translate, Alignment.TopEnd)
+        if (state.clockBadge) Badge(Glyphs.Clock, Alignment.BottomEnd)
     }
 }
 
