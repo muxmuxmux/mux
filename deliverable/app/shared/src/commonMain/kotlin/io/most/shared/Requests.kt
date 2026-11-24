@@ -216,6 +216,11 @@ val RequestActionsInlineMinWidth = 400.dp
 /** Whether a request row of this width keeps its actions beside the text. */
 fun requestActionsInline(width: androidx.compose.ui.unit.Dp): Boolean = width >= RequestActionsInlineMinWidth
 
+/** A request action's menu colours: Decline (or Delete, Ignore) is destructive (views.md "Buttons"). */
+@Composable
+private fun requestMenuColors(key: String) =
+    if (key == "decline") destructiveMenuColors() else androidx.compose.material3.MenuDefaults.itemColors()
+
 /** The glyph of a request action, for its menu item and its icon button. */
 fun requestActionIcon(key: String): androidx.compose.ui.graphics.vector.ImageVector = when (key) {
     "accept" -> Glyphs.Check
@@ -312,13 +317,13 @@ private fun RequestItem(api: Api, row: RequestRow, busy: Boolean, error: String?
         // The menu holds everything not on the row (a long-press shows it too).
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             for (a in acts.menu) DropdownMenuItem(
-                leadingIcon = { Icon(requestActionIcon(a.key), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                leadingIcon = menuIcon(requestActionIcon(a.key)), colors = requestMenuColors(a.key),
                 text = { Text(a.label) }, enabled = !busy || a.key !in writes,
                 onClick = { menu = false; run(a.key) })
             if (acts.menu.isEmpty()) {
                 // Nothing else to offer: the long-press repeats the row's own actions.
                 for (a in listOfNotNull(acts.primary, acts.secondary)) DropdownMenuItem(
-                    leadingIcon = { Icon(requestActionIcon(a.key), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    leadingIcon = menuIcon(requestActionIcon(a.key)), colors = requestMenuColors(a.key),
                     text = { Text(a.label) }, enabled = !busy || a.key !in writes,
                     onClick = { menu = false; run(a.key) })
             }

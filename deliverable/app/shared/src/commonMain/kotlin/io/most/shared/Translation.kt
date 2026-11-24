@@ -416,11 +416,12 @@ class TranslateSend internal constructor(
                 always != null -> "Translate and send → ${languageName(always)}…"
                 else -> pairLabel()?.let { "Translate and send ($it)…" } ?: "Translate and send…"
             },
+            icon = Glyphs.Translate,
             enabled = draft().isNotBlank(),
             onClick = { presetAlways = always != null; open = true },
         ))
         if (always != null && conversationId != null) {
-            out += ComposerEntry(label = "Stop translating", onClick = { st.setConversation(conversationId, TranslatePrefs.SEND, "") })
+            out += ComposerEntry(label = "Stop translating", icon = MenuGlyphs.Block, onClick = { st.setConversation(conversationId, TranslatePrefs.SEND, "") })
         }
         return out
     }

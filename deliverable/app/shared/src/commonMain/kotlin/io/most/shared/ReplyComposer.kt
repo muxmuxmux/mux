@@ -433,7 +433,7 @@ private fun SendButton(
                 @Composable
                 fun Feature(x: ComposerEntry) = DropdownMenuItem(
                     enabled = x.enabled,
-                    leadingIcon = x.icon?.let { icon -> { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                    leadingIcon = menuIcon(x.icon),
                     text = { Text(x.label) },
                     onClick = { menu = false; x.onClick() },
                 )
