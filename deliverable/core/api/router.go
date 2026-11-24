@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"maunium.net/go/mautrix/event"
@@ -546,6 +547,8 @@ func (c *Core) markReadLocally(conv *store.Conversation) error {
 	if err := c.Store.MarkConversationRead(c.ctx, convID); err != nil {
 		return err
 	}
+	// A Mark unread start ends with the read (views.md "Message actions").
+	_ = c.Store.SetPref(c.ctx, unreadFromScope, strconv.FormatInt(convID, 10), "")
 	c.clearFiredReminder(convID)
 	if acc := c.gmailAccount(conv); acc != nil {
 		// Email read state syncs through IMAP \Seen (email.md).

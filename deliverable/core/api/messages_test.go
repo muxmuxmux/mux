@@ -175,3 +175,41 @@ func TestLinkPreviewFetching(t *testing.T) {
 		t.Fatal("fetching allowed in a Manual chat")
 	}
 }
+
+// TestMarkUnreadFrom: the unread count is the messages from others from the chosen one on, the start
+// is kept, Manual's opening keeps it, and marking read clears both (views.md "Message actions").
+func TestMarkUnreadFrom(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newBareCore(t)
+	st := c.Store
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "messenger:1", Kind: "chat", Network: "messenger"})
+	conv, _, _ := st.EnsureConversation(ctx, "!m:most.local", "messenger:1", "dm")
+	for _, it := range []*store.Item{
+		{NativeID: "$a", TS: 1000}, {NativeID: "$b", TS: 2000}, {NativeID: "$mine", TS: 2500, FromMe: true}, {NativeID: "$c", TS: 3000},
+	} {
+		it.AccountID, it.ConversationID, it.Kind, it.Summary = "messenger:1", conv, "message", "x"
+		if _, err := st.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, ok, err := c.handleChatActions("channel.mark_unread_from", []byte(`{"conversation_id":`+strconv.FormatInt(conv, 10)+`,"native_id":"$b"}`))
+	if !ok || err != nil {
+		t.Fatalf("mark_unread_from: %v %v", ok, err)
+	}
+	if got := res.(map[string]any)["unread_count"]; got != 2 {
+		t.Fatalf("unread count %v, want 2 ($b and $c)", got)
+	}
+	if f, _ := c.features(conv); f.UnreadFrom != "$b" {
+		t.Fatalf("unread start %q", f.UnreadFrom)
+	}
+	_, _, _ = c.handleReceipts("settings.set_privacy", []byte(`{"receipt_mode":"manual"}`))
+	_ = c.markRead(conv, true)
+	if f, _ := c.features(conv); f.UnreadFrom != "$b" {
+		t.Fatal("Manual's opening cleared the unread start")
+	}
+	_ = c.markRead(conv, false)
+	cv, _ := st.GetConversation(ctx, conv)
+	if f, _ := c.features(conv); f.UnreadFrom != "" || cv.UnreadCount != 0 {
+		t.Fatalf("Mark as read left %q, %d unread", f.UnreadFrom, cv.UnreadCount)
+	}
+}
