@@ -6,10 +6,8 @@ Every account logs in through one generic, step-based login UI.
 
 - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
   defined by bridgev2's `login-step.schema.json`.
-- OAuth flows for Google and Zoom map onto the same generic steps. Google sign-in is a user input
-  step for the OAuth client ID and secret, whose instructions explain how to create the client, then
-  a wait step that offers to open Google's consent page in the system browser and waits for the
-  redirect.
+- OAuth flows (GitHub's device flow, and Zoom later) map onto the same generic steps. There is no
+  Google sign-in; Gmail uses an app password.
 - Native sources offer their logins as networks too: Gmail's app-password login is one user input
   step (address and app password) whose instructions explain how to create the app password.
   GitHub's token login is one user input step (the token) whose instructions explain how to create
@@ -35,12 +33,24 @@ The login UI renders every part of a step that `most`'s connectors use:
   does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
-  [chat-networks.md](chat-networks.md#slack-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
+  Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Signal offers only its linked-device QR login,
+  "Link as a device"; registering `most` as the primary device is never offered (see
+  [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
+  then "Token (advanced)", and hides its email-and-password flow (see
+  [chat-networks.md](chat-networks.md#discord-p1)). X offers one flow, "Browser", a cookie step on
+  x.com followed by the X Chat passcode, and hides its username-and-password flow (see
+  [chat-networks.md](chat-networks.md#x-p1)). Instagram offers one flow, "Browser", a cookie
+  step on instagram.com, and hides its two username-and-password flows (see
+  [chat-networks.md](chat-networks.md#instagram-p1)). A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
-  password step that LinkedIn may ask the user to verify it's them. It can also give its cookie
+  password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
+  step that only a few wrong passcodes are allowed. It can also give its cookie
   steps a user agent when the connector sets none, and choose which of a field's sources a step
   reads, such as Slack's token, read only from local storage for the workspace the page has open.
+  It can replace a cookie step's instructions written for a desktop browser's developer tools, and
+  give a step with none a `wait_for_url_pattern`, such as X's signed-in pages.
 - A password field is masked. Values typed into a login step are passed to the connector and never
   stored or written to the log; the log names only the step and its first field.
 - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
@@ -55,7 +65,10 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
-- The webview ignores links to app schemes such as `intent:`, `linkedin:` or `slack:`, which would otherwise
+- A QR step whose code is a link the network's app on this same device can open offers a button
+  to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
+  link and **Open in Discord on this device** for Discord's `https://discord.com/ra/` link.
+- The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
 - The webview fills its space and lays pages out with its real height. A webview sized to its
   content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
@@ -145,11 +158,18 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Messenger | Cookies (sign in on the web) | Least likely to be flagged |
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
-| Gmail | Sign in with Google once a Google OAuth client is saved, else App password | Fewer steps / No Google Cloud project needed |
-| Google Contacts | Sign in with Google | The only method |
+| Reddit | Browser | The only method; sign in on Reddit's own page |
+| Signal | Link as a device (QR code), the only method | Your number stays on your phone |
+| Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
+| X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
+| Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
+| Gmail | App password, the only method | No Google Cloud project needed |
 | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
 
-The sheet repeats the network's warnings (the Meta pacing rule, the Google Messages pairing note)
+The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
+Instagram, the Google Messages
+pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
+linked devices)
 and, when the network already has an account, that logging in the same account again replaces this
 device's link to it.
 
@@ -180,6 +200,10 @@ Each account has a settings screen with:
     [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
   - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
     says it syncs automatically.
+- **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that
+  bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
+  one on. A change takes effect when the account next connects; after any change the section offers
+  **Reconnect now** once. While the account is not connected the section says so instead of a list.
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:
@@ -207,6 +231,9 @@ Each account has a settings screen with:
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
   that the connector adds to the login's name. Each workspace is its own account.
+- A Reddit account is named by its username ("Reddit · u/name"). When Reddit no longer accepts the
+  stored session cookies, it is red with "log in again" (see
+  [chat-networks.md](chat-networks.md#session-renewal-and-health)).
 - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
   [github.md](github.md#rate-limits)).
@@ -217,7 +244,7 @@ The core writes one log for itself and every bridge. The app shows it on a **Log
 from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
-  Slack) or to the core alone, and to warnings and errors only.
+  Slack, Reddit) or to the core alone, and to warnings and errors only.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
 - The visible entries can be copied as text, to share them for diagnosis.

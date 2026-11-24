@@ -2,28 +2,18 @@
 
 Address books link identities on different networks into one person (see [people.md](people.md)).
 
-## Google Contacts (P1)
+## Google contacts
 
-- The `gcontacts` source reads the People API connections of each Google account with the
-  `contacts.readonly` scope.
-- It rides the same OAuth grant as Gmail for that Google account (see
-  [email.md](email.md#oauth)). Adding it is a sign-in that asks for `contacts.readonly`
-  incrementally; a Gmail account on an app password needs this OAuth sign-in for its contacts.
-- Each Google account's contacts are one account, `gcontacts:<address>`, of kind `contacts`.
-- It syncs at start and every 30 minutes, since the People API has no push. A sync token makes later
-  syncs fetch only changes; when Google expires the token, the next sync reads everything again.
-- Each contact is a contact card (see [data-model.md](data-model.md#contact-cards)):
-  - its name is the card's display name;
-  - its picture is the card's photo, unless Google marks it a generated default, kept as a blob;
-  - its phones (the People API's canonical E.164 form, otherwise normalized in the default region)
-    and emails become identity keys, which drive auto-merge;
-  - a card deleted in Google, or no longer returned by a full sync, is removed.
+`most` has no Google Contacts source. Google contacts reach it through the phone's own address book:
+Android syncs every Google account's contacts to the phone, and `most` reads them as phone contacts
+(below). A direct People API source would need the user's own Google Cloud project and OAuth client,
+which is not worth its setup for a personal app when the phone already holds the same contacts.
 
 ## Phone contacts on Android (P1)
 
 The phone's own address book is the easiest way to link SMS/RCS, WhatsApp and Telegram contacts by
-phone number, and it needs no sign-in. Google Contacts needs "Sign in with Google" (OAuth); a Gmail
-account added with an app password has no contacts access.
+phone number, and it needs no sign-in. It is also how Google contacts arrive: keep contact sync on
+for the Google account in the phone's settings.
 
 - **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, on the
   Accounts screen or the Suggestions screen. Until then it never reads the address book.

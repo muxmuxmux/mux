@@ -285,17 +285,19 @@ private fun DisplayStep(d: DisplayAndWait, qrPng: String) {
                         Text("Open in Telegram on this device")
                     }
                 }
+                // Discord's QR is a discord.com/ra/ link, which its app on this device may open.
+                if (d.data.startsWith("https://discord.com/ra/")) {
+                    val uriHandler = LocalUriHandler.current
+                    Button(onClick = { runCatching { uriHandler.openUri(d.data) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Open in Discord on this device")
+                    }
+                }
             }
             "code" -> {
                 Text(d.data, fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 TextButton(onClick = { clipboard.setText(AnnotatedString(d.data)) }) { Text("Copy code") }
             }
             "emoji" -> Text(d.data, fontSize = 64.sp)
-            // A web sign-in (Google OAuth) opens in the system browser; Google blocks embedded web views.
-            "nothing" -> if (d.data.startsWith("https://")) {
-                val uriHandler = LocalUriHandler.current
-                Button(onClick = { runCatching { uriHandler.openUri(d.data) } }) { Text("Open Google sign-in") }
-            }
             else -> {}
         }
         Spacer(Modifier.height(16.dp))

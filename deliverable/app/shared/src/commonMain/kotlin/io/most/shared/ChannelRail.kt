@@ -41,11 +41,14 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
     val repo: String? = null,
     /** The Drafts entry: the threads with a draft (views.md "Drafts"). */
-    val drafts: Boolean = false) {
+    val drafts: Boolean = false,
+    /** A Discord guild's filter key, space:<account>/<guild> (views.md "Channel rail"). */
+    val space: String? = null) {
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
         if (drafts) f.copy(hasDraft = true)
         else if (repo != null) f.copy(repos = listOf(repo), networks = emptyList(), accountIds = emptyList())
+        else if (space != null) f.copy(spaces = listOf(space), networks = emptyList(), accountIds = emptyList())
         else if (labelId != null) f.copy(labelIds = listOf(labelId))
         else if (kind != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (accountId != null) f.copy(accountIds = listOf(accountId), networks = emptyList())
@@ -54,6 +57,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     fun matches(t: Thread): Boolean = when {
         drafts -> t.draft.isNotBlank()
         repo != null -> repoMatches(repo, t)
+        space != null -> t.spaces.any { spaceKey(it.accountId, it.id) == space }
         labelId != null -> labelId in t.labels
         kind != null -> t.kind == kind
         accountId != null -> accountId in t.accountIds
@@ -64,13 +68,14 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 /** The rail's Drafts entry (views.md "Drafts"). */
 val DraftsChannel = RailChannel("drafts", "Drafts", network = "", drafts = true)
 
-private val railOrder =listOf("whatsapp", "messenger", "telegram", "gmessages", "signal")
+private val railOrder =listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
 
 /** The rail's channels: one per chat network with an account, then one per Gmail account. */
 fun railChannels(accounts: List<Account>): List<RailChannel> {
     // A network with several accounts gets one entry per account, told apart by a short tag (views.md).
     val chats = accounts.filter { it.kind == "chat" }.groupBy { it.network }.entries
-        .sortedBy { (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }
+        // Known networks in their order, then any other chat network (Reddit, Discord, …) alphabetically.
+        .sortedWith(compareBy({ (n, _) -> railOrder.indexOf(n).let { if (it < 0) railOrder.size else it } }, { (n, _) -> n }))
         .flatMap { (n, accts) ->
             if (accts.size < 2) listOf(RailChannel("net:$n", networkLabel(n), n))
             else accts.sortedBy { it.id }.map {

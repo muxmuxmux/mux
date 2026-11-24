@@ -142,6 +142,167 @@ object Glyphs {
         }
     }
 
+    /**
+     * Discord: a pair of headphones, for its voice channels and gaming roots. The app's own mark, not
+     * Discord's logo.
+     */
+    val Discord: ImageVector = glyph("discord") {
+        stroked(2f) {
+            moveTo(4.5f, 14.5f)
+            lineTo(4.5f, 12f)
+            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.5f, 12f)
+            lineTo(19.5f, 14.5f)
+        }
+        filled {
+            moveTo(4.5f, 13f); lineTo(6.5f, 13f)
+            curveTo(7.3f, 13f, 8f, 13.7f, 8f, 14.5f); lineTo(8f, 19f)
+            curveTo(8f, 19.8f, 7.3f, 20.5f, 6.5f, 20.5f); lineTo(4.5f, 20.5f)
+            curveTo(3.7f, 20.5f, 3f, 19.8f, 3f, 19f); lineTo(3f, 14.5f)
+            curveTo(3f, 13.7f, 3.7f, 13f, 4.5f, 13f)
+            close()
+            moveTo(17.5f, 13f); lineTo(19.5f, 13f)
+            curveTo(20.3f, 13f, 21f, 13.7f, 21f, 14.5f); lineTo(21f, 19f)
+            curveTo(21f, 19.8f, 20.3f, 20.5f, 19.5f, 20.5f); lineTo(17.5f, 20.5f)
+            curveTo(16.7f, 20.5f, 16f, 19.8f, 16f, 19f); lineTo(16f, 14.5f)
+            curveTo(16f, 13.7f, 16.7f, 13f, 17.5f, 13f)
+            close()
+        }
+    }
+
+    /**
+     * Reddit: the app's own mark, not Reddit's logo: a chat bubble with an up arrow in it, for chats
+     * where posts are upvoted.
+     */
+    val Reddit: ImageVector = glyph("reddit") {
+        stroked(2f) {
+            moveTo(6f, 4f)
+            lineTo(18f, 4f)
+            curveTo(19.7f, 4f, 21f, 5.3f, 21f, 7f)
+            lineTo(21f, 14f)
+            curveTo(21f, 15.7f, 19.7f, 17f, 18f, 17f)
+            lineTo(11f, 17f)
+            lineTo(6.5f, 20.5f)
+            lineTo(6.5f, 17f)
+            lineTo(6f, 17f)
+            curveTo(4.3f, 17f, 3f, 15.7f, 3f, 14f)
+            lineTo(3f, 7f)
+            curveTo(3f, 5.3f, 4.3f, 4f, 6f, 4f)
+            close()
+        }
+        filled {
+            moveTo(12f, 6.8f)
+            lineTo(16.2f, 11.2f)
+            lineTo(13.6f, 11.2f)
+            lineTo(13.6f, 14.6f)
+            lineTo(10.4f, 14.6f)
+            lineTo(10.4f, 11.2f)
+            lineTo(7.8f, 11.2f)
+            close()
+        }
+    }
+
+    /**
+     * Instagram: the app's own mark, not Instagram's camera logo: a photo print (a square frame with
+     * a deeper bottom edge) holding a heart.
+     */
+    val Instagram: ImageVector = glyph("instagram") {
+        stroked(2f) {
+            moveTo(6f, 3.5f)
+            lineTo(18f, 3.5f)
+            curveTo(19.4f, 3.5f, 20.5f, 4.6f, 20.5f, 6f)
+            lineTo(20.5f, 18f)
+            curveTo(20.5f, 19.4f, 19.4f, 20.5f, 18f, 20.5f)
+            lineTo(6f, 20.5f)
+            curveTo(4.6f, 20.5f, 3.5f, 19.4f, 3.5f, 18f)
+            lineTo(3.5f, 6f)
+            curveTo(3.5f, 4.6f, 4.6f, 3.5f, 6f, 3.5f)
+            close()
+            // The print's deeper bottom edge.
+            moveTo(3.5f, 16f)
+            lineTo(20.5f, 16f)
+        }
+        filled {
+            moveTo(12f, 13.4f)
+            curveTo(9.3f, 11.5f, 7.7f, 10.1f, 7.7f, 8.5f)
+            curveTo(7.7f, 7.3f, 8.6f, 6.4f, 9.8f, 6.4f)
+            curveTo(10.7f, 6.4f, 11.5f, 6.9f, 12f, 7.7f)
+            curveTo(12.5f, 6.9f, 13.3f, 6.4f, 14.2f, 6.4f)
+            curveTo(15.4f, 6.4f, 16.3f, 7.3f, 16.3f, 8.5f)
+            curveTo(16.3f, 10.1f, 14.7f, 11.5f, 12f, 13.4f)
+            close()
+        }
+    }
+
+    /**
+     * Bitchat: most's own mesh mark, three nodes in a triangle joined by links, with a small
+     * radio arc above the top node. It is not Bitchat's logo.
+     */
+    val Bitchat: ImageVector = glyph("bitchat") {
+        filled {
+            moveTo(9.9f, 9.5f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.1f, 9.5f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.9f, 9.5f)
+            close()
+            moveTo(3.4f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.6f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3.4f, 18f)
+            close()
+            moveTo(16.4f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20.6f, 18f)
+            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.4f, 18f)
+            close()
+        }
+        stroked(1.8f) {
+            moveTo(10.9f, 11.4f); lineTo(6.6f, 16.2f)
+            moveTo(13.1f, 11.4f); lineTo(17.4f, 16.2f)
+            moveTo(8.1f, 18f); lineTo(15.9f, 18f)
+            moveTo(8.6f, 5.2f)
+            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.4f, 5.2f)
+        }
+    }
+
+    /**
+     * Signal: most's own broadcast mark, a dot between two pairs of arcs, "((•))". It is not
+     * Signal's logo.
+     */
+    val Signal: ImageVector = glyph("signal") {
+        filled {
+            moveTo(9.8f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.2f, 12f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.8f, 12f)
+            close()
+        }
+        stroked(2f) {
+            moveTo(8.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 8.5f, 15.6f)
+            moveTo(15.5f, 8.4f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.5f, 15.6f)
+            moveTo(5.8f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.8f, 18.5f)
+            moveTo(18.2f, 5.5f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.2f, 18.5f)
+        }
+    }
+
+    /**
+     * X: most's own mark, an at sign "@" for X's @handles. It is not X's logo.
+     */
+    val X: ImageVector = glyph("x") {
+        stroked(2f) {
+            // The inner ring.
+            moveTo(8.5f, 12f)
+            arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.5f, 12f)
+            arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 8.5f, 12f)
+            close()
+            // The stem down the ring's right side, curling into the open outer ring.
+            moveTo(15.5f, 8.5f)
+            lineTo(15.5f, 13.5f)
+            curveTo(15.5f, 15.2f, 16.6f, 16f, 17.9f, 16f)
+            curveTo(19.4f, 16f, 20.5f, 14.6f, 20.5f, 12f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 16.25f, 19.36f)
+        }
+    }
+
     /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
     val LinkedIn: ImageVector = glyph("linkedin") {
         filled(evenOdd = true) {
@@ -573,9 +734,15 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "gmessages" -> Glyphs.GoogleMessages
     "linkedin" -> Glyphs.LinkedIn
     "slack" -> Glyphs.Slack
+    "reddit" -> Glyphs.Reddit
+    "instagram" -> Glyphs.Instagram
+    "signal" -> Glyphs.Signal
+    "discord" -> Glyphs.Discord
+    "x" -> Glyphs.X
+    "bitchat" -> Glyphs.Bitchat
     "gmail", "email", "imap" -> Glyphs.Gmail
     "github" -> Glyphs.GitHub
-    "gcontacts", "androidcontacts", "maccontacts" -> Glyphs.Contact
+    "androidcontacts", "maccontacts" -> Glyphs.Contact
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic

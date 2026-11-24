@@ -105,6 +105,8 @@ fun AccountsScreen(
             }
             PhoneContactsCard(showWhenOn = false)
             PhoneCalendarCard()
+            // The opt-in Bluetooth mesh (bitchat.md).
+            BitchatCard(api)
             // Each chat account's directory and the live-search switch (views.md "Contact settings");
             // the per-account mode is in the account's settings.
             ContactDirectoriesCard(api)
@@ -241,7 +243,7 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     "device's link to it and keeps its chats.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (net.id == "whatsapp" || net.id == "messenger") Text(
+            if (net.id == "whatsapp" || net.id == "messenger" || net.id == "instagram") Text(
                 "Each login is a new linked session. Add Meta accounts one at a time, days apart.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -249,6 +251,12 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                 "Pairing Google Messages may end another active web session (for example Beeper's). " +
                     "Only pair after you decided where Google Messages should run.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
+            if (net.id == "signal") Text(
+                "most links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
+                    "On your phone, open Signal → Settings → Linked devices → Link a new device, and scan the code. " +
+                    "Signal allows up to 5 linked devices.",
+                style = MaterialTheme.typography.bodySmall,
             )
             if (!net.running) Text("${net.displayName} is still starting.", style = MaterialTheme.typography.bodySmall)
             for (flow in flows) {

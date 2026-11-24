@@ -38,12 +38,13 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
 - [email.md](email.md): Gmail, and later generic IMAP and POP3.
-- [contacts.md](contacts.md): Google Contacts and device address books.
+- [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
 - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
 - [imessage.md](imessage.md): iMessage on macOS.
+- [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.
 - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
 - [outbound.md](outbound.md): message blasts, incognito mode and send later.

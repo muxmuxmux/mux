@@ -165,6 +165,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             NetworkIcon(it.network, 12)
                             Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Bitchat's Nearby indicator (bitchat.md).
+                            if (it.network == "bitchat") { Text(" "); BitchatNearbyChip(api) }
                         }
                     }
                 }

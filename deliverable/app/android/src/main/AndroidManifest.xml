@@ -23,6 +23,15 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Sending an event from the device calendar, asked for when first used. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Bitchat, the opt-in Bluetooth mesh, asked for only when the user turns it on (bitchat.md). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
     <queries>
@@ -58,7 +67,7 @@
         <service
             android:name=".MostService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|connectedDevice">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's own chat network connections open on the device; there is no server or push relay." />

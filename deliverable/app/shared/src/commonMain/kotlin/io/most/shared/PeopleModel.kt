@@ -41,6 +41,8 @@ data class Thread(
     val githubRepos: List<String> = emptyList(),
     /** GitHub's reason label for a GitHub row ("Review", "Mention"…), or blank. */
     val githubReason: String = "",
+    /** The Discord guilds of the thread's guild channels (chat-networks.md "Discord"). */
+    val spaces: List<ThreadSpace> = emptyList(),
 )
 
 @Serializable
@@ -220,6 +222,8 @@ data class HubFilter(
     val profileId: String? = null,
     /** GitHub repositories, repo:<account>/<owner>/<name> (github.md "Repositories"). */
     val repos: List<String> = emptyList(),
+    /** Discord guilds, space:<account>/<guild> (views.md "Channel rail"). */
+    val spaces: List<String> = emptyList(),
 )
 
 private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -238,6 +242,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.labelIds.isNotEmpty()) put("label_ids", longs(filter.labelIds))
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
+        if (filter.spaces.isNotEmpty()) put("spaces", strings(filter.spaces))
     })
 
 suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
