@@ -31,6 +31,8 @@ func init() {
 const (
 	maxStoryPages  = 5
 	maxPeerFetches = 30
+	// storyFileTimeout bounds one story's download; a slow one is skipped, the story kept without media.
+	storyFileTimeout = 45 * time.Second
 )
 
 func telegramAPI(login *bridgev2.UserLogin) (*tg.Client, error) {
@@ -110,9 +112,12 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes in
 				Expire: int64(s.ExpireDate) * 1000, Caption: s.Caption}
 			loc, mime, size := storyLocation(s.Media)
 			st.Mime = mime
-			if loc != nil && (size == 0 || size <= int64(maxBytes)) {
+			if loc != nil && (size == 0 || size <= int64(maxBytes)) && ctx.Err() == nil {
 				var buf bytes.Buffer
-				if _, err := dl.Download(api, loc).Stream(ctx, &limitWriter{w: &buf, n: maxBytes}); err == nil {
+				fileCtx, cancel := context.WithTimeout(ctx, storyFileTimeout)
+				_, err := dl.Download(api, loc).Stream(fileCtx, &limitWriter{w: &buf, n: maxBytes})
+				cancel()
+				if err == nil {
 					st.Data = buf.Bytes()
 				} else if _, flood := tgerr.AsFloodWait(err); flood {
 					return out, err

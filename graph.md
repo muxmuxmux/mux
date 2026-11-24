@@ -42,6 +42,8 @@ Graph has three states, set in **Settings → Graph**:
 
 - Graph is on by default, with every source on (the user's decision): it starts the first time the
   core runs. Settings → Graph says what each source reads and that nothing leaves the device.
+- A source's switch is stored only when the user flips it; a source with no stored switch is on.
+  So a source added in a later version is on in an install whose Graph already ran.
 - Turning it off asks one question: **Keep Graph's data** (paused; turning it on again catches up)
   or **Delete Graph's data** (off; the file is deleted).
 - **Delete Graph's data** is also a button of its own while Graph is on or paused. It deletes
@@ -275,6 +277,10 @@ through a connection it holds, and the profile plays them.
   below the phone card.
 - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
   `most` makes only when the user taps **Mark seen**.
+- The first poll runs when the core starts and the Telegram account is loaded, then on the timer
+  within those limits. Each poll is bounded (3 minutes for stories, 45 seconds per story file, 1
+  minute for birthdays), so a stuck call never stops the next one, and each writes one log line with
+  its counts (stories, people, media, birthdays), never names.
 
 ### Events from email and calendar feeds
 
@@ -460,9 +466,8 @@ A world map of where people live.
   attendee or organizer and a location in your city, while their home is elsewhere. It is a life
   event on their profile ("In Bratislava on Thursday"), a moment, a lift on the day, and a
   notification on the day.
-- A calendar event of yours in another city is a **trip**: the map's sheet for that city says
-  "You're there on Friday", and the profiles of the people who live there or within 100 km show
-  "You'll be in Lisbon on Friday" in their life events.
+- A calendar event of yours in another city is a **trip**: the profiles of the people who live
+  there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
 
 ## Connections
 

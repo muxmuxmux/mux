@@ -384,6 +384,8 @@ func (c *Core) startAll() {
 		defer c.peopleWG.Done()
 		c.startScheduled()
 	}()
+	// Graph's Telegram stories and birthdays poll right away, then on the timer within their limits.
+	c.pollGraphTelegram()
 }
 
 func (c *Core) startBridge(networkID string) error {
