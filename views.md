@@ -889,6 +889,9 @@ exactly like a normal chat app. It opens from a source badge, a group row or a s
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
 - Pictures and videos take their final height before they load, from the size the network sends.
+- A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
+  view-once message, shows as a small centred line of muted text without a bubble, sender or
+  actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
   deleted" in italics instead of its text.
 - The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
@@ -1078,7 +1081,7 @@ channel view. Email bubbles are not transcribed or translated.
   Show original". Tapping it switches between the original and the translation.
 - When the message is already in the target language, or it cannot be translated on the device, the
   bubble says so and keeps the original.
-- When its language cannot be recognized, the bubble offers **Translate as Mongolian (Latin)** and
+- When its language cannot be recognized, the bubble offers **Translate as Mongolian** and
   **Choose language…** instead, and translates the message from the language picked.
 - A translation made by OPUS-MT, the engine used for Mongolian (see
   [apps.md](apps.md#translation-three-engines-routed-per-language-pair)), says "Low-quality
@@ -1095,9 +1098,10 @@ channel view. Email bubbles are not transcribed or translated.
 
 Mongolian is often written in Latin letters in chats, with abbreviations and slang ("oor gazar ymar
 unetei bga bol"). Language detection does not recognize it, and the Mongolian engine expects
-Cyrillic. So when the source is **Mongolian (Latin)**, or it is Mongolian and the message is written
-mostly in Latin letters, the message is first transliterated to Cyrillic on the device, then
-translated ("өөр газар ямар үнэтэй байгаа бол").
+Cyrillic. Mongolian is one language choice, whatever the script: when the source is Mongolian,
+every word written in Latin letters is transliterated to Cyrillic on the device, words already in
+Cyrillic are left as they are, and then the message is translated ("өөр газар ямар үнэтэй байгаа
+бол"). There is no separate "Mongolian (Latin)" choice.
 
 - The transliteration is rule-based: digraphs (kh, ch, sh, ts, zh, ya, yo, yu, ye), vowel pairs,
   "i" after a vowel as "й", ö and ü, and Mongolian vowel harmony for o/ө and u/ү (front-vowel words
@@ -1112,8 +1116,8 @@ translated ("өөр газар ямар үнэтэй байгаа бол").
 The contact profile and the group profile have a **Translation** section with the conversation's
 settings, the same ones the composer's translate mode and the bubble menu use, so they always agree:
 
-- **Incoming**: the source language (**Detect**, a language, or Mongolian (Latin)), the target
-  language, and **Always translate incoming**.
+- **Incoming**: the source language (**Detect** or a language), the target language, and **Always
+  translate incoming**.
 - **Outgoing**: the send pair (from and to), and **Always translate when sending**.
 
 A contact profile's settings apply to all of the person's 1:1 conversations.

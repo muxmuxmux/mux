@@ -113,6 +113,18 @@ suspend fun Api.setIncognito(on: Boolean): Boolean =
 /** The Matrix msgtype of a message item ("m.text", "m.image", …), or "" for other items. */
 fun Item.msgType(): String = (payload as? JsonObject)?.get("msgtype")?.let { (it as? JsonPrimitive)?.content } ?: ""
 
+/**
+ * The text of a network system line shown without a bubble (views.md): a WhatsApp message still
+ * waiting to be decrypted, or a view-once message (chat-networks.md "WhatsApp messages waiting for
+ * decryption"). Null for every other item.
+ */
+fun Item.systemLine(): String? {
+    if (redacted) return null
+    if (kind == "pending") return summary
+    val marker = (payload as? JsonObject)?.get("fi.mau.whatsapp.undecryptable") as? JsonPrimitive
+    return if (kind == "message" && marker?.content == "true") summary else null
+}
+
 /** Whether the item is media that renders as a picture (images and stickers). */
 fun Item.isPicture(): Boolean = eventType == "m.sticker" || msgType() == "m.image"
 
