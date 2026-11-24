@@ -15,7 +15,7 @@ import (
 
 // Contact-card networks (data-model.md). A card glues identities and names the person; it never
 // takes part in a conversation.
-var contactNetworks = map[string]int{"gcontacts": 0, "androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4}
+var contactNetworks = map[string]int{"gcontacts": 0, "androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4, "qrcontacts": 5}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {

@@ -42,6 +42,8 @@ sealed interface Screen {
     data object People : Screen
     data object Profiles : Screen
     data class ProfileEdit(val profileId: String) : Screen
+    /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
+    data class Connect(val sharePersonId: Long? = null) : Screen
 }
 
 /** The app root: a tiny back stack over the hub, channel, accounts and login screens. */
@@ -92,6 +94,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBlasts = { push(Screen.Blasts) },
                     onVoiceSettings = { push(Screen.VoiceSettings) },
                     onPeople = { push(Screen.People) },
+                    onConnect = { push(Screen.Connect()) },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     profileSwipe = profiles.swipe())
@@ -117,6 +120,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
+                    onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -166,6 +170,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) })
+                is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },
+                    onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                    onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
             } }
